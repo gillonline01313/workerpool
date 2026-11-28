@@ -2,7 +2,7 @@
    Every section of the form has a tick box (the whole section) and a Questions list to tick single questions instead.
    pickerValue() returns what the server expects: "sectionId" for whole sections, "sectionId.questionKey" for single
    questions, and "__docs" for the Documents list. */
-import { sectionOn, fieldOn, RETURN_DOCS, ASK_TYPES } from "/assets/intake-config.js?v=11";
+import { sectionOn, fieldOn, RETURN_DOCS, ASK_TYPES } from "/assets/intake-config.js?v=12";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const empty = (f, v) => (f.t === "cb" ? !(v === true || v === "Yes") : String(v ?? "").trim() === "");

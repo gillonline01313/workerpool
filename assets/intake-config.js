@@ -33,6 +33,7 @@ export const CATALOG = [
       { key: "sp-out", name: "Study permit", ready: 1 },
       { key: "wp-lmia-out", name: "Work permit – LMIA-based", ready: 1 },
       { key: "wp-exempt-out", name: "Work permit – LMIA-exempt (employer-specific)", ready: 1 },
+      { key: "c11-out", name: "Work permit – C11 business owner (entrepreneur / self-employed)", ready: 1 },
       { key: "sowp-out", name: "Spousal open work permit", ready: 1 },
       { key: "iec-out", name: "International Experience Canada (IEC)", ready: 1 },
       { key: "trp-out", name: "Temporary resident permit (TRP)", ready: 1 },
@@ -43,6 +44,7 @@ export const CATALOG = [
       { key: "sp-ext", name: "Study permit extension", ready: 1 },
       { key: "wp-ext", name: "Work permit extension or new employer", ready: 1 },
       { key: "wp-renew", name: "Work permit extension (regular)", ready: 1 },
+      { key: "c11-in", name: "Work permit – C11 business owner (inside Canada)", ready: 1 },
       { key: "pgwp", name: "Post-graduation work permit (PGWP)", ready: 1 },
       { key: "sowp-in", name: "Spousal open work permit (inside Canada)", ready: 1 },
       { key: "bowp", name: "Bridging open work permit (BOWP)", ready: 1 },
@@ -1963,7 +1965,239 @@ const CIT_MINOR = {
   ], D_CIT_BACK.filter((d) => d.k !== "police"), D_OTHER),
 };
 
-export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR].map((f) => [f.key, f]));
+/* ---------- C11: business owners seeking only temporary residence [R205(a) – C11] ----------
+   Follows IRCC's program delivery instructions "Business owners seeking only temporary residence – [R205(a) – C11]"
+   (updated May 27, 2025): the owner controls at least 51% of the business; the work is temporary (normally no more
+   than 18 months) with a plan to leave; support funds of at least LICO for the family size for 18 months, kept
+   separate from the business funds, whose provenance must be shown; and the work brings a significant economic,
+   social or cultural benefit to Canadians or permanent residents (business plan with concrete start-up steps,
+   location, product, finances, marketing, customers, jobs at median wage or higher, the owner's own skills).
+   The owner (as employer) submits the offer in the IRCC Employer Portal under "C11 – Business Owner – Temporary
+   Purpose" and pays the $230 employer compliance fee before the work permit application (R303.1). Self-employed
+   owners use the NOC of their real duties; entrepreneurs who hire non-family staff use NOC 88888 "Entrepreneur".
+   Owners who want permanent residence belong under C60 (provincial business candidates) instead, and C11 work
+   does not count as Canadian Experience Class experience. Inside Canada the form adds who-may-apply-in-Canada
+   (R199) and current status; outside Canada it adds the port-of-entry option for visa-exempt travellers. */
+const C11_STAGE = ["Start a new business in Canada", "Buy an existing Canadian business", "Run a Canadian business I already own", "Open a Canadian branch or subsidiary of my business abroad"];
+const C11_NEW = "biz.stage=Start a new business in Canada";
+const C11_BUY = "biz.stage=Buy an existing Canadian business";
+const C11_OWNED = "biz.stage=Run a Canadian business I already own|Buy an existing Canadian business";
+const C11_BIZ = { id: "biz", title: "The business in Canada", intro: "Tell us about the business you will own and run. IRCC looks at where it is, what it sells, and why Canadians in that area need it.", fields: [
+  { k: "stage", l: "What will you do?", t: "s", r: 1, full: 1, o: C11_STAGE },
+  { k: "legal_name", l: "Legal name of the Canadian business", t: "t", r: 1, h: "If it isn't registered yet, write the name you plan to register." },
+  { k: "op_name", l: "Operating (trade) name, if different", t: "t" },
+  { k: "structure", l: "Business structure", t: "s", r: 1, o: ["Sole proprietorship", "Partnership", "Provincial corporation", "Federal corporation", "Not registered yet", "Not sure"] },
+  { k: "reg_no", l: "Incorporation or registration number and date", t: "t", if: "biz.structure=Sole proprietorship|Partnership|Provincial corporation|Federal corporation" },
+  { k: "bn", l: "CRA business number (BN), if it has one", t: "t", if: "biz.structure=Sole proprietorship|Partnership|Provincial corporation|Federal corporation", h: "9 digits. Also give the GST/HST account if registered." },
+  { k: "addr_h", l: "Where the business will operate", t: "h" },
+  { k: "address", l: "Business address (or the area you are looking at)", t: "ta", r: 1, full: 1 },
+  { k: "city", l: "City or town", t: "t", r: 1 },
+  { k: "province", l: "Province or territory", t: "s", r: 1, o: PROVINCES, h: "Quebec-destined self-employed or entrepreneurs with a Quebec selection certificate (CSQ) go under C60, not C11." },
+  { k: "area", l: "Type of area", t: "s", r: 1, o: ["Large city", "Small city or town", "Rural or remote area", "Seasonal or resort area"] },
+  { k: "premises", l: "Business premises", t: "s", r: 1, o: ["Lease signed", "Lease being negotiated", "Buying the property", "Already owned", "Home-based", "Not found yet"] },
+  { k: "premises_details", l: "Address, landlord or seller, and monthly rent or price", t: "t", if: "biz.premises=Lease signed|Lease being negotiated|Buying the property|Already owned", full: 1 },
+  { k: "what_h", l: "What the business does", t: "h" },
+  { k: "industry", l: "Industry or sector", t: "t", r: 1, h: "For example: trucking, restaurant, IT services, tourism, farming, construction, retail." },
+  { k: "description", l: "Describe the business: what it sells or does, and to whom", t: "ta", r: 1, full: 1 },
+  { k: "website", l: "Website or social media pages, if any", t: "t" },
+  { k: "season", l: "Does the business run all year or only in a season?", t: "s", r: 1, o: ["Seasonal", "Year-round"], h: "Seasonal businesses (lodges, guiding, tree planting) are easier to show as temporary. Year-round businesses need a clear exit plan." },
+  { k: "season_months", l: "Which months does it operate?", t: "t", r: 1, if: "biz.season=Seasonal" },
+  { k: "franchise", l: "Is it a franchise?", t: "yn", r: 1 },
+  { k: "franchise_name", l: "Franchise brand, franchisor, and how many outlets of the same brand are within 25 km", t: "t", r: 1, if: "biz.franchise=Yes", full: 1, h: "IRCC may accept the only franchise in a town but not one of many in a small radius." },
+  { k: "buy_h", l: "Buying or already running a business", t: "h", if: C11_OWNED },
+  { k: "since", l: "Date you bought it (or will take possession)", t: "d", r: 1, if: C11_OWNED },
+  { k: "price", l: "Purchase price (CAD)", t: "n", r: 1, if: C11_BUY },
+  { k: "seller", l: "Seller's name and why they are selling", t: "t", if: C11_BUY, full: 1 },
+  { k: "staff_now", l: "Number of employees the business has now", t: "n", if: C11_OWNED },
+  { k: "revenue", l: "Annual sales of the business in the last full year (CAD)", t: "n", if: C11_OWNED },
+  { k: "licence", l: "Does the business or the work need a licence or permit (municipal business licence, liquor, food safety, trucking authority, trade certificate)?", t: "yn", r: 1, full: 1 },
+  { k: "licence_details", l: "Which licences, and the status of each (held, applied, still to apply)", t: "ta", r: 1, if: "biz.licence=Yes", full: 1 },
+]};
+const C11_OWNERS = { id: "owners", title: "Ownership", intro: "IRCC considers a C11 permit only if you control at least 51% of the business. Partial owners with less than 51% must apply as employees instead.", fields: [
+  { k: "pct", l: "Your share of the business (%)", t: "n", r: 1, h: "Must be 51% or more." },
+  { k: "how", l: "How you hold it", t: "s", r: 1, o: ["Shares in my own name", "Through a company I own abroad", "As sole proprietor", "As a partner", "Not set up yet"] },
+  { k: "others_yn", l: "Does anyone else own part of the business?", t: "yn", r: 1 },
+  { k: "others", l: "Each other owner: name, % owned, relationship to you, and status in Canada (citizen, PR, worker, outside Canada)", t: "ta", r: 1, if: "owners.others_yn=Yes", full: 1 },
+  { k: "control", l: "Who makes the day-to-day decisions and signs for the business?", t: "t", r: 1, full: 1 },
+  { k: "foreign_co", l: "Is the Canadian business connected to a business you own abroad?", t: "yn", r: 1 },
+  { k: "foreign_co_details", l: "Name, country, your share, and how the two businesses are connected", t: "ta", r: 1, if: "owners.foreign_co=Yes", full: 1 },
+]};
+const C11_ROLE = { id: "role", title: "Your work in the business", intro: "IRCC treats self-employed owners (working alone or with family) differently from entrepreneurs who hire staff.", fields: [
+  { k: "hire", l: "Will the business hire employees who are not your family members?", t: "yn", r: 1, full: 1, h: "Yes = entrepreneur (NOC 88888, job title 'Entrepreneur'). No = self-employed (NOC of the work you will actually do)." },
+  { k: "occupation", l: "The work you will do yourself (job title)", t: "t", r: 1, if: "role.hire=No", h: "For example: long-haul truck driver, hair stylist, welder, software developer." },
+  { k: "noc", l: "NOC code for that work, if you know it", t: "t", if: "role.hire=No", h: "5 digits. We will confirm it." },
+  { k: "duties", l: "Your main duties in the business", t: "ta", r: 1, full: 1, h: "Running, hiring, buying, sales, and any hands-on work you will do yourself." },
+  { k: "hours", l: "Hours per week you will work in the business", t: "n", r: 1 },
+  { k: "pay", l: "What you will pay yourself (per month or per year, CAD), if anything", t: "t" },
+  { k: "start", l: "Date you want to start working in Canada", t: "d", r: 1 },
+  { k: "months", l: "Length of permit you want (months)", t: "n", r: 1, h: "IRCC normally gives no more than 18 months. A longer offer needs a definite plan to hand over the business." },
+  { k: "portal_yn", l: "Has the offer of employment already been submitted in the IRCC Employer Portal?", t: "yn", r: 1, full: 1, h: "As owner you are also the employer. The offer uses exemption code 'C11 – Business Owner – Temporary Purpose' and the $230 employer compliance fee must be paid before you apply. We can do this with you." },
+  { k: "offer_no", l: "Offer of employment number (A followed by 7 digits)", t: "t", r: 1, if: "role.portal_yn=Yes" },
+  { k: "fee_paid", l: "Has the $230 employer compliance fee been paid?", t: "yn", r: 1, if: "role.portal_yn=Yes" },
+  { k: "portal_acct", l: "Does the business have an IRCC Employer Portal account?", t: "s", r: 1, if: "role.portal_yn=No", o: ["Yes", "No", "Not sure"] },
+]};
+const C11_STAFF = { id: "staff", title: "Jobs for Canadians", if: "role.hire=Yes", intro: "IRCC asks whether the number of jobs is significant for the area and whether wages are at the median or higher.", fields: [
+  { k: "jobs_now", l: "Canadian citizens or permanent residents employed now", t: "n" },
+  { k: "jobs_6", l: "Total jobs for Canadians or PRs within 6 months", t: "n", r: 1 },
+  { k: "jobs_18", l: "Total jobs for Canadians or PRs within 18 months", t: "n", r: 1 },
+  { k: "positions", l: "Positions, wage per hour and hours for each", t: "ta", r: 1, full: 1, h: "For example: 2 cooks at $19.50/h, 40 h/week; 1 cashier at $17.85/h, 30 h/week." },
+  { k: "median", l: "Will every wage be at or above the median wage for that job in the area (Job Bank)?", t: "yn", r: 1, full: 1 },
+  { k: "foreign_staff", l: "Will the business hire any temporary foreign workers?", t: "yn", r: 1 },
+  { k: "foreign_staff_details", l: "How many, which jobs, and LMIA or other basis", t: "t", r: 1, if: "staff.foreign_staff=Yes", full: 1 },
+]};
+const C11_FUNDS = { id: "funds", title: "Money: support funds and business funds", intro: "IRCC wants two separate amounts: (1) support funds to live on, at least the low-income cut-off (LICO) for your family size for 18 months (or your stay, if shorter), free of debts; and (2) business funds to set up and run the business, with proof of where the money came from.", fields: [
+  { k: "family_size", l: "Family size coming to Canada, including you", t: "n", r: 1 },
+  { k: "sup_h", l: "Support funds (for living costs)", t: "h" },
+  { k: "support", l: "Support funds available (CAD)", t: "n", r: 1 },
+  { k: "support_where", l: "Where these funds are held (bank, country, account type)", t: "t", r: 1, full: 1, h: "Cash in a bank, fixed deposits, stocks or bonds payable to you, bank drafts, or wages from your existing business." },
+  { k: "support_free", l: "Are these funds free of loans, debts or other claims?", t: "yn", r: 1 },
+  { k: "bus_h", l: "Business funds (separate from support funds)", t: "h" },
+  { k: "startup_cost", l: "Total cost to start or buy and run the business for the first year (CAD)", t: "n", r: 1 },
+  { k: "invest", l: "Business funds you will invest (CAD)", t: "n", r: 1 },
+  { k: "invested", l: "Amount already spent or transferred to the Canadian business (CAD)", t: "n" },
+  { k: "source", l: "Where the business funds came from", t: "ta", r: 1, full: 1, h: "Savings from salary or business, sale of property or land, loan, gift from family, investor. IRCC needs proof of provenance for every source." },
+  { k: "loan_yn", l: "Is any part of the money borrowed?", t: "yn", r: 1 },
+  { k: "loan", l: "Lender, amount, interest, repayment terms and security", t: "ta", r: 1, if: "funds.loan_yn=Yes", full: 1 },
+  { k: "gift_yn", l: "Is any part a gift from a family member?", t: "yn", r: 1 },
+  { k: "gift", l: "Who gave it, how much, and their source of money", t: "t", r: 1, if: "funds.gift_yn=Yes", full: 1 },
+  { k: "cdn_account", l: "Does the business have a Canadian business bank account?", t: "yn", r: 1 },
+  { k: "self_fund", l: "Can the business pay its costs from your funds until it earns money, or does it need sales from day one?", t: "s", r: 1, full: 1, o: ["My funds cover all costs for the first year", "My funds cover the first few months", "It needs sales from the start", "Not sure"] },
+]};
+const C11_PLAN = { id: "plan", title: "Business plan and benefit to Canada", intro: "IRCC must be satisfied the business brings a significant economic, social or cultural benefit to Canadians or permanent residents. A market study alone isn't enough: show the concrete steps to get started.", fields: [
+  { k: "has_plan", l: "Do you have a written business plan?", t: "s", r: 1, o: ["Yes, ready", "Draft only", "No – please prepare it from my answers"] },
+  { k: "need", l: "Why do people in this area need this business? What is missing or hard to get locally today?", t: "ta", r: 1, full: 1, h: "IRCC's example: a store in a crowded big-city market may not qualify; one in a rural area 20 km from the nearest grocery store may." },
+  { k: "competition", l: "Similar businesses nearby (names and distance)", t: "ta", r: 1, full: 1 },
+  { k: "customers", l: "Who your customers will be, and how many you expect in the first year", t: "ta", r: 1, full: 1 },
+  { k: "contracts", l: "Do you have any signed contracts, purchase orders, letters of intent or supplier agreements?", t: "yn", r: 1, full: 1 },
+  { k: "contracts_details", l: "List them (party, what, value)", t: "ta", r: 1, if: "plan.contracts=Yes", full: 1 },
+  { k: "product", l: "Products or supplies: made in Canada or imported? Any import costs or duties?", t: "ta", full: 1 },
+  { k: "marketing", l: "How you will find customers (marketing, cost, any marketing contracts)", t: "ta", r: 1, full: 1 },
+  { k: "steps", l: "Steps already taken to set up the business (registration, lease, equipment, licences, bank account, visits)", t: "ta", r: 1, full: 1 },
+  { k: "next", l: "Steps still to do in the first 3 months after you arrive, with dates", t: "ta", r: 1, full: 1 },
+  { k: "sales_y1", l: "Expected sales in the first 12 months (CAD)", t: "n" },
+  { k: "benefit", l: "Other benefits to Canada (exports, new technology, training Canadians, regional or remote development, keeping jobs that would otherwise be lost)", t: "ta", full: 1 },
+  { k: "visit_yn", l: "Have you visited Canada to research or set up the business (exploratory visit)?", t: "yn", r: 1 },
+  { k: "visit_details", l: "Dates, places and people or organizations you met", t: "ta", r: 1, if: "plan.visit_yn=Yes", full: 1 },
+]};
+const C11_BG = { id: "bizbg", title: "Your business background", intro: "IRCC checks whether you have the skills, experience and language to set up and run this business.", fields: [
+  { k: "own_yn", l: "Do you own or have you owned a business before?", t: "yn", r: 1 },
+  { k: "own", l: "Each business: name, country, industry, your share, years, staff and yearly sales", t: "ta", r: 1, if: "bizbg.own_yn=Yes", full: 1 },
+  { k: "continue", l: "Will that business keep running while you are in Canada? Who will manage it?", t: "ta", if: "bizbg.own_yn=Yes", full: 1 },
+  { k: "industry_years", l: "Years of experience in this industry", t: "n", r: 1 },
+  { k: "industry_exp", l: "Where and how you gained that experience", t: "ta", r: 1, full: 1 },
+  { k: "edu_rel", l: "Does your education or training relate to the business?", t: "s", r: 1, o: ["Yes", "Partly", "No"] },
+  { k: "training", l: "Other training (food safety, workplace hazard, trade certificates, driving licence class)", t: "t", full: 1 },
+  { k: "english", l: "Your English or French level for running the business", t: "s", r: 1, o: ["Fluent", "Good", "Basic", "Very little"] },
+]};
+const C11_TEMP = { id: "temp", title: "Temporary stay and your plan to leave", intro: "C11 is only for owners who want a temporary stay. IRCC must be satisfied you will leave Canada at the end of the permit.", fields: [
+  { k: "exit", l: "What happens to the business when your permit ends?", t: "s", r: 1, full: 1, o: ["I hire a manager and return home", "I sell the business", "Seasonal: I come back only for the season each year", "The business ends (a project or contract)", "Other"] },
+  { k: "exit_details", l: "Describe the exit plan: who takes over, by when, and how you will run it from abroad", t: "ta", r: 1, full: 1 },
+  { k: "ties", l: "Your ties outside Canada (home, property, family staying back, business or job to return to)", t: "ta", r: 1, full: 1 },
+  { k: "pr_plan", l: "Do you plan to apply for permanent residence in Canada?", t: "s", r: 1, full: 1, o: ["No", "Yes, through a provincial entrepreneur program", "Yes, another way", "Not sure"], h: "Be honest. Owners seeking permanent residence are assessed under C60 (provincially supported business candidates) instead of C11, and C11 work does not count for the Canadian Experience Class." },
+  { k: "pr_details", l: "Which program and how far along you are (registration, invitation, nomination, file number)", t: "ta", r: 1, if: "temp.pr_plan=Yes, through a provincial entrepreneur program|Yes, another way", full: 1 },
+  { k: "prev_c11", l: "Have you held a C11 or other business owner work permit before?", t: "yn", r: 1 },
+  { k: "prev_c11_details", l: "Dates of each permit, and time spent outside Canada between them", t: "ta", r: 1, if: "temp.prev_c11=Yes", full: 1, h: "Repeated permits with no break can be refused as de facto residence." },
+]};
+const C11_FAMILY = { id: "famcome", title: "Family coming with you", fields: [
+  { k: "spouse", l: "Will your spouse or common-law partner come to Canada?", t: "yn", r: 1, if: "marital.status=Married|Common-law" },
+  { k: "spouse_plan", l: "What will your spouse or partner do in Canada?", t: "s", r: 1, if: "famcome.spouse=Yes", o: ["Visit only", "Work (open work permit, if eligible)", "Work in the business", "Study", "Not decided"], h: "Spousal open work permits now depend on the principal's occupation and permit length. We will check eligibility." },
+  { k: "kids", l: "Will any of your children come with you?", t: "yn", r: 1 },
+  { k: "kids_details", l: "Each child: name, age, and school grade they will join", t: "ta", r: 1, if: "famcome.kids=Yes", full: 1 },
+]};
+const C11_SECTIONS = [C11_BIZ, C11_OWNERS, C11_ROLE, C11_STAFF, C11_FUNDS, C11_PLAN, C11_BG, C11_TEMP, C11_FAMILY];
+/* Complete document checklist. Business documents first (the C11 case), then identity, status and background. */
+const D_C11 = [
+  { k: "offer_confirm", l: "Employer Portal offer of employment confirmation, code C11 – Business Owner – Temporary Purpose (shows the A-number)", r: 1, if: "role.portal_yn=Yes", h: "If it isn't submitted yet, we prepare it with you and add it later." },
+  { k: "fee_receipt", l: "Receipt for the $230 employer compliance fee", r: 1, if: "role.fee_paid=Yes" },
+  { k: "business_plan", l: "Business plan (with start-up steps, location, product, costs, marketing, customers, hiring and 18-month cash flow)", r: 1, if: "plan.has_plan=Yes, ready|Draft only", h: "If you don't have one, we prepare it from your answers." },
+  { k: "registration", l: "Business registration: articles or certificate of incorporation, or provincial registration for a sole proprietorship or partnership", r: 1, if: "biz.structure=Sole proprietorship|Partnership|Provincial corporation|Federal corporation" },
+  { k: "ownership", l: "Proof of ownership: share register or share certificates, shareholders' or partnership agreement, showing your 51% or more", r: 1, if: "biz.structure=Partnership|Provincial corporation|Federal corporation" },
+  { k: "cra", l: "CRA business number confirmation and GST/HST registration", if: "biz.structure=Sole proprietorship|Partnership|Provincial corporation|Federal corporation" },
+  { k: "foreign_co", l: "Documents of the related business abroad (registration, shareholding, letter about the Canadian branch)", r: 1, if: "owners.foreign_co=Yes" },
+  { k: "purchase", l: "Purchase agreement (or signed letter of intent) for the business, with the price and closing date", r: 1, if: C11_BUY },
+  { k: "target_fin", l: "Financial statements and tax returns of the business being bought or already owned (last 3 years)", r: 1, if: C11_OWNED },
+  { k: "valuation", l: "Business valuation or broker report", if: C11_BUY },
+  { k: "lease", l: "Lease, offer to lease, or property purchase papers for the business premises", r: 1, if: "biz.premises=Lease signed|Lease being negotiated|Buying the property|Already owned" },
+  { k: "franchise", l: "Franchise agreement or franchisor approval letter, and franchise disclosure document", r: 1, if: "biz.franchise=Yes" },
+  { k: "licences", l: "Business licences and permits (municipal licence, liquor, food, trucking authority, etc.) or the applications for them", if: "biz.licence=Yes" },
+  { k: "support_funds", l: "Proof of support funds: bank statements for the last 6 months, fixed deposits, investments, in your name", r: 1, h: "At least LICO for your family size for 18 months, separate from the business funds." },
+  { k: "business_funds", l: "Proof of business funds: business or personal bank statements, investment certificates", r: 1 },
+  { k: "provenance", l: "Proof of where the business funds came from: salary or business income records, sale deed of property, gift deed with the giver's bank statement, loan sanction letter", r: 1 },
+  { k: "loan", l: "Loan agreement or sanction letter, and repayment schedule", r: 1, if: "funds.loan_yn=Yes" },
+  { k: "gift", l: "Gift deed or letter, relationship proof, and the giver's bank statements and income proof", r: 1, if: "funds.gift_yn=Yes" },
+  { k: "transfers", l: "Proof of money already sent or spent on the Canadian business (wire receipts, invoices, receipts)", if: "funds.cdn_account=Yes" },
+  { k: "cdn_bank", l: "Canadian business bank account statement or account opening letter", if: "funds.cdn_account=Yes" },
+  { k: "contracts", l: "Signed contracts, purchase orders, letters of intent, supplier or customer agreements", r: 1, if: "plan.contracts=Yes" },
+  { k: "market", l: "Market research, quotes for equipment and fit-out, and letters of support from the local community or municipality" },
+  { k: "hiring", l: "Hiring plan: job descriptions with wages, job ads, or contracts of staff already hired", if: "role.hire=Yes" },
+  { k: "payroll", l: "Payroll records, T4 summary or ROE showing current Canadian employees", if: "staff.jobs_now" },
+  { k: "visit", l: "Proof of the exploratory visit (travel stamps, meeting notes, emails with brokers, landlords, municipality)", if: "plan.visit_yn=Yes" },
+  { k: "own_biz", l: "Your business abroad: registration, tax or GST/VAT returns and financial statements for the last 3 years, and business bank statements", r: 1, if: "bizbg.own_yn=Yes" },
+  { k: "itr", l: "Your personal income tax returns for the last 3 years", r: 1 },
+  { k: "resume", l: "Resume (CV) showing your business and industry experience", r: 1 },
+  { k: "education", l: "Education certificates and transcripts", r: 1 },
+  { k: "experience", l: "Experience letters for work in the same industry (title, dates, duties, salary, on letterhead)" },
+  { k: "training", l: "Training and trade certificates, driving licence or other qualifications for the work" },
+  { k: "language", l: "English or French test results", if: "language.test_yn=Yes" },
+  { k: "exit_plan", l: "Exit or transition plan letter (who will manage or buy the business, and when)", h: "We can draft it from your answers." },
+  { k: "ties", l: "Proof of ties outside Canada: property papers, family documents, letter from your business or employer abroad confirming your return", r: 1 },
+  { k: "prev_c11", l: "Earlier business owner work permits and proof of time spent outside Canada between them", r: 1, if: "temp.prev_c11=Yes" },
+  { k: "pr_docs", l: "Provincial entrepreneur registration, invitation or nomination letters", if: "temp.pr_plan=Yes, through a provincial entrepreneur program" },
+  { k: "kids_docs", l: "Children's birth certificates naming both parents, passports, and school records", r: 1, if: "famcome.kids=Yes" },
+];
+const C11_INTRO = (where) => `For business owners (entrepreneurs or self-employed) who want to run their own business in Canada for a temporary period without an LMIA, under exemption code C11 [R205(a)]. This form collects everything for the work permit application ${where} and the supporting documents IRCC expects: ownership of at least 51%, support funds separate from business funds, a business plan showing a significant benefit to Canadians, and a plan to leave Canada when the permit ends (normally 18 months at most). Answer every question truthfully and completely. Wrong or missing information can lead to a refusal or a finding of misrepresentation.`;
+const C11_OUT = {
+  key: "c11-out",
+  name: "Work permit – C11 business owner (outside Canada)",
+  intro: C11_INTRO("from outside Canada (IMM 1295 and the Family Information form)"),
+  sections: [
+    ...OUT_HEAD([
+      { k: "route", l: "How will the application be made?", t: "s", r: 1, full: 1, o: ["Online to IRCC (needed for visa-required countries)", "At a Canadian port of entry (visa-exempt travellers only, e.g. US citizens)", "Not sure – advise me"], h: "IRCC encourages even visa-exempt owners to apply online because C11 cases are complex." },
+    ]),
+    ...C11_SECTIONS,
+    ...OUT_TAIL, ...END,
+  ],
+  docs: docsOf(D_OUT, D_C11, [
+    D_POLICE,
+    { k: "ime", l: "Immigration medical exam confirmation (IMM 1017 or eMedical information sheet), if done", if: "background.medical12=Yes", h: "Needed if you lived 6 months or more in the last year in a country where IRCC requires a medical exam." },
+  ], D_TRAVEL, D_FAMILY, D_BACK, D_OTHER),
+};
+const C11_ELIG = { id: "elig", title: "Applying from inside Canada", intro: "Most people must apply for a C11 permit from outside Canada. Visitors can no longer apply for a work permit from inside Canada. You can apply from inside if one of these applies to you (IRPR 199).", fields: [
+  { k: "basis", l: "Why can you apply from inside Canada?", t: "s", r: 1, full: 1, o: ["I hold a valid work permit", "I hold a valid study permit", "I'm on maintained status (applied to extend before my permit expired)", "My spouse, partner or parent holds a valid work or study permit", "I hold a temporary resident permit valid for 6 months or more", "I'm extending a C11 permit I already hold", "I'm a visitor", "Other", "Not sure"] },
+  { k: "basis_other", l: "Explain", t: "ta", r: 1, if: "elig.basis=Other", full: 1 },
+  { k: "visitor_note", l: "As a visitor you will most likely need to apply from outside Canada. Continue anyway and we will advise you; your answers carry over.", t: "h", if: "elig.basis=I'm a visitor|Not sure" },
+  { k: "family_permit", l: "Family member's name, relationship, permit type, number and expiry", t: "t", r: 1, if: "elig.basis=My spouse, partner or parent holds a valid work or study permit", full: 1 },
+  { k: "working", l: "Are you working in Canada now?", t: "yn", r: 1 },
+  { k: "employer", l: "Current employer, job title and since when", t: "t", r: 1, if: "elig.working=Yes", full: 1 },
+  { k: "matches", l: "Has your work or study always matched the conditions on your permit?", t: "yn", r: 1, full: 1 },
+  { k: "matches_details", l: "Explain what was different", t: "ta", r: 1, if: "elig.matches=No", full: 1 },
+  { k: "worked_biz", l: "Have you already worked in the business you own (beyond setting it up) without a permit that allows it?", t: "yn", r: 1, full: 1, h: "Running your own business needs a permit that allows it. Tell us honestly so we can advise you." },
+  { k: "worked_biz_details", l: "What you did and when", t: "ta", r: 1, if: "elig.worked_biz=Yes", full: 1 },
+]};
+const C11_EXT = { id: "c11ext", title: "Extending your C11 permit", if: "elig.basis=I'm extending a C11 permit I already hold", intro: "IRCC must see that the last period brought significant benefits, that the next period will too, and that you still plan to leave.", fields: [
+  { k: "done", l: "What the business achieved on your current permit (jobs created, sales, investments, milestones)", t: "ta", r: 1, full: 1 },
+  { k: "why_more", l: "Why you need more time (delays, illness, unable to find a manager, etc.)", t: "ta", r: 1, full: 1 },
+  { k: "efforts", l: "What you did to carry out the business plan and the exit plan", t: "ta", r: 1, full: 1 },
+  { k: "outside", l: "Time you spent outside Canada during the current permit", t: "t", full: 1 },
+]};
+const C11_IN = {
+  key: "c11-in",
+  name: "Work permit – C11 business owner (inside Canada)",
+  intro: C11_INTRO("from inside Canada (IMM 5710 and the Family Information form)") + " Apply before your current status expires.",
+  sections: [
+    ...IN_HEAD(),
+    C11_ELIG, C11_EXT,
+    ...C11_SECTIONS,
+    ...TAIL, ...END,
+  ],
+  docs: docsOf(D_ID, D_STATUS, [
+    { k: "family_permit", l: "Your spouse, partner or parent's permit and proof of relationship", r: 1, if: "elig.basis=My spouse, partner or parent holds a valid work or study permit" },
+    { k: "pay", l: "Recent pay stubs and T4s from your Canadian jobs", if: "elig.working=Yes" },
+    { k: "c11_results", l: "Proof of what the business achieved on the current permit: financial statements, payroll, T4 summary, tax filings", r: 1, if: "elig.basis=I'm extending a C11 permit I already hold" },
+  ], D_C11, D_FAMILY, D_BACK, D_OTHER),
+};
+
+export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, C11_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, C11_IN, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR].map((f) => [f.key, f]));
 
 /* ---------- consent shown before every submission (stored word for word with the submission) ----------
    Bump CONSENT_V when the wording changes. KEEP_DAYS must match functions/_intake_file.js. */

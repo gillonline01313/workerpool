@@ -99,7 +99,7 @@
 
   async function load(key, el) {
     KEY = key; body = el; addCss();
-    if (!C) { try { C = await import("/assets/intake-config.js?v=11"); } catch (e) {} }
+    if (!C) { try { C = await import("/assets/intake-config.js?v=12"); } catch (e) {} }
     if (S.busy) return;
     if (body.querySelector(".crm") && (S.open || document.activeElement && body.contains(document.activeElement))) return;   // don't redraw under the cursor on the minute refresh
     if (S.open) return openItem(S.open);
