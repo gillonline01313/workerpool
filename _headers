@@ -6,6 +6,9 @@
 /admin/*
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store
+/invoice/*
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: no-cache
 /partners/*
   Cache-Control: no-cache
 /intake/*
