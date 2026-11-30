@@ -205,7 +205,7 @@ Setup (Cloudflare → Pages → Settings → Variables and secrets):
 
 ## Email
 
-- **Receiving** (admin@, hello@, privacy@workerpool.ca): Cloudflare → workerpool.ca → Email → Email Routing. Forward each address to your own inbox. Also add **noreply@workerpool.ca** (or turn on the catch-all) so any reply sent straight to that address still reaches you instead of bouncing.
+- **Receiving** (admin@, hello@, privacy@workerpool.ca): handled by WorkerPool Mail (see below) — Email Routing's catch-all sends everything to the `workerpool-mail` Worker. Also add **noreply@workerpool.ca** (or turn on the catch-all) so any reply sent straight to that address still reaches you instead of bouncing.
 - **Sending** (password resets, new-lead alerts): a free Resend account. Add workerpool.ca in Resend, add the DNS records it shows to Cloudflare, then create an API key.
 
 ## eSign (admin → eSign, /esign/)
@@ -262,6 +262,16 @@ Database tables are created automatically on first use (no SQL to paste).
 
 ### Notifications you get
 Email opened · invoice page viewed · card payment started · e-Transfer instructions opened · client says e-Transfer sent · payment received. Each is throttled to one email per 6 hours per type, per invoice; payments always notify.
+
+## WorkerPool Mail (admin → Mail ↗, /admin/mail/)
+A full mailbox for any @workerpool.ca address (info@, admin@, billing@ …): inbox per address, threads, attachments,
+reply / reply all / forward, signatures, spam folder, blocked senders, search and new-mail alerts.
+- **Receiving**: Cloudflare Email Routing → catch-all → *Send to a Worker* → `workerpool-mail` (code in `mail-worker/worker.js`,
+  pasted into a Worker in the dashboard). The Worker posts each email to `/api/mail/inbound` with the `ADMIN_KEY`
+  (set the same key as a Secret on the Worker). Optional `FORWARD_TO` on the Worker also forwards a backup copy to Gmail.
+- **Sending**: Resend (`RESEND_API_KEY`) from any address listed in Mail settings; replies carry In-Reply-To/References so threads stay together.
+- **Storage**: D1 tables `wm_messages`, `wm_settings`, `wm_contacts` (created automatically); bodies, raw .eml and attachments in R2 (`RESUMES`) under `mail/`.
+- Images from the web are blocked until you tap *Show images*; HTML email is shown in a sandboxed frame with scripts off.
 
 ## Settings (Pages project → Settings → Variables and Secrets)
 
