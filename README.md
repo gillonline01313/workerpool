@@ -226,6 +226,43 @@ Send any PDF (or JPG/PNG; several files are joined into one) to one or more peop
 
 **Settings.** Uses `DB`, the `RESUMES` R2 bucket (files under `esign/`), `RESEND_API_KEY`. Optional: `ESIGN_SECRET` (secret for signing links and the seal; falls back to `ADMIN_KEY` — set it so changing the admin key doesn't break open links), `ESIGN_SENDER_NAME` (default "WorkerPool") and `ESIGN_SENDER_EMAIL` (default `ADMIN_EMAIL`) for envelopes sent by admin. Building the signed PDF needs more CPU than the Workers Free plan allows on long documents: if an envelope shows "Final PDF failed", move the project to Workers Paid and press **Rebuild signed PDF**. Tables are created automatically.
 
+## Invoices — Gill Online (admin → Invoices ↗, /invoice/)
+
+Admin page: **workerpool.ca/admin/invoices/**. Clients pay at **workerpool.ca/invoice/?t=…**
+
+### Files (copy into the repo at the same paths)
+- `admin/invoices/index.html` — admin tool (invoices, editor, GST/HST report, settings)
+- `invoice/index.html` — client invoice / pay / receipt page (Download PDF button)
+- `functions/api/_invoice-lib.js` — shared logic, email templates, Stripe
+- `functions/api/admin/invoices.js` — admin API (x-admin-key)
+- `functions/api/invoice.js` — client API (view, Stripe checkout, e-Transfer)
+- `functions/api/invoice-open.js` — email-open tracking pixel
+- `functions/api/invoice-webhook.js` — Stripe webhook
+- `functions/api/invoice-cron.js` — automatic reminders
+
+Database tables are created automatically on first use (no SQL to paste).
+
+### Cloudflare settings it uses (already exist for WorkerPool)
+- `DB` (D1), `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ADMIN_KEY`; defaults come from `SITE_URL`, `ADMIN_EMAIL`, `MAIL_FROM`
+- New, optional: `STRIPE_INVOICE_WEBHOOK_SECRET`
+
+### One-time setup (from your phone)
+1. Open /admin/invoices/ → **Settings**: add your e-Transfer email, GST/HST number, phone, and check “Notify me at”.
+2. Stripe (optional but recommended): Dashboard → Developers → Webhooks → Add endpoint
+   `https://workerpool.ca/api/invoice-webhook`, events `checkout.session.completed` and
+   `checkout.session.async_payment_succeeded`. Copy the signing secret (`whsec_…`) into Cloudflare
+   as `STRIPE_INVOICE_WEBHOOK_SECRET`. Without it, card payments are still confirmed when the client
+   returns to the invoice page; the webhook covers clients who close the tab early.
+3. Reminders run automatically every 3 hours (added to the existing eSign schedule).
+4. The “from” address (default `Gill Online <billing@workerpool.ca>`) must be on a domain verified in Resend.
+
+### How payments work
+- **Card**: the client clicks Pay → exact-amount Stripe checkout → payment is recorded, the receipt is emailed and you're notified, all automatically.
+- **e-Transfer**: the client sees your email + invoice number to use as the memo and taps “I've sent it” → you get an email → you click **Record payment** once the money lands → the receipt goes out automatically. (Banks don't offer an e-Transfer API, so this step can't be fully automatic.)
+
+### Notifications you get
+Email opened · invoice page viewed · card payment started · e-Transfer instructions opened · client says e-Transfer sent · payment received. Each is throttled to one email per 6 hours per type, per invoice; payments always notify.
+
 ## Settings (Pages project → Settings → Variables and Secrets)
 
 | Name | Type | Value |

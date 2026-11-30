@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Invoices — WorkerPool Admin</title>
+<style>
+:root{--a:#0f766e;--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--bg:#f1f5f9;--red:#dc2626;--grn:#059669}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font:14px/1.45 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:var(--ink)}
+a{color:var(--a)}
+header{background:#0f172a;color:#fff;padding:10px 14px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:5;flex-wrap:wrap}
+header b{font-size:16px}header nav{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
+header nav button{background:transparent;border:0;color:#cbd5e1;font:inherit;font-weight:600;padding:7px 10px;border-radius:7px;cursor:pointer}
+header nav button.on{background:#1e293b;color:#fff}
+main{max-width:1180px;margin:0 auto;padding:16px 12px 80px}
+.btn{appearance:none;border:1px solid var(--line);background:#fff;color:var(--ink);padding:8px 13px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;text-decoration:none;white-space:nowrap}
+.btn.p{background:var(--a);border-color:var(--a);color:#fff}.btn.d{color:var(--red)}.btn.sm{padding:5px 9px;font-size:13px}.btn:disabled{opacity:.55;cursor:default}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}.kpi .l{font-size:12px;color:var(--mut);font-weight:600}.kpi .v{font-size:22px;font-weight:800;margin-top:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select,textarea{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;background:#fff;color:var(--ink);width:100%}
+textarea{min-height:64px;resize:vertical}label{display:block;font-size:12px;font-weight:700;color:#334155}label>input,label>select,label>textarea{margin-top:4px;font-weight:400}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media(max-width:700px){.g2,.g3{grid-template-columns:1fr}}
+table.list{width:100%;border-collapse:collapse}table.list th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);padding:8px;border-bottom:1px solid var(--line)}
+table.list td{padding:10px 8px;border-bottom:1px solid #f1f5f9;vertical-align:middle}table.list tr.rw{cursor:pointer}table.list tr.rw:hover{background:#f8fafc}
+.r{text-align:right;white-space:nowrap}
+.pill{display:inline-block;font-size:11px;font-weight:700;padding:2px 9px;border-radius:99px;background:#e0f2fe;color:#075985;text-transform:capitalize;white-space:nowrap}
+.pill.draft{background:#f1f5f9;color:#475569}.pill.paid{background:#d1fae5;color:#065f46}.pill.overdue,.pill.partial-overdue{background:#fee2e2;color:#991b1b}
+.pill.partial{background:#fef3c7;color:#92400e}.pill.void{background:#f1f5f9;color:#94a3b8;text-decoration:line-through}.pill.viewed,.pill.opened{background:#ede9fe;color:#5b21b6}
+.pill.payment-started,.pill.e-transfer-sent{background:#ffedd5;color:#9a3412}
+.biz{font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px;color:#fff}
+.seg{display:inline-flex;background:#e2e8f0;border-radius:10px;padding:3px;gap:3px;flex-wrap:wrap}
+.seg button{border:0;background:transparent;padding:9px 14px;border-radius:8px;font:inherit;font-weight:700;cursor:pointer;color:#475569;text-align:left}
+.seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.seg button small{display:block;font-weight:500;font-size:11px;color:var(--mut)}
+.items .it{display:grid;grid-template-columns:1fr 70px 110px 110px 34px;gap:6px;align-items:start;padding:8px 0;border-bottom:1px dashed var(--line)}
+.items .it .amt{padding-top:9px;text-align:right;font-weight:700}
+@media(max-width:700px){.items .it{grid-template-columns:1fr 1fr;}.items .it .dsc{grid-column:1/-1}.items .it .amt{text-align:left}}
+.chips{display:flex;gap:6px;flex-wrap:wrap}.chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:5px 11px;font:inherit;font-size:13px;cursor:pointer;font-weight:600}
+.chip.on{background:var(--a);border-color:var(--a);color:#fff}
+.tot{margin-left:auto;width:min(340px,100%)}.tot div{display:flex;justify-content:space-between;padding:4px 0}.tot .big{font-size:18px;font-weight:800;border-top:2px solid var(--ink);padding-top:8px;margin-top:4px}
+.hint{font-size:12px;color:var(--mut)}
+.sticky{position:sticky;bottom:0;background:rgba(241,245,249,.95);backdrop-filter:blur(4px);padding:10px 0;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;border-top:1px solid var(--line)}
+.tl{list-style:none;margin:0;padding:0}.tl li{display:flex;gap:10px;padding:7px 0;border-bottom:1px solid #f1f5f9}.tl .ic{width:26px;text-align:center}.tl .tm{margin-left:auto;color:var(--mut);font-size:12px;white-space:nowrap}
+.track{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.step{border:1px solid var(--line);border-radius:10px;padding:9px;text-align:center;font-size:12px;color:var(--mut)}.step.on{border-color:#a7f3d0;background:#ecfdf5;color:#065f46}.step b{display:block;font-size:13px;color:inherit}
+.modal{position:fixed;inset:0;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;padding:14px;z-index:20}
+.modal .card{width:min(460px,100%);max-height:92vh;overflow:auto;margin:0}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;font-weight:600;z-index:30;max-width:92vw}
+.warn{background:#fef3c7;border:1px solid #fde68a;color:#92400e;padding:10px 12px;border-radius:10px;font-size:13px}
+#gate{max-width:360px;margin:90px auto}
+h2{margin:0 0 12px;font-size:18px}h3{margin:0 0 10px;font-size:15px}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div id="gate" class="card">
+  <h2>Invoices — admin</h2>
+  <label>Admin key<input id="key" type="password" autocomplete="current-password"></label>
+  <button class="btn p" id="gateBtn" style="margin-top:10px;width:100%;justify-content:center">Open</button>
+  <p class="hint" id="gateErr"></p>
+</div>
+<div id="shell" class="hide">
+<header>
+  <b>🧾 Invoices</b><a href="/admin/" style="color:#94a3b8;font-size:12px">← Admin console</a>
+  <nav>
+    <button data-v="list" class="on">Invoices</button>
+    <button data-v="new">+ New</button>
+    <button data-v="reports">GST/HST report</button>
+    <button data-v="settings">Settings</button>
+  </nav>
+</header>
+<main id="view"></main>
+</div>
+<script>
+(()=>{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const m=(c,cur)=>new Intl.NumberFormat('en-CA',{style:'currency',currency:cur||'CAD'}).format((c||0)/100);
+const fd=d=>d?new Date(d.length===10?d+'T12:00:00':d).toLocaleDateString('en-CA',{month:'short',day:'numeric',year:'numeric'}):'';
+const ft=d=>d?new Date(d).toLocaleString('en-CA',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
+const today=()=>new Date().toLocaleDateString('en-CA',{timeZone:'America/Edmonton'});
+const addDays=(d,n)=>{const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)};
+let KEY='';try{KEY=sessionStorage.getItem('wp_admin')||''}catch(e){}
+let S=null,HAS={},CLIENTS=[];
+function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2600)}
+async function api(qs,body){
+  const r=await fetch('/api/admin/invoices'+(qs||''),{method:body?'POST':'GET',headers:{'x-admin-key':KEY,'content-type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const d=await r.json().catch(()=>({error:'Bad response'}));
+  if(r.status===401){logout();throw new Error('Wrong admin key')}
+  if(!r.ok)throw new Error(d.error||'Error '+r.status);return d;
+}
+function logout(){try{sessionStorage.removeItem('wp_admin')}catch(e){}$('#shell').classList.add('hide');$('#gate').classList.remove('hide')}
+async function boot(){
+  try{const d=await api('?settings=1');S=d.settings;HAS=d.has;try{sessionStorage.setItem('wp_admin',KEY)}catch(e){}
+    $('#gate').classList.add('hide');$('#shell').classList.remove('hide');api('?clients=1').then(c=>CLIENTS=c.clients).catch(()=>{});route()}
+  catch(e){$('#gateErr').textContent=e.message}
+}
+$('#gateBtn').onclick=()=>{KEY=$('#key').value.trim();boot()};$('#key').onkeydown=e=>{if(e.key==='Enter')$('#gateBtn').click()};
+$$('header nav button').forEach(b=>b.onclick=()=>{location.hash=b.dataset.v==='list'?'':b.dataset.v});
+window.addEventListener('hashchange',route);
+function nav(v){$$('header nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v))}
+function route(){
+  const h=location.hash.slice(1);
+  if(!h){nav('list');return listView()}
+  if(h==='new'){nav('new');return editor(null)}
+  if(h==='reports'){nav('reports');return reports()}
+  if(h==='settings'){nav('settings');return settingsView()}
+  if(h.startsWith('edit/')){nav('');return api('?id='+h.slice(5)).then(d=>editor(d.invoice))}
+  if(h.startsWith('dup/')){nav('new');return api('?id='+h.slice(4)).then(d=>{const i={...d.invoice};delete i.id;i.issue_date=today();i.due_date='';editor(i,true)})}
+  nav('');detail(h);
+}
+const P=k=>S.profiles[k]||Object.values(S.profiles)[0];
+const bizTag=k=>{const p=P(k);return `<span class="biz" style="background:${esc(p.accent)}">${k==='data'?'Data':'Edu'}</span>`};
+const setupWarn=()=>{const w=[];if(!HAS.resend)w.push('RESEND_API_KEY is not set — emails cannot be sent.');if(!HAS.stripe)w.push('STRIPE_SECRET_KEY is not set — card payments are off.');if(!S.etransfer_email)w.push('Add your e-Transfer email in Settings so clients can pay by e-Transfer.');if(HAS.stripe&&!HAS.webhook)w.push('Optional: add the Stripe webhook (Settings) so payments are confirmed even if a client closes the page early.');return w.length?`<div class="warn" style="margin-bottom:12px">${w.map(esc).join('<br>')}</div>`:''};
+
+/* ---------------- list ---------------- */
+let F={status:'',q:'',profile:''};
+async function listView(){
+  $('#view').innerHTML='<p class="hint">Loading…</p>';
+  const qs=new URLSearchParams(F).toString();
+  const d=await api('?'+qs);const s=d.stats;
+  $('#view').innerHTML=`${setupWarn()}
+  <div class="kpis">
+   <div class="kpi"><div class="l">Outstanding</div><div class="v">${m(s.outstanding)}</div></div>
+   <div class="kpi"><div class="l">Overdue (${s.overdue_count})</div><div class="v" style="color:${s.overdue?'var(--red)':'inherit'}">${m(s.overdue)}</div></div>
+   <div class="kpi"><div class="l">Received this month</div><div class="v" style="color:var(--grn)">${m(s.paid_month)}</div></div>
+   <div class="kpi"><div class="l">GST/HST billed this month</div><div class="v">${m(s.tax_month)}</div></div>
+  </div>
+  <div class="card">
+   <div class="row" style="margin-bottom:10px">
+    <input id="q" placeholder="Search client, email or invoice #" value="${esc(F.q)}" style="flex:1;min-width:180px">
+    <select id="fs" style="width:auto">${[['','All statuses'],['unpaid','Unpaid'],['overdue','Overdue'],['draft','Drafts'],['paid','Paid'],['partial','Partially paid'],['void','Void']].map(([v,l])=>`<option value="${v}" ${F.status===v?'selected':''}>${l}</option>`).join('')}</select>
+    <select id="fp" style="width:auto"><option value="">Both businesses</option>${Object.entries(S.profiles).map(([k,p])=>`<option value="${k}" ${F.profile===k?'selected':''}>${esc(p.tagline)}</option>`).join('')}</select>
+    <a class="btn p" href="#new">+ New invoice</a>
+   </div>
+   ${d.invoices.length?`<div style="overflow-x:auto"><table class="list"><thead><tr><th>Invoice</th><th>Client</th><th>Issued</th><th>Due</th><th class="r">Total</th><th class="r">Balance</th><th>Status</th></tr></thead><tbody>
+   ${d.invoices.map(i=>`<tr class="rw" data-id="${i.id}"><td>${bizTag(i.profile)} <b>${esc(i.number)}</b></td><td>${esc(i.client_name)||'<span class="hint">—</span>'}<div class="hint">${esc(i.client_email)}</div></td><td>${fd(i.issue_date)}</td><td>${fd(i.due_date)}</td><td class="r">${m(i.total_cents,i.currency)}</td><td class="r">${i.status==='void'?'—':m(i.total_cents-i.paid_cents,i.currency)}</td><td><span class="pill ${i.display_status.replace(/ /g,'-')}">${esc(i.display_status)}</span></td></tr>`).join('')}
+   </tbody></table></div>`:'<p class="hint" style="text-align:center;padding:30px">No invoices yet. Create your first one.</p>'}
+  </div>`;
+  let t;$('#q').oninput=e=>{clearTimeout(t);t=setTimeout(()=>{F.q=e.target.value;listView().then(()=>{const q=$('#q');q.focus();q.setSelectionRange(q.value.length,q.value.length)})},350)};
+  $('#fs').onchange=e=>{F.status=e.target.value;listView()};$('#fp').onchange=e=>{F.profile=e.target.value;listView()};
+  $$('tr.rw').forEach(r=>r.onclick=()=>location.hash=r.dataset.id);
+}
+
+/* ---------------- editor ---------------- */
+const PROV=[['','— Select —'],['AB','Alberta'],['BC','British Columbia'],['MB','Manitoba'],['NB','New Brunswick'],['NL','Newfoundland and Labrador'],['NS','Nova Scotia'],['NT','Northwest Territories'],['NU','Nunavut'],['ON','Ontario'],['PE','Prince Edward Island'],['QC','Quebec'],['SK','Saskatchewan'],['YT','Yukon'],['XX','Outside Canada']];
+function suggestTax(p){
+  if(!p)return null;if(p==='XX')return [{name:'Zero-rated',rate:0}];
+  if(p==='ON')return [{name:'HST',rate:13}];if(p==='NS')return [{name:'HST',rate:14}];
+  if(['NB','NL','PE'].includes(p))return [{name:'HST',rate:15}];return [{name:'GST',rate:5}];
+}
+function editor(inv,isDup){
+  const d=inv?{...inv,items:JSON.parse(inv.items_json||'[]'),taxes:JSON.parse(inv.taxes_json||'[]'),deposit:inv.deposit_cents?inv.deposit_cents/100:''}:{profile:S.default_profile,issue_date:today(),due_date:addDays(today(),+S.default_due_days||7),items:[{desc:'',qty:1,rate:''}],taxes:[{name:'GST',rate:5}],pay_stripe:1,pay_etransfer:1,currency:S.currency||'CAD'};
+  if(!d.due_date)d.due_date=addDays(d.issue_date,+S.default_due_days||7);
+  if(inv&&!isDup&&d.terms==null)d.terms=P(d.profile).terms;
+  if(!inv||isDup){d.terms=d.terms??P(d.profile).terms}
+  let taxTouched=!!inv;
+  const locked=inv&&!isDup&&inv.status!=='draft';
+  $('#view').innerHTML=`${setupWarn()}
+  <div class="card">
+   <div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 style="margin:0">${inv&&!isDup?'Edit '+esc(inv.number):'New invoice'}</h2>${locked?'<span class="hint">Already sent — the client link updates automatically. Use “Save & resend” to email the new version.</span>':''}</div>
+   <div class="lbl hint" style="font-weight:700;margin-bottom:6px">Invoice from</div>
+   <div class="seg" id="biz">${Object.entries(S.profiles).map(([k,p])=>`<button data-k="${k}" class="${d.profile===k?'on':''}" ${locked?'disabled':''}>${esc(p.name)}<small>${esc(p.tagline)}</small></button>`).join('')}</div>
+  </div>
+  <div class="card"><h3>Client</h3>
+   <div class="g2">
+    <label>Name *<input id="cn" list="cl" value="${esc(d.client_name)}" autocomplete="off"></label>
+    <label>Email *<input id="ce" type="email" value="${esc(d.client_email)}"></label>
+    <label>Phone / WhatsApp<input id="cp" value="${esc(d.client_phone)}"></label>
+    <label>CC emails (optional, comma separated)<input id="cc" value="${esc(d.client_cc)}"></label>
+    <label>Address<input id="ca" value="${esc(d.client_address)}"></label>
+    <label>Client location (for GST/HST)<select id="cpv">${PROV.map(([v,l])=>`<option value="${v}" ${d.client_province===v?'selected':''}>${l}</option>`).join('')}</select></label>
+   </div>
+   <datalist id="cl">${CLIENTS.map(c=>`<option value="${esc(c.client_name)}">${esc(c.client_email)}</option>`).join('')}</datalist>
+  </div>
+  <div class="card"><h3>Dates</h3>
+   <div class="g3">
+    <label>Issue date<input id="idt" type="date" value="${esc(d.issue_date)}"></label>
+    <label>Due date<input id="ddt" type="date" value="${esc(d.due_date)}"></label>
+    <div><div style="font-size:12px;font-weight:700;margin-bottom:4px">Quick terms</div><div class="chips">${[[0,'On receipt'],[7,'7 days'],[15,'15 days'],[30,'30 days']].map(([n,l])=>`<button class="chip" data-due="${n}">${l}</button>`).join('')}</div></div>
+   </div>
+  </div>
+  <div class="card"><h3>Services</h3>
+   <div class="chips" id="pre" style="margin-bottom:8px"></div>
+   <div class="items" id="items"></div>
+   <button class="btn sm" id="addIt" style="margin-top:10px">+ Add line</button>
+  </div>
+  <div class="card"><h3>Tax, discount &amp; deposit</h3>
+   <div style="font-size:12px;font-weight:700;margin-bottom:6px">GST / HST <span class="hint" id="taxHint"></span></div>
+   <div class="chips" id="taxes"></div>
+   <div class="row" style="margin-top:8px"><input id="ctN" placeholder="Custom tax name (e.g. QST)" style="max-width:200px"><input id="ctR" placeholder="Rate %" inputmode="decimal" style="max-width:100px"><button class="btn sm" id="ctAdd">Add tax</button></div>
+   <div class="g3" style="margin-top:14px">
+    <label>Discount<select id="dt"><option value="">None</option><option value="pct" ${d.discount_type==='pct'?'selected':''}>Percent %</option><option value="amt" ${d.discount_type==='amt'?'selected':''}>Amount $</option></select></label>
+    <label>Discount value<input id="dv" inputmode="decimal" value="${esc(d.discount_value||'')}"></label>
+    <label>Deposit due now (optional $)<input id="dep" inputmode="decimal" value="${esc(d.deposit||'')}" placeholder="e.g. 200"></label>
+   </div>
+   <p class="hint" style="margin:6px 0 0">Tax is applied after discount. A deposit lets the client pay part first; the rest stays due.</p>
+  </div>
+  <div class="card"><h3>Payment options for the client</h3>
+   <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="ps" style="width:auto" ${d.pay_stripe?'checked':''}> Card payment through Stripe ${HAS.stripe?'':'<span class="hint">(Stripe key missing)</span>'}</label>
+   <label style="display:flex;gap:8px;align-items:center;font-weight:600;margin-top:8px"><input type="checkbox" id="pe" style="width:auto" ${d.pay_etransfer?'checked':''}> Interac e-Transfer to ${esc(S.etransfer_email||'(set e-Transfer email in Settings)')}</label>
+   <details style="margin-top:10px" ${d.stripe_link?'open':''}><summary class="hint" style="cursor:pointer">Use my own Stripe Payment Link instead (optional)</summary>
+    <label style="margin-top:8px">Stripe Payment Link URL<input id="sl" placeholder="https://buy.stripe.com/..." value="${esc(d.stripe_link)}"></label>
+    <p class="hint">Leave empty (recommended) — the tool creates an exact-amount Stripe checkout for each invoice. If you use your own link, its price must match the invoice.</p></details>
+  </div>
+  <div class="card"><h3>Notes &amp; terms</h3>
+   <label>Note to client (shown on invoice &amp; email)<textarea id="nt" placeholder="e.g. Thank you for choosing us for your Fleming College application.">${esc(d.notes)}</textarea></label>
+   <label style="margin-top:8px">Terms<textarea id="tm">${esc(d.terms)}</textarea></label>
+  </div>
+  <div class="card"><div class="tot" id="tot"></div></div>
+  <div class="sticky">
+   ${inv&&!isDup?`<a class="btn" href="#${inv.id}">Cancel</a>`:''}
+   <button class="btn" id="sv">Save draft</button>
+   <button class="btn p" id="sd">${locked?'Save & resend':'Save & send email'}</button>
+  </div>`;
+  const items=$('#items');
+  function itemRow(it){const el=document.createElement('div');el.className='it';el.innerHTML=`
+    <div class="dsc"><input class="i-d" placeholder="Service description" value="${esc(it.desc)}"><textarea class="i-x" placeholder="Details (optional)" style="min-height:36px;margin-top:4px;font-size:13px;${it.detail?'':'display:none'}">${esc(it.detail)}</textarea><a href="#" class="hint i-xt" style="${it.detail?'display:none':''}">+ details</a></div>
+    <input class="i-q" inputmode="decimal" value="${esc(it.qty??1)}" title="Qty">
+    <input class="i-r" inputmode="decimal" placeholder="Rate $" value="${esc(it.rate)}">
+    <div class="amt">$0.00</div><button class="btn sm d i-del" title="Remove">✕</button>`;
+    el.querySelector('.i-xt').onclick=e=>{e.preventDefault();e.target.style.display='none';el.querySelector('.i-x').style.display=''};
+    el.querySelector('.i-del').onclick=()=>{el.remove();calc()};el.oninput=calc;items.appendChild(el)}
+  d.items.forEach(itemRow);
+  $('#addIt').onclick=()=>{itemRow({desc:'',qty:1,rate:''});calc()};
+  let prof=d.profile;
+  function presets(){$('#pre').innerHTML=(P(prof).presets||[]).map((p,i)=>`<button class="chip" data-i="${i}">+ ${esc(p.desc)} <span class="hint">$${p.rate}</span></button>`).join('')||'<span class="hint">Add service presets in Settings.</span>';
+    $$('#pre .chip').forEach(b=>b.onclick=()=>{const p=P(prof).presets[b.dataset.i];const blank=[...items.children].find(r=>!r.querySelector('.i-d').value&&!r.querySelector('.i-r').value);if(blank)blank.remove();itemRow({desc:p.desc,qty:1,rate:p.rate});calc()})}
+  presets();
+  $$('#biz button').forEach(b=>b.onclick=()=>{const old=P(prof);prof=b.dataset.k;$$('#biz button').forEach(x=>x.classList.toggle('on',x===b));document.documentElement.style.setProperty('--a',P(prof).accent);if($('#tm').value.trim()===(old.terms||'').trim())$('#tm').value=P(prof).terms||'';presets()});
+  document.documentElement.style.setProperty('--a',P(prof).accent);
+  let taxes=d.taxes.map(t=>({...t}));
+  function taxChips(){
+    const all=[...S.tax_presets];taxes.forEach(t=>{if(!all.some(p=>p.name===t.name&&+p.rate===+t.rate))all.push(t)});
+    $('#taxes').innerHTML=all.map((t,i)=>`<button class="chip ${taxes.some(x=>x.name===t.name&&+x.rate===+t.rate)?'on':''}" data-i="${i}">${esc(t.name)} ${t.rate}%</button>`).join('');
+    $$('#taxes .chip').forEach(b=>b.onclick=()=>{taxTouched=true;const t=all[b.dataset.i];const ix=taxes.findIndex(x=>x.name===t.name&&+x.rate===+t.rate);
+      if(ix>=0)taxes.splice(ix,1);else{if(t.rate===0||/^(GST|HST)$/.test(t.name))taxes=taxes.filter(x=>!/^(GST|HST|Zero-rated)$/.test(x.name));if(/^(GST|HST)$/.test(t.name))taxes=taxes.filter(x=>x.name!=='Zero-rated');taxes.push({name:t.name,rate:+t.rate})}taxChips();calc()})}
+  taxChips();
+  $('#ctAdd').onclick=()=>{const n=$('#ctN').value.trim(),r=parseFloat($('#ctR').value);if(!n||isNaN(r))return toast('Enter a tax name and rate');taxes.push({name:n,rate:r});$('#ctN').value=$('#ctR').value='';taxTouched=true;taxChips();calc()};
+  function provHint(){const p=$('#cpv').value,s=suggestTax(p);$('#taxHint').textContent=s?`· suggested for ${PROV.find(x=>x[0]===p)[1]}: ${s.map(t=>t.name+' '+t.rate+'%').join(' + ')}${p==='XX'?' (services exported outside Canada are often zero-rated — confirm for your situation)':''}`:''}
+  $('#cpv').onchange=()=>{const s=suggestTax($('#cpv').value);if(s&&(!taxTouched||confirm('Apply suggested tax for this location?'))){taxes=taxes.filter(x=>!/^(GST|HST|Zero-rated)$/.test(x.name)).concat(s);taxChips();calc()}provHint()};provHint();
+  $('#cn').onchange=()=>{const c=CLIENTS.find(c=>c.client_name===$('#cn').value);if(c){if(!$('#ce').value)$('#ce').value=c.client_email||'';if(!$('#cp').value)$('#cp').value=c.client_phone||'';if(!$('#ca').value)$('#ca').value=c.client_address||'';if(!$('#cc').value)$('#cc').value=c.client_cc||'';if(c.client_province&&!$('#cpv').value){$('#cpv').value=c.client_province;$('#cpv').onchange()}}};
+  $$('[data-due]').forEach(b=>b.onclick=()=>{$('#ddt').value=addDays($('#idt').value||today(),+b.dataset.due)});
+  ['dt','dv','dep'].forEach(i=>$('#'+i).oninput=calc);
+  function collect(){return{id:inv&&!isDup?inv.id:undefined,profile:prof,client_name:$('#cn').value,client_email:$('#ce').value,client_cc:$('#cc').value,client_phone:$('#cp').value,client_address:$('#ca').value,client_province:$('#cpv').value,
+    issue_date:$('#idt').value,due_date:$('#ddt').value,currency:d.currency||'CAD',items:[...items.children].map(r=>({desc:r.querySelector('.i-d').value,detail:r.querySelector('.i-x').value,qty:parseFloat(r.querySelector('.i-q').value)||0,rate:parseFloat(r.querySelector('.i-r').value)||0})),
+    discount_type:$('#dt').value,discount_value:parseFloat($('#dv').value)||0,taxes,deposit:parseFloat($('#dep').value)||0,pay_stripe:$('#ps').checked,pay_etransfer:$('#pe').checked,stripe_link:$('#sl').value,notes:$('#nt').value,terms:$('#tm').value}}
+  function calc(){const c=collect();let sub=0;[...items.children].forEach((r,i)=>{const a=Math.round((c.items[i].qty||0)*(c.items[i].rate||0)*100);sub+=a;r.querySelector('.amt').textContent=m(a)});
+    let disc=c.discount_type==='pct'?Math.round(sub*Math.min(c.discount_value,100)/100):c.discount_type==='amt'?Math.min(Math.round(c.discount_value*100),sub):0;const base=sub-disc;let tx=0;
+    const tl=taxes.map(t=>{const a=Math.round(base*t.rate/100);tx+=a;return `<div><span>${esc(t.name)} (${t.rate}%)</span><span>${m(a)}</span></div>`}).join('');const tot=base+tx;const dep=Math.round(c.deposit*100);
+    $('#tot').innerHTML=`<div><span>Subtotal</span><span>${m(sub)}</span></div>${disc?`<div><span>Discount</span><span>−${m(disc)}</span></div>`:''}${tl}<div class="big"><span>Total</span><span>${m(tot)}</span></div>${dep>0&&dep<tot?`<div class="hint"><span>Deposit due now</span><span>${m(dep)}</span></div>`:''}`}
+  calc();
+  async function save(send){const b=$('#sv'),s=$('#sd');b.disabled=s.disabled=true;
+    try{const c=collect();if(send&&!confirm(`Email this invoice to ${c.client_email}?`)){b.disabled=s.disabled=false;return}
+      const r=await api('',{action:send?'send':'save',invoice:c});
+      toast(send?'Invoice emailed ✓':'Saved ✓');api('?clients=1').then(c=>CLIENTS=c.clients).catch(()=>{});location.hash=r.invoice.id}
+    catch(e){toast(e.message);b.disabled=s.disabled=false}}
+  $('#sv').onclick=()=>save(false);$('#sd').onclick=()=>save(true);
+}
+
+/* ---------------- detail ---------------- */
+const ICON={created:'📝',sent:'📤',opened:'📬',viewed:'👀',payment_started:'💳',etransfer_claimed:'🏦',paid:'💰',receipt_sent:'🧾',reminder_sent:'⏰',edited:'✏️',voided:'🚫',restored:'↩️',email_error:'⚠️',stripe_error:'⚠️',marked_sent:'🔗',payment_removed:'↩️'};
+async function detail(id){
+  $('#view').innerHTML='<p class="hint">Loading…</p>';
+  let d;try{d=await api('?id='+encodeURIComponent(id))}catch(e){$('#view').innerHTML=`<div class="card">${esc(e.message)}</div>`;return}
+  const i=d.invoice,p=P(i.profile),cur=i.currency,bal=i.total_cents-i.paid_cents,st=i.display_status;
+  document.documentElement.style.setProperty('--a',p.accent);
+  const steps=[['Sent',i.sent_at],['Email opened',i.opened_at],['Invoice viewed',i.viewed_at],['Payment started',i.pay_started_at],['e-Transfer sent',i.etransfer_claimed_at],['Paid',i.paid_at||(i.paid_cents?'partial':null)]];
+  const wa=`https://wa.me/${(i.client_phone||'').replace(/\D/g,'')}?text=${encodeURIComponent(`Hi ${i.client_name.split(' ')[0]}, here is your invoice ${i.number} from ${p.name} (${m(bal,cur)}). You can view and pay here: ${d.link}`)}`;
+  $('#view').innerHTML=`
+  <div class="card">
+   <div class="row" style="justify-content:space-between">
+    <div><div>${bizTag(i.profile)} <span class="hint">${esc(p.name)} · ${esc(p.tagline)}</span></div><h2 style="margin:6px 0 2px">${esc(i.number)} — ${esc(i.client_name)}</h2><div class="hint">${esc(i.client_email)}${i.client_phone?' · '+esc(i.client_phone):''}</div></div>
+    <div style="text-align:right"><span class="pill ${st.replace(/ /g,'-')}">${esc(st)}</span><div style="font-size:24px;font-weight:800;margin-top:4px">${m(i.total_cents,cur)}</div>${i.paid_cents?`<div class="hint">Paid ${m(i.paid_cents,cur)} · Balance <b>${m(bal,cur)}</b></div>`:''}<div class="hint">Due ${fd(i.due_date)}</div></div>
+   </div>
+   <div class="row" style="margin-top:14px">
+    ${i.status==='draft'?`<button class="btn p" id="aSend">📤 Send email</button>`:''}
+    ${i.status!=='void'&&bal>0&&i.status!=='draft'?`<button class="btn p" id="aPay">💰 Record payment</button><button class="btn" id="aRem">⏰ Send reminder</button><button class="btn" id="aRes">📤 Resend invoice</button>`:''}
+    ${i.status!=='void'&&!(i.paid_cents>=i.total_cents&&i.total_cents>0)?`<a class="btn" href="#edit/${i.id}">✏️ Edit</a>`:''}
+    <a class="btn" href="${esc(d.link)}&noview=1" target="_blank">👁 Preview</a>
+    <button class="btn" id="aCopy">🔗 Copy pay link</button>
+    ${i.client_phone?`<a class="btn" id="aWa" href="${wa}" target="_blank">WhatsApp</a>`:''}
+    <a class="btn" href="#dup/${i.id}">⧉ Duplicate</a>
+    ${i.status==='draft'?`<button class="btn d" id="aDel">Delete draft</button>`:i.status==='void'?`<button class="btn" id="aUnv">Restore</button>`:`<button class="btn d" id="aVoid">Void</button>`}
+   </div>
+  </div>
+  ${i.status!=='draft'?`<div class="card"><h3>Tracking</h3><div class="track">${steps.map(([l,t])=>`<div class="step ${t?'on':''}"><b>${t?'✓ ':''}${l}</b>${t&&t!=='partial'?ft(t):t==='partial'?'Partial':'—'}</div>`).join('')}</div>
+   <p class="hint" style="margin:8px 0 0">You get an email at ${esc(S.notify_email)} for each of these. “Email opened” relies on images loading — Apple Mail can show opens early and some apps block images, so “Invoice viewed” is the more reliable signal.</p></div>`:''}
+  ${d.payments.length?`<div class="card"><h3>Payments &amp; receipts</h3><table class="list"><thead><tr><th>Date</th><th>Method</th><th>Receipt</th><th class="r">Amount</th><th></th></tr></thead><tbody>
+   ${d.payments.map(x=>`<tr><td>${fd(x.received_at)}</td><td>${esc({stripe:'Card (Stripe)',etransfer:'e-Transfer',cash:'Cash',cheque:'Cheque',bank:'Bank transfer',other:'Other'}[x.method]||x.method)}${x.note?`<div class="hint">${esc(x.note)}</div>`:''}</td><td><a href="${esc(d.link)}&noview=1&receipt=${encodeURIComponent(x.receipt_number)}" target="_blank">${esc(x.receipt_number)}</a><div class="hint">${x.receipt_sent_at?'Emailed '+ft(x.receipt_sent_at):'Not emailed'}</div></td><td class="r">${m(x.amount_cents,cur)}</td><td class="r"><button class="btn sm" data-rr="${x.id}">Resend</button> <button class="btn sm d" data-dp="${x.id}">✕</button></td></tr>`).join('')}
+  </tbody></table></div>`:''}
+  <div class="card"><h3>Activity</h3><ul class="tl">${d.events.map(e=>`<li><span class="ic">${ICON[e.type]||'•'}</span><div><b>${esc(e.type.replace(/_/g,' '))}</b>${e.detail?` — ${esc(e.detail)}`:''}${e.ip?`<div class="hint">${esc(e.ua.slice(0,90))}</div>`:''}</div><span class="tm">${ft(e.created_at)}</span></li>`).join('')||'<li class="hint">No activity yet</li>'}</ul></div>
+  <p class="hint">Pay link: <a href="${esc(d.link)}&noview=1" target="_blank">${esc(d.link)}</a></p>`;
+  const act=async(body,msg)=>{try{await api('',{id:i.id,...body});toast(msg);detail(id)}catch(e){toast(e.message)}};
+  const on=(s,f)=>{const e=$(s);if(e)e.onclick=f};
+  on('#aSend',()=>confirm(`Email ${i.number} to ${i.client_email}?`)&&act({action:'send',invoice:{...i,items:JSON.parse(i.items_json),taxes:JSON.parse(i.taxes_json),deposit:i.deposit_cents/100,pay_stripe:!!i.pay_stripe,pay_etransfer:!!i.pay_etransfer}},'Invoice emailed ✓'));
+  on('#aRem',()=>confirm('Send a payment reminder now?')&&act({action:'remind'},'Reminder sent ✓'));
+  on('#aRes',()=>confirm('Email the invoice again?')&&act({action:'send',invoice:{...i,items:JSON.parse(i.items_json),taxes:JSON.parse(i.taxes_json),deposit:i.deposit_cents/100,pay_stripe:!!i.pay_stripe,pay_etransfer:!!i.pay_etransfer}},'Invoice re-sent ✓'));
+  on('#aVoid',()=>{const r=prompt('Void this invoice? Reason (optional):');if(r!==null)act({action:'void',reason:r},'Voided')});
+  on('#aUnv',()=>act({action:'unvoid'},'Restored'));
+  on('#aDel',async()=>{if(!confirm('Delete this draft?'))return;try{await api('',{id:i.id,action:'delete'});toast('Deleted');location.hash=''}catch(e){toast(e.message)}});
+  on('#aCopy',async()=>{if(i.status==='draft'){if(!confirm('This is a draft. Mark it as sent so the client link works?'))return;await api('',{id:i.id,action:'mark_sent'})}try{await navigator.clipboard.writeText(d.link);toast('Pay link copied')}catch{prompt('Copy this link:',d.link)}if(i.status==='draft')detail(id)});
+  on('#aWa',async()=>{if(i.status==='draft')await api('',{id:i.id,action:'mark_sent'})});
+  on('#aPay',()=>payModal(i,act));
+  $$('[data-rr]').forEach(b=>b.onclick=()=>act({action:'resend_receipt',payment_id:b.dataset.rr},'Receipt re-sent ✓'));
+  $$('[data-dp]').forEach(b=>b.onclick=()=>confirm('Remove this payment record? (Does not refund the client.)')&&act({action:'delete_payment',payment_id:b.dataset.dp},'Payment removed'));
+}
+function payModal(i,act){
+  const bal=(i.total_cents-i.paid_cents)/100;const w=document.createElement('div');w.className='modal';
+  w.innerHTML=`<div class="card"><h3>Record payment — ${esc(i.number)}</h3>
+   <div class="g2"><label>Amount<input id="pA" inputmode="decimal" value="${bal.toFixed(2)}"></label>
+   <label>Method<select id="pM"><option value="etransfer">Interac e-Transfer</option><option value="stripe">Card (Stripe)</option><option value="cash">Cash</option><option value="cheque">Cheque</option><option value="bank">Bank transfer</option><option value="other">Other</option></select></label>
+   <label>Date received<input id="pD" type="date" value="${today()}"></label><label>Reference # (optional)<input id="pR" placeholder="e-Transfer ref"></label></div>
+   <label style="margin-top:8px">Note (internal + on receipt record)<input id="pN"></label>
+   <p class="hint">The receipt is emailed to ${esc(i.client_email)} automatically.</p>
+   <div class="row" style="justify-content:flex-end"><button class="btn" id="pX">Cancel</button><button class="btn p" id="pS">Save &amp; send receipt</button></div></div>`;
+  document.body.appendChild(w);w.onclick=e=>{if(e.target===w)w.remove()};$('#pX').onclick=()=>w.remove();
+  $('#pS').onclick=async()=>{$('#pS').disabled=true;await act({action:'record_payment',amount:$('#pA').value,method:$('#pM').value,date:$('#pD').value,reference:$('#pR').value,note:$('#pN').value},'Payment recorded · receipt emailed ✓');w.remove()};
+}
+
+/* ---------------- reports ---------------- */
+async function reports(){
+  const t=today(),y=t.slice(0,4),mo=+t.slice(5,7),q=Math.floor((mo-1)/3);
+  const qs=n=>{let yy=+y,qq=q+n;while(qq<0){qq+=4;yy--}const s=`${yy}-${String(qq*3+1).padStart(2,'0')}-01`;const e=new Date(Date.UTC(yy,qq*3+3,0)).toISOString().slice(0,10);return[s,e]};
+  const ranges={'This month':[t.slice(0,8)+'01',t],'This quarter':qs(0),'Last quarter':qs(-1),'This year':[y+'-01-01',y+'-12-31'],'Last year':[(y-1)+'-01-01',(y-1)+'-12-31']};
+  $('#view').innerHTML=`<div class="card"><h2>GST/HST &amp; income report</h2>
+   <div class="chips" id="rg">${Object.keys(ranges).map(k=>`<button class="chip" data-r="${k}">${k}</button>`).join('')}</div>
+   <div class="g3" style="margin-top:10px"><label>From<input type="date" id="rf" value="${qs(0)[0]}"></label><label>To<input type="date" id="rt" value="${qs(0)[1]}"></label>
+   <label>Business<select id="rp"><option value="">Both</option>${Object.entries(S.profiles).map(([k,p])=>`<option value="${k}">${esc(p.tagline)}</option>`).join('')}</select></label></div>
+   <button class="btn p" id="rgo" style="margin-top:10px">Run report</button></div><div id="rout"></div>`;
+  $$('#rg .chip').forEach(b=>b.onclick=()=>{const[a,z]=ranges[b.dataset.r];$('#rf').value=a;$('#rt').value=z;run()});$('#rgo').onclick=run;
+  async function run(){const r=await api(`?report=tax&from=${$('#rf').value}&to=${$('#rt').value}&profile=${$('#rp').value}`);
+    const csv=(rows,cols)=>cols.join(',')+'\n'+rows.map(r=>cols.map(c=>`"${String(r[c]??'').replace(/"/g,'""')}"`).join(',')).join('\n');
+    const dl=(name,txt)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/csv'}));a.download=name;a.click()};
+    $('#rout').innerHTML=`<div class="kpis"><div class="kpi"><div class="l">Invoices issued</div><div class="v">${r.invoices}</div></div><div class="kpi"><div class="l">Sales before tax</div><div class="v">${m(r.sales_cents)}</div></div>
+     <div class="kpi"><div class="l">GST/HST charged (invoices issued)</div><div class="v">${m(r.tax_cents)}</div></div><div class="kpi"><div class="l">Payments received</div><div class="v">${m(r.received_cents)}</div><div class="hint">incl. ~${m(r.tax_received_cents)} tax</div></div></div>
+     <div class="card"><h3>Tax charged by type</h3>${Object.entries(r.by_tax).map(([k,v])=>`<div class="row" style="justify-content:space-between;border-bottom:1px solid #f1f5f9;padding:6px 0"><span>${esc(k)}</span><b>${m(v)}</b></div>`).join('')||'<p class="hint">None</p>'}
+     <p class="hint">GST/HST is normally reported on what you invoiced in the period (line 103 on the return). Check with your accountant if you use the Quick Method.</p>
+     <div class="row"><button class="btn" id="c1">⬇ Invoices CSV</button><button class="btn" id="c2">⬇ Payments CSV</button></div></div>`;
+    $('#c1').onclick=()=>dl(`invoices_${$('#rf').value}_${$('#rt').value}.csv`,csv(r.issued.map(i=>({...i,business:P(i.profile).tagline,subtotal:(i.subtotal_cents/100).toFixed(2),tax:(i.tax_cents/100).toFixed(2),total:(i.total_cents/100).toFixed(2),paid:(i.paid_cents/100).toFixed(2),tax_detail:i.taxes.map(t=>t.name+' '+t.rate+'%').join(' + ')})),['number','issue_date','business','client_name','subtotal','tax_detail','tax','total','paid']));
+    $('#c2').onclick=()=>dl(`payments_${$('#rf').value}_${$('#rt').value}.csv`,csv(r.payments.map(p=>({...p,date:p.received_at.slice(0,10),amount:(p.amount_cents/100).toFixed(2),business:P(p.profile).tagline})),['date','receipt_number','number','business','client_name','method','reference','amount']));
+  }
+  run();
+}
+
+/* ---------------- settings ---------------- */
+function settingsView(){
+  const s=JSON.parse(JSON.stringify(S));
+  const f=(id,l,v,t='text',h='')=>`<label>${l}<input id="${id}" type="${t}" value="${esc(v)}">${h?`<span class="hint" style="font-weight:400">${h}</span>`:''}</label>`;
+  $('#view').innerHTML=`${setupWarn()}
+  <div class="card"><h2>Business details</h2><div class="g2">
+   ${f('sEm','Business email (shown on invoices)',s.business_email)}${f('sPh','Business phone',s.business_phone)}
+   ${f('sAd','Business address',s.business_address)}${f('sGst','GST/HST registration number',s.gst_number,'text','Shown on invoices and receipts, e.g. 123456789 RT0001')}
+  </div></div>
+  <div class="card"><h2>Businesses on invoices</h2><p class="hint">Each has its own name line, number series, colour, terms and service presets. You choose which one when creating an invoice.</p>
+   ${Object.entries(s.profiles).map(([k,p])=>`<div style="border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:10px">
+    <div class="g3">${f('pn_'+k,'Company name',p.name)}${f('pt_'+k,'Line under the name',p.tagline)}${f('pa_'+k,'Colour',p.accent,'color')}
+    ${f('pp_'+k,'Invoice number prefix',p.prefix)}${f('px_'+k,'Next number',p.next,'number')}</div>
+    <label style="margin-top:8px">Default terms<textarea id="pr_${k}">${esc(p.terms)}</textarea></label>
+    <label style="margin-top:8px">Service presets — one per line as <code>Description | price</code><textarea id="ps_${k}" style="min-height:110px">${esc((p.presets||[]).map(x=>x.desc+' | '+x.rate).join('\n'))}</textarea></label></div>`).join('')}
+   <label style="margin-top:10px;max-width:320px">Default business for new invoices<select id="sDef">${Object.entries(s.profiles).map(([k,p])=>`<option value="${k}" ${s.default_profile===k?'selected':''}>${esc(p.tagline)}</option>`).join('')}</select></label>
+  </div>
+  <div class="card"><h2>Payments</h2><div class="g2">
+   ${f('sEt','e-Transfer email',s.etransfer_email)}<label style="display:flex;gap:8px;align-items:center;margin-top:20px"><input type="checkbox" id="sAuto" style="width:auto" ${s.etransfer_autodeposit?'checked':''}> Autodeposit is on for this email</label>
+  </div><label style="margin-top:8px">e-Transfer instructions for clients<textarea id="sEi">${esc(s.etransfer_instructions)}</textarea></label>
+   <p class="hint">Stripe: ${HAS.stripe?'✓ connected (uses your existing STRIPE_SECRET_KEY)':'✗ add STRIPE_SECRET_KEY in Cloudflare'} · Webhook: ${HAS.webhook?'✓ set':'not set — in Stripe add endpoint <b>'+esc(s.base_url)+'/api/invoice-webhook</b> for <i>checkout.session.completed</i> and save the signing secret as STRIPE_INVOICE_WEBHOOK_SECRET'}</p>
+  </div>
+  <div class="card"><h2>Email &amp; notifications</h2><div class="g2">
+   ${f('sFr','Send invoices from',s.from_email,'text','Must be on a domain verified in Resend')}${f('sRt','Client replies go to',s.reply_to)}
+   ${f('sNo','Notify me at',s.notify_email)}${f('sDd','Default days until due',s.default_due_days,'number')}
+  </div>
+  <div style="margin-top:10px;font-size:12px;font-weight:700">Email me when the client…</div>
+  <div class="chips" style="margin-top:6px">${[['opened','opens the invoice email'],['viewed','views the invoice page'],['pay_started','starts paying'],['etransfer_claimed','says e-Transfer sent'],['paid','pays']].map(([k,l])=>`<label class="chip" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-n="${k}" style="width:auto;margin:0" ${s.notify[k]!==false?'checked':''}>${l}</label>`).join('')}</div>
+  </div>
+  <div class="card"><h2>Automatic reminders</h2>
+   <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sAr" style="width:auto" ${s.auto_reminders?'checked':''}> Send reminders automatically</label>
+   <div class="g3" style="margin-top:8px">${f('sRb','Days before due date',s.remind_before_days,'number')}${f('sRe','Then every N days when overdue',s.remind_every_days_overdue,'number')}${f('sRm','Max reminders per invoice',s.max_reminders,'number')}</div>
+   <p class="hint">Checked automatically every 3 hours.</p></div>
+  <div class="card"><h2>Tax buttons</h2><label>One per line as <code>Name | rate</code><textarea id="sTx">${esc(s.tax_presets.map(t=>t.name+' | '+t.rate).join('\n'))}</textarea></label></div>
+  <div class="sticky"><button class="btn" id="lo">Log out</button><button class="btn p" id="sSave">Save settings</button></div>`;
+  $('#lo').onclick=logout;
+  $('#sSave').onclick=async()=>{
+    const v=id=>$('#'+id).value;
+    Object.assign(s,{business_email:v('sEm'),business_phone:v('sPh'),business_address:v('sAd'),gst_number:v('sGst'),etransfer_email:v('sEt'),etransfer_autodeposit:$('#sAuto').checked,etransfer_instructions:v('sEi'),
+      from_email:v('sFr'),reply_to:v('sRt'),notify_email:v('sNo'),default_due_days:+v('sDd')||7,auto_reminders:$('#sAr').checked,remind_before_days:+v('sRb'),remind_every_days_overdue:+v('sRe')||5,max_reminders:+v('sRm')||4,default_profile:v('sDef'),
+      tax_presets:v('sTx').split('\n').map(l=>l.split('|')).filter(a=>a[0].trim()).map(a=>({name:a[0].trim(),rate:parseFloat(a[1])||0}))});
+    $$('[data-n]').forEach(c=>s.notify[c.dataset.n]=c.checked);
+    for(const k of Object.keys(s.profiles))Object.assign(s.profiles[k],{name:v('pn_'+k),tagline:v('pt_'+k),accent:v('pa_'+k),prefix:v('pp_'+k),next:+v('px_'+k)||1001,terms:v('pr_'+k),
+      presets:v('ps_'+k).split('\n').map(l=>l.split('|')).filter(a=>a[0].trim()).map(a=>({desc:a[0].trim(),rate:parseFloat(a[1])||0}))});
+    try{const r=await api('',{action:'save_settings',settings:s});S=r.settings;toast('Settings saved ✓')}catch(e){toast(e.message)}};
+}
+if(KEY)boot();
+})();
+</script>
+</body>
+</html>
