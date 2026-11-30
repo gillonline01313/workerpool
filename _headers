@@ -16,6 +16,12 @@
   Cache-Control: no-cache
 /assets/intake-config.js
   Cache-Control: no-cache
+/quick/*
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: no-cache
+  Referrer-Policy: no-referrer
+/assets/quick-config.js
+  Cache-Control: no-cache
 /assets/intake-forms-v*
   Cache-Control: no-cache
 /student-pool/*

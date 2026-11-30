@@ -3,6 +3,8 @@ Disallow: /admin/
 Disallow: /reset/
 Disallow: /leads/
 Disallow: /api/
+Disallow: /quick/
+Disallow: /q/
 Disallow: /tools/src/
 
 Sitemap: https://workerpool.ca/sitemap.xml
