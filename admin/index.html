@@ -242,6 +242,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
       <button type="button" data-t="submissions" aria-pressed="false">Candidates</button>
       <button type="button" data-t="interest" aria-pressed="false">Employer interest</button>
       <button type="button" data-t="cchat" aria-pressed="false" id="ccTab">Chats</button>
+      <button type="button" data-t="history" aria-pressed="false" id="fhTab">Client history</button>
       <button type="button" data-t="crm" aria-pressed="false">CRM</button>
       <button type="button" data-t="leads" aria-pressed="false" id="ldTab">Lead Desk</button>
       <button type="button" data-t="quick" aria-pressed="false" id="qkTab">Temporary forms</button>
@@ -289,6 +290,7 @@ async function load(){
   const days = range===0?3650:Math.max(range,1);
   try{
     if(tab==="chat"){ await chatList(); render(); return; }
+    if(tab==="history"){ if(window.WPHistory) await window.WPHistory.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Client history didn't load. Refresh the page.</div>`; return; }
     if(tab==="cchat"){ if(window.WPClientChat) await window.WPClientChat.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Chats didn't load. Refresh the page.</div>`; return; }
     if(tab==="crm"){ if(window.WPCrm) await window.WPCrm.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">CRM didn't load. Refresh the page.</div>`; return; }
     if(tab==="quick"){ if(window.WPQuick) await window.WPQuick.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Temporary forms didn't load. Refresh the page.</div>`; return; }
@@ -335,12 +337,12 @@ async function load(){
     $("#wpaBody").innerHTML=`<div class="wpa-empty">Couldn't load data: ${esc(e.message)}</div>`;
   }
 }
-function lock(msg){ KEY=""; if(window.WPClientChat) window.WPClientChat.leave(); if(window.WPScan) window.WPScan.leave(); if(window.WPSmart) window.WPSmart.leave(); if(window.WPAiText) window.WPAiText.leave(); if(window.WPPdfTools) window.WPPdfTools.leave(); if(window.WPMarkets) window.WPMarkets.leave(); if(window.WPCrm) window.WPCrm.leave(); if(window.WPLeads) window.WPLeads.leave(); if(window.WPQuick) window.WPQuick.leave(); try{sessionStorage.removeItem("wp_admin");}catch(e){} $("#app").hidden=true; $("#gate").hidden=false; $("#gErr").textContent=msg||""; }
+function lock(msg){ KEY=""; if(window.WPHistory) window.WPHistory.leave(); if(window.WPClientChat) window.WPClientChat.leave(); if(window.WPScan) window.WPScan.leave(); if(window.WPSmart) window.WPSmart.leave(); if(window.WPAiText) window.WPAiText.leave(); if(window.WPPdfTools) window.WPPdfTools.leave(); if(window.WPMarkets) window.WPMarkets.leave(); if(window.WPCrm) window.WPCrm.leave(); if(window.WPLeads) window.WPLeads.leave(); if(window.WPQuick) window.WPQuick.leave(); try{sessionStorage.removeItem("wp_admin");}catch(e){} $("#app").hidden=true; $("#gate").hidden=false; $("#gErr").textContent=msg||""; }
 $("#gate").onsubmit=e=>{ e.preventDefault(); KEY=$("#key").value.trim(); if(!KEY) return; try{sessionStorage.setItem("wp_admin",KEY);}catch(x){} start(); };
 $("#out").onclick=()=>lock("");
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{ tab=b.dataset.t; newsEdit=null; drEdit=null; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x===b)); controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load(); });
 let iv=null;
-function start(){ $("#gate").hidden=true; $("#app").hidden=false; controls(); load(); clearInterval(iv); iv=setInterval(load,60000); chatStart(); vsStart(); if(window.WPIntake) window.WPIntake.badge(KEY); if(window.WPQuick) window.WPQuick.badge(KEY); if(window.WPCrm) window.WPCrm.badge(KEY); if(window.WPPartners) window.WPPartners.badge(KEY); if(window.WPLeads) window.WPLeads.badge(KEY); if(window.WPClientChat) window.WPClientChat.badge(KEY); }
+function start(){ $("#gate").hidden=true; $("#app").hidden=false; controls(); load(); clearInterval(iv); iv=setInterval(load,60000); chatStart(); vsStart(); if(window.WPIntake) window.WPIntake.badge(KEY); if(window.WPQuick) window.WPQuick.badge(KEY); if(window.WPCrm) window.WPCrm.badge(KEY); if(window.WPPartners) window.WPPartners.badge(KEY); if(window.WPLeads) window.WPLeads.badge(KEY); if(window.WPClientChat) window.WPClientChat.badge(KEY); if(window.WPHistory) window.WPHistory.badge(KEY); }
 /* ---------- Live visitors (unique visitors, Edmonton time; refreshed every 30 seconds) ---------- */
 let vsIv=null; const vsShown={};
 function vsAnim(el,to){ const from=vsShown[el.dataset.k]??0; vsShown[el.dataset.k]=to; const f0=n=>Number(n||0).toLocaleString("en-CA");
@@ -405,7 +407,7 @@ function controls(){
   } else if(tab==="mail"){
     c.innerHTML=`<button class="dl" type="button" id="mlRefresh">Refresh list</button>`;
     $("#mlRefresh").onclick=()=>{ ml.reload=true; load(); };
-  } else if(tab==="cchat"||tab==="crm"||tab==="leads"||tab==="quick"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="aitext"||tab==="pdftools"||tab==="markets"||tab==="esign"){
+  } else if(tab==="history"||tab==="cchat"||tab==="crm"||tab==="leads"||tab==="quick"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="aitext"||tab==="pdftools"||tab==="markets"||tab==="esign"){
     c.innerHTML="";
   } else if(tab==="chat"){
     c.innerHTML=`<span class="chat-live"><i id="chatDot"></i><span id="chatHrs"></span></span>`; chatStatus();
@@ -525,7 +527,7 @@ const place=v=>v.city?`${v.city}, ${v.country||"?"}`:(v.country||(v.tz&&v.tz.spl
 
 function render(){
   const body=$("#wpaBody");
-  if(tab==="cchat"||tab==="crm"||tab==="quick"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="aitext"||tab==="pdftools"||tab==="markets"||tab==="esign") return;
+  if(tab==="history"||tab==="cchat"||tab==="crm"||tab==="quick"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="aitext"||tab==="pdftools"||tab==="markets"||tab==="esign") return;
   if(tab==="interest") return renderInterest(body);
   if(tab==="submissions") return renderSubs(body);
   if(tab==="b2b") return renderB2B(body);
@@ -1611,6 +1613,7 @@ if(KEY) start();
 </script>
 <script src="/assets/cc-media.js?v=1"></script>
 <script src="/admin/client-chat.js?v=1"></script>
+<script src="/admin/history.js?v=1"></script>
 <script src="/admin/quick.js?v=1"></script>
 <script src="/admin/intake.js?v=12"></script>
 <script src="/admin/crm.js?v=7"></script>

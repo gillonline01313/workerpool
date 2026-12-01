@@ -274,6 +274,14 @@ reply / reply all / forward, signatures, spam folder, blocked senders, search an
 - **Storage**: D1 tables `wm_messages`, `wm_settings`, `wm_contacts` (created automatically); bodies, raw .eml and attachments in R2 (`RESUMES`) under `mail/`.
 - Images from the web are blocked until you tap *Show images*; HTML email is shown in a sandboxed frame with scripts off.
 
+## Client history (admin → Client history)
+
+A complete history for each client, in order: the client → each file's submission date and submission documents → a link to (or upload of) the complete submitted file → status updates → the response with its letter → documents issued (permits, visas, passports, request letters) with their expiry or due dates. Every change lands in the client's timeline, alongside your own notes.
+
+- **Alerts** (dashboard at the top of the tab, a count on the tab, and one email each morning to `HISTORY_EMAIL` or `ADMIN_EMAIL`): permits and visitor records from 120 days before expiry, passports from 180 days, other documents from 90 days, request-letter deadlines (biometrics, medicals, documents, procedural fairness) from 14 days, files past their expected decision date, and a prompt to check each pending file's status every few weeks (21 to 60 days by type, adjustable per file). **Checked: no change** pushes the next prompt out; a newer permit of the same type silences the old one's alert.
+- **Smart read**: uploaded PDFs are read in the browser for the document type, number, issue and expiry dates, application number, UCI, deadlines and the decision (approved, refused…), and the tool offers to update the file's status, application number and the client's UCI. Scanned PDFs and photos are read with Workers AI when the `AI` binding is connected (nothing is stored by the reading step).
+- Files are stored privately in the `RESUMES` R2 bucket under `history/` (up to 50 MB each). Tables `fh_clients`, `fh_files`, `fh_docs`, `fh_events`, `fh_meta` are created automatically. The morning email rides on the cron Worker's 3-hourly call to `/api/esign/tick`, so no new schedule is needed.
+
 ## Client chats (admin → Chats, /c/…)
 
 One private chat link per client for every discussion about their file. **+ New chat link** takes the client's name (phone, email and the file or service are optional), and gives a link like `workerpool.ca/c/…` to copy, WhatsApp or email. The client opens it without signing up; the chat always resumes where it was left.
@@ -302,6 +310,7 @@ One private chat link per client for every discussion about their file. **+ New 
 | `ESIGN_SECRET` | Secret | Optional. Long random value for eSign signing links and document seals (defaults to `ADMIN_KEY`) |
 | `TURN_KEY_ID` | Text | Optional. Cloudflare Realtime TURN key ID, so client-chat voice calls also connect on strict office and mobile networks |
 | `TURN_KEY_API_TOKEN` | Secret | Optional. The API token for that TURN key |
+| `HISTORY_EMAIL` | Text | Optional. Where the daily Client history alerts go (default `ADMIN_EMAIL`) |
 | `SITE_URL` | Text | `https://workerpool.ca` |
 
 Redeploy after changing settings.
