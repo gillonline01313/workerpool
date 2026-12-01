@@ -41,3 +41,5 @@
   Cache-Control: no-cache
 /admin/client-chat.js
   Cache-Control: no-cache
+/assets/history-rules.js
+  Cache-Control: no-cache
