@@ -269,7 +269,7 @@
       <label>Date submitted<input class="fh-in" name="submitted" type="date" value="${esc(f.submitted || "")}"></label>
       <label>Application number<input class="fh-in" name="app_no" maxlength="40" placeholder="e.g. W307654321" value="${esc(f.app_no || "")}"></label>
       <label>Submitted through<input class="fh-in" name="method" list="fhMethods" maxlength="60" value="${esc(f.method || "")}"><datalist id="fhMethods"><option>IRCC portal</option><option>IRCC secure account (GCKey)</option><option>PR portal</option><option>Paper</option><option>BC PNP portal</option><option>AAIP portal</option><option>Employer portal</option><option>Federal Court</option></datalist></label>
-      <label>Ask me to check the status every<select class="fh-in" name="follow_days">${opt([7, 14, 21, 30, 45, 60, 90].map((n) => [String(n), n + " days"]), String(f.follow_days || R.catDays(f.category || "work")))}</select></label>
+      <label>Ask me to check the status every<select class="fh-in" name="follow_days">${opt([1, 3, 5, 7, 14, 21, 30, 45, 60, 90].map((n) => [String(n), n + (n === 1 ? " day" : " days")]), String(f.follow_days || R.catDays(f.category || "work")))}</select></label>
       <label class="w">Link to the complete submitted file<input class="fh-in" name="file_link" maxlength="1000" placeholder="Google Drive, OneDrive, Dropbox or intake form link" value="${esc(f.file_link || "")}"></label>
       <label>Expected decision by (optional)<input class="fh-in" name="expected" type="date" value="${esc(f.expected || "")}"></label><span></span>
       <label class="w">Notes<textarea class="fh-in" name="notes" rows="2" maxlength="4000">${esc(f.notes || "")}</textarea></label>
@@ -285,7 +285,7 @@
   function checkedForm(fid) {
     const f = S.data.files.find((x) => x.id === fid); if (!f) return;
     modal("Checked the status: no change", `<form class="fh-form"><p class="w fh-muted" style="margin:0">${esc(client(f.client_id).name)} · ${esc(f.title || R.catLabel(f.category))} · still "${esc(R.stLabel(f.status))}"</p>
-      <label>Ask me again in<select class="fh-in" name="days">${opt([7, 14, 21, 30, 45, 60].map((n) => [String(n), n + " days"]), String(f.follow_days || 30))}</select></label>
+      <label>Ask me again in<select class="fh-in" name="days">${opt([1, 3, 5, 7, 14, 21, 30, 45, 60].map((n) => [String(n), n + (n === 1 ? " day" : " days")]), String(f.follow_days || 30))}</select></label>
       <label class="w">Note (optional)<input class="fh-in" name="note" maxlength="500" placeholder="e.g. Account shows background check in progress"></label>
       <div class="w fh-row"><button class="fh-btn" type="submit">Save</button><button class="fh-btn g" type="button" data-x>Cancel</button><span class="fh-err"></span></div></form>`, (d, close) => {
       d.querySelector("[data-x]").onclick = close;
