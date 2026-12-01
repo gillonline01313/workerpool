@@ -274,6 +274,16 @@ reply / reply all / forward, signatures, spam folder, blocked senders, search an
 - **Storage**: D1 tables `wm_messages`, `wm_settings`, `wm_contacts` (created automatically); bodies, raw .eml and attachments in R2 (`RESUMES`) under `mail/`.
 - Images from the web are blocked until you tap *Show images*; HTML email is shown in a sandboxed frame with scripts off.
 
+## Client chats (admin → Chats, /c/…)
+
+One private chat link per client for every discussion about their file. **+ New chat link** takes the client's name (phone, email and the file or service are optional), and gives a link like `workerpool.ca/c/…` to copy, WhatsApp or email. The client opens it without signing up; the chat always resumes where it was left.
+
+- Both sides send messages, files (PDF, JPG, PNG, HEIC, Word, Excel, ZIP up to 25 MB) and voice notes (up to 5 minutes), and can voice call each other (browser-to-browser audio; the admin console must be open to receive a call).
+- The link works until you **Turn off link**. **Turn link back on** restores it; **Replace link** issues a new link and stops the old one, keeping the history.
+- Every chat stays in the Chats tab with its link. New messages show a count on the tab, a sound, a pop-up and (after **Turn on desktop alerts**) a desktop notification. Incoming calls ring on any tab.
+- If the console isn't open, a client message or missed call emails `ADMIN_EMAIL` (at most every 10 minutes per chat). If the client gave an email and isn't on the chat, your reply emails them a note with their link (at most every 30 minutes).
+- Tables (`cc_links`, `cc_msgs`, `cc_calls`, `cc_meta`) are created automatically. Files are stored privately in the `RESUMES` R2 bucket under `cchat/`. Calls use public STUN servers; add the optional TURN settings below for strict networks.
+
 ## Settings (Pages project → Settings → Variables and Secrets)
 
 | Name | Type | Value |
@@ -290,6 +300,8 @@ reply / reply all / forward, signatures, spam folder, blocked senders, search an
 | `GITHUB_TOKEN` | Secret | Lets **Latest draws → ↻ Refresh now** re-run the draw reader on demand. A fine-grained GitHub token (GitHub → Settings → Developer settings → Fine-grained tokens) for the `workerpool` repository only, with **Actions: Read and write**. Without it, use “Run on GitHub ↗” |
 | `MAIL_ADDRESS` | Text | Optional but recommended. Business mailing address shown in the email footer (Canada's anti-spam law, CASL) |
 | `ESIGN_SECRET` | Secret | Optional. Long random value for eSign signing links and document seals (defaults to `ADMIN_KEY`) |
+| `TURN_KEY_ID` | Text | Optional. Cloudflare Realtime TURN key ID, so client-chat voice calls also connect on strict office and mobile networks |
+| `TURN_KEY_API_TOKEN` | Secret | Optional. The API token for that TURN key |
 | `SITE_URL` | Text | `https://workerpool.ca` |
 
 Redeploy after changing settings.
