@@ -81,7 +81,7 @@ async function action(env, route, b) {
     const c = await env.DB.prepare(`SELECT id FROM fh_clients WHERE id = ?1`).bind(b.client_id || "").first();
     if (!c) return json({ ok: false, error: "Client not found." }, 404);
     const submitted = D(b.submitted), cat = str(b.category, 20) || "other";
-    const follow = Math.max(3, Math.min(365, parseInt(b.follow_days) || catDays(cat)));
+    const follow = Math.max(1, Math.min(365, parseInt(b.follow_days) || catDays(cat)));
     let link = str(b.file_link, 1000);
     if (link && !/^https?:\/\//i.test(link)) link = "https://" + link;
     const v = [str(b.title, 160) || null, cat, str(b.app_no, 40) || null, submitted, str(b.method, 60) || null, link || null, follow, D(b.expected), str(b.notes, 4000) || null];
@@ -115,7 +115,7 @@ async function action(env, route, b) {
   }
   if (route === "file-check") { // "Checked: no change" pushes the next prompt out
     if (!f) return json({ ok: false, error: "File not found." }, 404);
-    const next = addDays(day(), Math.max(3, parseInt(b.days) || f.follow_days || 30));
+    const next = addDays(day(), Math.max(1, parseInt(b.days) || f.follow_days || 30));
     await env.DB.prepare(`UPDATE fh_files SET next_check = ?1, updated = ?2 WHERE id = ?3`).bind(next, t, f.id).run();
     await event(env, f.client_id, f.id, day(), "check", `Checked status: no change (${stLabel(f.status)})${str(b.note, 500) ? " · " + str(b.note, 500) : ""}. Next check ${next}`);
     return json({ ok: true, next });
@@ -125,7 +125,7 @@ async function action(env, route, b) {
     const st = str(b.status, 20), at = D(b.date) || day(), note = str(b.note, 2000);
     if (!st) return json({ ok: false, error: "Pick a status." }, 400);
     const final = FINAL.has(st);
-    const next = final ? null : addDays(at > day() ? at : day(), Math.max(3, parseInt(b.days) || f.follow_days || 30));
+    const next = final ? null : addDays(at > day() ? at : day(), Math.max(1, parseInt(b.days) || f.follow_days || 30));
     await env.DB.prepare(`UPDATE fh_files SET status = ?1, status_date = ?2, next_check = ?3, decision = ?4, decision_date = ?5, response_note = COALESCE(?6, response_note), updated = ?7 WHERE id = ?8`)
       .bind(st, at, next, final ? st : null, final ? at : null, final && note ? note : null, t, f.id).run();
     await event(env, f.client_id, f.id, at, final ? "response" : "status", `${final ? "Response: " : "Status: "}${stLabel(st)}${note ? " · " + note : ""}`);
