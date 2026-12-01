@@ -196,6 +196,7 @@
     body.querySelectorAll("[data-up]").forEach((b) => b.onclick = () => uploadForm({ client_id: id, file_id: b.dataset.file, kind: b.dataset.up }));
     body.querySelectorAll("[data-fedit]").forEach((b) => b.onclick = () => fileForm(S.data.files.find((f) => f.id === b.dataset.fedit)));
     body.querySelectorAll("[data-fchk]").forEach((b) => b.onclick = () => checkedForm(b.dataset.fchk));
+    body.querySelectorAll("[data-fnext]").forEach((b) => b.onclick = () => nextForm(b.dataset.fnext));
     body.querySelectorAll("[data-fst]").forEach((b) => b.onclick = () => statusForm(b.dataset.fst, b.dataset.final === "1"));
     body.querySelectorAll("[data-dedit]").forEach((b) => b.onclick = () => docForm(S.data.docs.find((d) => d.id === b.dataset.dedit)));
     wireAlerts(body.querySelector(".fh-card"));
@@ -221,7 +222,7 @@
         <div class="fh-step"><span class="n ${final ? "done" : ""}">3</span><span class="l">Status</span><div class="v">
           <span>${statusPill(f)} ${f.status_date ? `<span class="fh-muted">since ${dt(f.status_date)}</span>` : ""}</span>
           ${final ? "" : `<span class="fh-muted">${nextN == null ? "No check-in scheduled (add a submission date)." : nextN <= 0 ? `<b style="color:#3b78b8">Status check due${nextN < 0 ? " since " + dt(f.next_check) : " today"}.</b>` : `Next status check ${dt(f.next_check)} (in ${nextN} days, every ${f.follow_days} days).`}${f.expected ? ` Expected decision by ${dt(f.expected)}.` : ""}</span>
-          <div class="fh-row"><button class="fh-btn s" type="button" data-fchk="${esc(f.id)}">Checked: no change</button><button class="fh-btn s g" type="button" data-fst="${esc(f.id)}">Update status</button></div>`}</div></div>
+          <div class="fh-row"><button class="fh-btn s" type="button" data-fchk="${esc(f.id)}">Checked: no change</button><button class="fh-btn s g" type="button" data-fnext="${esc(f.id)}">Change check date</button><button class="fh-btn s g" type="button" data-fst="${esc(f.id)}">Update status</button></div>`}</div></div>
         <div class="fh-step"><span class="n ${final ? "done" : ""}">4</span><span class="l">Response</span><div class="v">
           ${final ? `<span><span class="fh-pill ${f.decision}">${esc(R.stLabel(f.decision))}</span> <b>${dt(f.decision_date)}</b>${f.submitted && f.decision_date ? ` <span class="fh-muted">· ${R.days(f.decision_date, new Date(f.submitted + "T00:00:00Z"))} days after submission</span>` : ""}</span>${f.response_note ? `<span style="white-space:pre-wrap">${esc(f.response_note)}</span>` : ""}` : '<span class="fh-muted">No decision yet.</span>'}
           <div class="fh-row">${of("response").map(docBtn).join("")}<button class="fh-btn s g" type="button" data-up="response" data-file="${esc(f.id)}">⬆ Response letter</button>${final ? `<button class="fh-btn s g" type="button" data-fst="${esc(f.id)}" data-final="1">Change response</button>` : `<button class="fh-btn s g" type="button" data-fst="${esc(f.id)}" data-final="1">Record response</button>`}</div></div></div>
@@ -280,6 +281,20 @@
       const del = d.querySelector("[data-del]"); if (del) del.onclick = async () => { if (!confirm("Delete this file with its submission documents, complete file and response letters?")) return; await post("file-delete", { file_id: f.id }); close(); reload(); };
       d.querySelector("form").onsubmit = async (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(e.target));
         try { await post("file-save", { ...v, id: f.id, client_id: f.client_id }); close(); await reload(); } catch (x) { d.querySelector(".fh-err").textContent = x.message; } };
+    });
+  }
+  function nextForm(fid) {
+    const f = S.data.files.find((x) => x.id === fid); if (!f) return;
+    const quick = [1, 3, 5, 7, 14, 30].map((n) => `<button class="fh-btn s g" type="button" data-q="${n}">${n === 1 ? "Tomorrow" : "In " + n + " days"}</button>`).join("");
+    modal("Change the status check date", `<form class="fh-form"><p class="w fh-muted" style="margin:0">${esc(client(f.client_id).name)} · ${esc(f.title || R.catLabel(f.category))}${f.next_check ? ` · now ${dt(f.next_check)}` : ""}</p>
+      <label>Next status check<input class="fh-in" name="date" type="date" required min="${iso()}" value="${esc(f.next_check && f.next_check >= iso() ? f.next_check : R.addDays(iso(), 1))}"></label><span></span>
+      <div class="w fh-row">${quick}</div>
+      <label class="w">Note (optional)<input class="fh-in" name="note" maxlength="500" placeholder="e.g. Client says the certificate will be ready Friday"></label>
+      <div class="w fh-row"><button class="fh-btn" type="submit">Save</button><button class="fh-btn g" type="button" data-x>Cancel</button><span class="fh-err"></span></div></form>`, (d, close) => {
+      d.querySelector("[data-x]").onclick = close;
+      d.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => (d.querySelector("[name=date]").value = R.addDays(iso(), +b.dataset.q)));
+      d.querySelector("form").onsubmit = async (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(e.target));
+        try { await post("file-next", { file_id: fid, ...v }); close(); await reload(); } catch (x) { d.querySelector(".fh-err").textContent = x.message; } };
     });
   }
   function checkedForm(fid) {

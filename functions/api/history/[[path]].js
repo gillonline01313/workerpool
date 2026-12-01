@@ -113,6 +113,15 @@ async function action(env, route, b) {
     await event(env, f.client_id, null, day(), "note", `Removed file: ${f.title || "untitled"}`);
     return json({ ok: true });
   }
+  if (route === "file-next") { // set the next status-check date by hand
+    if (!f) return json({ ok: false, error: "File not found." }, 404);
+    const next = D(b.date);
+    if (!next) return json({ ok: false, error: "Pick a date." }, 400);
+    if (FINAL.has(f.status)) return json({ ok: false, error: "This file already has a decision." }, 400);
+    await env.DB.prepare(`UPDATE fh_files SET next_check = ?1, updated = ?2 WHERE id = ?3`).bind(next, now(), f.id).run();
+    await event(env, f.client_id, f.id, day(), "check", `Next status check moved to ${next}${str(b.note, 500) ? " · " + str(b.note, 500) : ""}`);
+    return json({ ok: true, next });
+  }
   if (route === "file-check") { // "Checked: no change" pushes the next prompt out
     if (!f) return json({ ok: false, error: "File not found." }, 404);
     const next = addDays(day(), Math.max(1, parseInt(b.days) || f.follow_days || 30));
