@@ -57,6 +57,7 @@ export const CATALOG = [
   { key: "permanent", label: "Permanent residence applications", groups: [
     { key: "economic", label: "Economic", forms: [
       { key: "ee", name: "Express Entry (CEC, FSW, FST)" },
+      { key: "bcpnp-skills", name: "BC PNP – Skills Immigration (Skilled Worker, Health Authority)", ready: 1 },
       { key: "pnp", name: "Provincial Nominee Program (PNP)" },
       { key: "rcip", name: "Rural Community Immigration Pilot (RCIP)" },
       { key: "fcip", name: "Francophone Community Immigration Pilot (FCIP)" },
@@ -2197,7 +2198,234 @@ const C11_IN = {
   ], D_C11, D_FAMILY, D_BACK, D_OTHER),
 };
 
-export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, C11_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, C11_IN, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR].map((f) => [f.key, f]));
+/* =====================================================================================================
+   BC PNP SKILLS IMMIGRATION. British Columbia Provincial Nominee Program, Skills Immigration category (with or without
+   the Express Entry BC option). Follows the Skills Immigration Program Guide in effect from May 28, 2026: the streams
+   left are Skilled Worker and Health Authority (Entry Level and Semi-Skilled is closed; International Graduate and
+   International Post-Graduate are closed), plus the time-limited Temporary Rural / Remote Health Support initiative.
+   Key rules reflected in the questions: a full-time, indeterminate job offer from an eligible B.C. employer (with the
+   guide's exceptions for teachers and professors); at least 2 years of directly related full-time experience for
+   Skilled Worker; work on a study permit generally doesn't count except paid co-op; occupations no longer accepted
+   since June 13, 2026; IELTS One Skill Retake not accepted; one active BC PNP registration or application at a time;
+   employers that give immigration advice can't support applications; the wage must meet the minimum income for the
+   family size; applicants must report changes within 15 days. The Skills Immigration Registration System (SIRS)
+   scores wage, area of employment, experience, education and language, so those are asked in detail.
+   ===================================================================================================== */
+const BC_STREAM = ["Skilled Worker", "Health Authority", "Temporary Rural / Remote Health Support initiative", "Not sure – advise me"];
+const BC_STAGE = ["Not registered yet", "Registered, waiting for an invitation", "Invited to apply", "Application submitted to BC PNP", "Nominated – preparing the PR application to IRCC"];
+const BC_INVITED = "about.stage=Invited to apply|Application submitted to BC PNP|Nominated – preparing the PR application to IRCC";
+const BC_REG = `about.stage!=Not registered yet`;
+const BC_IN = "about.where=Inside Canada";
+const BC_OUT = "about.where=Outside Canada";
+const BC_EE = "about.eebc=Yes";
+const BC_DISTRICTS = ["Metro Vancouver", "Fraser Valley", "Capital (Victoria area)", "Central Okanagan (Kelowna area)", "North Okanagan", "Okanagan-Similkameen", "Thompson-Nicola", "Columbia-Shuswap", "Central Kootenay", "East Kootenay", "Kootenay Boundary", "Cariboo", "Fraser-Fort George (Prince George area)", "Bulkley-Nechako", "Kitimat-Stikine", "North Coast", "Peace River", "Northern Rockies", "Squamish-Lillooet", "Sunshine Coast", "qathet", "Nanaimo", "Cowichan Valley", "Comox Valley", "Strathcona", "Alberni-Clayoquot", "Mount Waddington", "Central Coast", "Stikine region", "Not sure"];
+const BC_HA = ["Fraser Health", "Interior Health", "Island Health", "Northern Health", "Vancouver Coastal Health", "Provincial Health Services Authority", "Providence Health Care", "First Nations Health Authority", "Other or not sure"];
+
+const BC_ABOUT = { id: "about", title: "About this application", fields: [
+  { k: "for_whom", l: "Who are you filling this form for?", t: "s", r: 1, o: ["Myself", "My spouse or partner", "My child", "Another family member", "Someone else"] },
+  { k: "filler_name", l: "Your full name (the person filling this form)", t: "t", r: 1, if: "about.for_whom!=Myself" },
+  { k: "filler_rel", l: "Your relationship to the applicant", t: "t", r: 1, if: "about.for_whom!=Myself" },
+  { k: "stream", l: "BC PNP Skills Immigration stream", t: "s", r: 1, o: BC_STREAM, h: "Skilled Worker: a skilled job (TEER 0 to 3) with any eligible B.C. employer. Health Authority: a job with a B.C. public health authority. The Rural / Remote Health Support initiative is time-limited; we will confirm it is still open." },
+  { k: "eebc", l: "Do you want the Express Entry BC (EEBC) option?", t: "s", r: 1, o: ["Yes", "No", "Not sure – advise me"], h: "EEBC needs a valid federal Express Entry profile. The nomination then adds 600 CRS points and IRCC processes the PR faster." },
+  { k: "ee_profile", l: "Express Entry profile number", t: "t", r: 1, if: BC_EE },
+  { k: "ee_jsvc", l: "Job seeker validation code", t: "t", r: 1, if: BC_EE },
+  { k: "ee_expiry", l: "Express Entry profile expiry date", t: "d", r: 1, if: BC_EE, h: "The profile must stay valid until BC PNP nominates you." },
+  { k: "ee_program", l: "Federal program(s) the profile qualifies for", t: "s", if: BC_EE, o: ["Canadian Experience Class", "Federal Skilled Worker", "Federal Skilled Trades", "More than one", "Not sure"] },
+  { k: "ee_crs", l: "Current CRS score", t: "n", if: BC_EE },
+  { k: "stage", l: "Where are you in the BC PNP process?", t: "s", r: 1, o: BC_STAGE },
+  { k: "bcpnp_no", l: "BC PNP file number (BCS…)", t: "t", r: 1, if: BC_REG },
+  { k: "reg_date", l: "Registration date", t: "d", if: BC_REG },
+  { k: "score", l: "Registration score (SIRS points)", t: "n", if: BC_REG },
+  { k: "ita_date", l: "Date of the invitation to apply", t: "d", r: 1, if: BC_INVITED, h: "You have 30 calendar days from the invitation to submit a complete application. Tell us the date right away." },
+  { k: "submit_date", l: "Date the application was submitted to BC PNP", t: "d", r: 1, if: "about.stage=Application submitted to BC PNP|Nominated – preparing the PR application to IRCC" },
+  { k: "nom_date", l: "Nomination date", t: "d", r: 1, if: "about.stage=Nominated – preparing the PR application to IRCC" },
+  { k: "other_active", l: "Does the applicant have any other active BC PNP registration or application (including Entrepreneur Immigration)?", t: "yn", r: 1, full: 1, h: "BC PNP allows only one active registration or application at a time." },
+  { k: "other_active_details", l: "File number, stream and stage", t: "t", r: 1, if: "about.other_active=Yes", full: 1 },
+  { k: "where", l: "Where is the applicant living now?", t: "s", r: 1, o: ["Inside Canada", "Outside Canada"] },
+  { k: "has_uci", l: "Does the applicant have a UCI (client ID)?", t: "yn", r: 1, h: "The 8 or 10 digit number on Canadian permits, visas, visitor records or IRCC letters." },
+  { k: "uci", l: "UCI number", t: "t", r: 1, if: "about.has_uci=Yes" },
+  { k: "service_lang", l: "Language for IRCC and BC PNP to contact the applicant", t: "s", r: 1, o: ["English", "French"] },
+  { k: "prev_rep", l: "Did an agent, consultant or lawyer prepare any earlier Canadian or BC PNP application for the applicant?", t: "yn", r: 1, full: 1, h: "We compare earlier applications with this one so the answers match. Any difference can look like misrepresentation." },
+  { k: "prev_rep_details", l: "Who, which application and year, and do you have a copy of what was sent?", t: "ta", r: 1, if: "about.prev_rep=Yes", full: 1 },
+  { k: "source", l: "How did you hear about us?", t: "t" },
+]};
+
+const BC_LANG = { id: "language", title: "Languages and language test", intro: "BC PNP needs an approved test taken in the last 2 years (on the date you register and the date you apply). IELTS One Skill Retake results are not accepted. Copy the scores exactly from the test report.", fields: [
+  { k: "native", l: "Native language (first language learned at home)", t: "t", r: 1 },
+  { k: "comm", l: "Can communicate in", t: "s", r: 1, o: ["English", "French", "Both", "Neither"] },
+  { k: "test_yn", l: "Has the applicant taken an approved language test?", t: "s", r: 1, o: ["Yes", "Booked", "Not yet"] },
+  { k: "test", l: "Test", t: "s", r: 1, if: "language.test_yn=Yes|Booked", o: ["IELTS General Training", "CELPIP General", "PTE Core", "TEF Canada", "TCF Canada"] },
+  { k: "test_date", l: "Test date", t: "d", r: 1, if: "language.test_yn=Yes|Booked" },
+  { k: "trf", l: "Test report / registration number (TRF, certificate or candidate number)", t: "t", r: 1, if: "language.test_yn=Yes" },
+  { k: "listening", l: "Listening score", t: "t", r: 1, if: "language.test_yn=Yes" },
+  { k: "reading", l: "Reading score", t: "t", r: 1, if: "language.test_yn=Yes" },
+  { k: "writing", l: "Writing score", t: "t", r: 1, if: "language.test_yn=Yes" },
+  { k: "speaking", l: "Speaking score", t: "t", r: 1, if: "language.test_yn=Yes" },
+  { k: "retake", l: "Is any score from an IELTS One Skill Retake?", t: "yn", r: 1, if: "language.test=IELTS General Training" },
+  { k: "second_yn", l: "Has the applicant taken a test in the other official language too?", t: "yn", if: "language.test_yn=Yes" },
+  { k: "second", l: "Second test: name, date and the four scores", t: "t", r: 1, if: "language.second_yn=Yes", full: 1 },
+]};
+
+const BC_JOB = { id: "job", title: "The B.C. job offer", intro: "The job offer must be full-time (at least 30 hours a week, all year) and indeterminate (no end date), with a B.C. employer, in a job that qualifies for the stream. Copy the details from the signed job offer letter.", fields: [
+  { k: "employer", l: "Employer's legal business name", t: "t", r: 1 },
+  { k: "operating", l: "Operating name, if different", t: "t" },
+  { k: "health_auth", l: "Which public health authority?", t: "s", r: 1, if: "about.stream=Health Authority|Temporary Rural / Remote Health Support initiative", o: BC_HA },
+  { k: "job_title", l: "Job title", t: "t", r: 1 },
+  { k: "noc", l: "NOC 2021 code (5 digits)", t: "t", r: 1, h: "Example: 72310 for carpenters. If you aren't sure, leave your best guess; we will check it against the duties. Since June 13, 2026 BC PNP doesn't accept some occupations (for example administrative assistants and officers, retail and food service supervisors, real estate agents, religious workers)." },
+  { k: "teer", l: "TEER level", t: "s", o: ["TEER 0", "TEER 1", "TEER 2", "TEER 3", "TEER 4", "TEER 5", "Not sure"] },
+  { k: "priority", l: "Does the job fall in a B.C. priority area?", t: "s", r: 1, o: ["Care – health care, child care, education or veterinary", "Build – construction trades", "Innovate – high economic impact (including technology)", "None of these", "Not sure"] },
+  { k: "work_city", l: "City or town where the work is done", t: "t", r: 1 },
+  { k: "work_addr", l: "Full work address", t: "ta", r: 1, full: 1 },
+  { k: "district", l: "Regional district of the work location", t: "s", r: 1, o: BC_DISTRICTS, h: "BC PNP gives more points for jobs outside Metro Vancouver." },
+  { k: "wage", l: "Wage", t: "t", r: 1, h: "Write it as it is on the offer, e.g. $32.50 per hour or $78,000 per year. BC PNP may refuse an application if the wage looks inflated." },
+  { k: "hours", l: "Hours per week", t: "n", r: 1 },
+  { k: "full_time", l: "Is the job full-time and all year (not seasonal)?", t: "yn", r: 1 },
+  { k: "indeterminate", l: "Is the offer indeterminate (no end date)?", t: "s", r: 1, o: ["Yes", "No – fixed term", "Not sure"], h: "Fixed-term offers are allowed only for some teachers and university professors and lecturers." },
+  { k: "term", l: "End date and reason for the fixed term", t: "t", r: 1, if: "job.indeterminate=No – fixed term" },
+  { k: "offer_date", l: "Date the job offer was signed", t: "d", r: 1 },
+  { k: "start", l: "Start date (or the date you started)", t: "d", r: 1 },
+  { k: "working_now", l: "Is the applicant already working in this job?", t: "yn", r: 1 },
+  { k: "working_since", l: "Working in this job since", t: "d", r: 1, if: "job.working_now=Yes" },
+  { k: "same_as_permit", l: "Does the work match the work permit (same employer, job and location)?", t: "yn", r: 1, if: "job.working_now=Yes" },
+  { k: "duties", l: "Main duties of the job", t: "ta", r: 1, full: 1, h: "The duties decide the NOC. List the real day-to-day tasks." },
+  { k: "supervisor", l: "Who will supervise you (name and title)?", t: "t" },
+  { k: "licence", l: "Does the job need a licence, registration or certificate in B.C.?", t: "yn", r: 1, full: 1, h: "For example a health regulatory college registration (BCCNM and others), the B.C. Care Aide Registry, an ECE certificate or a SkilledTradesBC certificate." },
+  { k: "licence_details", l: "Which one, number, and status (held / applied / not started)", t: "t", r: 1, if: "job.licence=Yes", full: 1 },
+  { k: "recruiter", l: "Did a recruiter, agent or anyone else help you get this job?", t: "yn", r: 1 },
+  { k: "recruiter_details", l: "Name, company and licence number (B.C. licenses foreign worker recruiters)", t: "t", r: 1, if: "job.recruiter=Yes", full: 1 },
+  { k: "fee", l: "Did you or anyone pay money to get this job offer or BC PNP support?", t: "yn", r: 1, full: 1, h: "Employers and recruiters may not charge workers for a job. BC PNP refuses applications where this happened. Tell us honestly." },
+  { k: "fee_details", l: "Who was paid, how much and when", t: "t", r: 1, if: "job.fee=Yes", full: 1 },
+]};
+
+const BC_EMP = { id: "emp", title: "The employer", intro: "BC PNP checks that the employer is established in B.C., in good standing and can pay the wage. Your employer fills its own part in the BC PNP portal; these answers help us prepare it.", fields: [
+  { k: "contact", l: "Employer contact for the application (name, title, phone, email)", t: "ta", r: 1, full: 1, h: "Usually the owner or HR manager who will sign the employer declaration." },
+  { k: "addr", l: "Employer's head office address", t: "ta", r: 1, full: 1 },
+  { k: "website", l: "Employer website", t: "t" },
+  { k: "type", l: "Type of business", t: "t", r: 1, h: "What the business does, e.g. residential construction, long-term care home, restaurant." },
+  { k: "years", l: "Years the business has operated in B.C.", t: "n", r: 1 },
+  { k: "staff", l: "Number of full-time employees in B.C. (not counting family members of the owner)", t: "n", r: 1, h: "BC PNP has a minimum number of full-time staff for most employers; it is lower outside Metro Vancouver." },
+  { k: "related", l: "Is the applicant related to the owner, or an owner or shareholder of the business?", t: "yn", r: 1, full: 1 },
+  { k: "related_details", l: "Explain the relationship or ownership", t: "t", r: 1, if: "emp.related=Yes", full: 1 },
+  { k: "imm_services", l: "Does the employer give immigration advice or services (e.g. it is a consultancy or law firm)?", t: "yn", r: 1, full: 1, h: "Such employers generally can't support BC PNP applications." },
+  { k: "lmia", l: "Does the employer hold an LMIA for this job?", t: "yn", r: 1 },
+  { k: "lmia_no", l: "LMIA number", t: "t", if: "emp.lmia=Yes" },
+  { k: "prev_support", l: "Has the employer supported BC PNP applications before?", t: "s", o: ["Yes", "No", "Not sure"] },
+]};
+
+const BC_EXP_SUM = { id: "exp_sum", title: "Work experience summary", intro: "BC PNP gives points for directly related experience: work with the same main duties as the B.C. job, paid, at least 30 hours a week (part-time is pro-rated). Experience on a study permit generally doesn't count, except a paid co-op placement.", fields: [
+  { k: "years", l: "Total years of directly related experience (anywhere)", t: "s", r: 1, o: ["None", "Less than 1 year", "1 to under 2 years", "2 to under 3 years", "3 to under 4 years", "4 to under 5 years", "5 years or more"], h: "Skilled Worker needs at least 2 years, unless the job is with a health authority or another exception applies." },
+  { k: "canada", l: "Has the applicant worked in Canada in this occupation?", t: "yn", r: 1 },
+  { k: "canada_years", l: "Years of directly related experience in Canada", t: "t", r: 1, if: "exp_sum.canada=Yes" },
+  { k: "bc_now", l: "Is the applicant working now, full-time, for the B.C. employer making the offer?", t: "yn", r: 1, full: 1 },
+]};
+const BC_EXP = { id: "exp", title: "Directly related jobs", intro: "List every job that matches the B.C. job, newest first. We need these to draft the experience letters and score your registration.", rep: { min: 1, max: 12, add: "Add a job" }, fields: [
+  { k: "employer", l: "Employer", t: "t", r: 1 },
+  { k: "title", l: "Job title", t: "t", r: 1 },
+  { k: "noc", l: "NOC code (if known)", t: "t" },
+  { k: "city", l: "City", t: "t", r: 1 },
+  { k: "country", l: "Country", t: "c", r: 1 },
+  { k: "from", l: "From", t: "d", r: 1 },
+  { k: "to", l: "To (leave blank if current)", t: "d" },
+  { k: "hours", l: "Hours per week", t: "n", r: 1 },
+  { k: "paid", l: "Was the work paid?", t: "yn", r: 1 },
+  { k: "status", l: "Status while doing this job (if in Canada)", t: "s", if: "@country=Canada", o: ["Work permit", "Study permit – paid co-op placement", "Study permit – off-campus or on-campus work", "Permanent resident", "Other"] },
+  { k: "wage", l: "Wage", t: "t" },
+  { k: "duties", l: "Main duties", t: "ta", r: 1, full: 1 },
+  { k: "letter", l: "Can you get a reference letter from this employer?", t: "s", r: 1, o: ["Yes, I have it", "Yes, I can ask", "No – explain in notes"] },
+]};
+
+const BC_EDU = { id: "education", title: "Education", fields: [
+  { k: "highest", l: "Highest level of education completed", t: "s", r: 1, o: ["Secondary (10th / 12th) or less", "Trade certificate or apprenticeship", "Diploma or certificate (non-trades)", "Associate degree", "Bachelor's degree", "Post-graduate diploma or certificate", "Master's degree", "Doctorate (PhD)"] },
+  { k: "post_yn", l: "Has the applicant studied after secondary school?", t: "yn", r: 1 },
+  { k: "canada_yn", l: "Was any post-secondary credential completed in Canada?", t: "s", r: 1, if: "education.post_yn=Yes", o: ["Yes – in B.C.", "Yes – elsewhere in Canada", "No"], h: "BC PNP gives extra points for post-secondary education completed in B.C. or Canada." },
+  { k: "eca", l: "Educational credential assessment (ECA) for education outside Canada", t: "s", if: "education.post_yn=Yes", o: ["Have one", "Applied, waiting", "Don't have one", "Not needed (all studies in Canada)"], h: "Needed for Express Entry points on foreign studies." },
+  { k: "eca_details", l: "ECA organization (WES, ICAS, IQAS etc.), reference number, date and result", t: "t", r: 1, if: "education.eca=Have one", full: 1 },
+  { k: "designation", l: "Does the applicant hold a B.C. professional designation or trade certificate linked to the job (e.g. SkilledTradesBC Red Seal, BCCNM registration, ECE certificate)?", t: "yn", r: 1, full: 1 },
+  { k: "designation_details", l: "Designation, number and date issued", t: "t", r: 1, if: "education.designation=Yes", full: 1 },
+]};
+
+const BC_ADDR = { id: "addresses", title: "Addresses (last 10 years)", intro: "For the IRCC PR forms (Schedule A). Every address from today back 10 years, or since age 18 if later, newest first, with no gaps.", rep: { min: 1, max: 20, add: "Add an address" }, fields: [
+  { k: "from", l: "From", t: "d", r: 1 },
+  { k: "to", l: "To (leave blank if current)", t: "d" },
+  { k: "address", l: "Street address", t: "t", r: 1, full: 1 },
+  { k: "city", l: "City or town", t: "t", r: 1 },
+  { k: "province", l: "Province or state", t: "t" },
+  { k: "country", l: "Country", t: "c", r: 1 },
+]};
+
+const BC_FAMSIZE = { id: "famsize", title: "Family coming with you and minimum income", intro: "Your B.C. wage must meet BC PNP's minimum income for your family size (higher in Metro Vancouver). Family size counts you, your spouse or partner and every dependent child, even those not coming.", fields: [
+  { k: "size", l: "Family size (you + spouse or partner + dependent children)", t: "n", r: 1 },
+  { k: "spouse_incl", l: "Will the spouse or partner be included in the PR application?", t: "s", r: 1, if: "marital.status=Married|Common-law", o: ["Yes", "No", "Not sure"] },
+  { k: "spouse_where", l: "Where is the spouse or partner now, and their status?", t: "t", r: 1, if: "marital.status=Married|Common-law", full: 1 },
+  { k: "kids", l: "Number of dependent children (under 22 and not married)", t: "n", r: 1 },
+  { k: "other_income", l: "Will any other family income support the household in B.C. (spouse's job, etc.)?", t: "t", full: 1 },
+]};
+
+const BC_HIST = { id: "bchist", title: "Earlier BC PNP and PR applications", fields: [
+  { k: "bc_before", l: "Has the applicant registered or applied with BC PNP before?", t: "yn", r: 1 },
+  { k: "bc_before_details", l: "File numbers, stream, year and outcome (withdrawn, refused, expired, nominated)", t: "ta", r: 1, if: "bchist.bc_before=Yes", full: 1 },
+  { k: "pnp_other", l: "Has the applicant applied to any other province's nominee program or a federal PR program?", t: "yn", r: 1, full: 1 },
+  { k: "pnp_other_details", l: "Which program, year and outcome", t: "ta", r: 1, if: "bchist.pnp_other=Yes", full: 1 },
+  { k: "bc_intent", l: "Does the applicant intend to live in B.C. after becoming a permanent resident?", t: "yn", r: 1, full: 1 },
+  { k: "changes", l: "Do you expect any change soon: new job, new employer, layoff, permit expiring, marriage or baby?", t: "ta", full: 1, h: "After applying, you must tell BC PNP about changes within 15 days." },
+]};
+
+const BC_TAIL = [{ ...ref("family"), intro: "For IRCC's Additional Family Information form (IMM 5406). Add the spouse or partner, every child (including adult, adopted and step-children), both parents and every brother and sister (including half and step). Include family members who are not coming and those who have died." }, ...["background", "military", "govpos", "memberships"].map(ref)];
+
+const D_BC = [
+  ...D_ID,
+  { k: "status_doc", l: "Current Canadian permit (work or study permit, or visitor record)", r: 1, if: `${BC_IN}&status.doc_type=Work permit|Study permit|Visitor record|Temporary resident permit` },
+  { k: "prev_permits", l: "Earlier Canadian permits and visitor records", r: 1, if: `${BC_IN}&status.prev_yn=Yes` },
+  { k: "maint_proof", l: "Proof of the application still in process (IRCC submission confirmation or AOR)", r: 1, if: `${BC_IN}&status.maintained=Yes` },
+  { k: "res_status", l: "Proof of legal status in the country of residence (residence card, permit or visa)", r: 1, if: `${BC_OUT}&residence.status!=Citizen` },
+  { k: "language", l: "Language test result (full test report)", r: 1, if: "language.test_yn=Yes" },
+  { k: "language2", l: "Second language test result", if: "language.second_yn=Yes" },
+  { k: "resume", l: "Resume (CV)", r: 1 },
+  { k: "offer", l: "Signed job offer letter", r: 1, h: "On company letterhead, signed by the employer and you: job title, duties, wage, hours, full-time, indeterminate (no end date), start date and work location." },
+  { k: "job_desc", l: "Detailed job description", h: "If the offer letter doesn't list the duties." },
+  { k: "ha_offer", l: "Health authority offer letter or confirmation of employment", r: 1, if: "about.stream=Health Authority|Temporary Rural / Remote Health Support initiative" },
+  { k: "licence", l: "B.C. licence, registration or certificate for the job (or proof you applied)", r: 1, if: "job.licence=Yes" },
+  { k: "trade_cert", l: "SkilledTradesBC certificate matching the job", r: 1, if: "job.priority=Build – construction trades" },
+  { k: "emp_docs", l: "Employer documents: B.C. business registration or incorporation, business licence, and latest T4 Summary or payroll register", h: "Helps us check the employer meets BC PNP's rules. The employer may prefer to send these to us directly." },
+  { k: "lmia", l: "LMIA letter", if: "emp.lmia=Yes" },
+  { k: "exp_letters", l: "Reference letters for every directly related job", r: 1, h: "On letterhead, signed by a supervisor or HR: job title, dates, hours per week, duties, wage and contact details." },
+  { k: "pay", l: "Pay stubs, T4s or Notices of Assessment for Canadian work", if: "exp_sum.canada=Yes" },
+  { k: "pay_abroad", l: "Proof of pay for foreign work (salary slips, bank credits or tax returns)" },
+  { k: "education", l: "Education certificates (degrees, diplomas) and transcripts", r: 1, if: "education.post_yn=Yes" },
+  { k: "school12", l: "Secondary school certificate (10th / 12th)", r: 1 },
+  { k: "eca", l: "Educational credential assessment (ECA) report", r: 1, if: "education.eca=Have one" },
+  { k: "designation", l: "Professional designation or trade certificate", r: 1, if: "education.designation=Yes" },
+  { k: "ee_profile", l: "Express Entry profile summary page (profile number, job seeker validation code, expiry)", r: 1, if: BC_EE },
+  { k: "bc_letters", l: "BC PNP registration confirmation, invitation to apply or nomination letter", r: 1, if: BC_REG },
+  { k: "bc_prev", l: "Letters from earlier BC PNP files (refusal, withdrawal, expiry)", if: "bchist.bc_before=Yes" },
+  { k: "marriage", l: "Marriage certificate", r: 1, if: "marital.status=Married" },
+  { k: "common_law", l: "Statutory Declaration of Common-law Union (IMM 5409) and proof of living together", r: 1, if: "marital.status=Common-law", h: "We can prepare IMM 5409 for signature if you don't have it." },
+  { k: "divorce", l: "Divorce decree, separation agreement or death certificate", if: "marital.status=Divorced|Legally separated|Widowed|Annulled marriage" },
+  { k: "kids_birth", l: "Birth certificates of dependent children naming both parents", r: 1, if: "famsize.kids&famsize.kids!=0" },
+  { k: "spouse_docs", l: "Spouse or partner's passport, status document and language test (if any)", if: "famsize.spouse_incl=Yes" },
+  ...D_BACK.filter((d) => !["birth_cert", "consent_letter", "custodian"].includes(d.k)),
+  D_POLICE,
+  ...D_OTHER,
+];
+
+const BCPNP_SKILLS = {
+  key: "bcpnp-skills",
+  name: "BC PNP – Skills Immigration (Skilled Worker / Health Authority)",
+  intro: "This form collects everything needed to register and apply under the British Columbia Provincial Nominee Program, Skills Immigration (Skilled Worker or Health Authority stream, with or without the Express Entry BC option), and to prepare the permanent residence application after nomination. BC PNP scores your registration on your wage, where in B.C. you will work, your experience, education and language, so answer those questions carefully. Answer every question truthfully and completely. Wrong or missing information can lead to refusal, a two-year ban from BC PNP, or a finding of misrepresentation by IRCC.",
+  sections: [
+    BC_ABOUT, ref("personal"),
+    { ...ref("residence"), if: BC_OUT }, { ...ref("prev_res"), if: `residence.prev_yn=Yes&${BC_OUT}` },
+    { ...ENTRY_IN, if: BC_IN }, { ...EXITS, if: `entry.exits_yn=Yes&${BC_IN}` },
+    { ...STATUS_IN(), if: BC_IN, intro: "BC PNP needs you to hold valid status (or maintained status) in Canada. Copy these from the permit you hold now." }, { ...PERMITS, if: `status.prev_yn=Yes&${BC_IN}` },
+    ref("marital"), BC_LANG, ref("passport"), ref("contact"),
+    BC_JOB, BC_EMP, BC_EXP_SUM, BC_EXP, BC_EDU, ref("schools"),
+    ref("jobs"), BC_ADDR, BC_FAMSIZE, BC_HIST, ref("travel"), ref("trips"),
+    ...BC_TAIL, ...END,
+  ],
+  docs: D_BC,
+};
+
+export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, C11_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, C11_IN, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR, BCPNP_SKILLS].map((f) => [f.key, f]));
 
 /* ---------- consent shown before every submission (stored word for word with the submission) ----------
    Bump CONSENT_V when the wording changes. KEEP_DAYS must match functions/_intake_file.js. */
