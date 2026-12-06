@@ -1208,6 +1208,20 @@ function resHtml() {
 
 function markDirty(fd) { const F = S.file; (F.dirtyIds ||= new Set()).add(fd.id); irccStale(); }
 
+// A plain copy of the datasets packet WITHOUT the answers (xfa:data): IRCC keeps its dropdown lists (LOVFile) there
+function datasetsTree(ds) {
+  const conv = (el, depth) => {
+    const o = { n: el.localName, k: [] };
+    if (el.attributes.length) { o.a = {}; for (const a of el.attributes) if (!a.name.startsWith("xmlns")) o.a[a.localName] = a.value; }
+    const ch = kids(el);
+    if (!ch.length) o.v = el.textContent; else if (depth < 12) o.k = ch.map((c) => conv(c, depth + 1));
+    return o;
+  };
+  const root = ds.d.documentElement, out = { n: root.localName, k: [] };
+  for (const c of kids(root)) if (!(c.localName === "data" && c.namespaceURI === NS_DATA)) out.k.push(conv(c, 1));
+  return out;
+}
+
 /* ---------- the form's own Validate button, run in the sandbox (admin/xfa-sandbox.js) ---------- */
 const fieldOfKey = (F, k) => (k && k[0] === "f" && /^f\d+$/.test(k) ? F.model.fields[+k.slice(1)] : null);
 function applyIrccChanges(F, list, prev) {
@@ -1243,7 +1257,7 @@ async function runIrccValidate() {
   const R = { at: new Date(), prev: new Map(), applying: true, stale: false };
   try {
     applyRules(F.model);
-    const v = await window.WPXfaSandbox.run({ tree: runtimeTree(F.model), mode: "validate" }, { timeout: 60000 });
+    const v = await window.WPXfaSandbox.run({ tree: runtimeTree(F.model), mode: "validate", datasets: datasetsTree(F.ds) }, { timeout: 60000 });
     if (my !== gen) return;
     if (!v.found) throw new Error("this form has no Validate button script to run");
     const clickErrors = v.errors.length - (v.replayErrors || 0);
@@ -1264,7 +1278,7 @@ async function runIrccValidate() {
     if (R.pass) { // the form's own save step: CRC of the answers + barcode contents (BC.genValue)
       S.busy = "Running the form's save step (CRC and barcodes)…"; render();
       const saveXML = '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(F.ds.data);
-      const ps = await window.WPXfaSandbox.run({ tree: runtimeTree(F.model), mode: "presave", saveXML }, { timeout: 60000 });
+      const ps = await window.WPXfaSandbox.run({ tree: runtimeTree(F.model), mode: "presave", saveXML, datasets: datasetsTree(F.ds) }, { timeout: 60000 });
       if (my !== gen) return;
       R.recorded = R.recorded.concat(applyIrccChanges(F, ps.changes, R.prev));
       R.barcodes = ps.barcodes.filter((b) => b.value); R.errors = R.errors.concat(ps.errors);
@@ -1485,5 +1499,5 @@ async function load(key, body) {
 }
 function leave() { gen++; ROOT = null; S = fresh(); } // on Lock: forget the form
 
-window.WPXfaEditor = { load, leave, core: { runtimeTree, parseRules, runRules, applyRules, md5, rc4, readPdf, openDatasets, buildModel, checkField, getVal, setVal, savePdf, verify, dateOk, textPicOk, Slot } };
+window.WPXfaEditor = { load, leave, core: { datasetsTree, runtimeTree, parseRules, runRules, applyRules, md5, rc4, readPdf, openDatasets, buildModel, checkField, getVal, setVal, savePdf, verify, dateOk, textPicOk, Slot } };
 })();
