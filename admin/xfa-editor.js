@@ -550,6 +550,10 @@ function textPicOk(v, pat) {
 }
 function checkField(f, raw) {
   const out = [], v = raw == null ? "" : raw, add = (level, msg) => out.push({ level, msg });
+  // Fields the form itself locks (readOnly / calculated, e.g. ReaderInfo, barcode text, age) are filled by its own
+  // scripts: length and format limits only restrict typing, so they aren't checked, and they're never required unless
+  // the form's logic says so.
+  if (f.readOnly && !(f.dyn && f.dyn.required)) return out;
   if (v.trim() === "") {
     const req = reqOf(f);
     if (!condOf(f) && !lockedByForm(f) && (req === "error" || req === "warning")) add(req === "error" ? "error" : "warn", f.msgs.nullTest || "Required — this field can't be left empty.");
