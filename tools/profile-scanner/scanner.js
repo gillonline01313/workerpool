@@ -14,6 +14,17 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const track = (s) => { try { window.wpaSection && window.wpaSection("Scanner: " + s); } catch (e) {} };
+// Steps on the way to paying, for admin → Payment attempts. Same anonymous browser id as site analytics.
+// Nothing typed into Stripe or Google Play (card, email) is ever seen or sent from this page.
+const VID = (() => { try { let v = localStorage.getItem("wp_vid"); if (!v) { v = Date.now().toString(36) + Math.random().toString(36).slice(2, 9); localStorage.setItem("wp_vid", v); } return v; } catch (e) { return ""; } })();
+const PAY_SENT = new Set();
+function payStep(step, detail, once) {
+  if (!VID || (once && PAY_SENT.has(step))) return; PAY_SENT.add(step);
+  let src = ""; try { src = new URLSearchParams(location.search).get("utm_source") || (document.referrer ? new URL(document.referrer).hostname.replace(/^www\./, "") : ""); } catch (e) {}
+  const body = JSON.stringify({ vid: VID, step, detail: detail || "", src: src === location.hostname ? "" : src, app: (() => { try { return IN_APP ? 1 : 0; } catch (e) { return 0; } })() });
+  try { if (navigator.sendBeacon && navigator.sendBeacon("/api/scanner/track", new Blob([body], { type: "application/json" }))) return; } catch (e) {}
+  fetch("/api/scanner/track", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(() => {});
+}
 
 /* ======================= RULES DATA ======================= */
 // High-wage occupations (IRCC list for the November 2026 changes): A = 2× tier, B = 1.5×, C = 1.3×.
@@ -130,7 +141,7 @@ async function claimFromUrl() {
   } else if (q.get("pass")) {
     clean(); savePass(q.get("pass")); await checkPass();
     msg = PASSINFO && PASSINFO.valid ? "Your Scanner Pass is active." : ""; if (!msg) pmsg("That pass link has expired or isn't valid.");
-  } else if (q.get("cancelled")) { clean(); pmsg("Checkout was cancelled. You haven't been charged."); await checkPass(); }
+  } else if (q.get("cancelled")) { clean(); pmsg("Checkout was cancelled. You haven't been charged."); payStep("cancelled", "", true); await checkPass(); }
   else await checkPass();
   if (q.get("coupon") && !IN_APP) { history.replaceState(null, "", location.pathname + "#unlock"); PENDING_COUPON = q.get("coupon"); }
   if (msg) toast(msg);
@@ -164,7 +175,7 @@ async function initPlay() {
 }
 async function redeemPlay(purchaseToken, quiet) {
   try {
-    const j = await (await fetch("/api/scanner/play", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ purchaseToken }) })).json();
+    const j = await (await fetch("/api/scanner/play", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ purchaseToken, vid: VID }) })).json();
     if (j.ok) { savePass(j.token); PASSINFO = { valid: true, ...j }; toast("Purchase confirmed. Your scanner is unlocked."); track("play pass"); if (!$("unlock").hidden) show("p1"); return true; }
     if (!quiet) pmsg(j.error || "We couldn't confirm your purchase yet. Reopen the app in a minute and it will finish automatically.");
   } catch (e) { if (!quiet) pmsg("We couldn't reach WorkerPool to confirm your purchase. Reopen the app when you're online and it will finish automatically."); }
@@ -172,12 +183,16 @@ async function redeemPlay(purchaseToken, quiet) {
 }
 async function buyPlay(btn) {
   if (!PLAYSVC) return playUnavailable();
-  track("play checkout");
+  track("play checkout"); payStep("play_open");
   let resp;
   try {
     const req = new PaymentRequest([{ supportedMethods: PLAY_METHOD, data: { sku: PLAY_SKU } }], { total: { label: "Total", amount: { currency: "CAD", value: "0" } } });
     resp = await req.show();
-  } catch (e) { if (e && e.name !== "AbortError") pmsg("The purchase didn't go through. You haven't been charged."); return; }
+  } catch (e) {
+    if (e && e.name !== "AbortError") { payStep("play_error", String(e.message || e.name || "").slice(0, 120)); pmsg("The purchase didn't go through. You haven't been charged."); }
+    else payStep("play_cancel");
+    return;
+  }
   btn.disabled = true;
   const ok = await redeemPlay(resp.details.purchaseToken);
   try { await resp.complete(ok ? "success" : "fail"); } catch (e) {}
@@ -195,21 +210,22 @@ function paintPrice() {
 async function applyCoupon(code, quiet) {
   try {
     const j = await (await fetch("/api/scanner/coupon", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) })).json();
-    if (j.ok) { COUPON = j; pmsg(""); $("couponForm").hidden = true; paintPrice(); track("coupon " + j.code); if (!quiet) toast(`Coupon applied: ${j.percent}% off`); return true; }
-    pmsg(j.error || "That coupon code isn't valid.");
+    if (j.ok) { COUPON = j; pmsg(""); $("couponForm").hidden = true; paintPrice(); track("coupon " + j.code); payStep("coupon_ok", j.code + " (" + j.percent + "% off)"); if (!quiet) toast(`Coupon applied: ${j.percent}% off`); return true; }
+    pmsg(j.error || "That coupon code isn't valid."); payStep("coupon_bad", String(code || "").slice(0, 32) + ": " + (j.error || "not valid"));
   } catch (e) { pmsg("Couldn't check that coupon. Please try again."); }
   return false;
 }
 async function buy(btn) {
   if (IN_APP) return buyPlay(btn);
   btn.disabled = true; const t = btn.innerHTML; btn.textContent = COUPON && COUPON.cents === 0 ? "Unlocking…" : "Opening secure checkout…"; track("checkout");
+  payStep("buy", COUPON ? "Coupon " + COUPON.code : "");
   try {
-    const j = await (await fetch("/api/scanner/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coupon: COUPON ? COUPON.code : "" }) })).json();
+    const j = await (await fetch("/api/scanner/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coupon: COUPON ? COUPON.code : "", vid: VID }) })).json();
     if (j.ok && j.free) { savePass(j.token); PASSINFO = { valid: true, ...j }; COUPON = null; toast("Coupon accepted. Your scanner is unlocked."); show("p1"); btn.disabled = false; btn.innerHTML = t; return; }
     if (j.ok && j.url) { location.href = j.url; return; }
-    pmsg(j.error || "Checkout isn't available right now.");
+    pmsg(j.error || "Checkout isn't available right now."); if (!/coupon/i.test(j.error || "")) payStep("checkout_error", j.error || "No checkout link");
     if (COUPON && /coupon/i.test(j.error || "")) { COUPON = null; paintPrice(); }
-  } catch (e) { pmsg("Checkout isn't available right now. Please try again."); }
+  } catch (e) { pmsg("Checkout isn't available right now. Please try again."); payStep("checkout_error", "Network error"); }
   btn.disabled = false; btn.innerHTML = t;
 }
 
@@ -952,6 +968,7 @@ function show(id) {
   const lock = id === "p1" && !unlocked();
   ["p1", "pp", "p2", "p3"].forEach((x) => $(x).hidden = lock || x !== id);
   $("unlock").hidden = !lock;
+  if (lock) payStep("paywall", "", true);
   if (id === "p1") renderPass();
   const s = { p1: 1, pp: 1, p2: 2, p3: 3 }[id];
   document.querySelectorAll("#steps li").forEach((li) => { const n = +li.dataset.s; li.className = n === s ? "on" : n < s ? "done" : ""; });
@@ -987,6 +1004,7 @@ $("couponForm").onsubmit = async (e) => { e.preventDefault(); const b = e.target
 $("showRestore").onclick = () => { $("restoreForm").hidden = !$("restoreForm").hidden; if (!$("restoreForm").hidden) $("restoreEmail").focus(); };
 $("restoreForm").onsubmit = async (e) => {
   e.preventDefault(); const b = e.target.querySelector("button"); b.disabled = true;
+  payStep("restore", "", true);
   try { const j = await (await fetch("/api/scanner/restore", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: $("restoreEmail").value }) })).json(); pmsg(j.message || j.error || "Done."); }
   catch (x) { pmsg("Something went wrong. Please try again."); }
   b.disabled = false;

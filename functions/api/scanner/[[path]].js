@@ -9,10 +9,13 @@
 //   POST /api/scanner/restore           → { email }: emails the access link for passes bought in the last 30 days
 //   POST /api/scanner/play            → { purchaseToken }: Google Play purchase from the Android app → pass
 //   POST /api/scanner/comp              → { key: ADMIN_KEY, docs?, days?, note? }: a free pass link (for clients, testing)
+//   POST /api/scanner/track             → { vid, step, detail? }: one step on the way to paying (admin → Payment attempts)
 // No webhook is needed: the payment is confirmed directly with Stripe when the buyer comes back.
 import { json, readJson, isEmail, sendEmail } from "../../_lib.js";
 import { PASS, issue, readPass, view, tokenFor, stripe, isScannerPurchase, passIdFor, sha, claimPlay,
   priceCents, money, normCode, findCoupon, discounted, countUse, ensureShopTables, ensureTable, MIN_CHARGE } from "../../_scanpass.js";
+import { logPay, CLIENT_STEPS, ensurePayTable, stripeAttempts } from "../../_payattempts.js";
+const vidOf = (b) => (b && typeof b.vid === "string" && /^[a-z0-9]{6,24}$/.test(b.vid) ? b.vid : null);
 
 const page = (origin) => origin + "/tools/profile-scanner/";
 
@@ -25,7 +28,7 @@ export async function onRequest({ request, env, params }) {
     if (action === "coupon" && request.method === "POST") return await coupon(request, env);
     if (action === "checkout" && request.method === "POST") return await checkout(request, env, origin);
     if (action === "admin" && request.method === "POST") return await admin(request, env, origin);
-    if (action === "pass" && request.method === "GET") return await claim(env, new URL(request.url).searchParams.get("session_id") || "");
+    if (action === "pass" && request.method === "GET") return await claim(env, new URL(request.url).searchParams.get("session_id") || "", request);
     if (action === "status" && request.method === "GET") {
       const row = await readPass(env, request.headers.get("x-scan-pass"));
       return json(row ? { ok: true, valid: true, ...view(row) } : { ok: true, valid: false });
@@ -33,6 +36,7 @@ export async function onRequest({ request, env, params }) {
     if (action === "restore" && request.method === "POST") return await restore(request, env, origin);
     if (action === "comp" && request.method === "POST") return await comp(request, env, origin);
     if (action === "play" && request.method === "POST") return await play(request, env);
+    if (action === "track" && request.method === "POST") return await track(request, env);
   } catch (e) {
     return json({ ok: false, error: "Payment service error. Please try again in a moment." , detail: String(e.message || e).slice(0, 160) }, 502);
   }
@@ -54,13 +58,14 @@ async function checkout(request, env, origin) {
   let amount = price, code = "";
   if (b.coupon) {
     const f = await findCoupon(env, b.coupon);
-    if (f.error) return json({ ok: false, error: f.error }, 400);
+    if (f.error) { await logPay(env, request, { vid: vidOf(b), step: "checkout_error", detail: "Coupon refused: " + f.error }); return json({ ok: false, error: f.error }, 400); }
     code = f.coupon.code; amount = discounted(price, f.coupon.percent);
   }
   if (amount === 0) { // 100% coupon: no payment needed
     if (await tooMany(env, request, "freecoupon", 5)) return json({ ok: false, error: "Too many attempts. Please try again in an hour." }, 429);
     const row = await issue(env, "f_" + crypto.randomUUID().replace(/-/g, "").slice(0, 24), { kind: "coupon", amount: 0, note: code });
     await countUse(env, code);
+    await logPay(env, request, { vid: vidOf(b), step: "free_coupon", amount: 0, detail: code });
     return json({ ok: true, free: true, token: await tokenFor(env, row.id), ...view(row) });
   }
   if (!env.STRIPE_SECRET_KEY) return json({ ok: false, error: "Payments aren't switched on yet. Please check back soon." }, 503);
@@ -71,15 +76,16 @@ async function checkout(request, env, origin) {
     success_url: page(origin) + "?paid={CHECKOUT_SESSION_ID}#scanner",
     cancel_url: page(origin) + "?cancelled=1#unlock",
     ...(code ? {} : { allow_promotion_codes: "true" }),
-    metadata: { product: "profile-scanner", coupon: code, list_price: String(price) },
+    metadata: { product: "profile-scanner", coupon: code, list_price: String(price), ...(vidOf(b) ? { vid: vidOf(b) } : {}) },
     payment_intent_data: { description: "WorkerPool Profile Scanner Pass", metadata: { product: "profile-scanner" } },
     custom_text: { submit: { message: `One-time payment, no subscription. ${PASS.days} days of access. Your documents are never saved.` } },
     ...(env.STRIPE_TAX === "on" ? { automatic_tax: { enabled: "true" } } : {}),
   });
+  await logPay(env, request, { vid: vidOf(b), step: "checkout", sid: s.id, amount, detail: code ? "Coupon " + code : null });
   return json({ ok: true, url: s.url });
 }
 
-async function claim(env, sessionId) {
+async function claim(env, sessionId, request) {
   if (!/^cs_(test|live)_[A-Za-z0-9]{10,200}$/.test(sessionId)) return json({ ok: false, error: "That payment link isn't valid." }, 400);
   if (!env.STRIPE_SECRET_KEY) return json({ ok: false, error: "Payments aren't switched on yet." }, 503);
   const s = await stripe(env, "GET", "checkout/sessions/" + encodeURIComponent(sessionId));
@@ -90,6 +96,7 @@ async function claim(env, sessionId) {
   const code = (s.metadata && s.metadata.coupon) || "";
   const row = await issue(env, id, { kind: s.livemode ? "stripe" : "stripe-test", startsMs: s.created * 1000, amount: s.amount_total, note: code || null });
   if (!existed && code) await countUse(env, code); // count a coupon once, when its payment is first confirmed
+  if (!existed) await logPay(env, request, { vid: (s.metadata && s.metadata.vid) || null, step: "paid", sid: s.id, amount: s.amount_total, detail: code ? "Coupon " + code : null });
   if (row.expires < new Date().toISOString()) return json({ ok: false, error: `This pass expired on ${row.expires.slice(0, 10)}.` }, 410);
   return json({ ok: true, token: await tokenFor(env, row.id), ...view(row) });
 }
@@ -118,13 +125,16 @@ async function play(request, env) {
   const t = String((b && b.purchaseToken) || "");
   if (!/^[A-Za-z0-9._-]{20,4000}$/.test(t)) return json({ ok: false, error: "That purchase couldn't be read." }, 400);
   const r = await claimPlay(env, t);
-  if (r.error) return json({ ok: false, error: r.error }, 402);
+  if (r.error) { await logPay(env, request, { vid: vidOf(b), product: "profile-scanner-app", step: "play_error", detail: r.error }); return json({ ok: false, error: r.error }, 402); }
+  if (r.row.docs_used === 0 && Date.now() - Date.parse(r.row.created) < 3 * 864e5)
+    await logPay(env, request, { vid: vidOf(b), product: "profile-scanner-app", step: "play_paid", amount: r.row.amount, detail: r.row.note || null, sid: "play:" + r.row.id });
   return json({ ok: true, token: await tokenFor(env, r.row.id), ...view(r.row) });
 }
 
 async function admin(request, env, origin) {
   const b = await readJson(request, 4000);
   if (!env.ADMIN_KEY || !b || b.key !== env.ADMIN_KEY) return json({ ok: false, error: "auth" }, 401);
+  if (b.action === "attempts") return await attempts(env, b);
   await ensureShopTables(env);
   const now = new Date().toISOString();
   const link = (code) => page(origin) + "?coupon=" + encodeURIComponent(code) + "#unlock";
@@ -154,6 +164,33 @@ async function admin(request, env, origin) {
   const rows = (await env.DB.prepare(`SELECT * FROM scan_coupons ORDER BY active DESC, created DESC LIMIT 500`).all()).results || [];
   return json({ ok: true, price: { cents: price, label: money(price), isDefault: price === PASS.amount }, minimum: money(MIN_CHARGE),
     coupons: rows.map((c) => ({ ...c, active: !!c.active, link: link(c.code), pays: money(discounted(price, c.percent)) })) });
+}
+
+// A step on the way to paying, reported by the scanner page.
+async function track(request, env) {
+  const b = await readJson(request, 1500);
+  const step = String((b && b.step) || "");
+  if (!CLIENT_STEPS.has(step) || !vidOf(b)) return json({ ok: false }, 400);
+  if (await tooMany(env, request, "paytrack", 200)) return json({ ok: true });
+  await logPay(env, request, { vid: vidOf(b), step, detail: b.detail ? String(b.detail).slice(0, 160) : null, src: b.src || null,
+    product: b.app ? "profile-scanner-app" : "profile-scanner" });
+  return json({ ok: true });
+}
+
+// Admin → Payment attempts: page steps from D1 joined with Stripe checkouts and card attempts.
+async function attempts(env, b) {
+  await ensurePayTable(env);
+  const days = Math.min(400, Math.max(1, parseInt(b.days) || 30));
+  const since = new Date(Date.now() - days * 864e5);
+  await env.DB.prepare(`DELETE FROM pay_events WHERE t < ?1`).bind(new Date(Date.now() - 400 * 864e5).toISOString()).run();
+  const events = (await env.DB.prepare(`SELECT t, vid, product, step, sid, amount, detail, dev, country, region, city, src FROM pay_events WHERE t >= ?1 ORDER BY t LIMIT 20000`)
+    .bind(since.toISOString()).all()).results || [];
+  let sessions = [], stripeError = "";
+  if (env.STRIPE_SECRET_KEY) {
+    try { sessions = await stripeAttempts(env, stripe, Math.floor(since.getTime() / 1000)); }
+    catch (e) { stripeError = String(e.message || e).slice(0, 200); }
+  } else stripeError = "Stripe isn't connected (no STRIPE_SECRET_KEY), so card attempts can't be shown.";
+  return json({ ok: true, days, events, sessions, stripeError, at: new Date().toISOString() });
 }
 
 async function comp(request, env, origin) {
