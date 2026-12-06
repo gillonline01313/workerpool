@@ -438,12 +438,14 @@ function buildModel(tplRoot, ds) {
     if (match === "global") { if (countAt(ctx, name)) return new Slot(ctx, name, 0); return new Slot(recSlot, name, 0); }
     return new Slot(ctx, name, consume(ctx, name));
   }
+  // IRCC puts each question's wording in its validation message ("- Passport -\r5. For this trip, will you …?")
+  const qMsg = (msgs) => { const t = String(msgs.scriptTest || msgs.nullTest || "").replace(/^\s*-[^-\r\n]{1,60}-\s*/, "").replace(/\s+/g, " ").replace(/^\s*\*\s*/, "").trim(); return t.length > 3 ? t : ""; };
   function common(c, group, cond, st) {
     const a = assist(c), cap = caption(c), val = kid(c, "validate");
     const msgs = {}; const m = kid(val, "message"); if (m) for (const t of kids(m)) msgs[ATTR(t, "name", "")] = txt(t);
     const access = ATTR(c, "access", "open");
     return {
-      label: cap || a.tip || a.speak || "", tip: a.tip, question: "",
+      label: cap || qMsg(msgs) || a.tip || a.speak || "", tip: a.tip, question: "",
       required: ATTR(val, "nullTest", "disabled"), formatTest: ATTR(val, "formatTest", "warning"), msgs,
       validatePic: picture(c, "validate"), formatPic: picture(c, "format"), bindPic: picture(c, "bind"),
       readOnly: access === "readOnly" || access === "protected" || access === "nonInteractive",
@@ -667,6 +669,7 @@ function parseRules(src) {
 function runRules(M, opts = {}) {
   const st = new Map(), S = (n) => { let x = st.get(n); if (!x) st.set(n, (x = {})); return x; };
   const childNamed = (c, name, idx, from) => {
+    if (c && c.kind === "field" && c.options) { const o = c.options.find((x) => x.name === name); return o ? { kind: "member", field: c, on: o.on, name } : null; }
     if (!c || !c.items) return null;
     const hits = c.items.filter((it) => it.name === name);
     let it = hits[typeof idx === "number" ? idx : 0] || null;
@@ -769,6 +772,28 @@ function runRules(M, opts = {}) {
       if (f.ui === "radio" && f.options) for (const o of f.options) { if (pass === RULE_VALUE && getVal(f) !== o.on) continue; for (const sc of scriptsOf(o.el, pass)) run(sc, { kind: "member", field: f, on: o.on, name: o.name }); }
     }
   }
+  // fields whose "required" status the form's own logic sets (in any branch): for those the logic decides, not the
+  // template's flag (e.g. IMM 5710's Taiwan / Israel passport questions, required only for those passports)
+  const managed = new Set();
+  const collect = (list, env) => {
+    for (const x of list) {
+      if (x.k === "block") collect(x.b, env);
+      else if (x.k === "if") { collect([x.then], env); if (x.els) collect([x.els], env); }
+      else if (x.k === "call") {
+        const segs = x.target.segs, name = segs.filter((q) => q.id).map((q) => q.id).join("."), args = segs[segs.length - 1].call;
+        if (/(^|\.)(markRequired|markUnRequired)$/.test(name) && args[0]) { let t = null; try { t = targetOf(ev(args[0], env), env.self); } catch (e) {} if (t && t.kind === "member") t = t.field; if (t && t.kind === "field") managed.add(t); }
+      } else if (x.k === "assign" && x.target.segs[x.target.segs.length - 1].id === "mandatory") {
+        let r = null; try { r = evalPath({ k: "path", segs: x.target.segs.slice(0, -1) }, env); } catch (e) {} let t = r && r.node; if (t && t.kind === "member") t = t.field; if (t && t.kind === "field") managed.add(t);
+      }
+    }
+  };
+  for (const f of M.fields) {
+    if (!f.tpl) continue;
+    const kinds = new Set([...RULE_INIT, ...RULE_VALUE]);
+    for (const sc of scriptsOf(f.tpl, kinds)) { const ast = parsed(sc); if (ast) collect(ast, { self: f, vars: new Map() }); }
+    if (f.ui === "radio" && f.options) for (const o of f.options) for (const sc of scriptsOf(o.el, kinds)) { const ast = parsed(sc); if (ast) collect(ast, { self: { kind: "member", field: f, on: o.on, name: o.name }, vars: new Map() }); }
+  }
+  M.managed = managed;
   M.ruleStats = stats;
   return st;
 }
@@ -783,13 +808,14 @@ function applyRules(M) {
       if (x.presence) { if (/hidden|invisible|inactive/.test(x.presence)) hiddenAbove = true; else if (presence == null) { presence = x.presence; visibleSet = true; } }
     }
     const own = st.get(f) || {};
+    f.managed = !!(M.managed && M.managed.has(f));
     f.dyn = { locked: access === "readOnly" || access === "protected" || access === "nonInteractive", hidden: hiddenAbove ? true : visibleSet ? false : null, required: own.required || null, clear: !!own.clear };
   }
   return st;
 }
 const condOf = (f) => (f.dyn && f.dyn.hidden != null ? f.dyn.hidden : f.cond);
 const lockedByForm = (f) => !!(f.dyn && f.dyn.locked);
-const reqOf = (f) => (f.dyn && f.dyn.required ? f.dyn.required : f.required);
+const reqOf = (f) => (f.dyn && f.dyn.required ? f.dyn.required : f.managed ? "disabled" : f.required);
 
 /* ================= 4c. Form tree for the sandboxed script runtime (admin/xfa-sandbox.js) ================= */
 // A plain-data copy of the whole form (every subform, field, radio button, draw, script library and event script)
