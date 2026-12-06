@@ -1,0 +1,879 @@
+/* Admin → XFA editor. Opens dynamic XFA forms (IRCC IMM 5710, IMM 5257, IMM 5645, IMM 5406 …), shows every field as a
+   clean web form, lets you edit and validate the answers, and saves the same PDF back with the new answers in it.
+
+   How it works
+   - The form's XFA packets are read with pdf-lib. The "template" packet describes the fields (captions, choices,
+     required flags, lengths, date / number formats, repeating rows); the "datasets" packet holds the answers.
+   - Fields are bound to the answers the way Adobe does it (normal binding by name, explicit "dataRef" bindings,
+     repeating subforms by position), so what you edit here is what Adobe shows.
+   - Saving writes ONLY a new copy of the datasets packet, appended to the end of the file as an incremental update
+     (the same way Adobe Reader saves a filled form). Every byte of the original file stays exactly as it was, so
+     IRCC's Reader-extension rights (/Perms /UR3) and any existing signatures stay valid.
+
+   Security
+   - Runs entirely in this browser tab. Nothing is uploaded, saved or logged; files are forgotten on Lock or reload.
+   - The form's own JavaScript (Validate button, calculations, barcode scripts) is NEVER executed: the XML is only
+     parsed as data. The read-only preview uses pdf.js with scripting off and eval disabled, links disabled.
+   - XML with a DOCTYPE (entity tricks) is refused; every caption / value is shown as plain text, never as HTML.
+   - Size limits stop huge or malicious files from freezing the console.
+
+   Limits (shown in the tool): form logic that runs in Adobe (show/hide sections, calculated totals, the 2D barcodes)
+   can't run here. After saving, open the file in Adobe Acrobat Reader and click the form's own "Validate" button so
+   the barcodes are rebuilt from the new answers, then save. */
+(function () {
+"use strict";
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(2) + " MB" : n >= 1e3 ? Math.round(n / 1e3) + " KB" : n + " bytes");
+const baseName = (n) => String(n || "form").replace(/\.(pdf|xml)$/i, "").replace(/[\\/:*?"<>|]+/g, "_");
+const MAX_FILE = 40e6, MAX_PACKET = 30e6;
+let LIB = null;
+const pdflib = () => (LIB ||= import("/assets/vendor/pdf-lib/pdf-lib.esm.min.js"));
+function saveBlob(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+const latin1 = (s) => { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i) & 255; return u; };
+const unlatin1 = (u, a = 0, b = u.length) => { let s = ""; for (let i = a; i < b; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, Math.min(b, i + 0x8000))); return s; };
+const concat = (parts) => { const n = parts.reduce((a, p) => a + p.length, 0), o = new Uint8Array(n); let k = 0; for (const p of parts) { o.set(p, k); k += p.length; } return o; };
+const utf8 = (s) => new TextEncoder().encode(s);
+const deutf8 = (u) => new TextDecoder("utf-8").decode(u);
+
+/* ================= XML helpers (namespace-agnostic) ================= */
+const kids = (el, ln) => { const r = []; for (let c = el && el.firstElementChild; c; c = c.nextElementSibling) if (!ln || c.localName === ln) r.push(c); return r; };
+const kid = (el, ln) => { for (let c = el && el.firstElementChild; c; c = c.nextElementSibling) if (c.localName === ln) return c; return null; };
+const txt = (el) => (el ? el.textContent.replace(/\s+/g, " ").trim() : "");
+function parseXml(text, what) {
+  if (text.length > MAX_PACKET) throw new Error(`the form's ${what} is too large to open safely`);
+  if (/<!DOCTYPE/i.test(text.slice(0, 4096)) || /<!ENTITY/i.test(text)) throw new Error(`the form's ${what} contains a DOCTYPE / entity declaration, which is refused for safety`);
+  const d = new DOMParser().parseFromString(text, "application/xml");
+  if (d.getElementsByTagName("parsererror").length) throw new Error(`the form's ${what} isn't valid XML`);
+  return d;
+}
+const NS_DATA = "http://www.xfa.org/schema/xfa-data/1.0/";
+const pretty = (n) => String(n || "").replace(/_/g, " ").replace(/([a-z])([A-Z0-9])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").replace(/\s+/g, " ").trim()
+  .split(" ").map((w, i) => (/^[A-Z0-9]+$/.test(w) ? w : i ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())).join(" ");
+
+/* ================= 1. Reading the PDF ================= */
+async function readPdf(bytes) {
+  if (bytes.length > MAX_FILE) throw new Error(`this file is ${fmt(bytes.length)}; the limit is ${fmt(MAX_FILE)}`);
+  if (!unlatin1(bytes, 0, Math.min(1024, bytes.length)).includes("%PDF")) throw new Error("this isn't a PDF file");
+  const L = await pdflib(), N = (n) => L.PDFName.of(n);
+  let doc;
+  try { doc = await L.PDFDocument.load(bytes, { updateMetadata: false }); }
+  catch (e) {
+    if (/encrypt/i.test(e.message || "")) throw new Error("this PDF is encrypted / password-protected, so it can't be edited safely here");
+    throw new Error("this isn't a readable PDF (" + (e.message || e) + ")");
+  }
+  const ctx = doc.context, cat = doc.catalog;
+  if (ctx.trailerInfo.Encrypt) throw new Error("this PDF is encrypted, so it can't be edited safely here");
+  const afRaw = cat.get(N("AcroForm")), af = cat.lookupMaybe(N("AcroForm"), L.PDFDict);
+  if (!af || !af.get(N("XFA"))) throw new Error(af ? "this is an ordinary fillable PDF (AcroForm), not an XFA form. Open it in any PDF reader to fill it" : "this PDF has no form in it");
+  const xfaRaw = af.get(N("XFA")), xfa = ctx.lookup(xfaRaw);
+  const decode = (s) => { try { return L.decodePDFRawStream(s).decode(); } catch (e) { throw new Error("a part of the form uses compression this tool can't read"); } };
+  const info = {
+    L, doc, bytes, afRaw, af, xfaRaw, packets: [], single: null,
+    dynamic: String(cat.get(N("NeedsRendering")) || "") === "true",
+    usageRights: false, certified: 0, signed: false,
+  };
+  const perms = cat.lookupMaybe(N("Perms"), L.PDFDict);
+  if (perms) {
+    info.usageRights = !!(perms.get(N("UR3")) || perms.get(N("UR")));
+    if (perms.get(N("DocMDP"))) { info.certified = 2; try { const sig = perms.lookup(N("DocMDP"), L.PDFDict), refs = sig.lookup(N("Reference"), L.PDFArray), tp = refs.lookup(0, L.PDFDict).lookup(N("TransformParams"), L.PDFDict), p = tp.get(N("P")); if (p) info.certified = p.asNumber(); } catch (e) {} }
+  }
+  // (pdf-lib's getForm() would strip the XFA from the document, so the field tree is walked by hand)
+  const signedIn = (arr, d) => { if (!arr || d > 8) return false; for (let i = 0; i < arr.size(); i++) { const f = arr.lookup(i); if (!(f instanceof L.PDFDict)) continue; if (String(f.get(N("FT"))) === "/Sig" && f.get(N("V"))) return true; if (signedIn(f.lookupMaybe(N("Kids"), L.PDFArray), d + 1)) return true; } return false; };
+  try { info.signed = signedIn(af.lookupMaybe(N("Fields"), L.PDFArray), 0); } catch (e) {}
+  if (xfa instanceof L.PDFArray) {
+    for (let i = 0; i + 1 < xfa.size(); i += 2) {
+      const nm = xfa.lookup(i), ref = xfa.get(i + 1), st = ctx.lookup(ref);
+      const name = nm && nm.decodeText ? nm.decodeText() : String(nm || "");
+      if (!(ref instanceof L.PDFRef) || !(st instanceof L.PDFRawStream)) continue;
+      info.packets.push({ name, ref, idx: i, text: null, stream: st });
+    }
+    const getText = (p) => (p.text ??= deutf8(decode(p.stream)));
+    const tp = info.packets.find((p) => p.name === "template");
+    if (!tp) throw new Error("the XFA form has no template part");
+    info.templateDoc = parseXml(getText(tp), "template");
+    const dp = info.packets.find((p) => p.name === "datasets");
+    info.datasetsPacket = dp || null;
+    info.datasetsText = dp ? getText(dp) : "";
+  } else if (xfa instanceof L.PDFRawStream && xfaRaw instanceof L.PDFRef) {
+    const whole = parseXml(deutf8(decode(xfa)), "XFA");
+    info.single = { ref: xfaRaw, doc: whole };
+    const t = whole.getElementsByTagNameNS("*", "template")[0];
+    if (!t) throw new Error("the XFA form has no template part");
+    info.templateDoc = t;
+    const ds = [...whole.getElementsByTagNameNS("*", "datasets")].find((e) => e.namespaceURI === NS_DATA);
+    info.datasetsText = ds ? new XMLSerializer().serializeToString(ds) : "";
+  } else throw new Error("this form's XFA data is stored in a way this tool doesn't recognise");
+  info.datasetsOrig = info.datasetsText;
+  return info;
+}
+
+// The datasets DOM we edit. Missing pieces (blank forms) are created.
+function openDatasets(text, rootName) {
+  const d = text ? parseXml(text, "answers (datasets)") : new DOMParser().parseFromString(`<xfa:datasets xmlns:xfa="${NS_DATA}"><xfa:data/></xfa:datasets>`, "application/xml");
+  const root = d.documentElement;
+  let data = kids(root).find((e) => e.localName === "data" && e.namespaceURI === NS_DATA);
+  if (!data) { data = d.createElementNS(NS_DATA, "xfa:data"); root.insertBefore(data, root.firstChild); }
+  let rec = kids(data)[0];
+  if (!rec) { rec = d.createElementNS(null, rootName || "form1"); data.appendChild(rec); }
+  return { d, data, rec };
+}
+
+/* ================= 2. Binding template fields to answers ================= */
+// A Slot points at a data node that may not exist yet (parent slot + name + position among same-named siblings).
+class Slot {
+  constructor(parent, name, index, fixed) { this.parent = parent; this.name = name; this.index = index; this.fixed = fixed || null; }
+  get() { if (this.fixed) return this.fixed; const p = this.parent && this.parent.get(); if (!p) return null; return kids(p, this.name)[this.index] || null; }
+  ensure() {
+    if (this.fixed) return this.fixed;
+    const p = this.parent.ensure(); let list = kids(p, this.name);
+    while (list.length <= this.index) {
+      const el = p.ownerDocument.createElementNS(p.namespaceURI || null, this.name);
+      const last = list[list.length - 1];
+      if (last) last.after(el); else p.appendChild(el);
+      list = kids(p, this.name);
+    }
+    return list[this.index];
+  }
+}
+const ATTR = (el, a, d) => (el && el.hasAttribute(a) ? el.getAttribute(a) : d);
+const UI_TYPES = ["textEdit", "numericEdit", "dateTimeEdit", "choiceList", "checkButton", "button", "signature", "barcode", "imageEdit", "passwordEdit", "defaultUi"];
+const HIDDEN = new Set(["hidden", "invisible", "inactive"]);
+
+function buildModel(tplRoot, ds) {
+  const template = tplRoot.localName === "template" ? tplRoot : tplRoot.getElementsByTagNameNS("*", "template")[0];
+  const rootSf = kid(template, "subform");
+  if (!rootSf) throw new Error("the form's template has no root subform");
+  const M = { fields: [], groups: [], barcodes: 0, scripts: 0, unbound: 0, skipped: 0, root: null };
+  const recSlot = new Slot(null, ds.rec.localName, 0, ds.rec), dataSlot = new Slot(null, "data", 0, ds.data);
+  const used = new Map(); // slot → Map(name → consumed count)
+  const consume = (slot, name, n = 1) => { let m = used.get(slot); if (!m) used.set(slot, (m = new Map())); const k = m.get(name) || 0; m.set(name, k + n); return k; };
+  const countAt = (slot, name) => { const el = slot.get(); return el ? kids(el, name).length : 0; };
+  M.scripts = template.getElementsByTagNameNS("*", "script").length;
+
+  // "$record.A.B[2]", "$.A", "!x", "xfa.datasets.data.A" → { base, steps:[{name, idx}] }
+  function resolveRef(ref, ctx) {
+    let r = String(ref || "").trim(), base = ctx;
+    if (/^\$record\b/.test(r)) { base = recSlot; r = r.replace(/^\$record\.?/, ""); }
+    else if (/^(\$data|xfa\.datasets\.data|xfa\.data)\b/.test(r)) { base = dataSlot; r = r.replace(/^(\$data|xfa\.datasets\.data|xfa\.data)\.?/, ""); }
+    else if (/^!/.test(r)) { base = dataSlot; r = r.replace(/^!/, ""); }
+    else if (/^\$\.?/.test(r)) { r = r.replace(/^\$\.?/, ""); }
+    else if (/^\$/.test(r)) return null; // $template, $form, $event… not data
+    const steps = r ? r.split(".").map((s) => { const m = s.match(/^([^\[\]]+)(?:\[(\*|\d+)\])?$/); return m ? { name: m[1].replace(/^#/, ""), idx: m[2] === "*" ? "*" : +(m[2] || 0) } : null; }) : [];
+    if (steps.some((s) => !s)) return null;
+    return { base, steps };
+  }
+  const chain = (base, steps) => steps.reduce((p, s) => new Slot(p, s.name, s.idx === "*" ? 0 : s.idx), base);
+
+  function caption(el) {
+    const cap = kid(el, "caption"), v = cap && kid(cap, "value"), c = v && kids(v)[0];
+    return txt(c);
+  }
+  function assist(el) { const a = kid(el, "assist"); return { tip: txt(kid(a, "toolTip")), speak: txt(kid(a, "speak")) }; }
+  function picture(el, where) { const w = kid(el, where); const p = w && kid(w, "picture"); return p ? p.textContent.trim() : ""; }
+  function itemsOf(el) {
+    const its = kids(el, "items"); if (!its.length) return null;
+    const list = (it) => kids(it).map((x) => x.textContent);
+    const save = its.find((it) => ATTR(it, "save", "0") === "1");
+    const disp = its.find((it) => it !== save) || save;
+    return { display: list(disp), save: list(save || disp) };
+  }
+
+  function walk(container, ctx, group, cond, st) {
+    for (const c of kids(container)) {
+      const ln = c.localName;
+      if (ln === "subform") { subform(c, ctx, group, cond, st); st.label = ""; }
+      else if (ln === "subformSet" || ln === "area") walk(c, ctx, group, cond || HIDDEN.has(ATTR(c, "presence", "")), st);
+      else if (ln === "field") field(c, ctx, group, cond, st);
+      else if (ln === "exclGroup") excl(c, ctx, group, cond, st);
+      else if (ln === "draw") { const v = kid(c, "value"), t = txt(v && kids(v)[0]); if (t && t.length <= 220 && !HIDDEN.has(ATTR(c, "presence", ""))) st.label = t; }
+    }
+  }
+  function newGroup(parent, props) { const g = { kind: "group", id: M.groups.length, items: [], ...props }; M.groups.push(g); parent && parent.items.push(g); return g; }
+
+  function subform(c, ctx, group, cond, st) {
+    const name = ATTR(c, "name", ""), bind = kid(c, "bind"), match = ATTR(bind, "match", name ? "once" : "none");
+    const oc = kid(c, "occur"), min = +ATTR(oc, "min", 1), maxA = +ATTR(oc, "max", 1), max = maxA < 0 ? Infinity : Math.max(maxA, min), initial = +ATTR(oc, "initial", min);
+    const cnd = cond || HIDDEN.has(ATTR(c, "presence", ""));
+    const firstDraw = kids(c, "draw").map((d) => { const v = kid(d, "value"); return txt(v && kids(v)[0]); }).find((t) => t && t.length <= 90);
+    const title = firstDraw && /[A-Za-z]/.test(firstDraw) && firstDraw.length >= 3 ? firstDraw : pretty(name);
+    if (match === "none" || match === "global" || !name) { // not bound to data: fields inside bind relative to the parent
+      if (!name) { walk(c, ctx, group, cnd, st); return; }
+      const g = newGroup(group, { name, title, cond: cnd, path: (group.path ? group.path + "." : "") + name });
+      walk(c, ctx, g, cnd, { label: "" });
+      return;
+    }
+    let slots;
+    if (match === "dataRef") {
+      const r = resolveRef(ATTR(bind, "ref", ""), ctx); if (!r) { M.unbound++; walk(c, ctx, group, cnd, st); return; }
+      const last = r.steps[r.steps.length - 1];
+      if (last && last.idx === "*") {
+        const parent = chain(r.base, r.steps.slice(0, -1)), have = countAt(parent, last.name);
+        let n = Math.max(have, initial, min); if (n > max) n = Math.max(have, max === Infinity ? n : max);
+        slots = Array.from({ length: n }, (_, i) => new Slot(parent, last.name, i));
+        slots.rep = { parent, name: last.name, start: 0, min, max };
+      } else slots = [chain(r.base, r.steps)];
+    } else if (max <= 1) {
+      slots = [new Slot(ctx, name, consume(ctx, name))];
+    } else {
+      const start = (used.get(ctx) && used.get(ctx).get(name)) || 0, have = Math.max(0, countAt(ctx, name) - start);
+      let n = Math.max(have, initial, min); if (max !== Infinity) n = Math.min(Math.max(n, min), Math.max(max, have));
+      consume(ctx, name, n);
+      slots = Array.from({ length: n }, (_, i) => new Slot(ctx, name, start + i));
+      slots.rep = { parent: ctx, name, start, min, max };
+    }
+    const repeating = !!slots.rep;
+    const path = (group.path ? group.path + "." : "") + name;
+    const holder = repeating ? newGroup(group, { name, title, cond: cnd, path, repeat: { ...slots.rep, count: slots.length, title } }) : group;
+    slots.forEach((s, i) => {
+      const g = newGroup(holder, { name, title: repeating ? `${title} — ${i + 1}` : title, cond: cnd, path: path + (repeating ? `[${i}]` : ""), slot: s, inst: repeating ? { i, rep: holder } : null });
+      walk(c, s, g, cnd, { label: "" });
+    });
+  }
+
+  function fieldSlot(c, ctx, name) {
+    const bind = kid(c, "bind"), match = ATTR(bind, "match", name ? "once" : "none");
+    if (match === "none") return null;
+    if (match === "dataRef") { const r = resolveRef(ATTR(bind, "ref", ""), ctx); return r ? chain(r.base, r.steps) : null; }
+    if (match === "global") { if (countAt(ctx, name)) return new Slot(ctx, name, 0); return new Slot(recSlot, name, 0); }
+    return new Slot(ctx, name, consume(ctx, name));
+  }
+  function common(c, group, cond, st) {
+    const a = assist(c), cap = caption(c), val = kid(c, "validate");
+    const msgs = {}; const m = kid(val, "message"); if (m) for (const t of kids(m)) msgs[ATTR(t, "name", "")] = txt(t);
+    const access = ATTR(c, "access", "open");
+    return {
+      label: cap || a.tip || a.speak || "", tip: a.tip, question: "",
+      required: ATTR(val, "nullTest", "disabled"), formatTest: ATTR(val, "formatTest", "warning"), msgs,
+      validatePic: picture(c, "validate"), formatPic: picture(c, "format"), bindPic: picture(c, "bind"),
+      readOnly: access === "readOnly" || access === "protected" || access === "nonInteractive",
+      cond: cond || HIDDEN.has(ATTR(c, "presence", "")), group,
+    };
+  }
+  function attachLabel(f, st, name) {
+    if (st.label && st.label !== f.group.title && (!f.label || f.label.split(/\s+/).length <= 3)) { if (f.label) f.question = st.label; else f.label = st.label; }
+    st.label = "";
+    if (!f.label) f.label = pretty(name);
+  }
+  function field(c, ctx, group, cond, st) {
+    const name = ATTR(c, "name", ""), uiEl = kid(c, "ui");
+    const ui = (kids(uiEl).find((e) => UI_TYPES.includes(e.localName)) || {}).localName || "textEdit";
+    if (ui === "barcode") { M.barcodes++; return; }
+    if (ui === "button" || ui === "signature" || ui === "imageEdit") { M.skipped++; return; }
+    const slot = fieldSlot(c, ctx, name);
+    if (!slot) { M.unbound++; return; }
+    const v = kid(c, "value"), vt = kids(v)[0], uiNode = kid(uiEl, ui);
+    const comb = uiNode && kid(uiNode, "comb");
+    const f = {
+      kind: "field", id: M.fields.length, name, ui, slot, ...common(c, group, cond, st),
+      valueType: vt ? vt.localName : "text", def: vt ? vt.textContent : "",
+      maxChars: +ATTR(vt, "maxChars", 0) || (comb ? +ATTR(comb, "numberOfCells", 0) : 0) || 0,
+      fracDigits: vt && vt.localName === "decimal" ? +ATTR(vt, "fracDigits", 2) : -1, leadDigits: vt && vt.localName === "decimal" ? +ATTR(vt, "leadDigits", -1) : -1,
+      multiline: uiNode && ATTR(uiNode, "multiLine", "0") === "1",
+      // choiceList: typed answers are allowed only with textEntry="1"; open="multiSelect" allows several choices
+      free: !!(uiNode && ui === "choiceList" && (ATTR(uiNode, "textEntry", "0") === "1" || ATTR(uiNode, "open", "") === "multiSelect")),
+      items: itemsOf(c), path: (group.path ? group.path + "." : "") + name,
+    };
+    if (ui === "checkButton") { const it = f.items ? f.items.save : []; f.on = it[0] ?? "1"; f.off = it[1] ?? "0"; f.neutral = it[2]; }
+    if (ui === "dateTimeEdit" && !["date", "time", "dateTime"].includes(f.valueType)) f.valueType = "date";
+    attachLabel(f, st, name);
+    M.fields.push(f); group.items.push(f);
+  }
+  function excl(c, ctx, group, cond, st) {
+    const name = ATTR(c, "name", "");
+    const slot = fieldSlot(c, ctx, name);
+    if (!slot) { M.unbound++; return; }
+    const opts = [...c.getElementsByTagNameNS("*", "field")].map((fe) => { const it = itemsOf(fe); return { label: caption(fe) || assist(fe).tip || pretty(ATTR(fe, "name", "")), on: it ? it.save[0] : "1" }; });
+    const f = { kind: "field", id: M.fields.length, name, ui: "radio", slot, options: opts, valueType: "text", def: "", maxChars: 0, items: null, path: (group.path ? group.path + "." : "") + name, ...common(c, group, cond, st) };
+    attachLabel(f, st, name);
+    M.fields.push(f); group.items.push(f);
+  }
+
+  M.root = newGroup(null, { name: ATTR(rootSf, "name", "form1"), title: pretty(ATTR(rootSf, "name", "Form")), path: "", slot: recSlot });
+  walk(rootSf, recSlot, M.root, false, { label: "" });
+  return M;
+}
+
+/* ================= 3. Reading / writing values ================= */
+function getVal(f) { const el = f.slot.get(); return el ? el.textContent : null; }
+function setVal(f, v) {
+  const el = f.slot.ensure();
+  while (el.firstChild) el.removeChild(el.firstChild);
+  for (const a of [...el.attributes]) if (a.localName === "contentType" || a.localName === "nil") el.removeAttributeNode(a);
+  if (v !== "") el.appendChild(el.ownerDocument.createTextNode(v));
+}
+
+/* ================= 4. Validation (rules stored in the form; the form's scripts are never run) ================= */
+function picBody(pic, cat) {
+  if (!pic) return "";
+  for (const alt of pic.split("|")) { const m = alt.match(new RegExp("^\\s*" + cat + "(?:\\.[a-z]+)?(?:\\([^)]*\\))?\\{(.*)\\}\\s*$", "s")); if (m) return m[1]; }
+  return "";
+}
+function dateOk(v, pat) {
+  if (!pat) { // canonical XFA date
+    const m = v.match(/^(\d{4})-?(\d{2})-?(\d{2})$/) || v.match(/^(\d{4})-(\d{2})$/) || v.match(/^(\d{4})$/);
+    if (!m) return false; return realDate(+m[1], m[2] ? +m[2] : 1, m[3] ? +m[3] : 1);
+  }
+  const MON = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+  const toks = pat.match(/'[^']*'|YYYY|YY|MMMM|MMM|MM|M|DD|D|EEE+|./g) || []; let re = "^"; const order = [];
+  for (const t of toks) {
+    if (t[0] === "'") re += t.slice(1, -1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    else if (t === "YYYY") { re += "(\\d{4})"; order.push("y"); } else if (t === "YY") { re += "(\\d{2})"; order.push("yy"); }
+    else if (t === "MMMM") { re += "([A-Za-z]+)"; order.push("mn"); } else if (t === "MMM") { re += "([A-Za-z]{3})"; order.push("mn"); }
+    else if (t === "MM") { re += "(\\d{2})"; order.push("m"); } else if (t === "M") { re += "(\\d{1,2})"; order.push("m"); }
+    else if (t === "DD") { re += "(\\d{2})"; order.push("d"); } else if (t === "D") { re += "(\\d{1,2})"; order.push("d"); }
+    else if (/^E/.test(t)) { re += "[A-Za-z]+"; }
+    else re += t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+  const m = v.match(new RegExp(re + "$")); if (!m) return false;
+  let y = 2000, mo = 1, d = 1;
+  order.forEach((k, i) => { const s = m[i + 1]; if (k === "y") y = +s; else if (k === "yy") y = 2000 + +s; else if (k === "m") mo = +s; else if (k === "d") d = +s; else if (k === "mn") mo = MON.indexOf(s.slice(0, 3).toUpperCase()) + 1; });
+  return realDate(y, mo, d);
+}
+const realDate = (y, m, d) => m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate() && y >= 1800 && y <= 2200;
+function textPicOk(v, pat) {
+  const toks = pat.match(/'[^']*'|./g) || []; let re = "^";
+  for (const t of toks) {
+    if (t[0] === "'" && t.length > 1) re += t.slice(1, -1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    else if (t === "9") re += "\\d"; else if (t === "A") re += "[A-Za-z]"; else if (t === "X") re += "[\\s\\S]"; else if (t === "O" || t === "0") re += "[A-Za-z0-9]"; else if (t === "t") re += "\\t";
+    else re += t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(re + "$").test(v);
+}
+function checkField(f, raw) {
+  const out = [], v = raw == null ? "" : raw, add = (level, msg) => out.push({ level, msg });
+  if (v.trim() === "") {
+    if (!f.cond && (f.required === "error" || f.required === "warning")) add(f.required === "error" ? "error" : "warn", f.msgs.nullTest || "Required — this field can't be left empty.");
+    return out;
+  }
+  if (f.maxChars && v.length > f.maxChars) add("error", `Too long: ${v.length} characters, the form allows ${f.maxChars}.`);
+  if (f.ui === "choiceList" && f.items && !f.free && !f.items.save.includes(v)) add("error", `“${v}” isn't one of the form's choices.`);
+  if (f.ui === "checkButton" && ![f.on, f.off, f.neutral].includes(v)) add("warn", `Stored value “${v}” isn't this checkbox's on/off value (${f.on} / ${f.off}).`);
+  if (f.ui === "radio" && !f.options.some((o) => o.on === v)) add("error", `Stored value “${v}” doesn't match any option.`);
+  if (f.valueType === "date") { const bp = picBody(f.bindPic, "date"); if (!dateOk(v.trim(), bp)) add("error", `Not a valid date — use ${bp || "YYYY-MM-DD"}${/-30$|-31$|-29$/.test(v) ? " (that day doesn't exist in that month)" : ""}.`); }
+  if (["integer", "decimal", "float"].includes(f.valueType) || f.ui === "numericEdit") {
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(v.trim())) add("error", "Must be a number (digits, optional decimal point, no commas or $).");
+    else {
+      const [ip, fp = ""] = v.trim().replace(/^[+-]/, "").split(".");
+      if (f.valueType === "integer" && fp) add("error", "Must be a whole number.");
+      if (f.fracDigits >= 0 && fp.length > f.fracDigits) add("error", `At most ${f.fracDigits} decimal places.`);
+      if (f.leadDigits > 0 && ip.replace(/^0+(?=\d)/, "").length > f.leadDigits) add("error", `At most ${f.leadDigits} digits before the decimal point.`);
+    }
+  }
+  const tp = picBody(f.validatePic, "text"); if (tp && !textPicOk(v, tp)) add(f.formatTest === "error" ? "error" : "warn", f.msgs.formatTest || `Doesn't match the required pattern ${tp.replace(/9/g, "#")}.`);
+  const dp = picBody(f.validatePic, "date"); if (dp && !dateOk(v.trim(), dp) && !dateOk(v.trim(), "")) add(f.formatTest === "error" ? "error" : "warn", f.msgs.formatTest || `Doesn't match the date format ${dp}.`);
+  if (/[^\t\n\r\x20-\x7e -ÿ‘’“”–—€ŒœŠšŸŽž]/.test(v)) add("warn", "Has characters outside the Latin alphabet (e.g. emoji, Gurmukhi, Hindi). IRCC forms and barcodes may reject them.");
+  if (v !== v.trim()) add("warn", "Starts or ends with a space.");
+  return out;
+}
+
+/* ================= 5. Saving: incremental update, original bytes untouched ================= */
+async function deflate(u) {
+  if (typeof CompressionStream === "undefined") return null;
+  const s = new Blob([u]).stream().pipeThrough(new CompressionStream("deflate"));
+  return new Uint8Array(await new Response(s).arrayBuffer());
+}
+function prevXref(bytes) {
+  const tailStart = Math.max(0, bytes.length - 4096), tail = unlatin1(bytes, tailStart);
+  const i = tail.lastIndexOf("startxref"); if (i < 0) throw new Error("the file's cross-reference table can't be found (damaged PDF?)");
+  const off = +((tail.slice(i + 9).match(/\d+/) || [])[0]); if (!(off > 0 && off < bytes.length)) throw new Error("the file's cross-reference pointer is invalid (damaged PDF?)");
+  const head = unlatin1(bytes, off, Math.min(bytes.length, off + 600));
+  if (/^\s*xref/.test(head)) {
+    const rest = unlatin1(bytes, off), t = rest.indexOf("trailer"), sz = t >= 0 ? rest.slice(t, t + 2000).match(/\/Size\s+(\d+)/) : null;
+    return { off, kind: "table", size: sz ? +sz[1] : 0 };
+  }
+  const sz = head.match(/\/Size\s+(\d+)/);
+  return { off, kind: /\/Type\s*\/XRef/.test(head) ? "stream" : "table", size: sz ? +sz[1] : 0 };
+}
+async function buildStream(num, gen, data) {
+  const z = await deflate(data), body = z && z.length < data.length ? z : data;
+  return concat([latin1(`${num} ${gen} obj\n<< /Length ${body.length}${body === z ? " /Filter /FlateDecode" : ""} >>\nstream\n`), body, latin1("\nendstream\nendobj\n")]);
+}
+async function savePdf(info, datasetsXml) {
+  const { L, doc, bytes } = info, ctx = doc.context, N = (n) => L.PDFName.of(n);
+  const px = prevXref(bytes);
+  let size = Math.max(px.size, ctx.largestObjectNumber + 1);
+  const objs = []; // {num, gen, data}
+  const dsBytes = utf8(datasetsXml);
+  if (info.single) {
+    const whole = info.single.doc, old = [...whole.getElementsByTagNameNS("*", "datasets")].find((e) => e.namespaceURI === NS_DATA);
+    const fresh = whole.importNode(parseXml(datasetsXml, "answers").documentElement, true);
+    if (old) old.replaceWith(fresh); else { const tpl = whole.getElementsByTagNameNS("*", "template")[0]; tpl.after(fresh); }
+    objs.push({ num: info.single.ref.objectNumber, gen: info.single.ref.generationNumber, data: await buildStream(info.single.ref.objectNumber, info.single.ref.generationNumber, utf8(new XMLSerializer().serializeToString(whole))) });
+  } else if (info.datasetsPacket) {
+    const r = info.datasetsPacket.ref;
+    objs.push({ num: r.objectNumber, gen: r.generationNumber, data: await buildStream(r.objectNumber, r.generationNumber, dsBytes) });
+  } else { // blank form without a datasets packet: add one and point the XFA array at it
+    const num = size++;
+    objs.push({ num, gen: 0, data: await buildStream(num, 0, dsBytes) });
+    const oldArr = ctx.lookup(info.xfaRaw), arr = L.PDFArray.withContext(ctx);
+    const names = []; for (let i = 0; i + 1 < oldArr.size(); i += 2) { const n = oldArr.lookup(i); names.push(n && n.decodeText ? n.decodeText() : ""); }
+    let at = names.findIndex((n) => ["xmpmeta", "xfdf", "form", "postamble"].includes(n)); if (at < 0) at = names.length;
+    for (let i = 0; i < oldArr.size(); i++) { if (i === at * 2) { arr.push(L.PDFString.of("datasets")); arr.push(L.PDFRef.of(num, 0)); } arr.push(oldArr.get(i)); }
+    if (at === names.length) { arr.push(L.PDFString.of("datasets")); arr.push(L.PDFRef.of(num, 0)); }
+    const objText = (n, g, o) => latin1(`${n} ${g} obj\n${o.toString()}\nendobj\n`);
+    if (info.xfaRaw instanceof L.PDFRef) objs.push({ num: info.xfaRaw.objectNumber, gen: info.xfaRaw.generationNumber, data: objText(info.xfaRaw.objectNumber, info.xfaRaw.generationNumber, arr) });
+    else {
+      const nd = ctx.obj({}); for (const [k, v] of info.af.entries()) nd.set(k, v); nd.set(N("XFA"), arr);
+      if (info.afRaw instanceof L.PDFRef) objs.push({ num: info.afRaw.objectNumber, gen: info.afRaw.generationNumber, data: objText(info.afRaw.objectNumber, info.afRaw.generationNumber, nd) });
+      else {
+        const root = ctx.trailerInfo.Root, cd = ctx.obj({}); for (const [k, v] of doc.catalog.entries()) cd.set(k, v); cd.set(N("AcroForm"), nd);
+        objs.push({ num: root.objectNumber, gen: root.generationNumber, data: objText(root.objectNumber, root.generationNumber, cd) });
+      }
+    }
+  }
+  // assemble
+  const parts = [bytes]; let pos = bytes.length;
+  const last = bytes[bytes.length - 1]; if (last !== 10 && last !== 13) { parts.push(latin1("\n")); pos++; }
+  for (const o of objs) { o.off = pos; parts.push(o.data); pos += o.data.length; }
+  const T = ctx.trailerInfo, trailerBits = `/Root ${T.Root}${T.Info ? ` /Info ${T.Info}` : ""}${T.ID ? ` /ID ${T.ID}` : ""} /Prev ${px.off}`;
+  objs.sort((a, b) => a.num - b.num);
+  if (px.kind === "stream") {
+    const xnum = size++, rows = [...objs, { num: xnum, gen: 0, off: pos }].sort((a, b) => a.num - b.num);
+    const data = new Uint8Array(rows.length * 7);
+    rows.forEach((r, i) => { const k = i * 7; data[k] = 1; data[k + 1] = (r.off >>> 24) & 255; data[k + 2] = (r.off >>> 16) & 255; data[k + 3] = (r.off >>> 8) & 255; data[k + 4] = r.off & 255; data[k + 5] = (r.gen >> 8) & 255; data[k + 6] = r.gen & 255; });
+    parts.push(latin1(`${xnum} 0 obj\n<< /Type /XRef /Size ${size} /Index [${rows.map((r) => r.num + " 1").join(" ")}] /W [1 4 2] ${trailerBits} /Length ${data.length} >>\nstream\n`), data, latin1(`\nendstream\nendobj\nstartxref\n${pos}\n%%EOF\n`));
+  } else {
+    let t = "xref\n"; for (const o of objs) t += `${o.num} 1\n${String(o.off).padStart(10, "0")} ${String(o.gen).padStart(5, "0")} n\r\n`;
+    t += `trailer\n<< /Size ${size} ${trailerBits} >>\nstartxref\n${pos}\n%%EOF\n`;
+    parts.push(latin1(t));
+  }
+  return concat(parts);
+}
+// Re-opens the saved file and checks the answers read back exactly, and the original bytes are untouched.
+async function verify(orig, out, datasetsXml) {
+  for (let i = 0; i < orig.length; i++) if (orig[i] !== out[i]) return "the original part of the file changed";
+  try {
+    const r = await readPdf(out);
+    const norm = (s) => s.replace(/\s+/g, " ").trim();
+    if (r.single) { const ds = [...r.single.doc.getElementsByTagNameNS("*", "datasets")].find((e) => e.namespaceURI === NS_DATA); if (!ds || norm(new XMLSerializer().serializeToString(ds)) !== norm(new XMLSerializer().serializeToString(parseXml(datasetsXml, "answers").documentElement))) return "the answers didn't read back the same"; }
+    else if (norm(r.datasetsText) !== norm(datasetsXml)) return "the answers didn't read back the same";
+  } catch (e) { return "the saved file couldn't be re-opened: " + e.message; }
+  return "";
+}
+
+/* ================= 6. UI ================= */
+let ROOT = null, S = null, gen = 0;
+const fresh = () => ({ file: null, busy: "", err: "", view: "edit", q: "", showCond: false, onlyIssues: false, unlock: false, dirty: new Set(), res: null, issues: null, preview: null });
+S = fresh();
+const $ = (s) => ROOT && ROOT.querySelector(s);
+
+const css = `
+.xe{display:flex;flex-direction:column;gap:14px}
+.xe *{box-sizing:border-box}
+.xe-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.xe-card h3{font-family:var(--display);font-size:1rem;font-weight:600;margin:0}
+.xe-priv{display:flex;gap:10px;align-items:flex-start;font-size:.82rem;color:var(--muted);background:var(--accent-soft);border-radius:12px;padding:10px 12px}
+.xe-drop{border:2px dashed var(--line);border-radius:14px;padding:26px;text-align:center;color:var(--muted);cursor:pointer;background:var(--bg)}
+.xe-drop.on{border-color:var(--accent);background:var(--accent-soft);color:var(--fg)}
+.xe-drop b{color:var(--fg)}
+.xe-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.xe-b{font:inherit;font-weight:600;font-size:.85rem;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:999px;padding:7px 14px;cursor:pointer}
+.xe-b.p{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.xe-b.sm{font-size:.76rem;padding:4px 10px}
+.xe-b:disabled{opacity:.5;cursor:default}
+.xe-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.xe-bar .nm{font-family:var(--display);font-weight:600;font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.xe-badges{display:flex;gap:6px;flex-wrap:wrap}
+.xe-bd{font-size:.72rem;font-weight:600;border-radius:999px;padding:3px 9px;background:var(--bg);border:1px solid var(--line);color:var(--muted)}
+.xe-bd.ok{background:#e3f2ea;color:#1f5a3b;border-color:transparent}.xe-bd.bad{background:#fbe9e5;color:#7a2a1c;border-color:transparent}.xe-bd.mid{background:#fdf3dc;color:#6d4f0e;border-color:transparent}
+.xe-v{display:flex;gap:12px;align-items:flex-start;border-radius:12px;padding:12px 14px;font-size:.88rem;line-height:1.45}
+.xe-v.bad{background:#fbe9e5;color:#7a2a1c}.xe-v.ok{background:#e3f2ea;color:#1f5a3b}.xe-v.mid{background:#fdf3dc;color:#6d4f0e}
+@media (prefers-color-scheme:dark){.xe-v.bad,.xe-bd.bad{background:#3a2420;color:#f1c1b6}.xe-v.ok,.xe-bd.ok{background:#1d3328;color:#b5e2c8}.xe-v.mid,.xe-bd.mid{background:#352d19;color:#efd79b}}
+.xe-tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:8px}
+.xe-tabs button{font:inherit;font-weight:600;font-size:.86rem;border:0;background:none;color:var(--muted);padding:6px 12px;border-radius:999px;cursor:pointer}
+.xe-tabs button[aria-pressed="true"]{background:var(--accent-soft);color:var(--fg)}
+.xe-tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:.82rem}
+.xe-tools input[type=search]{font:inherit;font-size:.88rem;padding:7px 11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);min-width:220px;flex:1}
+.xe-tools label{display:flex;gap:6px;align-items:center;cursor:pointer;color:var(--muted)}
+.xe-main{display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px;align-items:start}
+@media (max-width:860px){.xe-main{grid-template-columns:1fr}.xe-nav{position:static!important;max-height:none!important}}
+.xe-nav{position:sticky;top:10px;max-height:calc(100vh - 40px);overflow:auto;display:flex;flex-direction:column;gap:2px;font-size:.82rem}
+.xe-nav a{display:flex;justify-content:space-between;gap:6px;padding:6px 9px;border-radius:8px;color:var(--fg);text-decoration:none}
+.xe-nav a:hover{background:var(--bg)}
+.xe-nav a.l2{padding-left:20px;color:var(--muted)}
+.xe-nav i{font-style:normal;font-size:.7rem;font-weight:700;border-radius:999px;padding:1px 7px;background:#fbe9e5;color:#7a2a1c;align-self:center}
+.xe-nav i.w{background:#fdf3dc;color:#6d4f0e}
+.xe-g{border:1px solid var(--line);border-radius:12px;background:var(--surface);margin-bottom:10px;min-width:0}
+.xe-g .xe-g{background:var(--bg);margin:6px 0}
+.xe-g>h4{margin:0;padding:10px 14px;font-family:var(--display);font-size:.92rem;font-weight:600;display:flex;gap:8px;align-items:center;flex-wrap:wrap;cursor:pointer;user-select:none}
+.xe-g>h4 small{font-family:var(--body);font-weight:500;color:var(--muted);font-size:.74rem}
+.xe-g>h4 .sp{flex:1}
+.xe-g.closed>.xe-gb{display:none}
+.xe-g.closed>h4::before{content:"▸"}.xe-g:not(.closed)>h4::before{content:"▾"}
+.xe-gb{padding:4px 14px 12px;display:flex;flex-direction:column;gap:2px}
+.xe-f{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:4px 14px;padding:8px 0;border-top:1px dashed var(--line);align-items:start}
+.xe-f:first-child{border-top:0}
+@media (max-width:640px){.xe-f{grid-template-columns:1fr}}
+.xe-f .lb{font-size:.86rem;font-weight:600;line-height:1.35}
+.xe-f .lb .q{display:block;font-weight:500;color:var(--muted);font-size:.78rem;margin-bottom:2px}
+.xe-f .lb small{display:block;font-weight:400;color:var(--muted);font-size:.72rem;word-break:break-all;margin-top:2px}
+.xe-f .lb em{font-style:normal;color:#b3261e;margin-left:3px}
+.xe-f .tag{display:inline-block;font-size:.66rem;font-weight:700;border-radius:999px;padding:1px 7px;margin-left:6px;background:var(--accent-soft);color:var(--fg);vertical-align:1px}
+.xe-f input[type=text],.xe-f select,.xe-f textarea{font:inherit;font-size:.9rem;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--fg);width:100%}
+.xe-f textarea{min-height:64px;resize:vertical}
+.xe-f.ch input,.xe-f.ch select,.xe-f.ch textarea{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.xe-f.er input,.xe-f.er select,.xe-f.er textarea,.xe-f.er .rad{border-color:#b3261e}
+.xe-f .rad{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.88rem;border:1px solid transparent;border-radius:9px;padding:4px 2px}
+.xe-f .rad label,.xe-f .cb{display:flex;gap:6px;align-items:center;cursor:pointer}
+.xe-f .iss{grid-column:1/-1;font-size:.78rem;display:flex;flex-direction:column;gap:2px}
+.xe-f .iss span.e{color:#b3261e}.xe-f .iss span.w{color:#8a5a00}
+@media (prefers-color-scheme:dark){.xe-f .iss span.e,.xe-f .lb em{color:#f1a99a}.xe-f .iss span.w{color:#efd79b}}
+.xe-f .cnt{font-size:.7rem;color:var(--muted);text-align:right;margin-top:2px}
+.xe-f.cond .lb{opacity:.75}
+.xe-f.hit{animation:xehit 1.6s}
+@keyframes xehit{0%{background:var(--accent-soft)}100%{background:transparent}}
+.xe-issues{display:flex;flex-direction:column;gap:4px;max-height:560px;overflow:auto}
+.xe-issues button{font:inherit;text-align:left;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:10px;padding:8px 11px;cursor:pointer;display:flex;flex-direction:column;gap:2px;font-size:.84rem}
+.xe-issues button small{color:var(--muted);font-size:.74rem}
+.xe-issues button b.e{color:#b3261e}.xe-issues button b.w{color:#8a5a00}
+.xe-prev{background:#525659;border-radius:12px;padding:14px;overflow:auto;max-height:80vh}
+.xe-prev .pt-xpage{margin:0 auto 12px;box-shadow:0 2px 8px rgba(0,0,0,.3);transform-origin:top left}
+.xe-prog{font-size:.84rem;color:var(--muted);display:flex;gap:8px;align-items:center}
+.xe-prog i{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:xesp .8s linear infinite}
+@keyframes xesp{to{transform:rotate(360deg)}}
+.xe-empty{color:var(--muted);font-size:.86rem;padding:10px 0}
+`;
+
+async function openFile(file) {
+  const my = ++gen;
+  S = { ...fresh(), busy: "Reading the form…" }; render();
+  try {
+    if (!file || !/\.pdf$/i.test(file.name || "") && file.type !== "application/pdf") throw new Error("choose a PDF form (for example imm5710e.pdf)");
+    if (file.size > MAX_FILE) throw new Error(`this file is ${fmt(file.size)}; the limit is ${fmt(MAX_FILE)}`);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const info = await readPdf(bytes);
+    const tplRootSf = kid(info.templateDoc.localName === "template" ? info.templateDoc : info.templateDoc.documentElement, "subform");
+    const ds = openDatasets(info.datasetsText, tplRootSf ? ATTR(tplRootSf, "name", "form1") : "form1");
+    const model = buildModel(info.templateDoc.documentElement || info.templateDoc, ds);
+    if (my !== gen) return;
+    S.file = { name: file.name, size: file.size, info, ds, model, origDs: info.datasetsText };
+    S.issues = runValidation(); S.busy = "";
+  } catch (e) { if (my !== gen) return; S = { ...fresh(), err: e.message || String(e) }; }
+  render();
+}
+function rebuild() {
+  const f = S.file; f.model = buildModel(f.info.templateDoc.documentElement || f.info.templateDoc, f.ds); S.issues = runValidation();
+}
+function runValidation() {
+  const f = S.file; if (!f) return null;
+  const list = [];
+  for (const fd of f.model.fields) { const iss = checkField(fd, getVal(fd)); if (iss.length) list.push({ f: fd, iss }); }
+  return list;
+}
+let IM = null, IMsrc = null;
+const issuesOf = (fd) => { if (!S.issues) return []; if (IMsrc !== S.issues) { IM = new Map(S.issues.map((x) => [x.f, x.iss])); IMsrc = S.issues; } return IM.get(fd) || []; };
+function counts() { let e = 0, w = 0; for (const x of S.issues || []) for (const i of x.iss) i.level === "error" ? e++ : w++; return { e, w }; }
+
+function fieldHtml(fd) {
+  const raw = getVal(fd), v = raw == null ? (fd.def || "") : raw, iss = issuesOf(fd), dis = fd.readOnly && !S.unlock ? " disabled" : "";
+  const cls = ["xe-f", S.file.dirtyIds && S.file.dirtyIds.has(fd.id) ? "ch" : "", iss.some((i) => i.level === "error") ? "er" : "", fd.cond ? "cond" : ""].join(" ");
+  let input;
+  if (fd.ui === "choiceList" && fd.items) {
+    const opts = fd.items.display.map((d, i) => `<option value="${esc(fd.items.save[i] ?? d)}"${(fd.items.save[i] ?? d) === v ? " selected" : ""}>${esc(d)}</option>`).join("");
+    const extra = v && !fd.items.save.includes(v) ? `<option value="${esc(v)}" selected>${esc(v)} (not in list)</option>` : "";
+    input = fd.free
+      ? `<input type="text" list="xel${fd.id}" data-f="${fd.id}" value="${esc(v)}"${dis}><datalist id="xel${fd.id}">${fd.items.display.map((d, i) => `<option value="${esc(fd.items.save[i] ?? d)}">${esc(d)}</option>`).join("")}</datalist>`
+      : `<select data-f="${fd.id}"${dis}><option value=""${v ? "" : " selected"}>— not answered —</option>${opts}${extra}</select>`;
+  } else if (fd.ui === "checkButton") {
+    input = `<label class="cb"><input type="checkbox" data-f="${fd.id}"${v === fd.on ? " checked" : ""}${dis}> <span>${v === fd.on ? "Ticked" : "Not ticked"}</span></label>`;
+  } else if (fd.ui === "radio") {
+    input = `<div class="rad">${fd.options.map((o) => `<label><input type="radio" name="xer${fd.id}" data-f="${fd.id}" value="${esc(o.on)}"${o.on === v ? " checked" : ""}${dis}> ${esc(o.label)}</label>`).join("")}${v ? `<button type="button" class="xe-b sm" data-clr="${fd.id}"${dis}>Clear</button>` : ""}</div>`;
+  } else if (fd.multiline || (fd.maxChars > 120)) {
+    input = `<textarea data-f="${fd.id}"${fd.maxChars ? ` data-max="${fd.maxChars}"` : ""}${dis}>${esc(v)}</textarea>`;
+  } else {
+    const ph = fd.valueType === "date" || fd.ui === "dateTimeEdit" ? (picBody(fd.bindPic, "date") || "YYYY-MM-DD") : ["integer", "decimal", "float"].includes(fd.valueType) ? "number" : "";
+    input = `<input type="text" data-f="${fd.id}" value="${esc(v)}"${ph ? ` placeholder="${esc(ph)}"` : ""}${["integer", "decimal", "float"].includes(fd.valueType) ? ' inputmode="decimal"' : ""} autocomplete="off" spellcheck="false"${dis}>`;
+  }
+  const req = fd.required === "error" && !fd.cond ? "<em title=\"Required\">*</em>" : "";
+  const tags = (fd.cond ? '<span class="tag" title="Hidden until the form\'s own logic shows it in Adobe">conditional</span>' : "") + (fd.readOnly ? '<span class="tag" title="Locked / calculated by the form">locked</span>' : "");
+  const cnt = fd.maxChars && (fd.ui === "textEdit" || fd.multiline) ? `<div class="cnt" data-cnt="${fd.id}">${v.length} / ${fd.maxChars}</div>` : "";
+  return `<div class="${cls}" id="xef${fd.id}" data-row="${fd.id}"><div class="lb">${fd.question ? `<span class="q">${esc(fd.question)}</span>` : ""}${esc(fd.label)}${req}${tags}<small title="Field path in the form">${esc(fd.path)}</small></div><div>${input}${cnt}</div><div class="iss" data-iss="${fd.id}">${issHtml(iss)}</div></div>`;
+}
+const issHtml = (iss) => iss.map((i) => `<span class="${i.level === "error" ? "e" : "w"}">${i.level === "error" ? "✖" : "⚠"} ${esc(i.msg)}</span>`).join("");
+
+function visible(fd) {
+  if (fd.cond && !S.showCond && !(getVal(fd) || "").trim()) return false;
+  if (S.onlyIssues && !issuesOf(fd).length) return false;
+  if (S.q) { const q = S.q.toLowerCase(); if (!(`${fd.label} ${fd.question} ${fd.path} ${getVal(fd) || ""}`.toLowerCase().includes(q))) return false; }
+  return true;
+}
+function groupHtml(g, depth) {
+  let inner = "", n = 0;
+  for (const it of g.items) {
+    if (it.kind === "field") { if (visible(it)) { inner += fieldHtml(it); n++; } }
+    else { const h = groupHtml(it, depth + 1); if (h.n) { inner += h.html; n += h.n; } }
+  }
+  if (g.repeat && !S.q && !S.onlyIssues) {
+    const r = g.repeat, can = r.count < r.max;
+    inner += `<div class="xe-row" style="padding:6px 0"><button type="button" class="xe-b sm" data-add="${g.id}"${can ? "" : " disabled"}>+ Add another ${esc(r.title)}</button><small style="color:var(--muted)">${r.count} on the form${r.max !== Infinity ? ` · max ${r.max}` : ""}</small></div>`;
+    n = Math.max(n, 1);
+  }
+  if (!n) return { html: "", n: 0 };
+  if (depth === 0) return { html: inner, n };
+  const rm = g.inst && g.inst.rep.repeat.count > g.inst.rep.repeat.min && g.slot.get() && !S.q ? `<button type="button" class="xe-b sm" data-rm="${g.id}">Remove</button>` : "";
+  const closed = S.closed && S.closed.has(g.path) ? " closed" : "";
+  const c = groupCounts(g);
+  return { html: `<section class="xe-g${closed}" id="xeg${g.id}" data-g="${esc(g.path)}"><h4><span>${esc(g.title)}</span>${g.cond ? "<small>conditional</small>" : ""}${c.e ? `<small style="color:#b3261e">${c.e} error${c.e > 1 ? "s" : ""}</small>` : ""}<span class="sp"></span>${rm}</h4><div class="xe-gb">${inner}</div></section>`, n };
+}
+function groupCounts(g) {
+  let e = 0, w = 0;
+  const walk = (x) => { for (const it of x.items) { if (it.kind === "field") { for (const i of issuesOf(it)) i.level === "error" ? e++ : w++; } else walk(it); } };
+  walk(g); return { e, w };
+}
+function navHtml(root) {
+  const out = [];
+  const add = (g, lvl) => { const c = groupCounts(g); out.push(`<a href="#" data-go="${g.id}" class="${lvl > 1 ? "l2" : ""}"><span>${esc(g.title)}</span>${c.e ? `<i>${c.e}</i>` : c.w ? `<i class="w">${c.w}</i>` : ""}</a>`); };
+  for (const g of root.items) if (g.kind === "group") { add(g, 1); for (const h of g.items) if (h.kind === "group" && !h.inst) add(h, 2); }
+  return out.join("") || '<div class="xe-empty">No sections</div>';
+}
+
+function render() {
+  if (!ROOT) return;
+  const scroll = $(".xe-scroll") ? window.scrollY : null;
+  const F = S.file, c = F ? counts() : null;
+  const head = `<style>${css}</style>
+  <div class="xe-priv"><span>🔒</span><div><b>Confidential &amp; script-free.</b> The form is opened only in this browser tab: nothing is uploaded, saved or logged, and it's forgotten when you lock the console or reload. The form's own JavaScript is never run.</div></div>`;
+  if (!F) {
+    ROOT.innerHTML = `${head}
+    ${S.err ? `<div class="xe-v bad"><div><b>Couldn't open that file</b><br>${esc(S.err)}</div></div>` : ""}
+    <div class="xe-card"><h3>XFA form viewer &amp; editor</h3>
+      <p style="margin:-4px 0 0;font-size:.84rem;color:var(--muted)">Open an IRCC XFA form (IMM 5710, IMM 5257, IMM 5645, IMM 5406, IMM 1294 …) — blank or already filled — to see every answer, edit it, check it against the form's own rules, and save the same form back with the new answers.</p>
+      ${S.busy ? `<div class="xe-prog"><i></i>${esc(S.busy)}</div>` : `<label class="xe-drop" id="xeDrop"><input type="file" id="xeFile" accept="application/pdf,.pdf" hidden><b>Drop the PDF form here</b> or click to choose<br><small>Up to ${fmt(MAX_FILE)}. Stays in this tab.</small></label>`}
+    </div>`;
+    wire(); return;
+  }
+  const info = F.info;
+  let body = "";
+  if (S.view === "edit") {
+    const g = groupHtml(F.model.root, 0);
+    body = `<div class="xe-tools"><input type="search" id="xeQ" placeholder="Find a field, question or answer…" value="${esc(S.q)}">
+      <label><input type="checkbox" id="xeCond"${S.showCond ? " checked" : ""}> Show conditional fields</label>
+      <label><input type="checkbox" id="xeOnly"${S.onlyIssues ? " checked" : ""}> Only fields with issues</label>
+      <label title="Fields the form locks or calculates itself"><input type="checkbox" id="xeUnlock"${S.unlock ? " checked" : ""}> Unlock locked fields</label>
+      <button type="button" class="xe-b sm" id="xeColl">Collapse all</button><button type="button" class="xe-b sm" id="xeExp">Expand all</button></div>
+      <div class="xe-main"><nav class="xe-nav">${navHtml(F.model.root)}</nav><div class="xe-scroll">${g.html || '<div class="xe-empty">No fields match.</div>'}</div></div>`;
+  } else if (S.view === "issues") {
+    const list = S.issues || [];
+    body = list.length ? `<p style="margin:0;font-size:.84rem;color:var(--muted)">Checked against the rules stored in the form: required answers, lengths, choices, dates, numbers and patterns. Conditional fields aren't required. Click an item to jump to it.</p>
+      <div class="xe-issues">${list.flatMap((x) => x.iss.map((i) => `<button type="button" data-jump="${x.f.id}"><span><b class="${i.level === "error" ? "e" : "w"}">${i.level === "error" ? "✖ Error" : "⚠ Warning"}</b> · ${esc(x.f.label)}</span><small>${esc(i.msg)} — ${esc(x.f.path)}</small></button>`)).join("")}</div>`
+      : `<div class="xe-v ok"><div><b>No problems found.</b><br>Every required field the form marks is filled, and all answers match the form's formats and choices.</div></div>`;
+    body += `<div class="xe-v mid"><div><b>Still click “Validate” in Adobe before submitting.</b><br>IRCC forms also run their own scripted checks and build the 2D barcodes when you press the form's Validate button. Those scripts are deliberately never run here.</div></div>`;
+  } else {
+    body = !info.dynamic && !S.preview ? `<div class="xe-empty">Preview is available for dynamic XFA forms.</div>` : `<div class="xe-row"><button type="button" class="xe-b" id="xePrevGo">${S.preview ? "Refresh preview" : "Show preview"}</button><small style="color:var(--muted)">Read-only layout of the form with the current answers (no form scripts run, so hidden sections stay hidden).</small></div><div class="xe-prev" id="xePrev"${S.preview ? "" : " hidden"}></div>`;
+  }
+  ROOT.innerHTML = `${head}
+  ${S.err ? `<div class="xe-v bad"><div><b>Something went wrong</b><br>${esc(S.err)}</div></div>` : ""}
+  <div class="xe-card">
+    <div class="xe-bar"><div style="flex:1;min-width:200px"><div class="nm" title="${esc(F.name)}">📄 ${esc(F.name)}</div><small style="color:var(--muted)">${fmt(F.size)}</small></div>
+      <button type="button" class="xe-b p" id="xeSave"${S.busy ? " disabled" : ""}>Save edited PDF</button>
+      <button type="button" class="xe-b" id="xeExport">Export data (XML)</button>
+      <label class="xe-b" style="display:inline-block">Import data<input type="file" id="xeImport" accept=".xml,text/xml,application/xml" hidden></label>
+      <button type="button" class="xe-b" id="xeUndo"${F.dirtyIds && F.dirtyIds.size ? "" : " hidden"}>Undo all changes</button>
+      <button type="button" class="xe-b" id="xeClose">Close</button></div>
+    <div class="xe-badges">${badgesHtml()}</div>
+    ${S.busy ? `<div class="xe-prog"><i></i>${esc(S.busy)}</div>` : ""}
+    ${S.res ? resHtml() : ""}
+  </div>
+  <div class="xe-card">
+    <div class="xe-tabs"><button type="button" data-v="edit" aria-pressed="${S.view === "edit"}">Edit fields</button><button type="button" data-v="issues" aria-pressed="${S.view === "issues"}">Validation${c.e + c.w ? ` (${c.e + c.w})` : " ✓"}</button><button type="button" data-v="preview" aria-pressed="${S.view === "preview"}">Form preview</button></div>
+    ${body}
+  </div>`;
+  wire();
+  if (scroll != null && S.view === "edit") window.scrollTo(0, scroll);
+  if (S.view === "preview" && S.preview) mountPreview();
+}
+function badgesHtml() {
+  const F = S.file, info = F.info, c = counts(), dirty = F.dirtyIds ? F.dirtyIds.size : 0;
+  return [
+    `<span class="xe-bd">${info.dynamic ? "Dynamic XFA" : "XFA form"}</span>`,
+    `<span class="xe-bd">${F.model.fields.length} fields</span>`,
+    info.usageRights ? `<span class="xe-bd ok" title="Reader-extension rights (/Perms /UR3). Kept valid because saving never rewrites the original bytes.">IRCC usage rights ✓ kept on save</span>` : "",
+    info.certified === 1 ? `<span class="xe-bd bad">Certified: no changes allowed</span>` : info.certified ? `<span class="xe-bd mid">Certified document</span>` : "",
+    info.signed ? `<span class="xe-bd mid">Has signatures</span>` : "",
+    F.model.barcodes ? `<span class="xe-bd mid" title="Rebuilt only by the form's Validate button in Adobe">${F.model.barcodes} barcode${F.model.barcodes > 1 ? "s" : ""}</span>` : "",
+    c.e ? `<span class="xe-bd bad">${c.e} error${c.e > 1 ? "s" : ""}</span>` : `<span class="xe-bd ok">No errors</span>`,
+    c.w ? `<span class="xe-bd mid">${c.w} warning${c.w > 1 ? "s" : ""}</span>` : "",
+    dirty ? `<span class="xe-bd mid">${dirty} change${dirty > 1 ? "s" : ""} not saved</span>` : "",
+  ].join("");
+}
+function resHtml() {
+  const r = S.res;
+  if (r.err) return `<div class="xe-v bad"><div><b>Not saved</b><br>${esc(r.err)}</div></div>`;
+  return `<div class="xe-v ${r.warn ? "mid" : "ok"}"><div><b>${esc(r.title)}</b><br>${r.html}</div></div>`;
+}
+
+function markDirty(fd) { const F = S.file; (F.dirtyIds ||= new Set()).add(fd.id); }
+function updateRow(fd) {
+  const iss = checkField(fd, getVal(fd));
+  S.issues = (S.issues || []).filter((x) => x.f !== fd); if (iss.length) S.issues.push({ f: fd, iss });
+  S.issues.sort((a, b) => a.f.id - b.f.id);
+  const row = $(`[data-row="${fd.id}"]`); if (!row) return;
+  row.classList.add("ch"); row.classList.toggle("er", iss.some((i) => i.level === "error"));
+  const box = $(`[data-iss="${fd.id}"]`); if (box) box.innerHTML = issHtml(iss);
+  const cnt = $(`[data-cnt="${fd.id}"]`); if (cnt) cnt.textContent = `${(getVal(fd) || "").length} / ${fd.maxChars}`;
+  const cb = row.querySelector(".cb span"); if (cb) cb.textContent = getVal(fd) === fd.on ? "Ticked" : "Not ticked";
+  // refresh the badges & nav counts without re-rendering the inputs
+  const F = S.file, c = counts(), nav = $(".xe-nav"); if (nav) { nav.innerHTML = navHtml(F.model.root); wireNav(); }
+  const bd = $(".xe-badges"); if (bd) bd.innerHTML = badgesHtml();
+  const un = $("#xeUndo"); if (un) un.hidden = false;
+  const tab = ROOT.querySelector('[data-v="issues"]'); if (tab) tab.textContent = `Validation${c.e + c.w ? ` (${c.e + c.w})` : " ✓"}`;
+  S.res = null;
+}
+function wireNav() {
+  ROOT.querySelectorAll("[data-go]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); const g = $(`#xeg${a.dataset.go}`); if (g) { g.classList.remove("closed"); g.scrollIntoView({ behavior: "smooth", block: "start" }); } }));
+}
+function jumpTo(id) {
+  S.view = "edit"; S.q = ""; S.onlyIssues = false;
+  const fd = S.file.model.fields[id]; if (fd && fd.cond) S.showCond = true;
+  if (S.closed) S.closed.clear();
+  render();
+  const row = $(`#xef${id}`); if (row) { row.scrollIntoView({ behavior: "smooth", block: "center" }); row.classList.add("hit"); const i = row.querySelector("input,select,textarea"); if (i) setTimeout(() => i.focus({ preventScroll: true }), 400); }
+}
+
+function wireDrop() {
+  const z = $("#xeDrop"), inp = $("#xeFile"); if (!z) return;
+  inp.onchange = () => { if (inp.files[0]) openFile(inp.files[0]); };
+  z.ondragover = (e) => { e.preventDefault(); z.classList.add("on"); };
+  z.ondragleave = () => z.classList.remove("on");
+  z.ondrop = (e) => { e.preventDefault(); z.classList.remove("on"); const f = e.dataTransfer.files[0]; if (f) openFile(f); };
+}
+function wire() {
+  wireDrop();
+  const F = S.file; if (!F) return;
+  ROOT.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => { S.view = b.dataset.v; render(); }));
+  $("#xeClose").onclick = () => { if (F.dirtyIds && F.dirtyIds.size && !window.confirm("Close without saving your changes?")) return; gen++; S = fresh(); render(); };
+  const undo = $("#xeUndo"); if (undo) undo.onclick = () => { if (!window.confirm("Throw away every change since the form was opened?")) return; F.ds = openDatasets(F.origDs, F.model.root.name); F.dirtyIds = new Set(); rebuild(); S.res = null; render(); };
+  $("#xeSave").onclick = () => doSave();
+  $("#xeExport").onclick = () => {
+    const xml = '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(F.ds.rec);
+    saveBlob(new Blob([xml], { type: "application/xml" }), baseName(F.name) + "-data.xml");
+  };
+  $("#xeImport").onchange = (e) => importData(e.target.files[0]);
+  if (S.view === "edit") {
+    const q = $("#xeQ"); let t = null;
+    q.oninput = () => { clearTimeout(t); t = setTimeout(() => { S.q = q.value.trim(); const pos = q.selectionStart; render(); const nq = $("#xeQ"); nq.focus(); try { nq.setSelectionRange(pos, pos); } catch (e) {} }, 250); };
+    $("#xeCond").onchange = (e) => { S.showCond = e.target.checked; render(); };
+    $("#xeOnly").onchange = (e) => { S.onlyIssues = e.target.checked; render(); };
+    $("#xeUnlock").onchange = (e) => { S.unlock = e.target.checked; render(); };
+    $("#xeColl").onclick = () => { S.closed = new Set(F.model.groups.filter((g) => g.path).map((g) => g.path)); render(); };
+    $("#xeExp").onclick = () => { S.closed = new Set(); render(); };
+    ROOT.querySelectorAll(".xe-g>h4").forEach((h) => (h.onclick = (e) => { if (e.target.closest("button")) return; const sec = h.parentElement, p = sec.dataset.g; S.closed ||= new Set(); sec.classList.toggle("closed"); sec.classList.contains("closed") ? S.closed.add(p) : S.closed.delete(p); }));
+    wireNav();
+    ROOT.querySelectorAll("[data-f]").forEach((el) => {
+      const fd = F.model.fields[+el.dataset.f]; if (!fd) return;
+      const apply = () => {
+        let v;
+        if (el.type === "checkbox") v = el.checked ? fd.on : fd.off;
+        else if (el.type === "radio") { if (!el.checked) return; v = el.value; }
+        else v = el.value;
+        if ((getVal(fd) ?? "") === v && getVal(fd) != null) return;
+        setVal(fd, v); markDirty(fd); updateRow(fd);
+      };
+      el.addEventListener(el.type === "checkbox" || el.type === "radio" || el.tagName === "SELECT" ? "change" : "input", apply);
+    });
+    ROOT.querySelectorAll("[data-clr]").forEach((b) => (b.onclick = () => { const fd = F.model.fields[+b.dataset.clr]; setVal(fd, ""); markDirty(fd); render(); }));
+    ROOT.querySelectorAll("[data-add]").forEach((b) => (b.onclick = () => {
+      const g = F.model.groups[+b.dataset.add], r = g.repeat;
+      new Slot(r.parent, r.name, r.start + r.count).ensure();
+      // also materialise any earlier instances that only existed because of the form's "initial" count
+      for (let i = 0; i < r.count; i++) new Slot(r.parent, r.name, r.start + i).ensure();
+      F.dirtyIds ||= new Set(); F.dirtyIds.add("rep" + g.path); rebuild(); render();
+    }));
+    ROOT.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = () => {
+      const g = F.model.groups[+b.dataset.rm], el = g.slot.get(); if (!el) return;
+      if (!window.confirm(`Remove “${g.title}” and its answers?`)) return;
+      el.remove(); F.dirtyIds ||= new Set(); F.dirtyIds.add("rep" + g.path); rebuild(); render();
+    }));
+  }
+  if (S.view === "issues") ROOT.querySelectorAll("[data-jump]").forEach((b) => (b.onclick = () => jumpTo(+b.dataset.jump)));
+  if (S.view === "preview") { const p = $("#xePrevGo"); if (p) p.onclick = () => buildPreview(); }
+}
+
+async function doSave() {
+  const F = S.file, my = gen;
+  S.busy = "Saving…"; S.res = null; render();
+  try {
+    S.issues = runValidation();
+    const xml = new XMLSerializer().serializeToString(F.ds.d);
+    const out = await savePdf(F.info, xml);
+    S.busy = "Checking the saved file…"; render();
+    const bad = await verify(F.info.bytes, out, xml);
+    if (my !== gen) return;
+    if (bad) throw new Error("the saved copy failed its self-check (" + bad + "), so it wasn't downloaded. Your edits are still here.");
+    const fname = baseName(F.name) + "-edited.pdf";
+    saveBlob(new Blob([out], { type: "application/pdf" }), fname);
+    const c = counts();
+    S.res = {
+      title: `Saved: ${fname} · ${fmt(out.length)}`, warn: c.e > 0,
+      html: `Only the answers were added to the end of the file; the original form is byte-for-byte unchanged${F.info.usageRights ? ", so IRCC's Reader usage rights stay valid" : ""}. Self-check passed: the file re-opens and the answers read back exactly.`
+        + (c.e ? `<br>⚠️ ${c.e} validation error${c.e > 1 ? "s are" : " is"} still open — see the Validation tab.` : "")
+        + `<br><b>Next:</b> open it in <b>Adobe Acrobat Reader</b>, click the form's <b>Validate</b> button${F.model.barcodes ? " (this rebuilds the barcodes from the new answers)" : ""}, then save.`,
+    };
+    F.lastSaved = out; F.dirtyIds = new Set();
+  } catch (e) { S.res = { err: e.message || String(e) }; }
+  S.busy = ""; render();
+}
+
+async function importData(file) {
+  const F = S.file; if (!file) return;
+  try {
+    if (file.size > 20e6) throw new Error("that XML file is too large");
+    const d = parseXml(await file.text(), "imported data");
+    let rec = d.documentElement;
+    if (rec.localName === "xdp") rec = [...rec.getElementsByTagNameNS("*", "datasets")][0] || rec;
+    if (rec.localName === "datasets") rec = kids(rec).find((e) => e.localName === "data") || rec;
+    if (rec.localName === "data" && rec.namespaceURI === NS_DATA) rec = kids(rec)[0];
+    if (!rec) throw new Error("no form data found in that XML");
+    if (rec.localName !== F.ds.rec.localName && !window.confirm(`This data's top element is “${rec.localName}” but this form expects “${F.ds.rec.localName}”. It may be for a different form. Import anyway?`)) return;
+    if (!window.confirm("Replace ALL answers in this form with the imported data?")) return;
+    const n = F.ds.d.importNode(rec, true);
+    if (n.localName !== F.ds.rec.localName) { const r2 = F.ds.d.createElementNS(F.ds.rec.namespaceURI || null, F.ds.rec.localName); while (n.firstChild) r2.appendChild(n.firstChild); F.ds.rec.replaceWith(r2); F.ds.rec = r2; }
+    else { F.ds.rec.replaceWith(n); F.ds.rec = n; }
+    rebuild(); F.dirtyIds = new Set(F.model.fields.filter((x) => (getVal(x) || "") !== "").map((x) => x.id)); S.res = { title: "Data imported", html: `Answers replaced from ${esc(file.name)}. Review the Validation tab, then save.`, warn: false };
+  } catch (e) { S.res = { err: "Couldn't import: " + (e.message || e) }; }
+  render();
+}
+
+async function buildPreview() {
+  const F = S.file, my = gen;
+  if (!window.WPPdfTools || !window.WPPdfTools.core || !window.WPPdfTools.core.xfaRender) { S.res = { err: "The preview needs the PDF tools module; refresh the page." }; render(); return; }
+  S.busy = "Laying out the form…"; render();
+  try {
+    const xml = new XMLSerializer().serializeToString(F.ds.d);
+    const bytes = await savePdf(F.info, xml);
+    const host = document.createElement("div");
+    let r = null; try { r = await window.WPPdfTools.core.xfaRender(bytes, host); } catch (e) {}
+    if (my !== gen) return;
+    if (!r || !r.pages || !r.pages.length) throw new Error("pdf.js couldn't lay out this form. That only affects the preview: editing, validation and saving are not affected. Check the saved file in Adobe.");
+    for (const a of host.querySelectorAll("a")) { a.removeAttribute("href"); a.removeAttribute("target"); }
+    S.preview = { host, pages: r.pages };
+  } catch (e) { S.res = { err: "Preview failed: " + (e.message || e) }; }
+  S.busy = ""; render();
+}
+function mountPreview() {
+  const box = $("#xePrev"); if (!box || !S.preview) return;
+  const xcss = (window.WPPdfTools.core && window.WPPdfTools.core.XFA_CSS) || "";
+  box.innerHTML = `<style>${xcss}</style>`;
+  const fit = () => {
+    const avail = box.clientWidth - 28;
+    for (const p of S.preview.pages) {
+      const k = Math.min(1.4, avail / (p.w * 96 / 72)), wrap = p.wrap || (p.wrap = document.createElement("div"));
+      wrap.style.width = p.w * 96 / 72 * k + "px"; wrap.style.height = p.h * 96 / 72 * k + "px"; wrap.style.margin = "0 auto 12px";
+      p.el.style.transform = `scale(${k})`; p.el.style.margin = "0";
+      if (p.el.parentNode !== wrap) wrap.appendChild(p.el);
+      box.appendChild(wrap);
+    }
+  };
+  fit();
+}
+
+function mount(body) { ROOT = document.createElement("div"); ROOT.className = "xe"; body.innerHTML = ""; body.appendChild(ROOT); render(); }
+async function load(key, body) {
+  if (ROOT && body.contains(ROOT)) return; // the console reloads tabs every minute; keep the open form
+  if (ROOT) { body.innerHTML = ""; body.appendChild(ROOT); render(); return; }
+  mount(body);
+}
+function leave() { gen++; ROOT = null; S = fresh(); } // on Lock: forget the form
+
+window.WPXfaEditor = { load, leave, core: { readPdf, openDatasets, buildModel, checkField, getVal, setVal, savePdf, verify, dateOk, textPicOk, Slot } };
+})();
