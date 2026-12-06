@@ -9,6 +9,8 @@
 //     envelope ID, the Certificate of Completion is appended, the SHA-256 of the result is recorded and sealed,
 //     and everyone (signers and CC) gets the completed PDF by email.
 //   Other endings: declined (a signer declines), voided (owner), expired (no one finished in time).
+//   The owner can also void a completed envelope: the signed PDF, certificate and audit trail are kept, everyone is told
+//   the signed copy should no longer be relied on, and the verify page shows it as voided (with the reason).
 //
 // Every action is an event in esign_events. Each event's hash covers the previous event's hash, so editing
 // or deleting any line breaks the chain (the certificate prints the final chain hash).
@@ -40,7 +42,7 @@ export async function ensureEsign(env) {
       status TEXT DEFAULT 'draft', seq INTEGER DEFAULT 0, expires_days INTEGER DEFAULT 30, remind_days INTEGER DEFAULT 3,
       orig_key TEXT, orig_names TEXT, orig_size INTEGER, orig_sha TEXT, pages INTEGER DEFAULT 0, page_sizes TEXT,
       final_key TEXT, final_sha TEXT, final_size INTEGER, cert_key TEXT, cert_sha TEXT, seal TEXT, final_error TEXT,
-      created TEXT, updated TEXT, sent_at TEXT, completed_at TEXT, expires_at TEXT, ended_at TEXT, end_reason TEXT, last_hash TEXT, owner_ip TEXT)`,
+      created TEXT, updated TEXT, sent_at TEXT, completed_at TEXT, expires_at TEXT, ended_at TEXT, end_reason TEXT, last_hash TEXT, owner_ip TEXT, sealed_hash TEXT)`,
     `CREATE INDEX IF NOT EXISTS esign_env_owner ON esign_envelopes (owner, created)`,
     `CREATE INDEX IF NOT EXISTS esign_env_final ON esign_envelopes (final_sha)`,
     `CREATE TABLE IF NOT EXISTS esign_recipients (id TEXT PRIMARY KEY, env_id TEXT NOT NULL, role TEXT DEFAULT 'signer', name TEXT, email TEXT, ord INTEGER DEFAULT 1,
@@ -66,6 +68,9 @@ export async function ensureEsign(env) {
     // people a sender chose to drop from their saved recipients list
     `CREATE TABLE IF NOT EXISTS esign_contact_hide (owner TEXT NOT NULL, email TEXT NOT NULL, hidden_at TEXT, PRIMARY KEY (owner, email))`,
   ]) await env.DB.prepare(q).run();
+  // sealed_hash: the audit-trail hash the seal covers. Set when a completed envelope is voided, because the void is
+  // logged after the seal was made and the seal must still check out against the trail as it stood at completion.
+  for (const q of [`ALTER TABLE esign_envelopes ADD COLUMN sealed_hash TEXT`]) { try { await env.DB.prepare(q).run(); } catch { /* already there */ } }
   ready = true;
 }
 

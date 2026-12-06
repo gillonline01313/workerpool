@@ -1,6 +1,6 @@
 /* WorkerPool eSign — sender screens, shared by the admin console (admin/esign.js) and the subscriber portal (/esign/).
    Envelope list, envelope builder (upload, recipients, message, drag-and-drop fields on the rendered PDF) and the
-   envelope detail view (recipient status, reminders, correcting a wrong email, void, downloads, audit trail).
+   envelope detail view (recipient status, reminders, correcting a wrong email, void (also after signing), downloads, audit trail).
    Usage: WPEsign.mount(element, { base: "/api/esign/admin/", headers: { "x-admin-key": KEY }, admin: true, me: { name, email }, onNeedPlan })
    Uses the page's CSS variables (--accent, --line, --surface, --fg, --muted, --accent-soft). PDF pages are drawn with pdf.js (assets/vendor/pdfjs). */
 (function () {
@@ -550,7 +550,8 @@
         <span class="es-badge ${st[1]}" style="font-size:.78rem">${st[0]}</span></div>
         ${e.status === "sent" ? `<div class="es-note">${done} of ${signers.length} signed · sent ${when(e.sent_at)} · expires ${when(e.expires_at)}${e.remind_days ? ` · automatic reminder every ${e.remind_days} day${e.remind_days > 1 ? "s" : ""}` : ""}</div>` : ""}
         ${e.status === "completed" ? `<div class="es-note">Completed ${when(e.completed_at)} · everyone received the signed PDF by email.</div>` : ""}
-        ${e.end_reason && e.status !== "completed" ? `<div class="es-note"><b>${esc(e.end_reason)}</b> (${when(e.ended_at)})</div>` : ""}
+        ${e.status === "voided" && e.completed_at ? `<div class="es-note">Completed ${when(e.completed_at)}, then <b>voided ${when(e.ended_at)}</b>. Reason: <b>${esc(e.end_reason || "–")}</b>. The signed PDF, certificate and audit trail are kept for your records; anyone who checks a copy on the verify page sees that it was voided.</div>`
+          : e.end_reason && e.status !== "completed" ? `<div class="es-note"><b>${esc(e.end_reason)}</b> (${when(e.ended_at)})</div>` : ""}
         ${e.final_error ? `<div class="es-err">The signed PDF couldn't be built: ${esc(e.final_error)}</div>` : ""}
         ${e.message ? `<div class="es-note">Message: “${esc(e.message)}”</div>` : ""}</div>
       <div class="es-card"><h3>Recipients</h3><div class="es-tl">${j.recipients.map((r, i) => `<div class="r"><span style="width:14px;height:14px;border-radius:4px;background:${COLORS[i % 8]}"></span>
@@ -569,7 +570,7 @@
       const act = root.querySelector("#dAct"), btn = (label, cls, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "es-btn " + cls; b.textContent = label; b.onclick = fn; act.appendChild(b); };
       const fname = (e.title || "document").replace(/[^\w .()-]/g, "_");
       if (e.has_final) {
-        btn("Download signed PDF", "", () => download("final", e.id, `${fname} (signed).pdf`).catch((x) => toast(x.message)));
+        btn(e.status === "voided" ? "Signed PDF (voided)" : "Download signed PDF", "", () => download("final", e.id, `${fname} (signed).pdf`).catch((x) => toast(x.message)));
         btn("Certificate", "g", () => download("cert", e.id, `${fname} - Certificate of Completion.pdf`).catch((x) => toast(x.message)));
       }
       btn("Original", "g", () => download("doc", e.id, `${fname}.pdf`, true).catch((x) => toast(x.message)));
@@ -581,8 +582,21 @@
           m.querySelector("#vNo").onclick = close;
           m.querySelector("#vGo").onclick = async () => { try { await post("void", { id: e.id, reason: m.querySelector("#vR").value }); close(); open(e.id); } catch (x) { m.querySelector("#vE").textContent = x.message; } };
         }));
+      // Void a signed (completed) envelope: the signed copy is cancelled but kept as a record.
+      if (e.status === "completed") btn("Void signed", "red", () => modal(`<h3>Void this signed document?</h3>
+        <div class="es-note">Use this when a signed document has to be cancelled (for example it had a mistake, or the agreement was withdrawn). <b>This can't be undone.</b></div>
+        <div class="es-note">• Everyone who signed or got a copy (${signers.length + ccs.length}) is emailed that it was voided, with your reason.<br>• The envelope shows as <b>Voided</b>, and anyone who checks the signed PDF on the verify page sees it was voided and why.<br>• The signed PDF, certificate and audit trail are kept for your records. To replace it, use “Copy to new draft” and send again.</div>
+        <textarea class="es-in" id="vR" rows="3" maxlength="300" placeholder="Reason (required; everyone sees this)"></textarea>
+        <label class="es-note" style="display:flex;gap:8px;align-items:flex-start;margin-top:6px"><input type="checkbox" id="vC"> I understand the signed document will be voided for everyone.</label>
+        <div class="es-err" id="vE"></div><div class="es-row"><button class="es-btn red" type="button" id="vGo" disabled>Void signed document</button><button class="es-btn g" type="button" id="vNo">Cancel</button></div>`, (m, close) => {
+          const R = m.querySelector("#vR"), C = m.querySelector("#vC"), go = m.querySelector("#vGo");
+          const upd = () => { go.disabled = !(C.checked && R.value.trim().length >= 3); };
+          R.oninput = upd; C.onchange = upd; R.focus();
+          m.querySelector("#vNo").onclick = close;
+          go.onclick = async () => { go.disabled = true; try { const r = await post("void", { id: e.id, reason: R.value.trim(), confirm: true }); close(); toast(`Voided · ${r.notified || 0} people notified`); open(e.id); } catch (x) { m.querySelector("#vE").textContent = x.message; upd(); } };
+        }));
       if (e.status !== "sent") btn("Delete", "red", async () => {
-        if (!confirm(e.status === "completed" ? "Delete this completed envelope, its signed PDF, certificate and audit trail permanently? Keep your own copy first." : "Delete this envelope permanently?")) return;
+        if (!confirm(e.status === "completed" || e.completed_at ? "Delete this completed envelope, its signed PDF, certificate and audit trail permanently? Keep your own copy first." : "Delete this envelope permanently?")) return;
         try { await post("delete", { id: e.id, confirm: true }); toast("Deleted"); showList(); } catch (x) { toast(x.message); }
       });
       root.querySelector("#dBack").onclick = showList;

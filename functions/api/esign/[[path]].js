@@ -4,7 +4,7 @@
 //   /api/esign/admin/*   WorkerPool admin (x-admin-key). Sees every envelope (master view), no limits.
 //   /api/esign/app/*     Subscribers, signed in with their WorkerPool account (wp_s cookie).
 //   Shared routes:  GET list · GET item?id= · POST new {title} · POST upload?id= (raw file, x-file-name) · POST clear {id}
-//                   GET doc?id= (original) · GET final?id= · GET cert?id= · POST save {...} · POST send {id} · POST void {id, reason}
+//                   GET doc?id= (original) · GET final?id= · GET cert?id= · POST save {...} · POST send {id} · POST void {id, reason, confirm} (out for signature or completed)
 //                   POST remind {id} · POST correct {id, rcpt, email, name} · POST copy {id} · POST delete {id} · POST rebuild {id}
 //   Admin only:     GET bill · POST plan-save · plan-delete · promo-save · promo-delete · comp · sub-end · settings
 //   Subscriber:     GET me · POST promo-check · POST checkout · GET paid?session_id= · POST cancel · POST resume · POST portal
@@ -225,18 +225,36 @@ async function ownerRoutes({ request, env }, owner, route, m) {
     return json({ ok: true });
   }
   if (route === "void" && m === "POST") {
-    if (e.status !== "sent") return bad("Only an envelope that is out for signature can be voided.");
-    const reason = str(b.reason, 300) || "No reason given";
+    // Out for signature: signing stops. Completed: the signed document is cancelled but kept (with its certificate and
+    // audit trail) as a record; everyone who got the signed copy is told, and the verify page shows it as voided.
+    if (e.status !== "sent" && e.status !== "completed") return bad("Only an envelope that is out for signature or completed can be voided.");
+    const wasDone = e.status === "completed";
+    const reason = str(b.reason, 300).trim() || (wasDone ? "" : "No reason given");
+    if (wasDone && reason.length < 3) return bad("Give a reason for voiding a signed document. Everyone who signed or got a copy will see it.");
+    if (wasDone && !b.confirm) return bad("Confirm that you want to void a signed document.");
+    const t = now();
     await env.DB.batch([
-      env.DB.prepare(`UPDATE esign_envelopes SET status = 'voided', ended_at = ?1, end_reason = ?2 WHERE id = ?3`).bind(now(), reason, e.id),
+      env.DB.prepare(`UPDATE esign_envelopes SET status = 'voided', ended_at = ?1, end_reason = ?2, sealed_hash = CASE WHEN ?4 = 1 THEN COALESCE(sealed_hash, last_hash) ELSE sealed_hash END WHERE id = ?3`)
+        .bind(t, reason, e.id, wasDone ? 1 : 0),
       env.DB.prepare(`UPDATE esign_recipients SET nonce = ?1 WHERE env_id = ?2`).bind(randomToken().slice(0, 16), e.id), // old links stop working
     ]);
-    await logEvent(env, e, { actor, action: "Envelope voided", detail: reason, request });
-    const rs = (await env.DB.prepare(`SELECT * FROM esign_recipients WHERE env_id = ?1 AND role = 'signer' AND status != 'created'`).bind(e.id).all()).results;
-    for (const r of rs) await mail(env, { to: r.email, subject: `Voided: ${e.title}`, fromName: `${e.owner_name} via ${BRAND}`, replyTo: e.owner_email,
-      text: `${e.owner_name} voided "${e.title}". You no longer need to sign it.\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}`,
-      html: emailHtml({ heading: "This document was voided", lines: [`${esc(e.owner_name)} voided <b>${esc(e.title)}</b>. You no longer need to sign it.`, `Reason: ${esc(reason)}`], foot: [`Envelope ID: ${e.id}`] }) });
-    return json({ ok: true });
+    await logEvent(env, e, { actor, action: wasDone ? "Completed envelope voided" : "Envelope voided",
+      detail: wasDone ? `${reason} (completed ${fmtTime(e.completed_at)}; the signed PDF and certificate are kept as a record and now show as voided when checked)` : reason, request });
+    const rs = (await env.DB.prepare(wasDone
+      ? `SELECT * FROM esign_recipients WHERE env_id = ?1 AND (role = 'cc' OR status = 'signed')`
+      : `SELECT * FROM esign_recipients WHERE env_id = ?1 AND role = 'signer' AND status != 'created'`).bind(e.id).all()).results;
+    const seen = new Set();
+    for (const r of rs) {
+      const to = String(r.email || "").toLowerCase(); if (!to || seen.has(to)) continue; seen.add(to);
+      if (wasDone) await mail(env, { to: r.email, subject: `Voided: ${e.title} (signed document cancelled)`, fromName: `${e.owner_name} via ${BRAND}`, replyTo: e.owner_email,
+        text: `${e.owner_name} voided "${e.title}", which was completed on ${fmtTime(e.completed_at)}. The signed copy you received should no longer be relied on.\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}\nAnyone who checks the signed copy at ${SITE(env)}/esign/verify/ will see that it was voided.`,
+        html: emailHtml({ heading: "A signed document was voided", lines: [`${esc(e.owner_name)} voided <b>${esc(e.title)}</b>, which was completed on ${esc(fmtTime(e.completed_at))}.`, "The signed copy you received should no longer be relied on.", `Reason: ${esc(reason)}`],
+          foot: [`Envelope ID: ${e.id}`, `Anyone who checks the signed copy at ${SITE(env)}/esign/verify/ will see that it was voided.`] }) });
+      else await mail(env, { to: r.email, subject: `Voided: ${e.title}`, fromName: `${e.owner_name} via ${BRAND}`, replyTo: e.owner_email,
+        text: `${e.owner_name} voided "${e.title}". You no longer need to sign it.\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}`,
+        html: emailHtml({ heading: "This document was voided", lines: [`${esc(e.owner_name)} voided <b>${esc(e.title)}</b>. You no longer need to sign it.`, `Reason: ${esc(reason)}`], foot: [`Envelope ID: ${e.id}`] }) });
+    }
+    return json({ ok: true, notified: seen.size });
   }
   if (route === "remind" && m === "POST") {
     if (e.status !== "sent") return bad("Only an envelope that is out for signature can be resent.");
@@ -301,7 +319,7 @@ async function ownerRoutes({ request, env }, owner, route, m) {
   }
   if (route === "delete" && m === "POST") {
     if (e.status === "sent") return bad("Void the envelope before deleting it.");
-    if (e.status === "completed" && !owner.admin && !b.confirm) return bad("Confirm deleting a completed envelope.");
+    if ((e.status === "completed" || e.completed_at) && !owner.admin && !b.confirm) return bad("Confirm deleting a completed envelope.");
     for (const k of [e.orig_key, e.final_key, e.cert_key]) if (k) await env.RESUMES.delete(k);
     await env.DB.batch(["esign_fields", "esign_recipients", "esign_events"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE env_id = ?1`).bind(e.id))
       .concat([env.DB.prepare(`DELETE FROM esign_envelopes WHERE id = ?1`).bind(e.id)]));
@@ -484,15 +502,17 @@ async function verify({ request, env }, m) {
     const kind = e.final_sha === sha ? "signed" : e.cert_sha === sha ? "certificate" : "original";
     const rs = (await env.DB.prepare(`SELECT name, role, status, signed_at FROM esign_recipients WHERE env_id = ?1 AND role = 'signer' ORDER BY ord`).bind(e.id).all()).results;
     const chain = await checkChain(env, e.id);
-    const sealOk = !!e.seal && e.seal === await hmac(env, ["seal", e.id, e.orig_sha, e.final_sha, e.cert_sha, e.last_hash].join("|"));
-    return json({ ok: true, match: true, kind, envelope: { id: e.id, title: e.title, status: e.status, from: e.owner_name, sent_at: e.sent_at, completed_at: e.completed_at, pages: e.pages },
+    const sealOk = !!e.seal && e.seal === await hmac(env, ["seal", e.id, e.orig_sha, e.final_sha, e.cert_sha, e.sealed_hash || e.last_hash].join("|"));
+    return json({ ok: true, match: true, kind, envelope: { id: e.id, title: e.title, status: e.status, from: e.owner_name, sent_at: e.sent_at, completed_at: e.completed_at, pages: e.pages,
+        ...(e.status === "voided" ? { voided_at: e.ended_at, void_reason: e.end_reason } : {}) },
       signers: rs.map((x) => ({ name: x.name, status: x.status, signed_at: x.signed_at })), chain: chain.ok, events: chain.count, seal: kind === "original" ? null : sealOk });
   }
   if (id) {
-    const e = await env.DB.prepare(`SELECT id, status, sent_at, completed_at FROM esign_envelopes WHERE id = ?1`).bind(id).first();
+    const e = await env.DB.prepare(`SELECT id, status, sent_at, completed_at, ended_at, end_reason FROM esign_envelopes WHERE id = ?1`).bind(id).first();
     if (!e || e.status === "draft") return json({ ok: true, match: false });
     const n = await env.DB.prepare(`SELECT COUNT(*) AS n FROM esign_recipients WHERE env_id = ?1 AND role = 'signer'`).bind(e.id).first();
-    return json({ ok: true, match: true, kind: "id", envelope: { id: e.id, status: e.status, sent_at: e.sent_at, completed_at: e.completed_at, signers: n.n } });
+    return json({ ok: true, match: true, kind: "id", envelope: { id: e.id, status: e.status, sent_at: e.sent_at, completed_at: e.completed_at, signers: n.n,
+      ...(e.status === "voided" ? { voided_at: e.ended_at, void_reason: e.end_reason } : {}) } });
   }
   return bad("Upload a PDF or enter an envelope ID.");
 }
