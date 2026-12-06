@@ -14,8 +14,9 @@
    - Runs entirely in this browser tab. Nothing is uploaded, saved or logged; files are forgotten on Lock or reload.
    - Encrypted forms (IRCC forms are, with an empty open password) are decrypted only in memory; the new answers
      are encrypted with the same method and key on save. Forms that need an open password are refused.
-   - The form's own JavaScript (Validate button, calculations, barcode scripts) is NEVER executed: the XML is only
-     parsed as data. The read-only preview uses pdf.js with scripting off and eval disabled, links disabled.
+   - Editing never executes the form's own JavaScript: the XML is only parsed as data. The form's scripts run only
+     when the user presses "Run IRCC's Validate", and then inside admin/xfa-sandbox.js (opaque-origin iframe,
+     CSP default-src 'none', worker with network/storage APIs removed, time limit). The read-only preview uses pdf.js with scripting off and eval disabled, links disabled.
    - XML with a DOCTYPE (entity tricks) is refused; every caption / value is shown as plain text, never as HTML.
    - Size limits stop huge or malicious files from freezing the console.
 
@@ -398,7 +399,7 @@ function buildModel(tplRoot, ds) {
     const title = heading ? firstDraw.replace(/\s+/g, " ") : pretty(name);
     if (match === "none" || match === "global" || !name) { // not bound to data: fields inside bind relative to the parent
       if (!name) { walk(c, ctx, group, cnd, st); return; }
-      const g = newGroup(group, { name, title, cond: cnd, path: (group.path ? group.path + "." : "") + name });
+      const g = newGroup(group, { name, title, cond: cnd, tpl: c, path: (group.path ? group.path + "." : "") + name });
       walk(c, ctx, g, cnd, { label: "" });
       return;
     }
@@ -493,7 +494,8 @@ function buildModel(tplRoot, ds) {
     M.fields.push(f); group.items.push(f);
   }
 
-  M.root = newGroup(null, { name: ATTR(rootSf, "name", "form1"), title: pretty(ATTR(rootSf, "name", "Form")), path: "", slot: recSlot });
+  M.root = newGroup(null, { name: ATTR(rootSf, "name", "form1"), title: pretty(ATTR(rootSf, "name", "Form")), path: "", slot: recSlot, tpl: rootSf });
+  M.template = template;
   walk(rootSf, recSlot, M.root, false, { label: "" });
   return M;
 }
@@ -789,6 +791,72 @@ const condOf = (f) => (f.dyn && f.dyn.hidden != null ? f.dyn.hidden : f.cond);
 const lockedByForm = (f) => !!(f.dyn && f.dyn.locked);
 const reqOf = (f) => (f.dyn && f.dyn.required ? f.dyn.required : f.required);
 
+/* ================= 4c. Form tree for the sandboxed script runtime (admin/xfa-sandbox.js) ================= */
+// A plain-data copy of the whole form (every subform, field, radio button, draw, script library and event script)
+// with the current answers, in the shape the sandbox expects. Nothing in it is live: the sandbox only gets data.
+function runtimeTree(M) {
+  const byTpl = new Map(); const add = (el, n) => { if (!el) return; let a = byTpl.get(el); if (!a) byTpl.set(el, (a = [])); a.push(n); };
+  for (const g of M.groups) add(g.tpl, g); for (const f of M.fields) add(f.tpl, f);
+  const evs = (el) => {
+    const o = {};
+    for (const e of kids(el, "event")) {
+      const act = ATTR(e, "activity", ""), ref = ATTR(e, "ref", "$"); if (!act || (ref && !["$", "$host", "$form"].includes(ref))) continue; // $host: preSave / prePrint / docReady
+      const sc = kid(e, "script"); if (!sc || !/javascript/i.test(ATTR(sc, "contentType", "")) || ATTR(sc, "runAt", "client") === "server") continue;
+      const src = sc.textContent; if (src.trim()) (o[act] ||= []).push(src);
+    }
+    return o;
+  };
+  const vars = (el) => {
+    const v = kid(el, "variables"); if (!v) return null;
+    const out = { scripts: [], texts: [], manifests: [] };
+    for (const c of kids(v)) { const n = ATTR(c, "name", ""); if (!n) continue; if (c.localName === "script") { if (/javascript/i.test(ATTR(c, "contentType", ""))) out.scripts.push([n, c.textContent]); } else if (c.localName === "manifest") out.manifests.push([n, kids(c, "ref").map((r) => r.textContent.trim())]); else out.texts.push([n, c.textContent]); }
+    return out;
+  };
+  const mergeVars = (a, b) => (!a ? b : !b ? a : { scripts: a.scripts.concat(b.scripts), texts: a.texts.concat(b.texts), manifests: a.manifests.concat(b.manifests) });
+  const capOf = (el) => { const cap = kid(el, "caption"), v = cap && kid(cap, "value"), c = v && kids(v)[0]; return c ? { t: c.textContent.replace(/\s+/g, " ").trim(), ex: c.localName === "exData" } : null; };
+  const mand = (el) => { const v = kid(el, "validate"); return ATTR(v, "nullTest", "disabled"); };
+  const vmsg = (el) => { const v = kid(el, "validate"), m = kid(v, "message"); if (!m) return null; const o = {}; for (const t of kids(m)) o[ATTR(t, "name", "")] = t.textContent; return o; };
+  const base = (el, c, extra) => ({ c, n: ATTR(el, "name", ""), p: ATTR(el, "presence", "visible"), a: ATTR(el, "access", "open"), m: mand(el), msg: vmsg(el), ev: evs(el), vars: vars(el), cap: capOf(el), k: [], ...extra });
+  const uiOf = (el) => { const u = kid(el, "ui"); return (kids(u).find((e) => UI_TYPES.includes(e.localName)) || {}).localName || "textEdit"; };
+  const val = (f) => { const v = getVal(f); return v == null || v === "" ? null : v; };
+  function fieldNode(c, ctx) {
+    const f = (byTpl.get(c) || []).find((x) => x.group === ctx);
+    const ui = uiOf(c), vt = kids(kid(c, "value"))[0];
+    const num = ui === "numericEdit" || (vt && ["integer", "decimal", "float"].includes(vt.localName));
+    const n = base(c, "field", { ui, num, fid: f ? f.id : undefined, v: f ? val(f) : (vt && vt.textContent.trim() ? vt.textContent : null) });
+    if (f && f.items) n.items = { d: f.items.display, s: f.items.save };
+    if (ui === "checkButton") { const it = f && f.on != null ? [f.on, f.off] : (kids(kid(c, "items")).map((x) => x.textContent)); n.on = it[0] ?? "1"; n.off = it[1] ?? "0"; }
+    if (f && f.dyn && f.dyn.locked) n.a = "readOnly";
+    if (f && f.dyn && f.dyn.required) n.m = f.dyn.required;
+    return n;
+  }
+  function walk(el, tn, ctx) {
+    for (const c of kids(el)) {
+      const ln = c.localName;
+      if (ln === "subform") {
+        if (!ATTR(c, "name", "")) { tn.vars = mergeVars(tn.vars, vars(c)); walk(c, tn, ctx); continue; }
+        const ms = (byTpl.get(c) || []).filter((g) => g.kind === "group" && (g.parent === ctx || (g.parent && g.parent.repeat && g.parent.parent === ctx)));
+        if (!ms.length) { const t = base(c, "subform"); tn.k.push(t); walk(c, t, ctx); continue; }
+        for (const g of ms) { const t = base(c, "subform"); tn.k.push(t); walk(c, t, g); }
+      } else if (ln === "subformSet" || ln === "area") walk(c, tn, ctx);
+      else if (ln === "field") tn.k.push(fieldNode(c, ctx));
+      else if (ln === "exclGroup") {
+        const f = (byTpl.get(c) || []).find((x) => x.group === ctx);
+        const g = base(c, "exclGroup", { fid: f ? f.id : undefined, v: f ? val(f) : null });
+        if (f && f.dyn && f.dyn.required) g.m = f.dyn.required;
+        for (const fe of c.getElementsByTagNameNS("*", "field")) {
+          const o = f && f.options ? f.options.find((x) => x.el === fe) : null;
+          g.k.push(base(fe, "field", { ui: "checkButton", member: true, on: o ? o.on : ((kids(kid(fe, "items"))[0] || {}).textContent ?? "1"), off: null }));
+        }
+        tn.k.push(g);
+      } else if (ln === "draw") { const v = kid(c, "value"); tn.k.push(base(c, "draw", { dv: txt(v && kids(v)[0]) })); }
+    }
+  }
+  const rootEl = M.root.tpl, root = base(rootEl, "subform");
+  walk(rootEl, root, M.root);
+  return root;
+}
+
 /* ================= 5. Saving: incremental update, original bytes untouched ================= */
 async function deflate(u) {
   if (typeof CompressionStream === "undefined") return null;
@@ -983,8 +1051,13 @@ function rebuild() {
 }
 function runValidation() {
   const f = S.file; if (!f) return null;
-  const list = [];
-  for (const fd of f.model.fields) { const iss = checkField(fd, getVal(fd)); if (iss.length) list.push({ f: fd, iss }); }
+  const list = [], irccOk = f.ircc && f.ircc.pass && !f.ircc.stale;
+  for (const fd of f.model.fields) {
+    let iss = checkField(fd, getVal(fd));
+    // IRCC's own Validate passed: a field required only by the template's flag (not by the form's logic) is a note, not an error
+    if (irccOk) iss = iss.map((i) => (i.level === "error" && /^Required/.test(i.msg) && !(fd.dyn && fd.dyn.required) ? { level: "warn", msg: "Marked required in the form's template, but IRCC's Validate didn't require it for these answers." } : i));
+    if (iss.length) list.push({ f: fd, iss });
+  }
   return list;
 }
 let IM = null, IMsrc = null;
@@ -1060,7 +1133,7 @@ function render() {
   const scroll = $(".xe-scroll") ? window.scrollY : null;
   const F = S.file, c = F ? counts() : null;
   const head = `<style>${css}</style>
-  <div class="xe-priv"><span>🔒</span><div><b>Confidential &amp; script-free.</b> The form is opened only in this browser tab: nothing is uploaded, saved or logged, and it's forgotten when you lock the console or reload. The form's own JavaScript is never run.</div></div>`;
+  <div class="xe-priv"><span>🔒</span><div><b>Confidential.</b> The form is opened only in this browser tab: nothing is uploaded, saved or logged, and it's forgotten when you lock the console or reload. The form's own JavaScript runs only when you press <b>Run IRCC's Validate</b>, and then only inside a sealed sandbox with no network and no access to WorkerPool.</div></div>`;
   if (!F) {
     ROOT.innerHTML = `${head}
     ${S.err ? `<div class="xe-v bad"><div><b>Couldn't open that file</b><br>${esc(S.err)}</div></div>` : ""}
@@ -1085,7 +1158,7 @@ function render() {
     body = list.length ? `<p style="margin:0;font-size:.84rem;color:var(--muted)">Checked against the rules stored in the form: required answers, lengths, choices, dates, numbers and patterns. Conditional fields aren't required. Click an item to jump to it.</p>
       <div class="xe-issues">${list.flatMap((x) => x.iss.map((i) => `<button type="button" data-jump="${x.f.id}"><span><b class="${i.level === "error" ? "e" : "w"}">${i.level === "error" ? "✖ Error" : "⚠ Warning"}</b> · ${esc(x.f.label)}</span><small>${esc(i.msg)} — ${esc(x.f.path)}</small></button>`)).join("")}</div>`
       : `<div class="xe-v ok"><div><b>No problems found.</b><br>Every required field the form marks is filled, and all answers match the form's formats and choices.</div></div>`;
-    body += `<div class="xe-v mid"><div><b>Still click “Validate” in Adobe before submitting.</b><br>IRCC forms also run their own scripted checks and build the 2D barcodes when you press the form's Validate button. Those scripts are deliberately never run here.</div></div>`;
+    body = irccPanel() + body;
   } else {
     body = !info.dynamic && !S.preview ? `<div class="xe-empty">Preview is available for dynamic XFA forms.</div>` : `<div class="xe-row"><button type="button" class="xe-b" id="xePrevGo">${S.preview ? "Refresh preview" : "Show preview"}</button><small style="color:var(--muted)">Read-only layout of the form with the current answers (no form scripts run, so hidden sections stay hidden).</small></div><div class="xe-prev" id="xePrev"${S.preview ? "" : " hidden"}></div>`;
   }
@@ -1121,6 +1194,7 @@ function badgesHtml() {
     info.certified === 1 ? `<span class="xe-bd bad">Certified: no changes allowed</span>` : info.certified ? `<span class="xe-bd mid">Certified document</span>` : "",
     info.signed ? `<span class="xe-bd mid">Has signatures</span>` : "",
     F.model.barcodes ? `<span class="xe-bd mid" title="Rebuilt only by the form's Validate button in Adobe">${F.model.barcodes} barcode${F.model.barcodes > 1 ? "s" : ""}</span>` : "",
+    F.ircc && !F.ircc.stale && !F.ircc.failed ? (F.ircc.pass ? `<span class="xe-bd ok">IRCC Validate ✓ passed</span>` : `<span class="xe-bd bad">IRCC Validate ✖</span>`) : "",
     c.e ? `<span class="xe-bd bad">${c.e} error${c.e > 1 ? "s" : ""}</span>` : `<span class="xe-bd ok">No errors</span>`,
     c.w ? `<span class="xe-bd mid">${c.w} warning${c.w > 1 ? "s" : ""}</span>` : "",
     dirty ? `<span class="xe-bd mid">${dirty} change${dirty > 1 ? "s" : ""} not saved</span>` : "",
@@ -1132,7 +1206,81 @@ function resHtml() {
   return `<div class="xe-v ${r.warn ? "mid" : "ok"}"><div><b>${esc(r.title)}</b><br>${r.html}</div></div>`;
 }
 
-function markDirty(fd) { const F = S.file; (F.dirtyIds ||= new Set()).add(fd.id); }
+function markDirty(fd) { const F = S.file; (F.dirtyIds ||= new Set()).add(fd.id); irccStale(); }
+
+/* ---------- the form's own Validate button, run in the sandbox (admin/xfa-sandbox.js) ---------- */
+const fieldOfKey = (F, k) => (k && k[0] === "f" && /^f\d+$/.test(k) ? F.model.fields[+k.slice(1)] : null);
+function applyIrccChanges(F, list, prev) {
+  const out = [];
+  for (const [k, v] of list) {
+    const f = fieldOfKey(F, k); if (!f) continue;
+    const old = getVal(f) ?? "", nv = v == null ? "" : String(v);
+    if (old === nv) continue;
+    if (prev && !prev.has(f.id)) prev.set(f.id, old);
+    setVal(f, nv); (F.dirtyIds ||= new Set()).add(f.id); out.push(f);
+  }
+  return out;
+}
+// An answer changed after IRCC's Validate ran: undo what Validate recorded (validated flag, date, CRC …), as the
+// form itself does when a validated form is edited, so a saved file never claims to be validated when it isn't.
+function irccStale() {
+  const F = S.file, R = F && F.ircc; if (!R || R.stale || R.applying) return;
+  R.stale = true;
+  if (R.pass) { for (const [id, old] of R.prev) setVal(F.model.fields[id], old); }
+  S.res = R.pass ? { title: "Answers changed after IRCC's Validate", html: "The validated flag, date and barcode data were reset. Run IRCC's Validate again before saving.", warn: true } : S.res;
+}
+async function runIrccValidate() {
+  const F = S.file, my = gen;
+  if (!window.WPXfaSandbox) { S.res = { err: "The sandbox module didn't load. Refresh the page." }; render(); return; }
+  if (F.ircc && F.ircc.pass && !F.ircc.stale) { F.ircc.applying = true; for (const [id, old] of F.ircc.prev) setVal(F.model.fields[id], old); F.ircc.applying = false; }
+  S.busy = "Running the form's own Validate in a sealed sandbox…"; S.res = null; render();
+  const R = { at: new Date(), prev: new Map(), applying: true, stale: false };
+  try {
+    applyRules(F.model);
+    const v = await window.WPXfaSandbox.run({ tree: runtimeTree(F.model), mode: "validate" }, { timeout: 60000 });
+    if (my !== gen) return;
+    if (!v.found) throw new Error("this form has no Validate button script to run");
+    const replayed = applyIrccChanges(F, v.replayChanges, null); // what the form's own field scripts do while filling (as in Adobe)
+    const recorded = applyIrccChanges(F, v.changes, R.prev);
+    const flag = recorded.concat(replayed).find((f) => /validat/i.test(f.name) && /flag/i.test(f.name)) || F.model.fields.find((f) => /ApplicationValidatedFlag/i.test(f.name));
+    const fv = flag ? getVal(flag) || "" : "";
+    const last = v.focus[v.focus.length - 1];
+    R.pass = /^(y|yes|true|1|oui)$/i.test(fv) || (!last && !v.errors.length && v.messages.length > 0 && !/must contain|incorrect|invalid/i.test(v.messages.map((m) => m.text).join(" ")));
+    R.messages = v.messages; R.errors = v.errors; R.replayErrors = v.replayErrors; R.focusField = last && last.fid != null ? F.model.fields[last.fid] : null;
+    R.recorded = recorded; R.replayed = replayed; R.flag = flag;
+    if (R.pass) { // the form's own save step: CRC of the answers + barcode contents (BC.genValue)
+      S.busy = "Running the form's save step (CRC and barcodes)…"; render();
+      const saveXML = '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(F.ds.data);
+      const ps = await window.WPXfaSandbox.run({ tree: runtimeTree(F.model), mode: "presave", saveXML }, { timeout: 60000 });
+      if (my !== gen) return;
+      R.recorded = R.recorded.concat(applyIrccChanges(F, ps.changes, R.prev));
+      R.barcodes = ps.barcodes.filter((b) => b.value); R.errors = R.errors.concat(ps.errors);
+    }
+  } catch (e) { R.failed = e.message || String(e); }
+  R.applying = false; F.ircc = R;
+  applyRules(F.model); S.issues = runValidation(); S.busy = ""; render();
+}
+function irccPanel() {
+  const F = S.file, R = F.ircc, btn = `<button type="button" class="xe-b p" id="xeIrcc"${S.busy ? " disabled" : ""}>${R ? "Run IRCC's Validate again" : "Run IRCC's Validate"}</button>`;
+  const intro = `<div class="xe-row">${btn}<small style="color:var(--muted);flex:1;min-width:220px">Runs the form's <b>own</b> Validate button code (IRCC's checks, flag, date, CRC and barcode data) in a sealed sandbox: no network, no access to WorkerPool or your other data. It identifies itself as WorkerPool, not Adobe.</small></div>`;
+  if (!R) return intro;
+  let card;
+  if (R.failed) card = `<div class="xe-v bad"><div><b>IRCC's Validate couldn't run here</b><br>${esc(R.failed)}</div></div>`;
+  else if (R.stale) card = `<div class="xe-v mid"><div><b>Answers changed since IRCC's Validate ran</b><br>Its result was reset. Run it again before saving.</div></div>`;
+  else if (R.pass) {
+    const rec = R.recorded.filter((f) => !/^(Age|AdultFlag)$/.test(f.name));
+    card = `<div class="xe-v ok"><div><b>✓ IRCC's Validate passed</b><br><span style="white-space:pre-wrap">${esc((R.messages[R.messages.length - 1] || {}).text || "Validation completed.").split("\n\n")[0]}</span>`
+      + `<br><br>The form's script recorded: ${rec.map((f) => `<b>${esc(f.label)}</b> = ${esc((getVal(f) || "—").slice(0, 40))}`).join(" · ")}`
+      + `<br><br>Save the PDF to keep this. When the form is opened (in Adobe, Foxit or at IRCC), its own start-up script shows the barcode page because the validated flag is “Yes”, and the reader draws the barcodes from the answers. It rebuilds them when the form is printed or saved.</div></div>`;
+    if (R.barcodes && R.barcodes.length) card += `<details class="xe-card" style="padding:10px 14px"><summary style="cursor:pointer;font-weight:600;font-size:.86rem">Barcode contents (${R.barcodes.length}), as built by the form's script</summary>${R.barcodes.map((b) => `<div style="margin-top:8px"><small style="color:var(--muted)">${esc(b.name)}</small><pre style="white-space:pre-wrap;word-break:break-all;font-size:.74rem;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;margin:4px 0 0">${esc(b.value)}</pre></div>`).join("")}</details>`;
+  } else {
+    const m = R.messages[R.messages.length - 1];
+    card = `<div class="xe-v bad"><div><b>✖ IRCC's Validate stopped${R.focusField ? ` at “${esc(R.focusField.label)}”` : ""}</b><br><span style="white-space:pre-wrap">${esc(m ? m.text : "The form didn't validate.")}</span>${R.focusField ? `<br><button type="button" class="xe-b sm" data-jump="${R.focusField.id}" style="margin-top:8px">Go to this field</button>` : ""}<br><small>Like Adobe, IRCC's Validate stops at the first problem. Fix it and run it again; the list below shows everything this editor can check at once.</small></div></div>`;
+  }
+  const errs = (R.errors || []).length;
+  if (errs) card += `<div class="xe-v mid"><div><b>${errs} part${errs > 1 ? "s" : ""} of the form's script couldn't run in the sandbox</b><br><small>${R.errors.slice(0, 4).map((e) => esc(e.where.replace(/xfa\[0\]\.form\[0\]\.|\[0\]/g, "") + ": " + e.error)).join("<br>")}</small><br>The result may differ from Adobe's. Check in Adobe if in doubt.</div></div>`;
+  return intro + card;
+}
 function updateRow(fd) {
   const iss = checkField(fd, getVal(fd));
   S.issues = (S.issues || []).filter((x) => x.f !== fd); if (iss.length) S.issues.push({ f: fd, iss });
@@ -1222,15 +1370,15 @@ function wire() {
       new Slot(r.parent, r.name, r.start + r.count).ensure();
       // also materialise any earlier instances that only existed because of the form's "initial" count
       for (let i = 0; i < r.count; i++) new Slot(r.parent, r.name, r.start + i).ensure();
-      F.dirtyIds ||= new Set(); F.dirtyIds.add("rep" + g.path); rebuild(); render();
+      F.dirtyIds ||= new Set(); F.dirtyIds.add("rep" + g.path); irccStale(); rebuild(); render();
     }));
     ROOT.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = () => {
       const g = F.model.groups[+b.dataset.rm], el = g.slot.get(); if (!el) return;
       if (!window.confirm(`Remove “${g.title}” and its answers?`)) return;
-      el.remove(); F.dirtyIds ||= new Set(); F.dirtyIds.add("rep" + g.path); rebuild(); render();
+      el.remove(); F.dirtyIds ||= new Set(); F.dirtyIds.add("rep" + g.path); irccStale(); rebuild(); render();
     }));
   }
-  if (S.view === "issues") ROOT.querySelectorAll("[data-jump]").forEach((b) => (b.onclick = () => jumpTo(+b.dataset.jump)));
+  if (S.view === "issues") { ROOT.querySelectorAll("[data-jump]").forEach((b) => (b.onclick = () => jumpTo(+b.dataset.jump))); const ir = $("#xeIrcc"); if (ir) ir.onclick = () => runIrccValidate(); }
   if (S.view === "preview") { const p = $("#xePrevGo"); if (p) p.onclick = () => buildPreview(); }
 }
 
@@ -1252,7 +1400,9 @@ async function doSave() {
       title: `Saved: ${fname} · ${fmt(out.length)}`, warn: c.e > 0,
       html: `Only the answers were added to the end of the file; the original form is byte-for-byte unchanged${F.info.usageRights ? ", so IRCC's Reader usage rights stay valid" : ""}. Self-check passed: the file re-opens and the answers read back exactly.`
         + (c.e ? `<br>⚠️ ${c.e} validation error${c.e > 1 ? "s are" : " is"} still open — see the Validation tab.` : "")
-        + `<br><b>Next:</b> open it in <b>Adobe Acrobat Reader</b>, click the form's <b>Validate</b> button${F.model.barcodes ? " (this rebuilds the barcodes from the new answers)" : ""}, then save.`,
+        + (F.ircc && F.ircc.pass && !F.ircc.stale
+          ? `<br>✓ Saved as validated by the form's own Validate (run in WorkerPool's sandbox): validated flag, date and CRC are in the answers. Opening it shows the barcode page; the reader draws the barcodes and rebuilds them when it's printed or saved.`
+          : `<br><b>Next:</b> run <b>IRCC's Validate</b> on the Validation tab (or click Validate in Adobe), then save.`),
     };
     F.lastSaved = out; F.dirtyIds = new Set();
   } catch (e) { S.res = { err: e.message || String(e) }; }
@@ -1274,7 +1424,7 @@ async function importData(file) {
     const n = F.ds.d.importNode(rec, true);
     if (n.localName !== F.ds.rec.localName) { const r2 = F.ds.d.createElementNS(F.ds.rec.namespaceURI || null, F.ds.rec.localName); while (n.firstChild) r2.appendChild(n.firstChild); F.ds.rec.replaceWith(r2); F.ds.rec = r2; }
     else { F.ds.rec.replaceWith(n); F.ds.rec = n; }
-    rebuild(); F.dirtyIds = new Set(F.model.fields.filter((x) => (getVal(x) || "") !== "").map((x) => x.id)); S.res = { title: "Data imported", html: `Answers replaced from ${esc(file.name)}. Review the Validation tab, then save.`, warn: false };
+    irccStale(); if (F.ircc) F.ircc.prev = new Map(); rebuild(); F.dirtyIds = new Set(F.model.fields.filter((x) => (getVal(x) || "") !== "").map((x) => x.id)); S.res = { title: "Data imported", html: `Answers replaced from ${esc(file.name)}. Review the Validation tab, then save.`, warn: false };
   } catch (e) { S.res = { err: "Couldn't import: " + (e.message || e) }; }
   render();
 }
@@ -1320,5 +1470,5 @@ async function load(key, body) {
 }
 function leave() { gen++; ROOT = null; S = fresh(); } // on Lock: forget the form
 
-window.WPXfaEditor = { load, leave, core: { parseRules, runRules, applyRules, md5, rc4, readPdf, openDatasets, buildModel, checkField, getVal, setVal, savePdf, verify, dateOk, textPicOk, Slot } };
+window.WPXfaEditor = { load, leave, core: { runtimeTree, parseRules, runRules, applyRules, md5, rc4, readPdf, openDatasets, buildModel, checkField, getVal, setVal, savePdf, verify, dateOk, textPicOk, Slot } };
 })();
