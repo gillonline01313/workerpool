@@ -282,8 +282,38 @@ const ATTR = (el, a, d) => (el && el.hasAttribute(a) ? el.getAttribute(a) : d);
 const UI_TYPES = ["textEdit", "numericEdit", "dateTimeEdit", "choiceList", "checkButton", "button", "signature", "barcode", "imageEdit", "passwordEdit", "defaultUi"];
 const HIDDEN = new Set(["hidden", "invisible", "inactive"]);
 
+// XFA prototypes: an element with use="#id" / usehref="#id" (or a SOM path) inherits every attribute and child it
+// doesn't set itself from the prototype. IRCC forms define shared choice lists, captions and UI this way.
+function expandProtos(template) {
+  const t = template.cloneNode(true), all = [...t.getElementsByTagNameNS("*", "*")];
+  const byId = new Map(), byName = new Map();
+  for (const el of all) { if (el.hasAttribute("id") && !byId.has(el.getAttribute("id"))) byId.set(el.getAttribute("id"), el); }
+  for (const pr of t.getElementsByTagNameNS("*", "proto")) for (const el of pr.getElementsByTagNameNS("*", "*")) { const n = el.getAttribute("name"); if (n && !byName.has(n)) byName.set(n, el); }
+  const find = (ref) => {
+    let r = String(ref || "").trim(), m;
+    if ((m = r.match(/#som\((.+)\)\s*$/))) r = m[1];
+    else if ((m = r.match(/^[^#]*#([^#.\[\]]+)$/))) return byId.get(m[1]);
+    const last = r.split(".").pop().replace(/\[[^\]]*\]$/, "");
+    return byId.get(last.replace(/^#/, "")) || byName.get(last.replace(/^#/, ""));
+  };
+  const done = new Set(), SKIP = new Set(["id", "use", "usehref", "name"]);
+  const expand = (el, depth) => {
+    if (done.has(el) || depth > 25) return; done.add(el);
+    const ref = el.getAttribute("use") || el.getAttribute("usehref");
+    const p = ref ? find(ref) : null;
+    if (p && p !== el && !p.contains(el)) {
+      expand(p, depth + 1);
+      for (const a of [...p.attributes]) if (!SKIP.has(a.localName) && !el.hasAttribute(a.name)) el.setAttribute(a.name, a.value);
+      const have = new Set(kids(el).map((c) => c.localName));
+      for (const c of kids(p)) if (!have.has(c.localName)) el.appendChild(c.cloneNode(true));
+    }
+    for (const c of kids(el)) expand(c, depth + 1);
+  };
+  for (const el of all) expand(el, 0);
+  return t;
+}
 function buildModel(tplRoot, ds) {
-  const template = tplRoot.localName === "template" ? tplRoot : tplRoot.getElementsByTagNameNS("*", "template")[0];
+  const template = expandProtos(tplRoot.localName === "template" ? tplRoot : tplRoot.getElementsByTagNameNS("*", "template")[0]);
   const rootSf = kid(template, "subform");
   if (!rootSf) throw new Error("the form's template has no root subform");
   const M = { fields: [], groups: [], barcodes: 0, scripts: 0, unbound: 0, skipped: 0, root: null };
@@ -313,8 +343,28 @@ function buildModel(tplRoot, ds) {
   }
   function assist(el) { const a = kid(el, "assist"); return { tip: txt(kid(a, "toolTip")), speak: txt(kid(a, "speak")) }; }
   function picture(el, where) { const w = kid(el, where); const p = w && kid(w, "picture"); return p ? p.textContent.trim() : ""; }
-  function itemsOf(el) {
-    const its = kids(el, "items"); if (!its.length) return null;
+  function itemsOf(el, ctx) {
+    const its = kids(el, "items").filter((it) => kids(it).length); // an empty <items/> is filled by script at run time
+    if (!its.length) {
+      // lists filled from the answers file: <bindItems ref="$data.Lists.Country[*]" labelRef="Label" valueRef="Code"/>
+      const bi = kid(el, "bindItems");
+      if (bi && ctx) {
+        const r = resolveRef(ATTR(bi, "ref", "").replace(/\[\*\]$/, ""), ctx);
+        if (r && r.steps.length) {
+          const last = r.steps[r.steps.length - 1], parent = chain(r.base, r.steps.slice(0, -1)).get();
+          const nodes = parent ? kids(parent, last.name) : [];
+          const pick = (n, k) => { const kk = String(k || "$").trim(); if (kk === "$" || kk === "") return n.textContent; const c = kids(n, kk.replace(/^\$\./, ""))[0] || null; return c ? c.textContent : (n.getAttribute(kk) || ""); };
+          if (nodes.length) return { display: nodes.map((n) => pick(n, ATTR(bi, "labelRef", "$"))), save: nodes.map((n) => pick(n, ATTR(bi, "valueRef", ATTR(bi, "labelRef", "$")))) };
+        }
+      }
+      // lists added by the form's own script: this.addItem("English", "01") — read as text only, never run
+      const disp = [], save = [];
+      for (const sc of el.getElementsByTagNameNS("*", "script")) {
+        const re = /\.addItem\(\s*(["'])((?:\\.|(?!\1).)*)\1\s*(?:,\s*(["'])((?:\\.|(?!\3).)*)\3\s*)?\)/g; let m;
+        while ((m = re.exec(sc.textContent)) && disp.length < 2000) { disp.push(m[2].replace(/\\(.)/g, "$1")); save.push((m[4] ?? m[2]).replace(/\\(.)/g, "$1")); }
+      }
+      return disp.length ? { display: disp, save, fromScript: true } : null;
+    }
     const list = (it) => kids(it).map((x) => x.textContent);
     const save = its.find((it) => ATTR(it, "save", "0") === "1");
     const disp = its.find((it) => it !== save) || save;
@@ -338,7 +388,8 @@ function buildModel(tplRoot, ds) {
     const oc = kid(c, "occur"), min = +ATTR(oc, "min", 1), maxA = +ATTR(oc, "max", 1), max = maxA < 0 ? Infinity : Math.max(maxA, min), initial = +ATTR(oc, "initial", min);
     const cnd = cond || HIDDEN.has(ATTR(c, "presence", ""));
     const firstDraw = kids(c, "draw").map((d) => { const v = kid(d, "value"); return txt(v && kids(v)[0]); }).find((t) => t && t.length <= 90);
-    const title = firstDraw && /[A-Za-z]/.test(firstDraw) && firstDraw.length >= 3 ? firstDraw : pretty(name);
+    const heading = firstDraw && firstDraw.length >= 3 && firstDraw.length <= 70 && /[A-Z]{3}/.test(firstDraw) && firstDraw === firstDraw.toUpperCase() && !/^\W*\*/.test(firstDraw);
+    const title = heading ? firstDraw.replace(/\s+/g, " ") : pretty(name);
     if (match === "none" || match === "global" || !name) { // not bound to data: fields inside bind relative to the parent
       if (!name) { walk(c, ctx, group, cnd, st); return; }
       const g = newGroup(group, { name, title, cond: cnd, path: (group.path ? group.path + "." : "") + name });
@@ -396,6 +447,8 @@ function buildModel(tplRoot, ds) {
     if (st.label && st.label !== f.group.title && (!f.label || f.label.split(/\s+/).length <= 3)) { if (f.label) f.question = st.label; else f.label = st.label; }
     st.label = "";
     if (!f.label) f.label = pretty(name);
+    f.label = f.label.replace(/^\s*\*\s*/, "") || pretty(name);
+    if (f.question) f.question = f.question.replace(/^\s*\*\s*/, "");
   }
   function field(c, ctx, group, cond, st) {
     const name = ATTR(c, "name", ""), uiEl = kid(c, "ui");
@@ -414,8 +467,9 @@ function buildModel(tplRoot, ds) {
       multiline: uiNode && ATTR(uiNode, "multiLine", "0") === "1",
       // choiceList: typed answers are allowed only with textEntry="1"; open="multiSelect" allows several choices
       free: !!(uiNode && ui === "choiceList" && (ATTR(uiNode, "textEntry", "0") === "1" || ATTR(uiNode, "open", "") === "multiSelect")),
-      items: itemsOf(c), path: (group.path ? group.path + "." : "") + name,
+      items: itemsOf(c, ctx), path: (group.path ? group.path + "." : "") + name,
     };
+    if (ui === "choiceList" && (!f.items || !f.items.save.length)) { f.items = null; f.free = true; f.noList = true; } // list built by a script we can't read: allow typing
     if (ui === "checkButton") { const it = f.items ? f.items.save : []; f.on = it[0] ?? "1"; f.off = it[1] ?? "0"; f.neutral = it[2]; }
     if (ui === "dateTimeEdit" && !["date", "time", "dateTime"].includes(f.valueType)) f.valueType = "date";
     attachLabel(f, st, name);
@@ -425,7 +479,7 @@ function buildModel(tplRoot, ds) {
     const name = ATTR(c, "name", "");
     const slot = fieldSlot(c, ctx, name);
     if (!slot) { M.unbound++; return; }
-    const opts = [...c.getElementsByTagNameNS("*", "field")].map((fe) => { const it = itemsOf(fe); return { label: caption(fe) || assist(fe).tip || pretty(ATTR(fe, "name", "")), on: it ? it.save[0] : "1" }; });
+    const opts = [...c.getElementsByTagNameNS("*", "field")].map((fe) => { const it = itemsOf(fe, ctx); return { label: caption(fe) || assist(fe).tip || pretty(ATTR(fe, "name", "")), on: it ? it.save[0] : "1" }; });
     const f = { kind: "field", id: M.fields.length, name, ui: "radio", slot, options: opts, valueType: "text", def: "", maxChars: 0, items: null, path: (group.path ? group.path + "." : "") + name, ...common(c, group, cond, st) };
     attachLabel(f, st, name);
     M.fields.push(f); group.items.push(f);
@@ -730,7 +784,7 @@ function fieldHtml(fd) {
     input = `<input type="text" data-f="${fd.id}" value="${esc(v)}"${ph ? ` placeholder="${esc(ph)}"` : ""}${["integer", "decimal", "float"].includes(fd.valueType) ? ' inputmode="decimal"' : ""} autocomplete="off" spellcheck="false"${dis}>`;
   }
   const req = fd.required === "error" && !fd.cond ? "<em title=\"Required\">*</em>" : "";
-  const tags = (fd.cond ? '<span class="tag" title="Hidden until the form\'s own logic shows it in Adobe">conditional</span>' : "") + (fd.readOnly ? '<span class="tag" title="Locked / calculated by the form">locked</span>' : "");
+  const tags = (fd.cond ? '<span class="tag" title="Hidden until the form\'s own logic shows it in Adobe">conditional</span>' : "") + (fd.readOnly ? '<span class="tag" title="Locked / calculated by the form">locked</span>' : "") + (fd.noList ? '<span class="tag" title="This list is built by the form\'s script in Adobe, so type the exact value">type value</span>' : "") + (fd.items && fd.items.fromScript ? '<span class="tag" title="Choices read from the form\'s script (not run)">list from script</span>' : "");
   const cnt = fd.maxChars && (fd.ui === "textEdit" || fd.multiline) ? `<div class="cnt" data-cnt="${fd.id}">${v.length} / ${fd.maxChars}</div>` : "";
   return `<div class="${cls}" id="xef${fd.id}" data-row="${fd.id}"><div class="lb">${fd.question ? `<span class="q">${esc(fd.question)}</span>` : ""}${esc(fd.label)}${req}${tags}<small title="Field path in the form">${esc(fd.path)}</small></div><div>${input}${cnt}</div><div class="iss" data-iss="${fd.id}">${issHtml(iss)}</div></div>`;
 }
