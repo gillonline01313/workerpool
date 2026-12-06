@@ -318,6 +318,7 @@ function buildModel(tplRoot, ds) {
   if (!rootSf) throw new Error("the form's template has no root subform");
   const M = { fields: [], groups: [], barcodes: 0, scripts: 0, unbound: 0, skipped: 0, root: null };
   const recSlot = new Slot(null, ds.rec.localName, 0, ds.rec), dataSlot = new Slot(null, "data", 0, ds.data);
+  const dsSlot = new Slot(null, "datasets", 0, ds.d.documentElement); // IRCC keeps dropdown lists in xfa.datasets.LOVFile
   const used = new Map(); // slot → Map(name → consumed count)
   const consume = (slot, name, n = 1) => { let m = used.get(slot); if (!m) used.set(slot, (m = new Map())); const k = m.get(name) || 0; m.set(name, k + n); return k; };
   const countAt = (slot, name) => { const el = slot.get(); return el ? kids(el, name).length : 0; };
@@ -328,6 +329,7 @@ function buildModel(tplRoot, ds) {
     let r = String(ref || "").trim(), base = ctx;
     if (/^\$record\b/.test(r)) { base = recSlot; r = r.replace(/^\$record\.?/, ""); }
     else if (/^(\$data|xfa\.datasets\.data|xfa\.data)\b/.test(r)) { base = dataSlot; r = r.replace(/^(\$data|xfa\.datasets\.data|xfa\.data)\.?/, ""); }
+    else if (/^(\$datasets|xfa\.datasets)\b/.test(r)) { base = dsSlot; r = r.replace(/^(\$datasets|xfa\.datasets)\.?/, ""); }
     else if (/^!/.test(r)) { base = dataSlot; r = r.replace(/^!/, ""); }
     else if (/^\$\.?/.test(r)) { r = r.replace(/^\$\.?/, ""); }
     else if (/^\$/.test(r)) return null; // $template, $form, $event… not data
@@ -345,10 +347,11 @@ function buildModel(tplRoot, ds) {
   function picture(el, where) { const w = kid(el, where); const p = w && kid(w, "picture"); return p ? p.textContent.trim() : ""; }
   function itemsOf(el, ctx) {
     const its = kids(el, "items").filter((it) => kids(it).length); // an empty <items/> is filled by script at run time
-    if (!its.length) {
-      // lists filled from the answers file: <bindItems ref="$data.Lists.Country[*]" labelRef="Label" valueRef="Code"/>
-      const bi = kid(el, "bindItems");
-      if (bi && ctx) {
+    // lists bound to data take precedence over static items, as in Adobe:
+    // <bindItems ref="xfa.datasets.LOVFile.LOV.GenderMelList.GenderMel[*]" labelRef="$" valueRef="lic"/>
+    const bi = kid(el, "bindItems");
+    if (bi && ctx) {
+      {
         const r = resolveRef(ATTR(bi, "ref", "").replace(/\[\*\]$/, ""), ctx);
         if (r && r.steps.length) {
           const last = r.steps[r.steps.length - 1], parent = chain(r.base, r.steps.slice(0, -1)).get();
@@ -357,6 +360,8 @@ function buildModel(tplRoot, ds) {
           if (nodes.length) return { display: nodes.map((n) => pick(n, ATTR(bi, "labelRef", "$"))), save: nodes.map((n) => pick(n, ATTR(bi, "valueRef", ATTR(bi, "labelRef", "$")))) };
         }
       }
+    }
+    if (!its.length) {
       // lists added by the form's own script: this.addItem("English", "01") — read as text only, never run
       const disp = [], save = [];
       for (const sc of el.getElementsByTagNameNS("*", "script")) {
@@ -479,7 +484,7 @@ function buildModel(tplRoot, ds) {
     const name = ATTR(c, "name", "");
     const slot = fieldSlot(c, ctx, name);
     if (!slot) { M.unbound++; return; }
-    const opts = [...c.getElementsByTagNameNS("*", "field")].map((fe) => { const it = itemsOf(fe, ctx); return { label: caption(fe) || assist(fe).tip || pretty(ATTR(fe, "name", "")), on: it ? it.save[0] : "1" }; });
+    const opts = [...c.getElementsByTagNameNS("*", "field")].map((fe) => { const it = itemsOf(fe, ctx); return { label: (caption(fe) || assist(fe).tip || pretty(ATTR(fe, "name", ""))).replace(/^\s*\*\s*/, ""), on: it ? it.save[0] : "1" }; });
     const f = { kind: "field", id: M.fields.length, name, ui: "radio", slot, options: opts, valueType: "text", def: "", maxChars: 0, items: null, path: (group.path ? group.path + "." : "") + name, ...common(c, group, cond, st) };
     attachLabel(f, st, name);
     M.fields.push(f); group.items.push(f);
@@ -768,7 +773,8 @@ function fieldHtml(fd) {
   const cls = ["xe-f", S.file.dirtyIds && S.file.dirtyIds.has(fd.id) ? "ch" : "", iss.some((i) => i.level === "error") ? "er" : "", fd.cond ? "cond" : ""].join(" ");
   let input;
   if (fd.ui === "choiceList" && fd.items) {
-    const opts = fd.items.display.map((d, i) => `<option value="${esc(fd.items.save[i] ?? d)}"${(fd.items.save[i] ?? d) === v ? " selected" : ""}>${esc(d)}</option>`).join("");
+    const opts = fd.items.display.map((d, i) => [d, fd.items.save[i] ?? d]).filter(([d, sv]) => String(sv).trim() !== "" || String(d).trim() !== "") // IRCC lists start with a blank entry
+      .map(([d, sv]) => `<option value="${esc(sv)}"${sv === v ? " selected" : ""}>${esc(d)}</option>`).join("");
     const extra = v && !fd.items.save.includes(v) ? `<option value="${esc(v)}" selected>${esc(v)} (not in list)</option>` : "";
     input = fd.free
       ? `<input type="text" list="xel${fd.id}" data-f="${fd.id}" value="${esc(v)}"${dis}><datalist id="xel${fd.id}">${fd.items.display.map((d, i) => `<option value="${esc(fd.items.save[i] ?? d)}">${esc(d)}</option>`).join("")}</datalist>`
