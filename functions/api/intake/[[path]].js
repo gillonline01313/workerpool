@@ -4,7 +4,8 @@
 import { json, readJson, str, isEmail, getUser, sendEmail, randomToken, fileName, fileCheck, fileResponse, FILE_MAX } from "../../_lib.js";
 import { FORMS, FORM_V, formOf, upgradeIntake, missing, progress, applicantName, CONSENT_V, CONSENT_TEXT, KEEP_TEXT, partnerConsent, returnScope, mergeReturned, RETURN_DOCS } from "../../../assets/intake-config.js";
 import { REQ_DAYS, loadRequests, requestByToken, intakeForm, pubRequest } from "../../_intake_req.js";
-import { buildCompleteFile, KEEP_DAYS } from "../../_intake_file.js";
+import { buildCompleteFile, planCompleteFile, answersJson, flatName, otherName, KEEP_DAYS } from "../../_intake_file.js";
+import { rootFolder, makeFolder, upload as driveUpload, folderAlive } from "../../_gdrive.js";
 import { openReturn, listReturns, pubReturn, secTitles, sendBack, returnAction, closeReturns } from "../../_intake_return.js";
 import { ensureIntake } from "../../_partners.js";
 
@@ -258,6 +259,82 @@ async function submitForPartner(env, u, a, form, { now, resub, who, files, pct, 
   return json({ ok: true });
 }
 
+/* ======================= Send to Google Drive (for Claude) =======================
+   drive-start: makes "WorkerPool Client Files/<client> - <form> - <date time>", uploads the answers summary PDF,
+   a machine-readable answers file and a note for Claude, and returns the documents to copy.
+   drive-doc: copies one document (the admin page calls it once per file, so big files never pile up in one request).
+   drive-done: records the folder on the intake. */
+async function toDrive(env, r, route, b) {
+  try { await env.DB.prepare(`ALTER TABLE intakes ADD COLUMN drive_link TEXT`).run(); } catch (e) {}
+  try { await env.DB.prepare(`ALTER TABLE intakes ADD COLUMN drive_at TEXT`).run(); } catch (e) {}
+  try {
+    if (route === "drive-start") {
+      if (!env.RESUMES) return json({ ok: false, error: "File storage isn't connected." }, 503);
+      if (r.docs_destroyed_at) return json({ ok: false, error: "This client's uploaded documents were destroyed, so there is nothing to copy." }, 409);
+      const full = await env.DB.prepare(`SELECT i.*, u.name AS acct_name, u.email AS acct_email, u.phone AS acct_phone, p.firm AS partner_firm
+        FROM intakes i JOIN users u ON u.id = i.user_id LEFT JOIN partners p ON p.id = i.partner_id WHERE i.id = ?1`).bind(r.id).first();
+      const docs = (await env.DB.prepare(`SELECT * FROM intake_docs WHERE intake_id = ?1 ORDER BY uploaded`).bind(r.id).all()).results;
+      const row = { ...full, data: parse(full.data) }, acct = { name: full.acct_name, email: full.acct_email, phone: full.acct_phone };
+      const extra = (await intakeForm(env, full)).extra;
+      const plan = planCompleteFile(row, docs, acct, extra);
+      const info = answersJson(row, docs, acct, extra, plan);
+      const stamp = new Date().toLocaleString("sv-SE", { timeZone: "America/Edmonton" }).slice(0, 16).replace(" ", " at ").replace(":", "h");
+      const folderName = `${plan.name} - ${plan.form.name} - ${stamp}`.replace(/[\\/]/g, "-").slice(0, 200);
+      const folder = await makeFolder(env, folderName, await rootFolder(env));
+      const enc = new TextEncoder();
+      await driveUpload(env, folder.id, plan.summary.name, "application/pdf", plan.summary.data);
+      await driveUpload(env, folder.id, "00 Answers (for Claude).json", "application/json", enc.encode(JSON.stringify(info, null, 2)));
+      await driveUpload(env, folder.id, "00 Read me (for Claude).txt", "text/plain", enc.encode(readMe(plan, info)));
+      const planned = new Set(plan.files.map((f) => f.doc.id));
+      const list = plan.files.map((f) => ({ doc: f.doc.id, name: flatName(f.name), size: f.doc.size }))
+        .concat(docs.filter((d) => !planned.has(d.id)).map((d) => ({ doc: d.id, name: otherName(d.name), size: d.size })));
+      return json({ ok: true, folder: folder.id, folderName, link: folder.webViewLink, name: plan.name, form: plan.form.name, docs: list });
+    }
+    if (route === "drive-doc") {
+      const d = await env.DB.prepare(`SELECT * FROM intake_docs WHERE id = ?1 AND intake_id = ?2`).bind(str(b.doc, 60), r.id).first();
+      if (!d) return json({ ok: false, error: "That document isn't on this form." }, 404);
+      const obj = await env.RESUMES.get(d.r2_key);
+      if (!obj) return json({ ok: false, error: `${d.name} was removed from storage.` }, 404);
+      const name = str(b.name, 220).replace(/[\\/]/g, "-") || d.name;
+      await driveUpload(env, str(b.folder, 100), name, d.type || "application/octet-stream", await obj.arrayBuffer());
+      return json({ ok: true });
+    }
+    if (route === "drive-done") {
+      const f = await folderAlive(env, str(b.folder, 100));
+      if (!f) return json({ ok: false, error: "The Drive folder couldn't be found." }, 404);
+      await env.DB.prepare(`UPDATE intakes SET drive_link = ?1, drive_at = ?2 WHERE id = ?3`).bind(f.webViewLink || "", new Date().toISOString(), r.id).run();
+      return json({ ok: true, link: f.webViewLink });
+    }
+  } catch (e) { return json({ ok: false, error: String(e.message || e).slice(0, 300) }, 502); }
+  return json({ ok: false, error: "Not found." }, 404);
+}
+function readMe(plan, info) {
+  return `WorkerPool client folder: ${plan.name} - ${plan.form.name}
+Copied from the WorkerPool admin (Intake forms) on ${new Date().toISOString()}.
+CONFIDENTIAL client information. Do not share outside this Drive.
+
+What is in this folder
+- "00 Application summary - ....pdf": every answer the client gave, readable.
+- "00 Answers (for Claude).json": the same answers with their question labels, the document checklist with the
+  files uploaded for each item, and what is still missing (${info.still_missing.length} item${info.still_missing.length === 1 ? "" : "s"}).
+- Numbered files: the client's uploaded documents, in the form's checklist order ("99 Other" = not on the checklist).
+
+Notes for Claude (building the client file)
+- Build DG's standard client info file: cover letter on top, then every document, each behind its own header sheet,
+  with placeholder sheets for documents or information not yet available. Also make the IRCC upload pack
+  (one PDF per IRCC upload slot, each under 4 MB).
+- For work permits, ask DG for the NOC code first, then fetch its main duties and employment requirements from
+  ESDC's NOC site and Job Bank (with the wage for the job's area), and write a "proof that the applicant meets the job
+  requirements" document plus a cover letter that justifies it from the documents and answers here.
+- Ask whether to add an RCIC. If yes, ask which one (or for name, CICC licence number, firm and address) and write
+  the cover letters and explanation letters from the RCIC's point of view.
+- Run these checks and report them: missing documents against IRCC's checklist; mismatches between the form and the
+  documents (names, dates of birth, passport numbers, job dates, employers); job-fit score against the NOC; offered
+  wage against Job Bank's wage; likely refusal risks.
+- Deliver everything as files in the chat. Never publish or share links to client documents.
+`;
+}
+
 /* ======================= admin ======================= */
 const INV_COLS = `code, form_key, label, email, note, created, opens, first_open, last_open`;
 async function admin({ request, env }, route, m) {
@@ -340,6 +417,7 @@ async function admin({ request, env }, route, m) {
   }
   const r = await env.DB.prepare(`SELECT * FROM intakes WHERE id = ?1`).bind(str(b.id, 60)).first();
   if (!r) return json({ ok: false, error: "Not found." }, 404);
+  if (route.startsWith("drive-")) return await toDrive(env, r, route, b);
   if (route === "status") {
     const st = ["new", "reviewing", "need-info", "in-progress", "done"].includes(b.status) ? b.status : r.admin_status;
     await env.DB.prepare(`UPDATE intakes SET admin_status = ?1, admin_note = ?2, admin_seen = COALESCE(admin_seen, ?3) WHERE id = ?4`)

@@ -1,0 +1,38 @@
+// Google Drive connection for the admin (see functions/_gdrive.js).
+//   GET  /api/gdrive/status      (x-admin-key) → { ready, connected, email }
+//   POST /api/gdrive/start       (x-admin-key) → { url }: Google sign-in page
+//   GET  /api/gdrive/callback    ← Google sends the admin back here
+//   POST /api/gdrive/disconnect  (x-admin-key)
+import { json } from "../../_lib.js";
+import { driveReady, authUrl, checkState, finishAuth, driveStatus, disconnect } from "../../_gdrive.js";
+
+function same(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0;
+}
+const page = (title, text, ok) => new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
+<body style="font-family:system-ui,sans-serif;max-width:520px;margin:12vh auto;padding:0 20px;color:#1b2628"><h2 style="color:${ok ? "#24613d" : "#b42318"}">${title}</h2><p>${text}</p>
+<p><a href="/admin/" style="color:#3f7a72;font-weight:600">Back to WorkerPool admin</a></p>${ok ? `<script>try{window.opener&&window.opener.postMessage("gdrive-connected",location.origin)}catch(e){}setTimeout(()=>{try{window.close()}catch(e){}},2500)</script>` : ""}</body>`,
+  { status: ok ? 200 : 400, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+const escH = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+export async function onRequest({ request, env, params }) {
+  const route = (params.path || []).join("/"), url = new URL(request.url);
+  if (!env.DB) return json({ ok: false, error: "Database not connected." }, 503);
+  if (route === "callback" && request.method === "GET") {
+    if (url.searchParams.get("error")) return page("Google Drive not connected", "Google sign-in was cancelled. Nothing changed.", false);
+    if (!(await checkState(env, url.searchParams.get("state")))) return page("Link expired", "This sign-in link expired. Press Connect Google Drive in the admin again.", false);
+    try { const email = await finishAuth(env, url.searchParams.get("code") || ""); return page("Google Drive connected", `WorkerPool can now save client folders into <b>${escH(email || "your Google Drive")}</b>, inside a folder called "WorkerPool Client Files". It can't see anything else in your Drive. You can close this tab.`, true); }
+    catch (e) { return page("Google Drive not connected", escH(e.message), false); }
+  }
+  if (!env.ADMIN_KEY || !same(request.headers.get("x-admin-key") || "", env.ADMIN_KEY)) return json({ ok: false, error: "Wrong admin key." }, 401);
+  try {
+    if (route === "status" && request.method === "GET") return json({ ok: true, ...(await driveStatus(env)) });
+    if (route === "start" && request.method === "POST") {
+      if (!driveReady(env)) return json({ ok: false, error: "Google Drive isn't set up yet: add GDRIVE_CLIENT_ID and GDRIVE_CLIENT_SECRET in Cloudflare." }, 503);
+      return json({ ok: true, url: await authUrl(env) });
+    }
+    if (route === "disconnect" && request.method === "POST") { await disconnect(env); return json({ ok: true }); }
+  } catch (e) { return json({ ok: false, error: String(e.message || e) }, 502); }
+  return json({ ok: false, error: "Not found" }, 404);
+}

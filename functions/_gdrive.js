@@ -1,0 +1,107 @@
+// Google Drive for the admin: one Google account is connected once (OAuth, scope drive.file: WorkerPool
+// can only see and change the files and folders it creates itself, nothing else in the Drive).
+// Used by Intake forms → "Send to Google Drive", which copies a client's answers and documents into
+// "WorkerPool Client Files/<client> - <form> - <date>" so Claude (connected to the same Drive) can build the file.
+//
+// Setup (one time): a Google Cloud OAuth client of type "Web application" with redirect URI
+//   https://workerpool.ca/api/gdrive/callback
+// and the Cloudflare secrets GDRIVE_CLIENT_ID and GDRIVE_CLIENT_SECRET.
+const SCOPE = "https://www.googleapis.com/auth/drive.file openid email";
+export const ROOT_NAME = "WorkerPool Client Files";
+const enc = new TextEncoder();
+const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+const redirect = (env) => (env.SITE_URL || "https://workerpool.ca") + "/api/gdrive/callback";
+export const driveReady = (env) => !!(env.GDRIVE_CLIENT_ID && env.GDRIVE_CLIENT_SECRET);
+
+async function sign(env, s) {
+  const k = await crypto.subtle.importKey("raw", enc.encode("gdrive|" + (env.ADMIN_KEY || "")), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", k, enc.encode(s))).slice(0, 40);
+}
+export async function ensureDriveTable(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS gdrive_auth (k TEXT PRIMARY KEY, refresh TEXT, email TEXT, root_id TEXT, connected TEXT)`).run();
+}
+export async function authUrl(env) {
+  const exp = Date.now() + 15 * 60000, state = `${exp}.${await sign(env, "state|" + exp)}`;
+  const q = new URLSearchParams({ client_id: env.GDRIVE_CLIENT_ID, redirect_uri: redirect(env), response_type: "code", scope: SCOPE,
+    access_type: "offline", prompt: "consent", include_granted_scopes: "true", state });
+  return "https://accounts.google.com/o/oauth2/v2/auth?" + q;
+}
+export async function checkState(env, state) {
+  const [exp, sig] = String(state || "").split(".");
+  return !!exp && +exp > Date.now() && sig === (await sign(env, "state|" + exp));
+}
+async function token(env, body) {
+  const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: env.GDRIVE_CLIENT_ID, client_secret: env.GDRIVE_CLIENT_SECRET, ...body }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error("Google: " + (j.error_description || j.error || r.status));
+  return j;
+}
+export async function finishAuth(env, code) {
+  const j = await token(env, { code, grant_type: "authorization_code", redirect_uri: redirect(env) });
+  if (!j.refresh_token) throw new Error("Google didn't give a lasting sign-in. Remove WorkerPool from your Google account's third-party access and connect again.");
+  let email = "";
+  try { email = JSON.parse(atob(j.id_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email || ""; } catch (e) {}
+  await ensureDriveTable(env);
+  await env.DB.prepare(`INSERT INTO gdrive_auth (k, refresh, email, root_id, connected) VALUES ('main', ?1, ?2, NULL, ?3)
+    ON CONFLICT(k) DO UPDATE SET refresh = excluded.refresh, email = excluded.email, root_id = NULL, connected = excluded.connected`).bind(j.refresh_token, email, new Date().toISOString()).run();
+  cached = null;
+  return email;
+}
+export async function driveStatus(env) {
+  await ensureDriveTable(env);
+  const r = await env.DB.prepare(`SELECT email, connected FROM gdrive_auth WHERE k = 'main' AND refresh IS NOT NULL`).first();
+  return { ready: driveReady(env), connected: !!r, email: r ? r.email : "", since: r ? r.connected : null };
+}
+export async function disconnect(env) {
+  await ensureDriveTable(env);
+  const r = await env.DB.prepare(`SELECT refresh FROM gdrive_auth WHERE k = 'main'`).first();
+  if (r && r.refresh) await fetch("https://oauth2.googleapis.com/revoke?token=" + encodeURIComponent(r.refresh), { method: "POST" }).catch(() => {});
+  await env.DB.prepare(`DELETE FROM gdrive_auth WHERE k = 'main'`).run();
+  cached = null;
+}
+let cached = null;
+async function access(env) {
+  if (cached && cached.exp > Date.now() + 60000) return cached.t;
+  await ensureDriveTable(env);
+  const r = await env.DB.prepare(`SELECT refresh FROM gdrive_auth WHERE k = 'main'`).first();
+  if (!r || !r.refresh) throw new Error("Google Drive isn't connected. Connect it at the top of Intake forms.");
+  let j;
+  try { j = await token(env, { refresh_token: r.refresh, grant_type: "refresh_token" }); }
+  catch (e) { throw new Error(/invalid_grant/i.test(e.message) ? "The Google Drive sign-in expired or was removed. Connect Google Drive again." : e.message); }
+  cached = { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 };
+  return cached.t;
+}
+async function api(env, method, path, body, extraHeaders) {
+  const r = await fetch("https://www.googleapis.com/drive/v3/" + path, { method,
+    headers: { Authorization: "Bearer " + (await access(env)), ...(body ? { "content-type": "application/json" } : {}), ...(extraHeaders || {}) }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error("Google Drive: " + ((j.error && j.error.message) || r.status));
+  return j;
+}
+const FOLDER = "application/vnd.google-apps.folder";
+export async function rootFolder(env) {
+  await ensureDriveTable(env);
+  const r = await env.DB.prepare(`SELECT root_id FROM gdrive_auth WHERE k = 'main'`).first();
+  if (r && r.root_id) {
+    try { const f = await api(env, "GET", `files/${r.root_id}?fields=id,trashed`); if (!f.trashed) return r.root_id; } catch (e) {}
+  }
+  const f = await api(env, "POST", "files?fields=id", { name: ROOT_NAME, mimeType: FOLDER });
+  await env.DB.prepare(`UPDATE gdrive_auth SET root_id = ?1 WHERE k = 'main'`).bind(f.id).run();
+  return f.id;
+}
+export const makeFolder = (env, name, parent) => api(env, "POST", "files?fields=id,webViewLink", { name, mimeType: FOLDER, parents: [parent] });
+export async function folderAlive(env, id) {
+  try { const f = await api(env, "GET", `files/${encodeURIComponent(id)}?fields=id,trashed,webViewLink`); return f.trashed ? null : f; } catch (e) { return null; }
+}
+// Resumable upload: works for any size, two requests per file.
+export async function upload(env, parent, name, type, bytes) {
+  const start = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", { method: "POST",
+    headers: { Authorization: "Bearer " + (await access(env)), "content-type": "application/json; charset=UTF-8", "x-upload-content-type": type || "application/octet-stream" },
+    body: JSON.stringify({ name, parents: [parent] }) });
+  if (!start.ok) { const j = await start.json().catch(() => ({})); throw new Error("Google Drive: " + ((j.error && j.error.message) || start.status)); }
+  const put = await fetch(start.headers.get("location"), { method: "PUT", headers: { "content-type": type || "application/octet-stream" }, body: bytes });
+  const j = await put.json().catch(() => ({}));
+  if (!put.ok) throw new Error("Google Drive upload: " + ((j.error && j.error.message) || put.status));
+  return j.id;
+}

@@ -1,6 +1,6 @@
 // Builds a client's "complete file": one ZIP with an application summary PDF and every uploaded document,
 // in numbered folders that follow the form's checklist. No outside libraries.
-import { formOf, sectionOn, fieldOn, applicantName, KEEP_DAYS } from "../assets/intake-config.js";
+import { formOf, sectionOn, fieldOn, applicantName, missing, catalogEntry, KEEP_DAYS } from "../assets/intake-config.js";
 
 export const FINAL_MAX = 95 * 1024 * 1024;   // keeps the build inside a Worker's memory
 export { KEEP_DAYS };                          // how long a file the client didn't ask us to keep stays downloadable
@@ -98,7 +98,9 @@ export function zip(files) {   // files: [{ name, data: Uint8Array }]
 const shown = (v) => (v === true ? "Yes" : String(v ?? "").trim());
 const safe = (s) => String(s || "file").replace(/[\\/:*?"<>|]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 90);
 // extra = documents the team requested for this intake (see _intake_req.js), so they are labelled and included.
-export async function buildCompleteFile(env, row, docs, acct, extra) {
+// What goes in a complete file: the summary PDF and each document's place in the checklist order.
+// Shared by the ZIP download and "Send to Google Drive".
+export function planCompleteFile(row, docs, acct, extra) {
   const form = formOf(row, extra);
   if (!form) throw new Error("Unknown form.");
   const data = row.data || {}, name = applicantName(data) || acct.name || "Applicant";
@@ -116,7 +118,7 @@ export async function buildCompleteFile(env, row, docs, acct, extra) {
     else one(data[s.id] || {});
   }
   B.push({ t: "h", a: "Documents in this file" });
-  const files = [], total = { n: 0 };
+  const files = [];
   const used = new Set();
   form.docs.forEach((d, i) => {
     const mine = docs.filter((x) => x.doc_key === d.k); if (!mine.length) return;
@@ -127,7 +129,12 @@ export async function buildCompleteFile(env, row, docs, acct, extra) {
   B.push({ t: "kv", a: "Consent given", b: `${when(row.consent_at)}` });
   if (row.partner_firm) B.push({ t: "kv", a: "Shared with", b: `${row.partner_firm} (the client's representative)` });
   else B.push({ t: "kv", a: "Keep a copy with WorkerPool", b: row.keep_file ? "Yes - the client asked WorkerPool to keep this complete file" : `No - removed from WorkerPool ${KEEP_DAYS} days after it is shared` });
-  const out = [{ name: `00 Application summary - ${safe(name)}.pdf`, data: summaryPdf(B) }];
+  return { form, name, summary: { name: `00 Application summary - ${safe(name)}.pdf`, data: summaryPdf(B) }, files };
+}
+export async function buildCompleteFile(env, row, docs, acct, extra) {
+  const { form, name, summary, files } = planCompleteFile(row, docs, acct, extra);
+  const total = { n: 0 };
+  const out = [summary];
   for (const f of files) {
     const obj = await env.RESUMES.get(f.doc.r2_key); if (!obj) continue;
     const buf = new Uint8Array(await obj.arrayBuffer()); total.n += buf.length;
@@ -137,3 +144,30 @@ export async function buildCompleteFile(env, row, docs, acct, extra) {
   const ascii = (t) => safe(t).normalize("NFKD").replace(/[\u2010-\u2015]/g, "-").replace(/[^\x20-\x7e]/g, "").replace(/\s+/g, " ").trim();
   return { bytes: zip(out), name: `${ascii(name) || "Applicant"} - ${ascii(form.name)} - complete file.zip`, count: out.length - 1 };
 }
+
+// Machine-readable copy of the answers for "Send to Google Drive": every answer with its question label,
+// the document checklist with the files uploaded against each item, and what is still missing.
+export function answersJson(row, docs, acct, extra, plan) {
+  const form = plan.form, data = row.data || {};
+  const cat = catalogEntry(row.form_key) || {};
+  const sections = [];
+  for (const s of form.sections) {
+    if (!sectionOn(s, data)) continue;
+    const one = (r) => s.fields.filter((f) => f.t !== "h" && fieldOn(f, data, r) && shown((r || {})[f.k])).map((f) => ({ question: f.l, answer: shown(r[f.k]) }));
+    if (s.rep) sections.push({ section: s.title, entries: (Array.isArray(data[s.id]) ? data[s.id] : []).map((r) => one(r)) });
+    else sections.push({ section: s.title, answers: one(data[s.id] || {}) });
+  }
+  const flat = new Map(plan.files.map((f) => [f.doc.id, f.name.replace("/", " - ")]));
+  return {
+    applicant: plan.name, form: form.name, form_key: row.form_key,
+    application_type: cat.cat ? `${cat.cat.title || cat.cat.label || ""}${cat.group ? " / " + (cat.group.title || cat.group.label || "") : ""}`.trim() : "",
+    status: row.status, partial: !!row.partial, progress_percent: row.progress || 0,
+    submitted: row.resubmitted || row.submitted || null, account: { name: acct.name, email: acct.email, phone: acct.phone },
+    partner_firm: row.partner_firm || null, sections,
+    documents: form.docs.map((d) => ({ checklist_item: d.l, required: !!d.r, help: d.h || "", files: docs.filter((x) => x.doc_key === d.k).map((x) => flat.get(x.id) || x.name) })),
+    other_files: docs.filter((x) => !flat.has(x.id)).map((x) => "99 Other - " + safe(x.name)),
+    still_missing: missing(form, data, new Set(docs.map((d) => d.doc_key))),
+  };
+}
+export const flatName = (n) => n.replace("/", " - ");
+export const otherName = (n) => "99 Other - " + safe(n);
