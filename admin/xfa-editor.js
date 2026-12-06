@@ -19,8 +19,9 @@
    - XML with a DOCTYPE (entity tricks) is refused; every caption / value is shown as plain text, never as HTML.
    - Size limits stop huge or malicious files from freezing the console.
 
-   Limits (shown in the tool): form logic that runs in Adobe (show/hide sections, calculated totals, the 2D barcodes)
-   can't run here. After saving, open the file in Adobe Acrobat Reader and click the form's own "Validate" button so
+   Form logic: the show / hide / grey-out / required rules in the form's scripts are READ as data by a small parser
+   (section 4b) and applied by the editor; the scripts themselves never run. Anything else (calculated totals, the
+   2D barcodes) can't happen here. After saving, open the file in Adobe Acrobat Reader and click the form's own "Validate" button so
    the barcodes are rebuilt from the new answers, then save. */
 (function () {
 "use strict";
@@ -386,7 +387,7 @@ function buildModel(tplRoot, ds) {
       else if (ln === "draw") { const v = kid(c, "value"), t = txt(v && kids(v)[0]); if (t && t.length <= 220 && !HIDDEN.has(ATTR(c, "presence", ""))) st.label = t; }
     }
   }
-  function newGroup(parent, props) { const g = { kind: "group", id: M.groups.length, items: [], ...props }; M.groups.push(g); parent && parent.items.push(g); return g; }
+  function newGroup(parent, props) { const g = { kind: "group", id: M.groups.length, items: [], parent: parent || null, ...props }; M.groups.push(g); parent && parent.items.push(g); return g; }
 
   function subform(c, ctx, group, cond, st) {
     const name = ATTR(c, "name", ""), bind = kid(c, "bind"), match = ATTR(bind, "match", name ? "once" : "none");
@@ -424,7 +425,7 @@ function buildModel(tplRoot, ds) {
     const path = (group.path ? group.path + "." : "") + name;
     const holder = repeating ? newGroup(group, { name, title, cond: cnd, path, repeat: { ...slots.rep, count: slots.length, title } }) : group;
     slots.forEach((s, i) => {
-      const g = newGroup(holder, { name, title: repeating ? `${title} — ${i + 1}` : title, cond: cnd, path: path + (repeating ? `[${i}]` : ""), slot: s, inst: repeating ? { i, rep: holder } : null });
+      const g = newGroup(holder, { name, title: repeating ? `${title} — ${i + 1}` : title, cond: cnd, tpl: c, path: path + (repeating ? `[${i}]` : ""), slot: s, inst: repeating ? { i, rep: holder } : null });
       walk(c, s, g, cnd, { label: "" });
     });
   }
@@ -478,15 +479,17 @@ function buildModel(tplRoot, ds) {
     if (ui === "checkButton") { const it = f.items ? f.items.save : []; f.on = it[0] ?? "1"; f.off = it[1] ?? "0"; f.neutral = it[2]; }
     if (ui === "dateTimeEdit" && !["date", "time", "dateTime"].includes(f.valueType)) f.valueType = "date";
     attachLabel(f, st, name);
+    f.tpl = c;
     M.fields.push(f); group.items.push(f);
   }
   function excl(c, ctx, group, cond, st) {
     const name = ATTR(c, "name", "");
     const slot = fieldSlot(c, ctx, name);
     if (!slot) { M.unbound++; return; }
-    const opts = [...c.getElementsByTagNameNS("*", "field")].map((fe) => { const it = itemsOf(fe, ctx); return { label: (caption(fe) || assist(fe).tip || pretty(ATTR(fe, "name", ""))).replace(/^\s*\*\s*/, ""), on: it ? it.save[0] : "1" }; });
+    const opts = [...c.getElementsByTagNameNS("*", "field")].map((fe) => { const it = itemsOf(fe, ctx); return { el: fe, name: ATTR(fe, "name", ""), label: (caption(fe) || assist(fe).tip || pretty(ATTR(fe, "name", ""))).replace(/^\s*\*\s*/, ""), on: it ? it.save[0] : "1" }; });
     const f = { kind: "field", id: M.fields.length, name, ui: "radio", slot, options: opts, valueType: "text", def: "", maxChars: 0, items: null, path: (group.path ? group.path + "." : "") + name, ...common(c, group, cond, st) };
     attachLabel(f, st, name);
+    f.tpl = c;
     M.fields.push(f); group.items.push(f);
   }
 
@@ -544,7 +547,8 @@ function textPicOk(v, pat) {
 function checkField(f, raw) {
   const out = [], v = raw == null ? "" : raw, add = (level, msg) => out.push({ level, msg });
   if (v.trim() === "") {
-    if (!f.cond && (f.required === "error" || f.required === "warning")) add(f.required === "error" ? "error" : "warn", f.msgs.nullTest || "Required — this field can't be left empty.");
+    const req = reqOf(f);
+    if (!condOf(f) && !lockedByForm(f) && (req === "error" || req === "warning")) add(req === "error" ? "error" : "warn", f.msgs.nullTest || "Required — this field can't be left empty.");
     return out;
   }
   if (f.maxChars && v.length > f.maxChars) add("error", `Too long: ${v.length} characters, the form allows ${f.maxChars}.`);
@@ -567,6 +571,223 @@ function checkField(f, raw) {
   if (v !== v.trim()) add("warn", "Starts or ends with a space.");
   return out;
 }
+
+/* ================= 4b. Form logic, read as data (the form's JavaScript is never executed) =================
+   IRCC forms grey out, require or hide fields from their exit / click / change scripts, e.g.
+     if (this.rawValue == "01" || this.rawValue == "03") { util.enableField(DateOfMarriage.somExpression, true); color.markRequired(FamilyName); }
+     else { util.enableField(DateOfMarriage.somExpression, false); color.markUnRequired(FamilyName); }
+   A tiny parser reads that subset (if/else, comparisons of field values, var, enableField, markRequired /
+   markUnRequired, .presence / .access / .mandatory / .rawValue = …) and the editor applies the effects itself.
+   Anything else in a script is skipped; a condition it can't work out is not applied at all. */
+const UNK = Symbol("unknown");
+const RULE_INIT = new Set(["initialize", "ready"]), RULE_VALUE = new Set(["exit", "change", "click"]);
+function tokenize(src) {
+  const t = [], n = src.length; let i = 0;
+  while (i < n) {
+    const c = src[i];
+    if (c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f" || c === " ") { i++; continue; }
+    if (c === "/" && src[i + 1] === "/") { while (i < n && src[i] !== "\n") i++; continue; }
+    if (c === "/" && src[i + 1] === "*") { const e = src.indexOf("*/", i + 2); i = e < 0 ? n : e + 2; continue; }
+    if (c === "/") return null; // division or a regex literal: not a rule script
+    if (c === '"' || c === "'") { let j = i + 1, v = ""; while (j < n && src[j] !== c) { if (src[j] === "\\") { v += src[j + 1] ?? ""; j += 2; } else v += src[j++]; } t.push({ t: "str", v }); i = j + 1; continue; }
+    if (/[0-9]/.test(c)) { const m = src.slice(i, i + 40).match(/^\d+(?:\.\d+)?/); t.push({ t: "num", v: +m[0] }); i += m[0].length; continue; }
+    if (/[A-Za-z_$]/.test(c)) { const m = src.slice(i, i + 200).match(/^[A-Za-z_$][\w$]*/); t.push({ t: "id", v: m[0] }); i += m[0].length; continue; }
+    const op = ["===", "!==", "==", "!=", "<=", ">=", "&&", "||", "++", "--", "+=", "-="].find((o) => src.startsWith(o, i)) || c;
+    t.push({ t: "op", v: op }); i += op.length;
+  }
+  return t;
+}
+function parseRules(src) {
+  const T = tokenize(src); if (!T) return null;
+  let p = 0;
+  const peek = (v, t) => { const x = T[p]; return x && (v === undefined || x.v === v) && (t === undefined || x.t === t); };
+  const eat = (v, t) => { if (!peek(v, t)) throw 0; return T[p++]; };
+  const skipBalanced = (open, close) => { let d = 0; do { if (p >= T.length) throw 0; const x = T[p++]; if (x.t === "op" && x.v === open) d++; else if (x.t === "op" && x.v === close) d--; } while (d > 0); };
+  const skipStmt = () => { let d = 0; while (p < T.length) { const x = T[p]; if (x.t === "op") { if (x.v === "(" || x.v === "{" || x.v === "[") d++; else if (x.v === ")" || x.v === "}" || x.v === "]") { if (d === 0) return; d--; if (d === 0 && x.v === "}") { p++; return; } } else if (x.v === ";" && d === 0) { p++; return; } } p++; } };
+  function path() {
+    const segs = [{ id: eat(undefined, "id").v }];
+    for (;;) {
+      if (peek(".", "op")) { p++; segs.push({ id: eat(undefined, "id").v }); }
+      else if (peek("[", "op")) { p++; segs.push({ index: expr() }); eat("]"); }
+      else if (peek("(", "op")) { p++; const args = []; while (!peek(")", "op")) { args.push(expr()); if (peek(",", "op")) p++; else break; } eat(")"); segs.push({ call: args }); }
+      else return { k: "path", segs };
+    }
+  }
+  function primary() {
+    const x = T[p]; if (!x) throw 0;
+    if (x.t === "str" || x.t === "num") { p++; return { k: "lit", v: x.v }; }
+    if (x.t === "id") {
+      if (x.v === "null" || x.v === "undefined") { p++; return { k: "lit", v: null }; }
+      if (x.v === "true" || x.v === "false") { p++; return { k: "lit", v: x.v === "true" }; }
+      return path();
+    }
+    if (x.v === "(") { p++; const e = expr(); eat(")"); return e; }
+    throw 0;
+  }
+  function unary() { if (peek("!", "op")) { p++; return { k: "not", a: unary() }; } if (peek("-", "op")) { p++; return { k: "neg", a: unary() }; } return primary(); }
+  const binLevel = (next, ops) => () => { let a = next(); while (T[p] && T[p].t === "op" && ops.includes(T[p].v)) { const op = T[p++].v; a = { k: "bin", op, a, b: next() }; } return a; };
+  const add = binLevel(unary, ["+", "-"]), rel = binLevel(add, ["<", ">", "<=", ">="]), eq = binLevel(rel, ["==", "!=", "===", "!=="]), and = binLevel(eq, ["&&"]), or = binLevel(and, ["||"]);
+  function expr() { return or(); }
+  function stmt() {
+    const x = T[p];
+    if (x.t === "op" && x.v === "{") { p++; const b = []; while (!peek("}", "op")) { if (p >= T.length) throw 0; b.push(stmt()); } p++; return { k: "block", b }; }
+    if (x.t === "op" && x.v === ";") { p++; return { k: "skip" }; }
+    if (x.t === "id") {
+      if (x.v === "if") {
+        p++; eat("("); let c; const save = p; try { c = expr(); eat(")"); } catch (e) { p = save - 1; skipBalanced("(", ")"); c = { k: "unknown" }; }
+        const then = stmt(); let els = null; if (peek("else", "id")) { p++; els = stmt(); }
+        return { k: "if", c, then, els };
+      }
+      if (x.v === "var" || x.v === "let" || x.v === "const") {
+        p++; const name = eat(undefined, "id").v; let value = { k: "unknown" };
+        if (peek("=", "op")) { p++; const save = p; try { value = expr(); } catch (e) { p = save; value = { k: "unknown" }; } }
+        skipStmt(); return { k: "var", name, value };
+      }
+      if (x.v === "function") { p++; if (peek(undefined, "id")) p++; skipBalanced("(", ")"); skipBalanced("{", "}"); return { k: "skip", fn: true }; }
+      if (["for", "while", "switch", "with"].includes(x.v)) { p++; skipBalanced("(", ")"); if (peek("{", "op")) skipBalanced("{", "}"); else skipStmt(); return { k: "skip", loop: true }; }
+      if (x.v === "do") { p++; if (peek("{", "op")) skipBalanced("{", "}"); skipStmt(); return { k: "skip", loop: true }; }
+      if (x.v === "try") { p++; const b = stmt(); if (peek("catch", "id")) { p++; skipBalanced("(", ")"); skipBalanced("{", "}"); } if (peek("finally", "id")) { p++; skipBalanced("{", "}"); } return b; }
+      if (x.v === "return" || x.v === "break" || x.v === "continue" || x.v === "throw" || x.v === "else") { skipStmt(); return { k: "skip" }; }
+      const save = p;
+      try {
+        const target = path();
+        if (peek("=", "op")) { p++; const value = expr(); if (peek(";", "op")) p++; return { k: "assign", target, value }; }
+        if (target.segs[target.segs.length - 1].call) { if (peek(";", "op")) p++; return { k: "call", target }; }
+        throw 0;
+      } catch (e) { p = save; skipStmt(); return { k: "skip" }; }
+    }
+    p++; skipStmt(); return { k: "skip" };
+  }
+  try { const out = []; while (p < T.length) out.push(stmt()); return out; } catch (e) { return null; }
+}
+
+// Applies every rule to the current answers. Returns Map(node → {access, presence, required, clear}).
+function runRules(M, opts = {}) {
+  const st = new Map(), S = (n) => { let x = st.get(n); if (!x) st.set(n, (x = {})); return x; };
+  const childNamed = (c, name, idx, from) => {
+    if (!c || !c.items) return null;
+    const hits = c.items.filter((it) => it.name === name);
+    let it = hits[typeof idx === "number" ? idx : 0] || null;
+    if (it && it.repeat) { const inst = it.items; it = (typeof idx === "number" && inst[idx]) || inst.find((g) => from && isAncestor(g, from)) || inst[0] || null; }
+    return it;
+  };
+  const isAncestor = (a, n) => { for (let x = n; x; x = x.kind === "field" ? x.group : x.parent) if (x === a) return true; return false; };
+  const parentOf = (n) => (n.kind === "member" ? n.field : n.kind === "field" ? n.group : n.parent);
+  const scope = (from, name, idx) => { for (let c = from.kind === "group" ? from : parentOf(from); c; c = c.parent) { const h = childNamed(c, name, idx, from); if (h) return h; if (c.name === name) return c; } return null; };
+  const somNode = (str, self) => {
+    const steps = String(str).replace(/^\s*(xfa\.form\.|\$form\.)/, "").split(".").map((x) => { const m = x.match(/^([^\[]+)(?:\[(\d+)\])?$/); return m ? { name: m[1], idx: m[2] != null ? +m[2] : undefined } : null; });
+    if (!steps.length || steps.some((x) => !x)) return null;
+    let n = scope(self, steps[0].name, steps[0].idx);
+    for (const s of steps.slice(1)) { n = n && childNamed(n.kind === "member" ? n.field : n, s.name, s.idx, self); }
+    return n;
+  };
+  const valueOf = (n) => { if (!n) return UNK; if (n.kind === "member") { const v = getVal(n.field); return v === n.on ? v : null; } if (n.kind !== "field") return UNK; const v = getVal(n); return v == null || v === "" ? null : v; };
+  const loose = (a, b) => { if (a === b) return true; if (a == null || b == null) return a == null && b == null; const na = typeof a === "number" || typeof a === "boolean", nb = typeof b === "number" || typeof b === "boolean"; if (na || nb) return Number(a) === Number(b); return String(a) === String(b); };
+  function evalPath(e, env) {
+    const segs = e.segs; let i = 0, cur;
+    const first = segs[0].id;
+    if (first === "this") cur = env.self;
+    else if (first === "xfa" && segs[1] && segs[1].id === "resolveNode" && segs[2] && segs[2].call) { const a = ev(segs[2].call[0], env); if (typeof a !== "string") return UNK; cur = somNode(a, env.self); i = 2; if (!cur) return null; }
+    else if (env.vars.has(first) && segs.length === 1) return env.vars.get(first);
+    else if (["util", "color", "val", "app", "host", "console", "event", "xfa", "Math", "utilDates", "messages", "validateForm", "LOVUtils", "BC"].includes(first)) return UNK;
+    else { const idx = segs[1] && segs[1].index ? ev(segs[1].index, env) : undefined; cur = scope(env.self, first, typeof idx === "number" ? idx : undefined); if (!cur) return null; if (idx !== undefined) i++; }
+    for (i++; i < segs.length; i++) {
+      const s = segs[i];
+      if (s.index) continue;
+      if (s.call) return UNK;
+      const id = s.id;
+      if (id === "parent") { cur = parentOf(cur); if (!cur) return null; continue; }
+      if (id === "rawValue" || id === "value" && i === segs.length - 1) return valueOf(cur);
+      if (id === "isNull") return valueOf(cur) === UNK ? UNK : valueOf(cur) == null;
+      if (id === "somExpression") return { som: cur };
+      if (id === "presence" || id === "access" || id === "mandatory") { const x = st.get(cur) || {}; return id === "presence" ? x.presence || (cur.tpl ? ATTR(cur.tpl, "presence", "visible") : "visible") : id === "access" ? x.access || (cur.tpl ? ATTR(cur.tpl, "access", "open") : "open") : x.required || cur.required || "disabled"; }
+      if (["length", "formattedValue", "className", "name", "ui", "caption", "border", "font"].includes(id)) return UNK;
+      const nx = childNamed(cur.kind === "member" ? cur.field : cur, id, undefined, env.self); if (!nx) return null; cur = nx;
+    }
+    return cur && typeof cur === "object" && cur.kind ? { node: cur } : cur;
+  }
+  function ev(e, env) {
+    switch (e.k) {
+      case "lit": return e.v;
+      case "unknown": return UNK;
+      case "not": { const a = ev(e.a, env); return a === UNK ? UNK : !truthy(a); }
+      case "neg": { const a = ev(e.a, env); return a === UNK ? UNK : -a; }
+      case "path": { const r = evalPath(e, env); return r && r.node ? r : r; }
+      case "bin": {
+        if (e.op === "&&") { const a = ev(e.a, env); if (a !== UNK && !truthy(a)) return a; const b = ev(e.b, env); return a === UNK ? (b !== UNK && !truthy(b) ? b : UNK) : b; }
+        if (e.op === "||") { const a = ev(e.a, env); if (a !== UNK && truthy(a)) return a; const b = ev(e.b, env); return a === UNK ? (b !== UNK && truthy(b) ? b : UNK) : b; }
+        const a = ev(e.a, env), b = ev(e.b, env); if (a === UNK || b === UNK || (a && a.node) || (b && b.node) || (a && a.som) || (b && b.som)) return UNK;
+        switch (e.op) {
+          case "==": return loose(a, b); case "!=": return !loose(a, b);
+          case "===": return a === b; case "!==": return a !== b;
+          case "<": case ">": case "<=": case ">=": { if (a == null || b == null) return UNK; const na = Number(a), nb = Number(b), num = !isNaN(na) && !isNaN(nb); const x = num ? na : String(a), y = num ? nb : String(b); return e.op === "<" ? x < y : e.op === ">" ? x > y : e.op === "<=" ? x <= y : x >= y; }
+          case "+": return typeof a === "number" && typeof b === "number" ? a + b : UNK;
+          case "-": return typeof a === "number" && typeof b === "number" ? a - b : UNK;
+        }
+        return UNK;
+      }
+    }
+    return UNK;
+  }
+  const truthy = (v) => !!v && v !== UNK;
+  const targetOf = (v, self) => (v && v.som ? v.som : v && v.node ? v.node : typeof v === "string" ? somNode(v, self) : null);
+  const effect = (node, k, val, env) => { if (!node || node.kind === "member") node = node && node.field; if (!node) return; S(node)[k] = val; env.count++; };
+  function exec(list, env) {
+    for (const x of list) {
+      if (x.k === "block") exec(x.b, env);
+      else if (x.k === "if") { const c = ev(x.c, env); if (c === UNK) { env.unknown++; continue; } if (truthy(c)) exec([x.then], env); else if (x.els) exec([x.els], env); }
+      else if (x.k === "var") env.vars.set(x.name, ev(x.value, env));
+      else if (x.k === "call") {
+        const segs = x.target.segs, name = segs.filter((s) => s.id).map((s) => s.id).join("."), args = segs[segs.length - 1].call;
+        if (/(^|\.)enableField$/.test(name) && args.length >= 2) { const t = targetOf(ev(args[0], env), env.self), on = ev(args[1], env); if (t && typeof on === "boolean") { effect(t, "access", on ? "open" : "readOnly", env); if (!on) effect(t, "clear", true, env); else if (st.get(t)) st.get(t).clear = false; } }
+        else if (/(^|\.)markRequired$/.test(name) && args[0]) effect(targetOf(ev(args[0], env), env.self), "required", "error", env);
+        else if (/(^|\.)markUnRequired$/.test(name) && args[0]) effect(targetOf(ev(args[0], env), env.self), "required", "disabled", env);
+      } else if (x.k === "assign") {
+        const segs = x.target.segs, prop = segs[segs.length - 1].id;
+        if (!["presence", "access", "mandatory", "rawValue"].includes(prop)) continue;
+        const r = evalPath({ k: "path", segs: segs.slice(0, -1) }, env), node = r && r.node ? r.node : null, val = ev(x.value, env);
+        if (!node || val === UNK) continue;
+        if (prop === "presence" && typeof val === "string") effect(node, "presence", val, env);
+        else if (prop === "access" && typeof val === "string") effect(node, "access", val, env);
+        else if (prop === "mandatory" && typeof val === "string") effect(node, "required", val, env);
+        else if (prop === "rawValue" && (val == null || val === "")) effect(node, "clear", true, env);
+      }
+    }
+  }
+  const scriptsOf = (el, kinds) => kids(el, "event").filter((e) => kinds.has(ATTR(e, "activity", "")) && (!e.hasAttribute("ref") || e.getAttribute("ref") === "$")).map((e) => kid(e, "script")).filter((sc) => sc && /javascript/i.test(ATTR(sc, "contentType", "")));
+  const parsed = (sc) => (sc.__rules === undefined ? (sc.__rules = parseRules(sc.textContent)) : sc.__rules);
+  const stats = { rules: 0, unknown: 0 };
+  const run = (sc, self) => { const ast = parsed(sc); if (!ast) return; const env = { self, vars: new Map(), count: 0, unknown: 0 }; exec(ast, env); stats.rules += env.count; stats.unknown += env.unknown; };
+  for (const pass of [RULE_INIT, RULE_VALUE]) {
+    for (const f of M.fields) {
+      if (!f.tpl) continue;
+      const has = valueOf(f) != null;
+      if (pass === RULE_VALUE && !has) continue; // only answers that were actually given trigger exit/click scripts
+      for (const sc of scriptsOf(f.tpl, pass)) run(sc, f);
+      if (f.ui === "radio" && f.options) for (const o of f.options) { if (pass === RULE_VALUE && getVal(f) !== o.on) continue; for (const sc of scriptsOf(o.el, pass)) run(sc, { kind: "member", field: f, on: o.on, name: o.name }); }
+    }
+  }
+  M.ruleStats = stats;
+  return st;
+}
+// Effective state of a field after the form's rules: greyed out, hidden, required.
+function applyRules(M) {
+  const st = runRules(M);
+  for (const f of M.fields) {
+    let access = null, presence = null, hiddenAbove = false, visibleSet = false;
+    for (let n = f; n; n = n.kind === "field" ? n.group : n.parent) {
+      const x = st.get(n); if (!x) continue;
+      if (access == null && x.access) access = x.access;
+      if (x.presence) { if (/hidden|invisible|inactive/.test(x.presence)) hiddenAbove = true; else if (presence == null) { presence = x.presence; visibleSet = true; } }
+    }
+    const own = st.get(f) || {};
+    f.dyn = { locked: access === "readOnly" || access === "protected" || access === "nonInteractive", hidden: hiddenAbove ? true : visibleSet ? false : null, required: own.required || null, clear: !!own.clear };
+  }
+  return st;
+}
+const condOf = (f) => (f.dyn && f.dyn.hidden != null ? f.dyn.hidden : f.cond);
+const lockedByForm = (f) => !!(f.dyn && f.dyn.locked);
+const reqOf = (f) => (f.dyn && f.dyn.required ? f.dyn.required : f.required);
 
 /* ================= 5. Saving: incremental update, original bytes untouched ================= */
 async function deflate(u) {
@@ -724,6 +945,7 @@ const css = `
 @media (prefers-color-scheme:dark){.xe-f .iss span.e,.xe-f .lb em{color:#f1a99a}.xe-f .iss span.w{color:#efd79b}}
 .xe-f .cnt{font-size:.7rem;color:var(--muted);text-align:right;margin-top:2px}
 .xe-f.cond .lb{opacity:.75}
+.xe-f.off .lb{opacity:.55}.xe-f.off input,.xe-f.off select,.xe-f.off textarea{background:repeating-linear-gradient(-45deg,var(--bg),var(--bg) 6px,var(--line) 6px,var(--line) 7px);color:var(--muted)}
 .xe-f.hit{animation:xehit 1.6s}
 @keyframes xehit{0%{background:var(--accent-soft)}100%{background:transparent}}
 .xe-issues{display:flex;flex-direction:column;gap:4px;max-height:560px;overflow:auto}
@@ -749,6 +971,7 @@ async function openFile(file) {
     const tplRootSf = kid(info.templateDoc.localName === "template" ? info.templateDoc : info.templateDoc.documentElement, "subform");
     const ds = openDatasets(info.datasetsText, tplRootSf ? ATTR(tplRootSf, "name", "form1") : "form1");
     const model = buildModel(info.templateDoc.documentElement || info.templateDoc, ds);
+    applyRules(model);
     if (my !== gen) return;
     S.file = { name: file.name, size: file.size, info, ds, model, origDs: info.datasetsText };
     S.issues = runValidation(); S.busy = "";
@@ -756,7 +979,7 @@ async function openFile(file) {
   render();
 }
 function rebuild() {
-  const f = S.file; f.model = buildModel(f.info.templateDoc.documentElement || f.info.templateDoc, f.ds); S.issues = runValidation();
+  const f = S.file; f.model = buildModel(f.info.templateDoc.documentElement || f.info.templateDoc, f.ds); applyRules(f.model); S.issues = runValidation();
 }
 function runValidation() {
   const f = S.file; if (!f) return null;
@@ -769,8 +992,8 @@ const issuesOf = (fd) => { if (!S.issues) return []; if (IMsrc !== S.issues) { I
 function counts() { let e = 0, w = 0; for (const x of S.issues || []) for (const i of x.iss) i.level === "error" ? e++ : w++; return { e, w }; }
 
 function fieldHtml(fd) {
-  const raw = getVal(fd), v = raw == null ? (fd.def || "") : raw, iss = issuesOf(fd), dis = fd.readOnly && !S.unlock ? " disabled" : "";
-  const cls = ["xe-f", S.file.dirtyIds && S.file.dirtyIds.has(fd.id) ? "ch" : "", iss.some((i) => i.level === "error") ? "er" : "", fd.cond ? "cond" : ""].join(" ");
+  const raw = getVal(fd), v = raw == null ? (fd.def || "") : raw, iss = issuesOf(fd), dis = (fd.readOnly || lockedByForm(fd)) && !S.unlock ? " disabled" : "";
+  const cls = ["xe-f", S.file.dirtyIds && S.file.dirtyIds.has(fd.id) ? "ch" : "", iss.some((i) => i.level === "error") ? "er" : "", condOf(fd) ? "cond" : "", lockedByForm(fd) ? "off" : ""].join(" ");
   let input;
   if (fd.ui === "choiceList" && fd.items) {
     const opts = fd.items.display.map((d, i) => [d, fd.items.save[i] ?? d]).filter(([d, sv]) => String(sv).trim() !== "" || String(d).trim() !== "") // IRCC lists start with a blank entry
@@ -789,15 +1012,15 @@ function fieldHtml(fd) {
     const ph = fd.valueType === "date" || fd.ui === "dateTimeEdit" ? (picBody(fd.bindPic, "date") || "YYYY-MM-DD") : ["integer", "decimal", "float"].includes(fd.valueType) ? "number" : "";
     input = `<input type="text" data-f="${fd.id}" value="${esc(v)}"${ph ? ` placeholder="${esc(ph)}"` : ""}${["integer", "decimal", "float"].includes(fd.valueType) ? ' inputmode="decimal"' : ""} autocomplete="off" spellcheck="false"${dis}>`;
   }
-  const req = fd.required === "error" && !fd.cond ? "<em title=\"Required\">*</em>" : "";
-  const tags = (fd.cond ? '<span class="tag" title="Hidden until the form\'s own logic shows it in Adobe">conditional</span>' : "") + (fd.readOnly ? '<span class="tag" title="Locked / calculated by the form">locked</span>' : "") + (fd.noList ? '<span class="tag" title="This list is built by the form\'s script in Adobe, so type the exact value">type value</span>' : "") + (fd.items && fd.items.fromScript ? '<span class="tag" title="Choices read from the form\'s script (not run)">list from script</span>' : "");
+  const req = reqOf(fd) === "error" && !condOf(fd) && !lockedByForm(fd) ? "<em title=\"Required\">*</em>" : "";
+  const tags = (lockedByForm(fd) ? '<span class="tag" title="Greyed out by the form for the answers given (as in Adobe)">greyed by form</span>' : "") + (condOf(fd) ? '<span class="tag" title="Hidden until the form\'s own logic shows it in Adobe">conditional</span>' : "") + (fd.readOnly ? '<span class="tag" title="Locked / calculated by the form">locked</span>' : "") + (fd.noList ? '<span class="tag" title="This list is built by the form\'s script in Adobe, so type the exact value">type value</span>' : "") + (fd.items && fd.items.fromScript ? '<span class="tag" title="Choices read from the form\'s script (not run)">list from script</span>' : "");
   const cnt = fd.maxChars && (fd.ui === "textEdit" || fd.multiline) ? `<div class="cnt" data-cnt="${fd.id}">${v.length} / ${fd.maxChars}</div>` : "";
   return `<div class="${cls}" id="xef${fd.id}" data-row="${fd.id}"><div class="lb">${fd.question ? `<span class="q">${esc(fd.question)}</span>` : ""}${esc(fd.label)}${req}${tags}<small title="Field path in the form">${esc(fd.path)}</small></div><div>${input}${cnt}</div><div class="iss" data-iss="${fd.id}">${issHtml(iss)}</div></div>`;
 }
 const issHtml = (iss) => iss.map((i) => `<span class="${i.level === "error" ? "e" : "w"}">${i.level === "error" ? "✖" : "⚠"} ${esc(i.msg)}</span>`).join("");
 
 function visible(fd) {
-  if (fd.cond && !S.showCond && !(getVal(fd) || "").trim()) return false;
+  if (condOf(fd) && !S.showCond && !(getVal(fd) || "").trim()) return false;
   if (S.onlyIssues && !issuesOf(fd).length) return false;
   if (S.q) { const q = S.q.toLowerCase(); if (!(`${fd.label} ${fd.question} ${fd.path} ${getVal(fd) || ""}`.toLowerCase().includes(q))) return false; }
   return true;
@@ -892,6 +1115,7 @@ function badgesHtml() {
   return [
     `<span class="xe-bd">${info.dynamic ? "Dynamic XFA" : "XFA form"}</span>`,
     `<span class="xe-bd">${F.model.fields.length} fields</span>`,
+    F.model.ruleStats && F.model.ruleStats.rules ? `<span class="xe-bd ok" title="Show / hide / grey-out / required rules read from the form's scripts (never run)">Form logic on</span>` : "",
     info.crypt ? `<span class="xe-bd ok" title="Opened without a password; the saved answers are encrypted the same way (${info.crypt.stm === "AESV3" ? "AES-256" : info.crypt.stm === "AESV2" ? "AES-128" : "RC4"}).">Encrypted · protection kept on save</span>` : "",
     info.usageRights ? `<span class="xe-bd ok" title="Reader-extension rights (/Perms /UR3). Kept valid because saving never rewrites the original bytes.">IRCC usage rights ✓ kept on save</span>` : "",
     info.certified === 1 ? `<span class="xe-bd bad">Certified: no changes allowed</span>` : info.certified ? `<span class="xe-bd mid">Certified document</span>` : "",
@@ -925,12 +1149,24 @@ function updateRow(fd) {
   const tab = ROOT.querySelector('[data-v="issues"]'); if (tab) tab.textContent = `Validation${c.e + c.w ? ` (${c.e + c.w})` : " ✓"}`;
   S.res = null;
 }
+// Re-applies the form's rules after an answer changes. Fields the form now greys out lose their answer, as in Adobe.
+const dynSig = (M) => M.fields.map((f) => (f.dyn ? `${+f.dyn.locked}${f.dyn.hidden == null ? "-" : +f.dyn.hidden}${f.dyn.required || "-"}` : "")).join("");
+function afterRules(changed) {
+  const F = S.file, M = F.model, before = dynSig(M), wasLocked = new Set(M.fields.filter(lockedByForm));
+  applyRules(M);
+  const cleared = [];
+  for (const f of M.fields) if (f !== changed && lockedByForm(f) && !wasLocked.has(f) && (getVal(f) || "") !== "") { setVal(f, ""); markDirty(f); cleared.push(f.label); }
+  if (before === dynSig(M) && !cleared.length) return;
+  S.issues = runValidation();
+  if (cleared.length) S.res = { title: "The form greyed out some fields", html: `For the answer to “${esc(changed.label)}”, the form switches off ${cleared.map((l) => `“${esc(l)}”`).join(", ")} and clears ${cleared.length > 1 ? "them" : "it"} (Adobe does the same).`, warn: true };
+  const y = window.scrollY; render(); window.scrollTo(0, y);
+}
 function wireNav() {
   ROOT.querySelectorAll("[data-go]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); const g = $(`#xeg${a.dataset.go}`); if (g) { g.classList.remove("closed"); g.scrollIntoView({ behavior: "smooth", block: "start" }); } }));
 }
 function jumpTo(id) {
   S.view = "edit"; S.q = ""; S.onlyIssues = false;
-  const fd = S.file.model.fields[id]; if (fd && fd.cond) S.showCond = true;
+  const fd = S.file.model.fields[id]; if (fd && condOf(fd)) S.showCond = true;
   if (S.closed) S.closed.clear();
   render();
   const row = $(`#xef${id}`); if (row) { row.scrollIntoView({ behavior: "smooth", block: "center" }); row.classList.add("hit"); const i = row.querySelector("input,select,textarea"); if (i) setTimeout(() => i.focus({ preventScroll: true }), 400); }
@@ -974,8 +1210,11 @@ function wire() {
         else v = el.value;
         if ((getVal(fd) ?? "") === v && getVal(fd) != null) return;
         setVal(fd, v); markDirty(fd); updateRow(fd);
+        if (instant) afterRules(fd);
       };
-      el.addEventListener(el.type === "checkbox" || el.type === "radio" || el.tagName === "SELECT" ? "change" : "input", apply);
+      const instant = el.type === "checkbox" || el.type === "radio" || el.tagName === "SELECT";
+      el.addEventListener(instant ? "change" : "input", apply);
+      if (!instant) el.addEventListener("change", () => afterRules(fd)); // like the form's exit event: when you leave the field
     });
     ROOT.querySelectorAll("[data-clr]").forEach((b) => (b.onclick = () => { const fd = F.model.fields[+b.dataset.clr]; setVal(fd, ""); markDirty(fd); render(); }));
     ROOT.querySelectorAll("[data-add]").forEach((b) => (b.onclick = () => {
@@ -1081,5 +1320,5 @@ async function load(key, body) {
 }
 function leave() { gen++; ROOT = null; S = fresh(); } // on Lock: forget the form
 
-window.WPXfaEditor = { load, leave, core: { md5, rc4, readPdf, openDatasets, buildModel, checkField, getVal, setVal, savePdf, verify, dateOk, textPicOk, Slot } };
+window.WPXfaEditor = { load, leave, core: { parseRules, runRules, applyRules, md5, rc4, readPdf, openDatasets, buildModel, checkField, getVal, setVal, savePdf, verify, dateOk, textPicOk, Slot } };
 })();
