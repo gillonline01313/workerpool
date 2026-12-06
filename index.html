@@ -386,41 +386,109 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
 .sv-fix b{color:var(--s-gold);font-family:var(--display);font-size:1.05rem;flex:none}
 .sv-fix span{min-width:0}
 @media (prefers-reduced-motion:reduce){.sv-beam{animation:none;display:none}}
+
+/* ---- 2026-12 UX refresh: grouped nav, mobile menu, quick picks, tools grid ---- */
+.links{align-items:center;gap:6px!important}
+.links>a,.dd>button{font:inherit;font-size:.92rem;color:var(--muted);background:none;border:0;cursor:pointer;padding:8px 10px;border-radius:10px;display:inline-flex;align-items:center;gap:4px;text-decoration:none;white-space:nowrap}
+.links>a:hover,.dd>button:hover,.dd>button[aria-expanded="true"]{color:var(--fg);background:var(--band)}
+.dd{position:relative}
+.dd>button svg{transition:transform .2s}.dd>button[aria-expanded="true"] svg{transform:rotate(180deg)}
+.ddp{display:none;position:absolute;top:calc(100% + 8px);left:-8px;min-width:300px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:8px;box-shadow:0 24px 48px -24px rgba(20,50,46,.45);z-index:20}
+.dd>button[aria-expanded="true"]+.ddp{display:block}
+.ddp a{display:flex;flex-direction:column;padding:9px 12px;border-radius:10px;text-decoration:none;color:var(--fg)}
+.ddp a:hover{background:var(--band)}
+.ddp a b{font-weight:600;font-size:.92rem}.ddp a small{color:var(--muted);font-size:.8rem}
+.ddp a.all{color:var(--accent);font-weight:600;font-size:.88rem;border-top:1px solid var(--line);border-radius:0 0 10px 10px;margin-top:4px}
+.menu-btn{display:none;width:42px;height:42px;border-radius:12px;border:1px solid var(--line);background:var(--surface);cursor:pointer;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0}
+.menu-btn span{display:block;width:18px;height:2px;border-radius:2px;background:var(--fg);transition:transform .2s,opacity .2s}
+.menu-btn[aria-expanded="true"] span:nth-child(1){transform:translateY(6px) rotate(45deg)}
+.menu-btn[aria-expanded="true"] span:nth-child(2){opacity:0}
+.menu-btn[aria-expanded="true"] span:nth-child(3){transform:translateY(-6px) rotate(-45deg)}
+.mnav{border-top:1px solid var(--line);background:var(--bg);max-height:calc(100vh - 64px);max-height:calc(100dvh - 64px);overflow-y:auto}
+.mnav .in{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px;padding-block:16px 28px}
+.mgrp h4{font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin:12px 0 4px}
+.mgrp a{display:block;padding:9px 0;text-decoration:none;font-weight:500;border-bottom:1px solid var(--line)}
+.mgrp a.apply{color:var(--accent);font-weight:650}
+@media (max-width:1060px){.links{display:none}.navcta{margin-left:auto}.menu-btn{display:inline-flex}}
+@media (min-width:1061px){.mnav{display:none!important}}
+@media (max-width:560px){.mnav .in{grid-template-columns:1fr}.navcta .ghost{display:none}}
+.t-xs{display:none}@media (max-width:440px){.t-lg{display:none}.t-xs{display:inline}.nav{gap:12px}}
+/* quick picks */
+.qp{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:26px;max-width:600px}
+.qp a{display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:16px;background:var(--surface);border:1px solid var(--line);text-decoration:none;transition:border-color .15s,transform .15s,box-shadow .15s;min-width:0}
+.qp a:hover{border-color:var(--accent);transform:translateY(-2px);box-shadow:0 14px 28px -20px rgba(20,50,46,.5)}
+.qp i{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent-deep)}
+.qp span{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.qp b{font-weight:650;font-size:.95rem}.qp small{color:var(--muted);font-size:.8rem}
+.qp a:first-child{background:var(--accent-deep);border-color:var(--accent-deep);color:var(--accent-fg)}
+.qp a:first-child i{background:rgba(255,255,255,.16);color:#fff}.qp a:first-child small{color:rgba(255,255,255,.8)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .qp a:first-child{color:var(--bg)}:root:not([data-theme="light"]) .qp a:first-child small{color:color-mix(in srgb,var(--bg) 75%,transparent)}}
+@media (max-width:420px){.qp{grid-template-columns:1fr}}
+@media (max-width:560px){.hero .pcard{display:none}.hero-cta .btn[data-share]{padding-inline:14px}}
+/* free tools grid */
+.sec-head.row{flex-direction:row;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;max-width:none;gap:16px}
+.sec-head.row h2{max-width:22ch;margin-top:12px}.sec-head h2 em{font-style:normal;color:var(--accent)}
+.tgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+@media (max-width:960px){.tgrid{grid-template-columns:repeat(2,1fr)}}
+.tcard{display:flex;flex-direction:column;gap:6px;padding:20px;border-radius:18px;background:var(--surface);border:1px solid var(--line);text-decoration:none;transition:border-color .15s,transform .15s,box-shadow .15s}
+.tcard:hover{border-color:var(--accent);transform:translateY(-2px);box-shadow:0 18px 34px -24px rgba(20,50,46,.5)}
+.tcard i{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent-deep);margin-bottom:6px}
+.tcard b{font-family:var(--display);font-weight:650;font-size:1.05rem}
+.tcard span{color:var(--muted);font-size:.88rem;line-height:1.45}
+@media (max-width:520px){.tcard{padding:14px}.tcard span{font-size:.8rem}}
+/* compliance: swipeable row on phones instead of six stacked cards */
+@media (max-width:560px){.comp{display:flex!important;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;margin-inline:-20px;padding:0 20px 8px;scrollbar-width:none}.comp::-webkit-scrollbar{display:none}.citem{flex:0 0 78%;scroll-snap-align:start}}
+.fgrid{grid-template-columns:1.3fr 1fr 1fr 1fr 1fr!important}
+@media (max-width:900px){.fgrid{grid-template-columns:1fr 1fr!important}.fgrid>div:first-child{grid-column:1/-1}}
 </style>
 </head>
 <body>
 <header>
   <div class="in nav">
-    <a class="logo" href="#top" aria-label="WorkerPool home">
+    <a class="logo" href="/" aria-label="WorkerPool home">
       <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="var(--accent)"/><circle cx="10" cy="12" r="2.4" fill="var(--accent-fg)"/><circle cx="15" cy="12" r="2.4" fill="var(--accent-fg)" opacity=".75"/><circle cx="20" cy="12" r="2.4" fill="var(--accent-fg)" opacity=".5"/><path d="M7 19c2.6 2 5.4 2 8 0s5.4-2 8 0" fill="none" stroke="var(--accent-fg)" stroke-width="2" stroke-linecap="round"/></svg>
       WorkerPool
     </a>
     <nav class="links" aria-label="Main">
-      <a href="/tools/">Tools</a><a href="/tools/calculators/">Calculators</a><a href="#scanner">Profile Scanner</a><a class="lk-new" href="/student-pool/">Student Pool · Free</a><a href="#draws">Latest draws</a><a href="/forum/">Forum</a><a href="#how">How it works</a><a href="#employers">For employers</a><a href="#about">About</a><a href="#compliance">Compliance</a><a href="#faq">FAQ</a>
+      <div class="dd"><button type="button" aria-expanded="false">Free tools <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="ddp"><a href="/tools/calculators/"><b>Immigration calculators</b><small>CRS, every PNP, RCIP and FCIP</small></a><a href="/tools/profile-scanner/"><b>Profile Scanner</b><small>Your CRS straight from your documents</small></a><a href="/tools/bc/"><b>BC, Alberta &amp; Manitoba checks</b><small>Provincial pathway scores in minutes</small></a><a href="/tools/noc/"><b>NOC Requirements Checker</b><small>What each job code asks for</small></a><a href="/tools/wages/"><b>Median Wage Checker</b><small>Job Bank wages by city</small></a><a href="/express-entry-2026/"><b>Express Entry 2026 points</b><small>How the new rules score you</small></a><a href="/tools/flights/"><b>Flight Deal Finder</b><small>Cheap flights to Canada</small></a><a class="all" href="/tools/">See all tools →</a></div></div>
+      <a href="#draws">Latest draws</a>
+      <a class="lk-new" href="/student-pool/">Student Pool</a>
+      <a href="/forum/">Forum</a>
+      <div class="dd"><button type="button" aria-expanded="false">For business <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="ddp"><a href="#employers"><b>For employers</b><small>Search consented candidates</small></a><a href="/partners/"><b>Intake forms for RCICs &amp; lawyers</b><small>Client forms, document uploads, CRM</small></a><a href="/b2b/"><b>B2B data entry</b><small>Application info sheets and documents</small></a><a href="/esign/"><b>WorkerPool eSign</b><small>Send documents for e-signature</small></a></div></div>
+      <div class="dd"><button type="button" aria-expanded="false">About <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="ddp"><a href="#how"><b>How it works</b><small>One profile, about ten minutes</small></a><a href="#about"><b>About us</b><small>Who runs WorkerPool</small></a><a href="#compliance"><b>Compliance &amp; trust</b><small>How we handle your data</small></a><a href="#faq"><b>FAQ</b><small>Quick answers</small></a><a href="#chat"><b>Live chat</b><small>8 a.m. to 11 p.m. MT, daily</small></a></div></div>
     </nav>
     <div class="navcta">
       <a class="btn ghost sm" href="/apply/#signin">Sign in</a>
-      <a class="btn sm apply" href="/apply/">Create free profile</a>
+      <a class="btn sm apply" href="/apply/"><span class="t-lg">Create free profile</span><span class="t-xs">Join free</span></a>
+      <button class="menu-btn" type="button" aria-expanded="false" aria-controls="mnav" aria-label="Open menu"><span></span><span></span><span></span></button>
+    </div>
+  </div>
+  <div class="mnav" id="mnav" hidden>
+    <div class="in">
+      <div class="mgrp"><h4>Start here</h4><a class="apply" href="/apply/">Create your free profile</a><a href="/apply/#signin">Sign in</a><a href="/student-pool/">Student Pool · free study options</a><a href="#draws">Latest draws</a><a href="/forum/">Discussion forum</a></div>
+      <div class="mgrp"><h4>Free tools</h4><a href="/tools/calculators/">Immigration calculators</a><a href="/tools/profile-scanner/">Profile Scanner</a><a href="/tools/bc/">BC, Alberta &amp; Manitoba checks</a><a href="/tools/noc/">NOC Requirements Checker</a><a href="/tools/wages/">Median Wage Checker</a><a href="/express-entry-2026/">Express Entry 2026 points</a><a href="/tools/flights/">Flight Deal Finder</a><a href="/tools/">All tools →</a></div>
+      <div class="mgrp"><h4>For business</h4><a href="#employers">For employers</a><a href="/partners/">Intake forms for RCICs &amp; lawyers</a><a href="/b2b/">B2B data entry</a><a href="/esign/">WorkerPool eSign</a></div>
+      <div class="mgrp"><h4>About</h4><a href="#how">How it works</a><a href="#about">About us</a><a href="#compliance">Compliance &amp; trust</a><a href="#faq">FAQ</a><a href="#chat">Live chat</a></div>
     </div>
   </div>
 </header>
 <div id="hn"></div>
 
 <main id="top">
+
   <section class="hero" data-sec="Hero">
     <div class="in">
       <div>
         <span class="eyebrow">For temporary residents in Canada and workers abroad</span>
-        <h1>Your skills, <em>seen</em> by the people who can use them.</h1>
-        <p class="lede">WorkerPool turns your work history, language scores and goals into one structured profile. With your consent, we connect it to Canadian employers who are hiring and to licensed immigration professionals who can advise you.</p>
+        <h1>Get your skills <em>seen</em> by Canadian employers.</h1>
+        <p class="lede">One free profile for work permit holders, visitors and skilled workers abroad. You choose who sees it: employers who are hiring, a licensed immigration consultant, or both. Then a real person calls you back.</p>
         <div class="hero-cta">
           <a class="btn apply" href="/apply/">Create your free profile
             <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
           <button class="btn ghost" type="button" data-interest="employer">I'm an employer</button>
           <button class="btn ghost" type="button" data-share data-track="Share WorkerPool" aria-label="Share WorkerPool"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Share</button>
         </div>
-        <a class="scanpromo" href="#scanner"><b>New</b><span>Profile Scanner: your documents in, your CRS, BC PNP and Alberta scores out. Nothing saved.</span><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
-        <a class="scanpromo stupromo" href="/student-pool/" data-track="Home hero: Student Pool"><b>Free</b><span>Student Pool: upload your 10th, 12th, degree and IELTS. See matching colleges and programs instantly.</span><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <div class="qp" aria-label="What do you need?"><a href="/apply/" data-track="Home tile: Profile" class="apply"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></i><span><b>Find work in Canada</b><small>Free profile · 10 min</small></span></a><a href="#scanner" data-track="Home tile: Scanner"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></i><span><b>Know your CRS score</b><small>From your documents</small></span></a><a href="/student-pool/" data-track="Home tile: Student Pool"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9l10-5 10 5-10 5zM6 11v5c3 2.5 9 2.5 12 0v-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></i><span><b>Study in Canada</b><small>Matching colleges · Free</small></span></a><a href="#draws" data-track="Home tile: Draws"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></i><span><b>Latest draws</b><small>Updated 3× a day</small></span></a></div>
         <div class="hero-meta">
           <span><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Free for candidates</span>
           <span><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Shared only with your consent</span>
@@ -448,7 +516,24 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
       </aside>
     </div>
   </section>
-
+  <section class="draws-sec" id="draws" data-sec="Latest draws">
+    <div class="in">
+      <div class="dr-card">
+        <div class="dr-head"><div>
+          <span class="eyebrow">Updated daily · 8 am, 2 pm &amp; 8 pm Mountain time</span>
+          <h2>Latest draws</h2>
+          <p class="lede">Every Express Entry, provincial nominee, Québec and RCIP round, date by date. Taken only from official government pages.</p>
+        </div></div>
+        <div id="draws-root"><div class="dr-skel" aria-label="Loading draws"></div></div>
+      </div>
+    </div>
+  </section>
+  <section id="tools" data-sec="Free tools">
+    <div class="in">
+      <div class="sec-head row"><div><span class="eyebrow">Free tools</span><h2>Everything you need to plan your next step. <em>Free.</em></h2></div><a class="btn ghost" href="/tools/">See all tools <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a></div>
+      <div class="tgrid"><a class="tcard" href="/tools/calculators/"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM8 7h8M8 12h1M12 12h1M16 12h0M8 16h1M12 16h1M16 16v0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></i><b>Immigration calculators</b><span>CRS, FSW, every provincial points grid, RCIP and FCIP.</span></a><a class="tcard" href="/tools/profile-scanner/"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></i><b>Profile Scanner</b><span>Upload your documents and get your CRS, BC PNP and AAIP scores.</span></a><a class="tcard" href="/tools/bc/"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></i><b>Pathway checks</b><span>BC, Alberta and Manitoba scores with the latest draws.</span></a><a class="tcard" href="/express-entry-2026/"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></i><b>Express Entry 2026</b><span>See how the November 2026 rules score your job and experience.</span></a><a class="tcard" href="/tools/noc/"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></i><b>NOC checker</b><span>Find your job code and what it requires, by province.</span></a><a class="tcard" href="/tools/wages/"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v10H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 10v4M18 10v4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></i><b>Wage checker</b><span>Low, median and high wages for any job and city.</span></a><a class="tcard" href="/tools/flights/"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 13.5L3 11l1.5-1.5 8 1 4-4c1-1 2.7-1.2 3.3-.6s.4 2.3-.6 3.3l-4 4 1 8L15 22.5l-2.5-7.5-3 3V21l-1.5 1-1.5-4-4-1.5 1-1.5h3z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></i><b>Flight deals</b><span>Find cheaper flights to and within Canada.</span></a><a class="tcard" href="/forum/"><i><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></i><b>Community forum</b><span>Ask questions on permits, PR, PNPs and jobs.</span></a></div>
+    </div>
+  </section>
   <section class="scan-sec" id="scanner" data-sec="Profile Scanner">
     <div class="in">
       <div class="scan-copy">
@@ -492,7 +577,6 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
       </aside>
     </div>
   </section>
-
   <section class="sp-sec" id="students" data-sec="Student Pool">
     <div class="in">
       <div class="sp-card">
@@ -513,44 +597,6 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
       </div>
     </div>
   </section>
-
-  <section class="draws-sec" id="draws" data-sec="Latest draws">
-    <div class="in">
-      <div class="dr-card">
-        <div class="dr-head"><div>
-          <span class="eyebrow">Updated daily · 8 am, 2 pm &amp; 8 pm Mountain time</span>
-          <h2>Latest draws</h2>
-          <p class="lede">Every Express Entry, provincial nominee, Québec and RCIP round, date by date. Taken only from official government pages.</p>
-        </div></div>
-        <div id="draws-root"><div class="dr-skel" aria-label="Loading draws"></div></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="human" id="human" data-sec="Real person call back">
-    <div class="in">
-      <div class="human-card">
-        <div class="human-copy">
-          <span class="human-badge"><i></i>The WorkerPool difference</span>
-          <h2><s>Upload and hope.</s><br>Upload and <em>hear back.</em></h2>
-          <p>You've probably sent a resume into a job portal and never heard a word. That silence isn't you. It's how most portals work.</p>
-          <p>WorkerPool works differently. Every profile you submit gets a personal call back from a real member of our team. Not an AI, not a chatbot, not a call centre script. Someone who has read your profile and talks to you about it.</p>
-          <div class="human-sign"><span class="av"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15 15 0 006.6 6.6l2.2-2.2a1 1 0 011-.25 11.4 11.4 0 003.6.57 1 1 0 011 1V20a1 1 0 01-1 1A17 17 0 013 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.45.57 3.6a1 1 0 01-.25 1z" fill="currentColor"/></svg></span>A real conversation, with a real person.</div>
-        </div>
-        <div class="human-compare">
-          <div class="cmp old"><h3>The usual job portal</h3><ul>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>Your resume joins thousands of others</li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>Automated replies, or none at all</li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>No idea if anyone looked</li></ul></div>
-          <div class="cmp new"><h3>With WorkerPool</h3><ul>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>A person reviews your profile</li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>You get a call back, guaranteed</li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Real answers about your next step</li></ul></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
   <section class="band" id="who" data-sec="Who it's for">
     <div class="in">
       <div class="sec-head"><span class="eyebrow">Who it's for</span><h2>Built for two groups the system often overlooks</h2></div>
@@ -576,7 +622,41 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
       </div>
     </div>
   </section>
-
+  <section class="human" id="human" data-sec="Real person call back">
+    <div class="in">
+      <div class="human-card">
+        <div class="human-copy">
+          <span class="human-badge"><i></i>The WorkerPool difference</span>
+          <h2><s>Upload and hope.</s><br>Upload and <em>hear back.</em></h2>
+          <p>You've probably sent a resume into a job portal and never heard a word. That silence isn't you. It's how most portals work.</p>
+          <p>WorkerPool works differently. Every profile you submit gets a personal call back from a real member of our team. Not an AI, not a chatbot, not a call centre script. Someone who has read your profile and talks to you about it.</p>
+          <div class="human-sign"><span class="av"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15 15 0 006.6 6.6l2.2-2.2a1 1 0 011-.25 11.4 11.4 0 003.6.57 1 1 0 011 1V20a1 1 0 01-1 1A17 17 0 013 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.45.57 3.6a1 1 0 01-.25 1z" fill="currentColor"/></svg></span>A real conversation, with a real person.</div>
+        </div>
+        <div class="human-compare">
+          <div class="cmp old"><h3>The usual job portal</h3><ul>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>Your resume joins thousands of others</li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>Automated replies, or none at all</li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>No idea if anyone looked</li></ul></div>
+          <div class="cmp new"><h3>With WorkerPool</h3><ul>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>A person reviews your profile</li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>You get a call back, guaranteed</li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Real answers about your next step</li></ul></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="band" id="how" data-sec="How it works">
+    <div class="in">
+      <div class="sec-head"><span class="eyebrow">How it works</span><h2>One profile, about ten minutes</h2></div>
+      <div class="steps">
+        <div class="step"><span class="n">Step 1</span><h3>Create an account</h3><p>Sign up with your email, name and phone number.</p></div>
+        <div class="step"><span class="n">Step 2</span><h3>Build your profile</h3><p>Add your location, status, last 3 years of work, language scores and an optional resume.</p></div>
+        <div class="step"><span class="n">Step 3</span><h3>Choose and consent</h3><p>Pick Employer Match, a call from a licensed consultant, or both, and confirm who may see your data.</p></div>
+        <div class="step"><span class="n">Step 4</span><h3>Get connected</h3><p>Matched employers and licensed partners contact you directly. You can update or delete your profile any time.</p></div>
+      </div>
+      <div style="margin-top:36px"><a class="btn apply" href="/apply/">Start my profile</a></div>
+    </div>
+  </section>
   <section id="why" data-sec="Why WorkerPool">
     <div class="in thesis">
       <div style="display:flex;flex-direction:column;gap:20px">
@@ -594,20 +674,6 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
       </div>
     </div>
   </section>
-
-  <section class="band" id="how" data-sec="How it works">
-    <div class="in">
-      <div class="sec-head"><span class="eyebrow">How it works</span><h2>One profile, about ten minutes</h2></div>
-      <div class="steps">
-        <div class="step"><span class="n">Step 1</span><h3>Create an account</h3><p>Sign up with your email, name and phone number.</p></div>
-        <div class="step"><span class="n">Step 2</span><h3>Build your profile</h3><p>Add your location, status, last 3 years of work, language scores and an optional resume.</p></div>
-        <div class="step"><span class="n">Step 3</span><h3>Choose and consent</h3><p>Pick Employer Match, a call from a licensed consultant, or both, and confirm who may see your data.</p></div>
-        <div class="step"><span class="n">Step 4</span><h3>Get connected</h3><p>Matched employers and licensed partners contact you directly. You can update or delete your profile any time.</p></div>
-      </div>
-      <div style="margin-top:36px"><a class="btn apply" href="/apply/">Start my profile</a></div>
-    </div>
-  </section>
-
   <section id="employers" data-sec="Partners">
     <div class="in">
       <div class="sec-head"><span class="eyebrow">Our partners</span><h2>For organizations that need the right people</h2></div>
@@ -640,7 +706,6 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
       </div>
     </div>
   </section>
-
   <section class="band" id="about" data-sec="About">
     <div class="in about">
       <div class="big">20<small>years in data, policy and process</small></div>
@@ -653,7 +718,6 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
       </div>
     </div>
   </section>
-
   <section id="compliance" data-sec="Compliance">
     <div class="in">
       <div class="sec-head"><span class="eyebrow">Compliance and trust</span><h2>Built around the rules, not around them</h2>
@@ -672,7 +736,6 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
       </div>
     </div>
   </section>
-
   <section class="band" id="faq" data-sec="FAQ">
     <div class="in">
       <div class="sec-head"><span class="eyebrow">Questions</span><h2>Frequently asked</h2></div>
@@ -687,7 +750,6 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
       </div>
     </div>
   </section>
-
   <section id="contact" data-sec="Final call to action">
     <div class="in">
       <div class="final">
@@ -702,8 +764,9 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
   <div class="in">
     <div class="fgrid">
       <div><a class="logo" href="#top" style="padding:0;margin-bottom:10px">WorkerPool</a><p>A candidate data platform for temporary residents in Canada and foreign workers abroad. Based in Alberta, Canada.</p></div>
-      <div><h4>Candidates</h4><a class="apply" href="/apply/">Create profile</a><a href="/tools/">All tools</a><a href="/tools/calculators/">Immigration calculators (CRS, PNP, RCIP, FCIP)</a><a href="/tools/bc/">BC Pathway Check</a><a href="/tools/ab/">Alberta Pathway Check</a><a href="/tools/mb/">Manitoba Pathway Check</a><a href="/tools/profile-scanner/">Profile Scanner (CRS from your documents)</a><a href="/student-pool/">Student Pool (free study options)</a><a href="/tools/noc/">NOC Requirements Checker</a><a href="/tools/wages/">Median Wage Checker</a><a href="/tools/flights/">Flight Deal Finder</a><a href="/express-entry-2026/">Express Entry 2026 points</a><a href="/forum/">Discussion forum</a><a href="/news/">Hot &amp; New updates</a><a href="/apply/#signin">Sign in</a><a href="#faq">FAQ</a><a href="/privacy/">Privacy policy</a><a href="/terms/">Terms of use</a></div>
-      <div><h4>Organizations</h4><a href="#employers" data-interest="employer">Employers</a><a href="#employers" data-interest="partner">Licensed partners</a><a href="/b2b/">B2B Data Entry Clients</a><a href="/partners/">Intake forms for RCICs &amp; law firms</a><a href="#compliance">Compliance</a></div>
+      <div><h4>Candidates</h4><a class="apply" href="/apply/">Create free profile</a><a href="/apply/#signin">Sign in</a><a href="/student-pool/">Student Pool</a><a href="#draws">Latest draws</a><a href="/forum/">Discussion forum</a><a href="/news/">Hot &amp; New updates</a><a href="#faq">FAQ</a></div>
+      <div><h4>Free tools</h4><a href="/tools/calculators/">Immigration calculators</a><a href="/tools/profile-scanner/">Profile Scanner</a><a href="/tools/bc/">BC Pathway Check</a><a href="/tools/ab/">Alberta Pathway Check</a><a href="/tools/mb/">Manitoba Pathway Check</a><a href="/express-entry-2026/">Express Entry 2026 points</a><a href="/tools/noc/">NOC checker</a><a href="/tools/wages/">Wage checker</a><a href="/tools/flights/">Flight deals</a><a href="/tools/">All tools</a></div>
+      <div><h4>Organizations</h4><a href="#employers" data-interest="employer">Employers</a><a href="#employers" data-interest="partner">Licensed partners</a><a href="/b2b/">B2B Data Entry Clients</a><a href="/partners/">Intake forms for RCICs &amp; law firms</a><a href="/esign/">WorkerPool eSign</a><a href="#compliance">Compliance</a><a href="/privacy/">Privacy policy</a><a href="/terms/">Terms of use</a></div>
       <div><h4>Contact</h4><a href="#chat">Live chat (8 a.m. to 11 p.m. MT)</a><p style="user-select:all">hello@workerpool.ca</p><p>Alberta, Canada</p></div>
     </div>
     <p class="legal">WorkerPool is a data processing company. We are not immigration representatives and do not provide immigration advice or representation. Immigration advice is provided only by licensed consultants (CICC) or lawyers. WorkerPool does not charge candidates any fee to find work. Profiles are shared only with each candidate's consent. © 2026 WorkerPool. <a href="/privacy/">Privacy policy</a> · <a href="/terms/">Terms of use</a></p>
@@ -786,6 +849,20 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
       if(window.wpaSection) wpaSection("Interest submitted");
       $("mForm").hidden=true; $("mDone").hidden=false; $("mDoneClose").focus();
     });
+  })();
+</script>
+<script>
+  // Header: dropdowns on desktop, full menu on phones
+  (function(){
+    const dds=[...document.querySelectorAll(".dd>button")], mb=document.querySelector(".menu-btn"), mn=document.getElementById("mnav");
+    const closeAll=x=>dds.forEach(b=>{if(b!==x)b.setAttribute("aria-expanded","false")});
+    dds.forEach(b=>b.addEventListener("click",e=>{e.stopPropagation();const o=b.getAttribute("aria-expanded")==="true";closeAll(b);b.setAttribute("aria-expanded",String(!o));}));
+    document.addEventListener("click",e=>{if(!e.target.closest(".dd"))closeAll();});
+    document.querySelectorAll(".ddp a").forEach(a=>a.addEventListener("click",()=>closeAll()));
+    function setMenu(o){mb.setAttribute("aria-expanded",String(o));mb.setAttribute("aria-label",o?"Close menu":"Open menu");mn.hidden=!o;}
+    mb.addEventListener("click",()=>setMenu(mn.hidden));
+    mn.addEventListener("click",e=>{if(e.target.closest("a"))setMenu(false);});
+    document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeAll();if(!mn.hidden){setMenu(false);mb.focus();}}});
   })();
 </script>
 <script>window.WPA_PAGE="home";</script>
