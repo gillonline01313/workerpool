@@ -42,7 +42,7 @@ function XFA_RUNTIME() {
   };
 
   function run(P) {
-    const msgs = [], logs = [], errors = [], focus = [], changes = new Map(), presence = new Map();
+    const msgs = [], logs = [], errors = [], focus = [], changes = new Map(), presence = new Map(), writes = new Map();
     let steps = 0; const STEP_LIMIT = 2e6;
     // ---------- build the node tree ----------
     const all = [];
@@ -79,6 +79,7 @@ function XFA_RUNTIME() {
       if (v === "") v = null;
       if (n.member) { const g = n.parent; if (v != null && v === n.on) setRaw(g, n.on); else if (g.v === n.on) setRaw(g, null); return; }
       if (n.c === "draw") { n.dv = v || ""; return; }
+      if (n.fid != null) writes.set("f" + n.fid, v);
       if (n.v === v) return;
       n.v = v;
       if (n.fid != null) changes.set("f" + n.fid, v); else changes.set(som(n), v);
@@ -205,7 +206,7 @@ function XFA_RUNTIME() {
     // ---------- host objects ----------
     const H = P.host || {};
     const host = {
-      name: H.name || "WorkerPool", appType: H.appType || "WorkerPool", version: H.version || "1", variation: "Sandbox", platform: H.platform || "Web", language: H.language || "en_CA",
+      name: H.name || "WorkerPool", appType: H.appType || "WorkerPool", version: H.version || "1", variation: "Sbx", platform: H.platform || "Web", language: H.language || "en",
       messageBox: (m, title, icon, btn) => { msgs.push({ text: String(m == null ? "" : m), title: String(title || "") }); return btn === 2 || btn === 3 ? 4 : 1; },
       setFocus: (x) => { const nn = x && x.__node ? x.__node : typeof x === "string" ? (resolve(x, null) || {}).__node : null; if (nn) focus.push({ som: som(nn), fid: nn.fid ?? (nn.member ? nn.parent.fid : null) }); },
       resetData: () => {}, beep: () => {}, print: () => {}, exportData: () => {}, importData: () => {}, gotoURL: () => {}, openList: () => {}, response: () => null,
@@ -282,7 +283,7 @@ function XFA_RUNTIME() {
         else if (n.c === "exclGroup" && n.v != null) { const sel = n.kids.find((m) => m.member && m.on === n.v); if (sel) { runEvent(sel, "click"); runEvent(sel, "change"); } runEvent(n, "change"); runEvent(n, "exit"); }
       }
     }
-    const replayErrors = errors.length, replayMsgs = msgs.splice(0), replayChanges = [...changes.entries()]; changes.clear();
+    const replayErrors = errors.length, replayMsgs = msgs.splice(0), replayChanges = [...changes.entries()]; changes.clear(); writes.clear();
     focus.length = 0;
     // 3. the action
     let validateNode = null;
@@ -296,7 +297,7 @@ function XFA_RUNTIME() {
     return {
       found: !!validateNode || P.mode === "presave", validateSom: validateNode ? som(validateNode) : "",
       messages: msgs, replayMessages: replayMsgs.length, focus, errors, replayErrors, logs: logs.slice(0, 50),
-      changes: [...changes.entries()], replayChanges, presence: [...presence.entries()], barcodes, steps,
+      changes: [...changes.entries()], writes: [...writes.entries()], replayChanges, presence: [...presence.entries()], barcodes, steps,
       globals: P.debug ? all.filter((n) => n.vars).flatMap((n) => [...n.vars.texts.values()].map((t) => [t.name, t.v])) : [],
       debug: P.debug ? P.debug.map((q) => { const x = resolve(q, null); const nn = x && x.__node; return [q, nn ? { c: nn.c, mand: nn.mand, v: nn.v, acc: nn.acc, ui: nn.ui } : String(x)]; }) : [],
     };
@@ -359,6 +360,7 @@ function sanitize(r) {
     errors: arr(r.errors, (x) => ({ where: s(x && x.where, 300), error: s(x && x.error, 500) }), 100),
     logs: arr(r.logs, (x) => s(x, 500), 50),
     changes: arr(r.changes, (c) => [s(c && c[0], 500), c && c[1] == null ? null : s(c[1], 20000)], 5000),
+    writes: arr(r.writes, (c) => [s(c && c[0], 500), c && c[1] == null ? null : s(c[1], 20000)], 5000),
     replayChanges: arr(r.replayChanges, (c) => [s(c && c[0], 500), c && c[1] == null ? null : s(c[1], 20000)], 5000),
     presence: arr(r.presence, (c) => [s(c && c[0], 500), s(c && c[1], 20)], 500),
     globals: arr(r.globals, (g) => [s(g && g[0], 100), s(g && g[1], 1000)], 50), debug: Array.isArray(r.debug) ? r.debug.slice(0, 50) : [],
