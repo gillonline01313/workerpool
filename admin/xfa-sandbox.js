@@ -42,7 +42,7 @@ function XFA_RUNTIME() {
   };
 
   function run(P) {
-    const msgs = [], logs = [], errors = [], focus = [], changes = new Map(), presence = new Map();
+    const msgs = [], logs = [], errors = [], focus = [], changes = new Map(), presence = new Map(), writes = new Map();
     let steps = 0; const STEP_LIMIT = 2e6;
     // ---------- build the node tree ----------
     const all = [];
@@ -79,6 +79,7 @@ function XFA_RUNTIME() {
       if (v === "") v = null;
       if (n.member) { const g = n.parent; if (v != null && v === n.on) setRaw(g, n.on); else if (g.v === n.on) setRaw(g, null); return; }
       if (n.c === "draw") { n.dv = v || ""; return; }
+      if (n.fid != null) writes.set("f" + n.fid, v);
       if (n.v === v) return;
       n.v = v;
       if (n.fid != null) changes.set("f" + n.fid, v); else changes.set(som(n), v);
@@ -88,12 +89,57 @@ function XFA_RUNTIME() {
       for (let c = from; c; c = c.parent) { const h = kidNamed(c, name, idx); if (h && (!Array.isArray(h) || h.length)) return h; if (c.name === name) return idx === "*" ? [c] : c; }
       return null;
     }
+    // ---------- xfa.datasets: IRCC's lists of values (LOVFile), a plain copy; never the answers ----------
+    const DS = P.datasets || { n: "datasets", k: [] };
+    (function up(d, par) { d.parent = par; for (const k of d.k || []) up(k, d); })(DS, null);
+    function dnode(d) {
+      if (!d) return null;
+      if (d.px) return d.px;
+      const t = {};
+      d.px = new Proxy(t, {
+        get(_, k) {
+          tick();
+          if (typeof k === "symbol") return k === Symbol.toPrimitive ? () => d.v ?? "" : undefined;
+          switch (k) {
+            case "name": return d.n;
+            case "value": return d.v ?? (d.k && d.k.length ? "" : "");
+            case "rawValue": return d.v ?? null;
+            case "isNull": return d.v == null || d.v === "";
+            case "className": return d.k && d.k.length ? "dataGroup" : "dataValue";
+            case "nodes": return list((d.k || []).map(dnode));
+            case "parent": return dnode(d.parent);
+            case "length": return (d.k || []).length;
+            case "resolveNode": return (q) => resolveData(String(q), d, false);
+            case "resolveNodes": return (q) => list(resolveData(String(q), d, true));
+            case "loadXML": case "saveXML": case "createNode": case "remove": case "append": return () => (k === "saveXML" ? "" : ANY());
+            case "toString": case "valueOf": return () => d.v ?? "";
+          }
+          if (d.a && Object.prototype.hasOwnProperty.call(d.a, k)) return { value: d.a[k], name: k, isNull: d.a[k] === "" };
+          const c = (d.k || []).find((x) => x.n === k); if (c) return dnode(c);
+          return undefined;
+        },
+        set(_, k, v) { if (k === "value" || k === "rawValue") d.v = v == null ? null : String(v); return true; },
+      });
+      return d.px;
+    }
+    function resolveData(q, base, many) {
+      const steps = q.split(".").filter(Boolean).map((x) => { const m = x.match(/^([^\[\]]+)(?:\[(\*|\d+)\])?$/); return m ? { name: m[1], idx: m[2] === "*" ? "*" : m[2] != null ? +m[2] : 0 } : null; });
+      if (steps.some((x) => !x)) return many ? [] : null;
+      let cur = [base];
+      for (const st of steps) {
+        const next = [];
+        for (const c of cur) { const hits = (c.k || []).filter((x) => x.n === st.name); if (st.idx === "*") next.push(...hits); else if (hits[st.idx]) next.push(hits[st.idx]); }
+        cur = next; if (!cur.length) break;
+      }
+      return many ? cur.map(dnode) : cur.length ? dnode(cur[0]) : null;
+    }
     // SOM: "xfa[0].form[0].form1[0].Page1[0].X", "Page1.PersonalDetails.Sex", "Choice[1]", "...dataNode"
     function resolve(s, from, many) {
       tick();
       let r = String(s == null ? "" : s).trim(); if (!r) return many ? [] : null;
       r = r.replace(/^xfa\[0\]\./, "xfa.");
-      if (/^(xfa\.(datasets|data|template|config|layout|host)|\$data|\$record|\$template|\$config|\$layout|!)/.test(r)) return many ? [] : ANY();
+      if (/^(xfa\.datasets|\$datasets)\b/.test(r)) { const rest = r.replace(/^(xfa\.datasets|\$datasets)\.?/, ""); return rest ? resolveData(rest, DS, many) : many ? [dnode(DS)] : dnode(DS); }
+      if (/^(xfa\.(data|template|config|layout|host)|\$data|\$record|\$template|\$config|\$layout|!)/.test(r)) return many ? [] : ANY();
       r = r.replace(/^xfa\.form(\[0\])?\./, "").replace(/^\$form\./, "").replace(/^\$\./, "");
       let dataNode = false; if (/\.dataNode$/.test(r)) { dataNode = true; r = r.replace(/\.dataNode$/, ""); }
       const steps = r.split(".").map((x) => { const m = x.match(/^([^\[\]]+)(?:\[(\*|\d+)\])?$/); return m ? { name: m[1], idx: m[2] === "*" ? "*" : m[2] != null ? +m[2] : undefined } : null; });
@@ -205,7 +251,7 @@ function XFA_RUNTIME() {
     // ---------- host objects ----------
     const H = P.host || {};
     const host = {
-      name: H.name || "WorkerPool", appType: H.appType || "WorkerPool", version: H.version || "1", variation: "Sandbox", platform: H.platform || "Web", language: H.language || "en_CA",
+      name: H.name || "WorkerPool", appType: H.appType || "WorkerPool", version: H.version || "1", variation: "Sbx", platform: H.platform || "Web", language: H.language || "en",
       messageBox: (m, title, icon, btn) => { msgs.push({ text: String(m == null ? "" : m), title: String(title || "") }); return btn === 2 || btn === 3 ? 4 : 1; },
       setFocus: (x) => { const nn = x && x.__node ? x.__node : typeof x === "string" ? (resolve(x, null) || {}).__node : null; if (nn) focus.push({ som: som(nn), fid: nn.fid ?? (nn.member ? nn.parent.fid : null) }); },
       resetData: () => {}, beep: () => {}, print: () => {}, exportData: () => {}, importData: () => {}, gotoURL: () => {}, openList: () => {}, response: () => null,
@@ -217,26 +263,44 @@ function XFA_RUNTIME() {
       host, resolveNode: (s) => ctxResolve(s, false), resolveNodes: (s) => list(ctxResolve(s, true)),
       form: { resolveNode: (s) => resolve(s, null, false), resolveNodes: (s) => list(resolve(s, null, true)), createNode: () => ANY(), recalculate: () => {}, execValidate: () => true, execCalculate: () => {}, execInitialize: () => {}, remerge: () => {}, nodes: list([wrap(root)]), form1: wrap(root) },
       data: { saveXML: () => String(P.saveXML || ""), nodes: list([]), resolveNode: () => null, createNode: () => ANY() },
-      datasets: ANY(), template: ANY(), layout: ANY(), log: { message: () => {} }, event: { newText: "", prevText: "", change: "", fullText: "", target: null }, record: ANY(), config: ANY(),
+      get datasets() { return dnode(DS); }, template: ANY(), layout: ANY(), log: { message: () => {} }, event: { newText: "", prevText: "", change: "", fullText: "", target: null }, record: ANY(), config: ANY(),
     };
     const app = { alert: (m) => { msgs.push({ text: String(m), title: "" }); return 1; }, beep: () => {}, runtimeHighlight: false, runtimeHighlightColor: "", viewerType: "WorkerPool", viewerVersion: 1, viewerVariation: "Sandbox", platform: "Web", language: "ENU", execMenuItem: () => {}, setTimeOut: () => 0, setInterval: () => 0, clearTimeOut: () => {}, clearInterval: () => {}, response: () => null };
     const consoleObj = { show: () => {}, hide: () => {}, clear: () => {}, println: (s) => { if (logs.length < 200) logs.push(String(s)); } };
     // ---------- script objects (validateForm, val, util, color, BC …), loaded on first use ----------
+    // names declared at the TOP level of a script (not inside its functions): these must resolve to the script's own
+    // variables, not to form nodes or other script objects. (IMM 5710 declares a local "var color" inside a function.)
     const declared = (src) => {
+      const s = new Set(); let top = "", depth = 0, i = 0; const n = src.length;
+      while (i < n) {
+        const c = src[i], d = src[i + 1];
+        if (c === "/" && d === "/") { const e = src.indexOf("\n", i); i = e < 0 ? n : e; continue; }
+        if (c === "/" && d === "*") { const e = src.indexOf("*/", i + 2); i = e < 0 ? n : e + 2; continue; }
+        if (c === '"' || c === "'" || c === "`") { let j = i + 1; while (j < n && src[j] !== c) { if (src[j] === "\\") j++; j++; } i = j + 1; if (depth === 0) top += " "; continue; }
+        if (c === "{") depth++; else if (c === "}") depth = Math.max(0, depth - 1);
+        if (depth === 0) top += c === "}" ? ";" : c; else if (c === "{" && depth === 1) top += "{";
+        i++;
+      }
+      for (const m of top.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g)) s.add(m[1]);
+      for (const m of top.matchAll(/\b(?:var|let|const)\s+([^;\n]+)/g)) for (const p of m[1].split(",")) { const mm = p.match(/^\s*([A-Za-z_$][\w$]*)\s*(?:=|$|\bin\b|\bof\b)/); if (mm) s.add(mm[1]); }
+      return s;
+    };
+    // every declared name anywhere in a script (used only to export a script object's members; harmless if too many)
+    const allDeclared = (src) => {
       const s = new Set();
       for (const m of src.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g)) s.add(m[1]);
-      for (const m of src.matchAll(/\b(?:var|let|const)\s+([^;=\n(]+?)(?=\s*(?:=|;|\n|\bin\b|\bof\b))/g)) for (const p of m[1].split(",")) { const id = p.trim().split(/\s/)[0]; if (/^[A-Za-z_$][\w$]*$/.test(id)) s.add(id); }
+      for (const m of src.matchAll(/\b(?:var|let|const)\s+([^;\n]+)/g)) for (const p of m[1].split(",")) { const mm = p.match(/^\s*([A-Za-z_$][\w$]*)\s*(?:=|$|\bin\b|\bof\b)/); if (mm) s.add(mm[1]); }
       return s;
     };
     function scriptObject(owner, name) {
       const V = owner.vars; if (V.objs.has(name)) return V.objs.get(name);
-      const src = V.scripts.get(name), names = [...declared(src)];
+      const src = V.scripts.get(name), names = [...allDeclared(src)].filter((x) => !/^(this|arguments|eval|undefined|NaN|Infinity)$/.test(x)), top = declared(src);
       const exp = {}; V.objs.set(name, exp);
       const getters = names.map((x) => `get ${x}(){return typeof ${x}==="undefined"?undefined:${x}},set ${x}(v){${x}=v}`).join(",");
       let fn;
       try { fn = new Function("__s", "__xfa", "__app", "__console", `with(__s){\n${src}\n}\nreturn {${getters}};`); }
       catch (e) { errors.push({ where: `script object ${name}`, error: String(e.message || e) }); return exp; }
-      try { const o = fn.call(exp, scopeFor(owner, new Set(names)), xfa, app, consoleObj); Object.defineProperties(exp, Object.getOwnPropertyDescriptors(o)); }
+      try { const o = fn.call(exp, scopeFor(owner, top), xfa, app, consoleObj); Object.defineProperties(exp, Object.getOwnPropertyDescriptors(o)); }
       catch (e) { errors.push({ where: `script object ${name}`, error: String(e.message || e) }); }
       return exp;
     }
@@ -282,7 +346,7 @@ function XFA_RUNTIME() {
         else if (n.c === "exclGroup" && n.v != null) { const sel = n.kids.find((m) => m.member && m.on === n.v); if (sel) { runEvent(sel, "click"); runEvent(sel, "change"); } runEvent(n, "change"); runEvent(n, "exit"); }
       }
     }
-    const replayErrors = errors.length, replayMsgs = msgs.splice(0), replayChanges = [...changes.entries()]; changes.clear();
+    const replayErrors = errors.length, replayMsgs = msgs.splice(0), replayChanges = [...changes.entries()]; changes.clear(); writes.clear();
     focus.length = 0;
     // 3. the action
     let validateNode = null;
@@ -296,7 +360,7 @@ function XFA_RUNTIME() {
     return {
       found: !!validateNode || P.mode === "presave", validateSom: validateNode ? som(validateNode) : "",
       messages: msgs, replayMessages: replayMsgs.length, focus, errors, replayErrors, logs: logs.slice(0, 50),
-      changes: [...changes.entries()], replayChanges, presence: [...presence.entries()], barcodes, steps,
+      changes: [...changes.entries()], writes: [...writes.entries()], replayChanges, presence: [...presence.entries()], barcodes, steps,
       globals: P.debug ? all.filter((n) => n.vars).flatMap((n) => [...n.vars.texts.values()].map((t) => [t.name, t.v])) : [],
       debug: P.debug ? P.debug.map((q) => { const x = resolve(q, null); const nn = x && x.__node; return [q, nn ? { c: nn.c, mand: nn.mand, v: nn.v, acc: nn.acc, ui: nn.ui } : String(x)]; }) : [],
     };
@@ -359,6 +423,7 @@ function sanitize(r) {
     errors: arr(r.errors, (x) => ({ where: s(x && x.where, 300), error: s(x && x.error, 500) }), 100),
     logs: arr(r.logs, (x) => s(x, 500), 50),
     changes: arr(r.changes, (c) => [s(c && c[0], 500), c && c[1] == null ? null : s(c[1], 20000)], 5000),
+    writes: arr(r.writes, (c) => [s(c && c[0], 500), c && c[1] == null ? null : s(c[1], 20000)], 5000),
     replayChanges: arr(r.replayChanges, (c) => [s(c && c[0], 500), c && c[1] == null ? null : s(c[1], 20000)], 5000),
     presence: arr(r.presence, (c) => [s(c && c[0], 500), s(c && c[1], 20)], 500),
     globals: arr(r.globals, (g) => [s(g && g[0], 100), s(g && g[1], 1000)], 50), debug: Array.isArray(r.debug) ? r.debug.slice(0, 50) : [],

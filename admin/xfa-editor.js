@@ -1208,6 +1208,20 @@ function resHtml() {
 
 function markDirty(fd) { const F = S.file; (F.dirtyIds ||= new Set()).add(fd.id); irccStale(); }
 
+// A plain copy of the datasets packet WITHOUT the answers (xfa:data): IRCC keeps its dropdown lists (LOVFile) there
+function datasetsTree(ds) {
+  const conv = (el, depth) => {
+    const o = { n: el.localName, k: [] };
+    if (el.attributes.length) { o.a = {}; for (const a of el.attributes) if (!a.name.startsWith("xmlns")) o.a[a.localName] = a.value; }
+    const ch = kids(el);
+    if (!ch.length) o.v = el.textContent; else if (depth < 12) o.k = ch.map((c) => conv(c, depth + 1));
+    return o;
+  };
+  const root = ds.d.documentElement, out = { n: root.localName, k: [] };
+  for (const c of kids(root)) if (!(c.localName === "data" && c.namespaceURI === NS_DATA)) out.k.push(conv(c, 1));
+  return out;
+}
+
 /* ---------- the form's own Validate button, run in the sandbox (admin/xfa-sandbox.js) ---------- */
 const fieldOfKey = (F, k) => (k && k[0] === "f" && /^f\d+$/.test(k) ? F.model.fields[+k.slice(1)] : null);
 function applyIrccChanges(F, list, prev) {
@@ -1224,7 +1238,13 @@ function applyIrccChanges(F, list, prev) {
 // An answer changed after IRCC's Validate ran: undo what Validate recorded (validated flag, date, CRC …), as the
 // form itself does when a validated form is edited, so a saved file never claims to be validated when it isn't.
 function irccStale() {
-  const F = S.file, R = F && F.ircc; if (!R || R.stale || R.applying) return;
+  const F = S.file; if (!F) return;
+  if (!F.flagReset && !(F.ircc && F.ircc.applying)) { // a validated flag already in the file (e.g. from Adobe) no longer holds once answers change
+    F.flagReset = true;
+    const fl = F.model.fields.find((f) => /validat/i.test(f.name) && /flag/i.test(f.name));
+    if (fl && /^(y|yes|true|1|oui)$/i.test(getVal(fl) || "") && !(F.ircc && F.ircc.pass && !F.ircc.stale)) { setVal(fl, "No"); (F.dirtyIds ||= new Set()).add(fl.id); const el = ROOT && ROOT.querySelector(`[data-f="${fl.id}"]`); if (el) el.value = "No"; }
+  }
+  const R = F.ircc; if (!R || R.stale || R.applying) return;
   R.stale = true;
   if (R.pass) { for (const [id, old] of R.prev) setVal(F.model.fields[id], old); }
   S.res = R.pass ? { title: "Answers changed after IRCC's Validate", html: "The validated flag, date and barcode data were reset. Run IRCC's Validate again before saving.", warn: true } : S.res;
@@ -1237,26 +1257,33 @@ async function runIrccValidate() {
   const R = { at: new Date(), prev: new Map(), applying: true, stale: false };
   try {
     applyRules(F.model);
-    const v = await window.WPXfaSandbox.run({ tree: runtimeTree(F.model), mode: "validate" }, { timeout: 60000 });
+    const v = await window.WPXfaSandbox.run({ tree: runtimeTree(F.model), mode: "validate", datasets: datasetsTree(F.ds) }, { timeout: 60000 });
     if (my !== gen) return;
     if (!v.found) throw new Error("this form has no Validate button script to run");
+    const clickErrors = v.errors.length - (v.replayErrors || 0);
+    if (clickErrors > 0) { // the Validate script itself broke: report it, keep nothing it produced
+      R.incomplete = true; R.pass = false; R.messages = v.messages; R.errors = v.errors; R.replayErrors = v.replayErrors; R.recorded = []; R.replayed = [];
+      throw Object.assign(new Error("incomplete"), { quiet: true });
+    }
     const replayed = applyIrccChanges(F, v.replayChanges, null); // what the form's own field scripts do while filling (as in Adobe)
     const recorded = applyIrccChanges(F, v.changes, R.prev);
-    const flag = recorded.concat(replayed).find((f) => /validat/i.test(f.name) && /flag/i.test(f.name)) || F.model.fields.find((f) => /ApplicationValidatedFlag/i.test(f.name));
-    const fv = flag ? getVal(flag) || "" : "";
+    // passed only if THIS run's Validate script wrote a "yes" into the validated flag (a flag already in the file doesn't count)
+    const flagW = v.writes.filter(([k]) => { const f = fieldOfKey(F, k); return f && /validat/i.test(f.name) && /flag/i.test(f.name); }).pop();
+    const flag = flagW ? fieldOfKey(F, flagW[0]) : null;
     const last = v.focus[v.focus.length - 1];
-    R.pass = /^(y|yes|true|1|oui)$/i.test(fv) || (!last && !v.errors.length && v.messages.length > 0 && !/must contain|incorrect|invalid/i.test(v.messages.map((m) => m.text).join(" ")));
+    R.pass = !!(flagW && /^(y|yes|true|1|oui)$/i.test(String(flagW[1] || "")));
+    R.noFlag = !flagW;
     R.messages = v.messages; R.errors = v.errors; R.replayErrors = v.replayErrors; R.focusField = last && last.fid != null ? F.model.fields[last.fid] : null;
     R.recorded = recorded; R.replayed = replayed; R.flag = flag;
     if (R.pass) { // the form's own save step: CRC of the answers + barcode contents (BC.genValue)
       S.busy = "Running the form's save step (CRC and barcodes)…"; render();
       const saveXML = '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(F.ds.data);
-      const ps = await window.WPXfaSandbox.run({ tree: runtimeTree(F.model), mode: "presave", saveXML }, { timeout: 60000 });
+      const ps = await window.WPXfaSandbox.run({ tree: runtimeTree(F.model), mode: "presave", saveXML, datasets: datasetsTree(F.ds) }, { timeout: 60000 });
       if (my !== gen) return;
       R.recorded = R.recorded.concat(applyIrccChanges(F, ps.changes, R.prev));
       R.barcodes = ps.barcodes.filter((b) => b.value); R.errors = R.errors.concat(ps.errors);
     }
-  } catch (e) { R.failed = e.message || String(e); }
+  } catch (e) { if (!e.quiet) R.failed = e.message || String(e); }
   R.applying = false; F.ircc = R;
   applyRules(F.model); S.issues = runValidation(); S.busy = ""; render();
 }
@@ -1266,6 +1293,8 @@ function irccPanel() {
   if (!R) return intro;
   let card;
   if (R.failed) card = `<div class="xe-v bad"><div><b>IRCC's Validate couldn't run here</b><br>${esc(R.failed)}</div></div>`;
+  else if (R.incomplete) card = `<div class="xe-v bad"><div><b>✖ IRCC's Validate couldn't run fully here, so this form is NOT validated</b><br>Parts of this form's Validate script failed in the sandbox (listed below). Nothing it produced was kept. Validate this form in Adobe for now.</div></div>`;
+  else if (!R.pass && R.noFlag && !R.focusField) card = `<div class="xe-v bad"><div><b>✖ Not validated</b><br>The form's Validate script finished without setting its “validated” flag, so this tool can't confirm the result. Validate this form in Adobe.</div></div>`;
   else if (R.stale) card = `<div class="xe-v mid"><div><b>Answers changed since IRCC's Validate ran</b><br>Its result was reset. Run it again before saving.</div></div>`;
   else if (R.pass) {
     const rec = R.recorded.filter((f) => !/^(Age|AdultFlag)$/.test(f.name));
@@ -1470,5 +1499,5 @@ async function load(key, body) {
 }
 function leave() { gen++; ROOT = null; S = fresh(); } // on Lock: forget the form
 
-window.WPXfaEditor = { load, leave, core: { runtimeTree, parseRules, runRules, applyRules, md5, rc4, readPdf, openDatasets, buildModel, checkField, getVal, setVal, savePdf, verify, dateOk, textPicOk, Slot } };
+window.WPXfaEditor = { load, leave, core: { datasetsTree, runtimeTree, parseRules, runRules, applyRules, md5, rc4, readPdf, openDatasets, buildModel, checkField, getVal, setVal, savePdf, verify, dateOk, textPicOk, Slot } };
 })();
