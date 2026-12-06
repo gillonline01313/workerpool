@@ -12,6 +12,8 @@
 
    Security
    - Runs entirely in this browser tab. Nothing is uploaded, saved or logged; files are forgotten on Lock or reload.
+   - Encrypted forms (IRCC forms are, with an empty open password) are decrypted only in memory; the new answers
+     are encrypted with the same method and key on save. Forms that need an open password are refused.
    - The form's own JavaScript (Validate button, calculations, barcode scripts) is NEVER executed: the XML is only
      parsed as data. The read-only preview uses pdf.js with scripting off and eval disabled, links disabled.
    - XML with a DOCTYPE (entity tricks) is refused; every caption / value is shown as plain text, never as HTML.
@@ -50,25 +52,165 @@ const NS_DATA = "http://www.xfa.org/schema/xfa-data/1.0/";
 const pretty = (n) => String(n || "").replace(/_/g, " ").replace(/([a-z])([A-Z0-9])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").replace(/\s+/g, " ").trim()
   .split(" ").map((w, i) => (/^[A-Z0-9]+$/.test(w) ? w : i ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())).join(" ");
 
+/* ================= 0. PDF encryption (standard security handler) =================
+   IRCC forms are encrypted with an empty open password (the owner password only restricts changes, and allows
+   filling the form). The file is decrypted here in memory to read it, and the new answers are encrypted the same
+   way when saving, so the saved form keeps exactly the protection it came with. */
+const MD5S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];
+const MD5K = (() => { const k = new Int32Array(64); for (let i = 0; i < 64; i++) k[i] = (Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0 | 0; return k; })();
+function md5(d) {
+  const n = d.length, total = ((n + 8) >> 6 << 6) + 64, b = new Uint8Array(total), dv = new DataView(b.buffer);
+  b.set(d); b[n] = 0x80; dv.setUint32(total - 8, (n * 8) >>> 0, true); dv.setUint32(total - 4, Math.floor(n / 536870912), true);
+  let a0 = 0x67452301 | 0, b0 = 0xefcdab89 | 0, c0 = 0x98badcfe | 0, d0 = 0x10325476 | 0;
+  const M = new Int32Array(16);
+  for (let o = 0; o < total; o += 64) {
+    for (let i = 0; i < 16; i++) M[i] = dv.getInt32(o + i * 4, true);
+    let A = a0, B = b0, C = c0, D = d0;
+    for (let i = 0; i < 64; i++) {
+      let F, g;
+      if (i < 16) { F = (B & C) | (~B & D); g = i; } else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) & 15; } else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) & 15; } else { F = C ^ (B | ~D); g = (7 * i) & 15; }
+      F = (F + A + MD5K[i] + M[g]) | 0; A = D; D = C; C = B; B = (B + ((F << MD5S[i]) | (F >>> (32 - MD5S[i])))) | 0;
+    }
+    a0 = (a0 + A) | 0; b0 = (b0 + B) | 0; c0 = (c0 + C) | 0; d0 = (d0 + D) | 0;
+  }
+  const out = new Uint8Array(16), ov = new DataView(out.buffer); ov.setInt32(0, a0, true); ov.setInt32(4, b0, true); ov.setInt32(8, c0, true); ov.setInt32(12, d0, true);
+  return out;
+}
+function rc4(key, data) {
+  const s = new Uint8Array(256); for (let i = 0; i < 256; i++) s[i] = i;
+  for (let i = 0, j = 0; i < 256; i++) { j = (j + s[i] + key[i % key.length]) & 255; const t = s[i]; s[i] = s[j]; s[j] = t; }
+  const out = new Uint8Array(data.length);
+  for (let k = 0, i = 0, j = 0; k < data.length; k++) { i = (i + 1) & 255; j = (j + s[i]) & 255; const t = s[i]; s[i] = s[j]; s[j] = t; out[k] = data[k] ^ s[(s[i] + s[j]) & 255]; }
+  return out;
+}
+const subtle = () => { if (!(window.crypto && crypto.subtle)) throw new Error("this browser can't decrypt PDFs (needs a secure https page)"); return crypto.subtle; };
+const sha = async (alg, d) => new Uint8Array(await subtle().digest(alg, d));
+const aesKey = (k, use) => subtle().importKey("raw", k, { name: "AES-CBC" }, false, [use]);
+async function aesEnc(k, iv, d) { return new Uint8Array(await subtle().encrypt({ name: "AES-CBC", iv }, await aesKey(k, "encrypt"), d)); } // PKCS#7 padded
+async function aesDec(k, iv, d) { return new Uint8Array(await subtle().decrypt({ name: "AES-CBC", iv }, await aesKey(k, "decrypt"), d)); }
+async function aesDecNoPad(k, iv, d) { // WebCrypto always strips padding: add one valid padding block first
+  const pad = await aesEnc(k, d.slice(d.length - 16), new Uint8Array(0));
+  return aesDec(k, iv, concat([d, pad]));
+}
+const PADPW = new Uint8Array([0x28, 0xbf, 0x4e, 0x5e, 0x4e, 0x75, 0x8a, 0x41, 0x64, 0x00, 0x4e, 0x56, 0xff, 0xfa, 0x01, 0x08, 0x2e, 0x2e, 0x00, 0xb6, 0xd0, 0x68, 0x3e, 0x80, 0x2f, 0x0c, 0xa9, 0xfe, 0x64, 0x53, 0x69, 0x7a]);
+const same = (a, b, n) => { for (let i = 0; i < n; i++) if (a[i] !== b[i]) return false; return true; };
+async function hash2B(pw, salt, udata) { // ISO 32000-2 algorithm 2.B (AES-256, revision 6)
+  let k = await sha("SHA-256", concat([pw, salt, udata])), e = new Uint8Array(0), i = 0;
+  while (i < 64 || e[e.length - 1] > i - 32) {
+    const one = concat([pw, k, udata]), k1 = new Uint8Array(one.length * 64); for (let j = 0; j < 64; j++) k1.set(one, j * one.length);
+    const full = await aesEnc(k.slice(0, 16), k.slice(16, 32), k1); e = full.slice(0, k1.length);
+    let s = 0; for (let j = 0; j < 16; j++) s += e[j];
+    k = await sha(s % 3 === 0 ? "SHA-256" : s % 3 === 1 ? "SHA-384" : "SHA-512", e);
+    i++;
+  }
+  return k.slice(0, 32);
+}
+// Reads the /Encrypt dictionary and works out the file key for an empty open password.
+async function openCrypt(L, ctx) {
+  const N = (n) => L.PDFName.of(n), enc = ctx.lookup(ctx.trailerInfo.Encrypt, L.PDFDict);
+  const num = (k, d) => { const v = enc.lookup(N(k)); return v && v.asNumber ? v.asNumber() : d; };
+  const bytesOf = (v) => (v && v.asBytes ? v.asBytes() : new Uint8Array(0));
+  const filter = String(enc.get(N("Filter")) || "");
+  if (filter !== "/Standard") throw new Error("this PDF uses a certificate / custom security handler, so it can't be opened here");
+  const V = num("V", 0), R = num("R", 2), P = num("P", -1) | 0, len = num("Length", 40);
+  const O = bytesOf(enc.lookup(N("O"))), U = bytesOf(enc.lookup(N("U")));
+  const idArr = ctx.trailerInfo.ID ? ctx.lookup(ctx.trailerInfo.ID, L.PDFArray) : null, id0 = idArr ? bytesOf(idArr.lookup(0)) : new Uint8Array(0);
+  const encMeta = String(enc.get(N("EncryptMetadata")) || "true") !== "false";
+  let stm = V >= 4 ? "" : "V2", str = stm;
+  if (V >= 4) {
+    const cf = enc.lookup(N("CF"), L.PDFDict), cfm = (name) => { if (name === "/Identity" || !cf) return "None"; const d = cf.lookup(N(name.slice(1)), L.PDFDict); return d ? String(d.get(N("CFM")) || "/None").slice(1) : "None"; };
+    stm = cfm(String(enc.get(N("StmF")) || "/Identity")); str = cfm(String(enc.get(N("StrF")) || "/Identity"));
+  }
+  if (![stm, str].every((m) => ["V2", "AESV2", "AESV3", "None"].includes(m))) throw new Error("this PDF uses an encryption method this tool doesn't support");
+  let key;
+  if (R >= 5) {
+    const UE = bytesOf(enc.lookup(N("UE"))), empty = new Uint8Array(0);
+    const check = R === 5 ? await sha("SHA-256", U.slice(32, 40)) : await hash2B(empty, U.slice(32, 40), empty);
+    if (!same(check, U, 32)) throw new Error("this PDF needs a password to open. Remove the open password first (open it in Adobe with the password and save a copy without it)");
+    const ik = R === 5 ? await sha("SHA-256", U.slice(40, 48)) : await hash2B(empty, U.slice(40, 48), empty);
+    key = await aesDecNoPad(ik, new Uint8Array(16), UE);
+  } else {
+    const n = R === 2 ? 5 : len / 8, pb = new Uint8Array(4); new DataView(pb.buffer).setInt32(0, P, true);
+    let h = md5(concat([PADPW, O.slice(0, 32), pb, id0, R >= 4 && !encMeta ? new Uint8Array([255, 255, 255, 255]) : new Uint8Array(0)]));
+    if (R >= 3) for (let i = 0; i < 50; i++) h = md5(h.slice(0, n));
+    key = h.slice(0, n);
+    let ok;
+    if (R === 2) ok = same(rc4(key, PADPW), U, 32);
+    else { let x = rc4(key, md5(concat([PADPW, id0]))); for (let i = 1; i <= 19; i++) x = rc4(key.map((b) => b ^ i), x); ok = same(x, U, 16); }
+    if (!ok) throw new Error("this PDF needs a password to open. Remove the open password first (open it in Adobe with the password and save a copy without it)");
+  }
+  // Filling form fields is allowed by bit 9 (fill forms), bit 6 (annotations & forms) or bit 4 (modify)
+  const canFill = (P & 256) || (P & 32) || (P & 8);
+  const objKey = (o, g, aes) => {
+    if (stm === "AESV3") return key;
+    const ex = new Uint8Array([o & 255, (o >> 8) & 255, (o >> 16) & 255, g & 255, (g >> 8) & 255]);
+    return md5(concat([key, ex, aes ? latin1("sAlT") : new Uint8Array(0)])).slice(0, Math.min(key.length + 5, 16));
+  };
+  return {
+    R, V, P, stm, canFill: !!canFill, encMeta,
+    async decrypt(o, g, d) {
+      if (stm === "None") return d;
+      if (stm === "V2") return rc4(objKey(o, g, false), d);
+      if (d.length < 32 || d.length % 16) return d.length === 16 ? new Uint8Array(0) : d;
+      try { return await aesDec(objKey(o, g, true), d.slice(0, 16), d.slice(16)); } catch (e) { return d; }
+    },
+    async encrypt(o, g, d) {
+      if (stm === "None") return d;
+      if (stm === "V2") return rc4(objKey(o, g, false), d);
+      const iv = crypto.getRandomValues(new Uint8Array(16));
+      return concat([iv, await aesEnc(objKey(o, g, true), iv, d)]);
+    },
+  };
+}
+// A copy of the file with every stream decrypted (object numbers unchanged), only for reading with pdf-lib.
+// pdf-lib reads objects in file order and doesn't need the byte offsets, so stream lengths may change.
+async function decryptedCopy(bytes, cr) {
+  const s = unlatin1(bytes), parts = [], hdr = /(\d+)\s+(\d+)\s+obj\b/g;
+  let pos = 0, m;
+  while ((m = hdr.exec(s))) {
+    const o = +m[1], g = +m[2], from = hdr.lastIndex;
+    const endobj = s.indexOf("endobj", from); if (endobj < 0) break;
+    const sm = /(^|[^d])stream(\r\n|\n|\r)/g; sm.lastIndex = from; const st = sm.exec(s);
+    if (!st || st.index > endobj) continue;
+    const dictText = s.slice(from, st.index + st[1].length), dataStart = st.index + st[0].length;
+    const skip = /\/Type\s*\/XRef\b/.test(dictText) || (!cr.encMeta && /\/Type\s*\/Metadata\b/.test(dictText)) || (/\/Identity\b/.test(dictText) && /\/Crypt\b/.test(dictText));
+    const lm = dictText.match(/\/Length\s+(\d+)(?![\d.])(?!\s+\d+\s+R)/);
+    let dataEnd = -1;
+    if (lm) { const e = dataStart + +lm[1]; if (/^\s*endstream/.test(s.slice(e, e + 30))) dataEnd = e; }
+    if (dataEnd < 0) { const e = s.indexOf("endstream", dataStart); if (e < 0) break; dataEnd = e; while (dataEnd > dataStart && (s.charCodeAt(dataEnd - 1) === 10 || s.charCodeAt(dataEnd - 1) === 13)) dataEnd--; }
+    if (skip) { hdr.lastIndex = dataEnd; continue; }
+    const plain = await cr.decrypt(o, g, bytes.subarray(dataStart, dataEnd));
+    const newDict = lm ? dictText.replace(/\/Length\s+\d+(?![\d.])(?!\s+\d+\s+R)/, "/Length " + plain.length) : dictText;
+    parts.push(bytes.subarray(pos, from), latin1(newDict), bytes.subarray(st.index + st[1].length, dataStart), plain);
+    pos = dataEnd; hdr.lastIndex = dataEnd;
+  }
+  parts.push(bytes.subarray(pos));
+  return concat(parts);
+}
+// Which XFA packet a stream holds, from its first element (packet names are encrypted strings in encrypted files).
+const sniffPacket = (t) => { const m = String(t).replace(/^﻿/, "").match(/^\s*(?:<\?[^>]*\?>\s*|<!--[\s\S]*?-->\s*)*<\s*(?:[\w.-]+:)?([\w.-]+)/); return m ? m[1] : ""; };
+
 /* ================= 1. Reading the PDF ================= */
 async function readPdf(bytes) {
   if (bytes.length > MAX_FILE) throw new Error(`this file is ${fmt(bytes.length)}; the limit is ${fmt(MAX_FILE)}`);
   if (!unlatin1(bytes, 0, Math.min(1024, bytes.length)).includes("%PDF")) throw new Error("this isn't a PDF file");
   const L = await pdflib(), N = (n) => L.PDFName.of(n);
-  let doc;
-  try { doc = await L.PDFDocument.load(bytes, { updateMetadata: false }); }
-  catch (e) {
-    if (/encrypt/i.test(e.message || "")) throw new Error("this PDF is encrypted / password-protected, so it can't be edited safely here");
-    throw new Error("this isn't a readable PDF (" + (e.message || e) + ")");
+  let doc, crypt = null;
+  try { doc = await L.PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true }); }
+  catch (e) { throw new Error("this isn't a readable PDF (" + (e.message || e) + ")"); }
+  if (doc.context.trailerInfo.Encrypt) { // IRCC forms: encrypted, empty open password
+    crypt = await openCrypt(L, doc.context);
+    if (!crypt.canFill) throw new Error("this PDF's security settings don't allow filling in the form");
+    try { doc = await L.PDFDocument.load(await decryptedCopy(bytes, crypt), { updateMetadata: false, ignoreEncryption: true }); }
+    catch (e) { throw new Error("this encrypted PDF couldn't be read (" + (e.message || e) + ")"); }
   }
   const ctx = doc.context, cat = doc.catalog;
-  if (ctx.trailerInfo.Encrypt) throw new Error("this PDF is encrypted, so it can't be edited safely here");
   const afRaw = cat.get(N("AcroForm")), af = cat.lookupMaybe(N("AcroForm"), L.PDFDict);
   if (!af || !af.get(N("XFA"))) throw new Error(af ? "this is an ordinary fillable PDF (AcroForm), not an XFA form. Open it in any PDF reader to fill it" : "this PDF has no form in it");
   const xfaRaw = af.get(N("XFA")), xfa = ctx.lookup(xfaRaw);
   const decode = (s) => { try { return L.decodePDFRawStream(s).decode(); } catch (e) { throw new Error("a part of the form uses compression this tool can't read"); } };
   const info = {
-    L, doc, bytes, afRaw, af, xfaRaw, packets: [], single: null,
+    L, doc, bytes, crypt, afRaw, af, xfaRaw, packets: [], single: null,
     dynamic: String(cat.get(N("NeedsRendering")) || "") === "true",
     usageRights: false, certified: 0, signed: false,
   };
@@ -83,11 +225,12 @@ async function readPdf(bytes) {
   if (xfa instanceof L.PDFArray) {
     for (let i = 0; i + 1 < xfa.size(); i += 2) {
       const nm = xfa.lookup(i), ref = xfa.get(i + 1), st = ctx.lookup(ref);
-      const name = nm && nm.decodeText ? nm.decodeText() : String(nm || "");
+      let name = nm && nm.decodeText ? nm.decodeText() : String(nm || "");
       if (!(ref instanceof L.PDFRef) || !(st instanceof L.PDFRawStream)) continue;
       info.packets.push({ name, ref, idx: i, text: null, stream: st });
     }
     const getText = (p) => (p.text ??= deutf8(decode(p.stream)));
+    if (crypt) for (const p of info.packets) { const k = sniffPacket(getText(p)); p.name = k === "template" || k === "datasets" ? k : "other:" + k; }
     const tp = info.packets.find((p) => p.name === "template");
     if (!tp) throw new Error("the XFA form has no template part");
     info.templateDoc = parseXml(getText(tp), "template");
@@ -384,12 +527,13 @@ function prevXref(bytes) {
   const sz = head.match(/\/Size\s+(\d+)/);
   return { off, kind: /\/Type\s*\/XRef/.test(head) ? "stream" : "table", size: sz ? +sz[1] : 0 };
 }
-async function buildStream(num, gen, data) {
-  const z = await deflate(data), body = z && z.length < data.length ? z : data;
-  return concat([latin1(`${num} ${gen} obj\n<< /Length ${body.length}${body === z ? " /Filter /FlateDecode" : ""} >>\nstream\n`), body, latin1("\nendstream\nendobj\n")]);
+async function buildStream(num, gen, data, crypt) {
+  const z = await deflate(data), packed = z && z.length < data.length ? z : data;
+  const body = crypt ? await crypt.encrypt(num, gen, packed) : packed; // same encryption as the rest of the file
+  return concat([latin1(`${num} ${gen} obj\n<< /Length ${body.length}${packed === z ? " /Filter /FlateDecode" : ""} >>\nstream\n`), body, latin1("\nendstream\nendobj\n")]);
 }
 async function savePdf(info, datasetsXml) {
-  const { L, doc, bytes } = info, ctx = doc.context, N = (n) => L.PDFName.of(n);
+  const { L, doc, bytes, crypt } = info, ctx = doc.context, N = (n) => L.PDFName.of(n);
   const px = prevXref(bytes);
   let size = Math.max(px.size, ctx.largestObjectNumber + 1);
   const objs = []; // {num, gen, data}
@@ -398,11 +542,12 @@ async function savePdf(info, datasetsXml) {
     const whole = info.single.doc, old = [...whole.getElementsByTagNameNS("*", "datasets")].find((e) => e.namespaceURI === NS_DATA);
     const fresh = whole.importNode(parseXml(datasetsXml, "answers").documentElement, true);
     if (old) old.replaceWith(fresh); else { const tpl = whole.getElementsByTagNameNS("*", "template")[0]; tpl.after(fresh); }
-    objs.push({ num: info.single.ref.objectNumber, gen: info.single.ref.generationNumber, data: await buildStream(info.single.ref.objectNumber, info.single.ref.generationNumber, utf8(new XMLSerializer().serializeToString(whole))) });
+    objs.push({ num: info.single.ref.objectNumber, gen: info.single.ref.generationNumber, data: await buildStream(info.single.ref.objectNumber, info.single.ref.generationNumber, utf8(new XMLSerializer().serializeToString(whole)), crypt) });
   } else if (info.datasetsPacket) {
     const r = info.datasetsPacket.ref;
-    objs.push({ num: r.objectNumber, gen: r.generationNumber, data: await buildStream(r.objectNumber, r.generationNumber, dsBytes) });
+    objs.push({ num: r.objectNumber, gen: r.generationNumber, data: await buildStream(r.objectNumber, r.generationNumber, dsBytes, crypt) });
   } else { // blank form without a datasets packet: add one and point the XFA array at it
+    if (crypt) throw new Error("this encrypted form has no answers section yet. Open it in Adobe Reader, type anything in one field, save, and open that copy here");
     const num = size++;
     objs.push({ num, gen: 0, data: await buildStream(num, 0, dsBytes) });
     const oldArr = ctx.lookup(info.xfaRaw), arr = L.PDFArray.withContext(ctx);
@@ -425,7 +570,7 @@ async function savePdf(info, datasetsXml) {
   const parts = [bytes]; let pos = bytes.length;
   const last = bytes[bytes.length - 1]; if (last !== 10 && last !== 13) { parts.push(latin1("\n")); pos++; }
   for (const o of objs) { o.off = pos; parts.push(o.data); pos += o.data.length; }
-  const T = ctx.trailerInfo, trailerBits = `/Root ${T.Root}${T.Info ? ` /Info ${T.Info}` : ""}${T.ID ? ` /ID ${T.ID}` : ""} /Prev ${px.off}`;
+  const T = ctx.trailerInfo, trailerBits = `/Root ${T.Root}${T.Encrypt ? ` /Encrypt ${T.Encrypt}` : ""}${T.Info ? ` /Info ${T.Info}` : ""}${T.ID ? ` /ID ${T.ID}` : ""} /Prev ${px.off}`;
   objs.sort((a, b) => a.num - b.num);
   if (px.kind === "stream") {
     const xnum = size++, rows = [...objs, { num: xnum, gen: 0, off: pos }].sort((a, b) => a.num - b.num);
@@ -687,6 +832,7 @@ function badgesHtml() {
   return [
     `<span class="xe-bd">${info.dynamic ? "Dynamic XFA" : "XFA form"}</span>`,
     `<span class="xe-bd">${F.model.fields.length} fields</span>`,
+    info.crypt ? `<span class="xe-bd ok" title="Opened without a password; the saved answers are encrypted the same way (${info.crypt.stm === "AESV3" ? "AES-256" : info.crypt.stm === "AESV2" ? "AES-128" : "RC4"}).">Encrypted · protection kept on save</span>` : "",
     info.usageRights ? `<span class="xe-bd ok" title="Reader-extension rights (/Perms /UR3). Kept valid because saving never rewrites the original bytes.">IRCC usage rights ✓ kept on save</span>` : "",
     info.certified === 1 ? `<span class="xe-bd bad">Certified: no changes allowed</span>` : info.certified ? `<span class="xe-bd mid">Certified document</span>` : "",
     info.signed ? `<span class="xe-bd mid">Has signatures</span>` : "",
@@ -875,5 +1021,5 @@ async function load(key, body) {
 }
 function leave() { gen++; ROOT = null; S = fresh(); } // on Lock: forget the form
 
-window.WPXfaEditor = { load, leave, core: { readPdf, openDatasets, buildModel, checkField, getVal, setVal, savePdf, verify, dateOk, textPicOk, Slot } };
+window.WPXfaEditor = { load, leave, core: { md5, rc4, readPdf, openDatasets, buildModel, checkField, getVal, setVal, savePdf, verify, dateOk, textPicOk, Slot } };
 })();
