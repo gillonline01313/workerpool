@@ -550,6 +550,10 @@ function textPicOk(v, pat) {
 }
 function checkField(f, raw) {
   const out = [], v = raw == null ? "" : raw, add = (level, msg) => out.push({ level, msg });
+  // Fields the form itself locks (readOnly / calculated, e.g. ReaderInfo, barcode text, age) are filled by its own
+  // scripts: length and format limits only restrict typing, so they aren't checked, and they're never required unless
+  // the form's logic says so.
+  if (f.readOnly && !(f.dyn && f.dyn.required)) return out;
   if (v.trim() === "") {
     const req = reqOf(f);
     if (!condOf(f) && !lockedByForm(f) && (req === "error" || req === "warning")) add(req === "error" ? "error" : "warn", f.msgs.nullTest || "Required — this field can't be left empty.");
@@ -994,6 +998,8 @@ const css = `
 .xe-bar .nm{font-family:var(--display);font-weight:600;font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .xe-badges{display:flex;gap:6px;flex-wrap:wrap}
 .xe-bd{font-size:.72rem;font-weight:600;border-radius:999px;padding:3px 9px;background:var(--bg);border:1px solid var(--line);color:var(--muted)}
+button.xe-bd{font:inherit;font-size:.72rem;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.xe-g>h4 .xe-gerr{font:inherit;font-family:var(--body);font-weight:600;font-size:.74rem;color:#b3261e;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .xe-bd.ok{background:#e3f2ea;color:#1f5a3b;border-color:transparent}.xe-bd.bad{background:#fbe9e5;color:#7a2a1c;border-color:transparent}.xe-bd.mid{background:#fdf3dc;color:#6d4f0e;border-color:transparent}
 .xe-v{display:flex;gap:12px;align-items:flex-start;border-radius:12px;padding:12px 14px;font-size:.88rem;line-height:1.45}
 .xe-v.bad{background:#fbe9e5;color:#7a2a1c}.xe-v.ok{background:#e3f2ea;color:#1f5a3b}.xe-v.mid{background:#fdf3dc;color:#6d4f0e}
@@ -1140,7 +1146,7 @@ function groupHtml(g, depth) {
   const rm = g.inst && g.inst.rep.repeat.count > g.inst.rep.repeat.min && g.slot.get() && !S.q ? `<button type="button" class="xe-b sm" data-rm="${g.id}">Remove</button>` : "";
   const closed = S.closed && S.closed.has(g.path) ? " closed" : "";
   const c = groupCounts(g);
-  return { html: `<section class="xe-g${closed}" id="xeg${g.id}" data-g="${esc(g.path)}"><h4><span>${esc(g.title)}</span>${g.cond ? "<small>conditional</small>" : ""}${c.e ? `<small style="color:#b3261e">${c.e} error${c.e > 1 ? "s" : ""}</small>` : ""}<span class="sp"></span>${rm}</h4><div class="xe-gb">${inner}</div></section>`, n };
+  return { html: `<section class="xe-g${closed}" id="xeg${g.id}" data-g="${esc(g.path)}"><h4><span>${esc(g.title)}</span>${g.cond ? "<small>conditional</small>" : ""}${c.e ? `<button type="button" class="xe-gerr" data-gerr="${g.id}" title="Go to the first error in this section">${c.e} error${c.e > 1 ? "s" : ""} →</button>` : ""}<span class="sp"></span>${rm}</h4><div class="xe-gb">${inner}</div></section>`, n };
 }
 function groupCounts(g) {
   let e = 0, w = 0;
@@ -1221,8 +1227,8 @@ function badgesHtml() {
     info.signed ? `<span class="xe-bd mid">Has signatures</span>` : "",
     F.model.barcodes ? `<span class="xe-bd mid" title="Rebuilt only by the form's Validate button in Adobe">${F.model.barcodes} barcode${F.model.barcodes > 1 ? "s" : ""}</span>` : "",
     F.ircc && !F.ircc.stale && !F.ircc.failed ? (F.ircc.pass ? `<span class="xe-bd ok">IRCC Validate ✓ passed</span>` : `<span class="xe-bd bad">IRCC Validate ✖</span>`) : "",
-    c.e ? `<span class="xe-bd bad">${c.e} error${c.e > 1 ? "s" : ""}</span>` : `<span class="xe-bd ok">No errors</span>`,
-    c.w ? `<span class="xe-bd mid">${c.w} warning${c.w > 1 ? "s" : ""}</span>` : "",
+    c.e ? `<button type="button" class="xe-bd bad xe-go" data-goto="error" title="Go to the first error">${c.e} error${c.e > 1 ? "s" : ""} →</button>` : `<span class="xe-bd ok">No errors</span>`,
+    c.w ? `<button type="button" class="xe-bd mid xe-go" data-goto="warn" title="Go to the first warning">${c.w} warning${c.w > 1 ? "s" : ""} →</button>` : "",
     dirty ? `<span class="xe-bd mid">${dirty} change${dirty > 1 ? "s" : ""} not saved</span>` : "",
   ].join("");
 }
@@ -1347,7 +1353,7 @@ function updateRow(fd) {
   const cb = row.querySelector(".cb span"); if (cb) cb.textContent = getVal(fd) === fd.on ? "Ticked" : "Not ticked";
   // refresh the badges & nav counts without re-rendering the inputs
   const F = S.file, c = counts(), nav = $(".xe-nav"); if (nav) { nav.innerHTML = navHtml(F.model.root); wireNav(); }
-  const bd = $(".xe-badges"); if (bd) bd.innerHTML = badgesHtml();
+  const bd = $(".xe-badges"); if (bd) { bd.innerHTML = badgesHtml(); wireBadges(); }
   const un = $("#xeUndo"); if (un) un.hidden = false;
   const tab = ROOT.querySelector('[data-v="issues"]'); if (tab) tab.textContent = `Validation${c.e + c.w ? ` (${c.e + c.w})` : " ✓"}`;
   S.res = null;
@@ -1363,6 +1369,15 @@ function afterRules(changed) {
   S.issues = runValidation();
   if (cleared.length) S.res = { title: "The form greyed out some fields", html: `For the answer to “${esc(changed.label)}”, the form switches off ${cleared.map((l) => `“${esc(l)}”`).join(", ")} and clears ${cleared.length > 1 ? "them" : "it"} (Adobe does the same).`, warn: true };
   const y = window.scrollY; render(); window.scrollTo(0, y);
+}
+// first field with an issue of the given level ("error" / "warn"), optionally inside one section
+function firstIssue(level, group) {
+  const inG = (f) => { if (!group) return true; for (let g = f.group; g; g = g.parent) if (g === group) return true; return false; };
+  const hit = (S.issues || []).filter((x) => inG(x.f) && x.iss.some((i) => i.level === level)).sort((a, b) => a.f.id - b.f.id)[0];
+  return hit ? hit.f : null;
+}
+function wireBadges() {
+  ROOT.querySelectorAll("[data-goto]").forEach((b) => (b.onclick = () => { const f = firstIssue(b.dataset.goto); if (f) jumpTo(f.id); }));
 }
 function wireNav() {
   ROOT.querySelectorAll("[data-go]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); const g = $(`#xeg${a.dataset.go}`); if (g) { g.classList.remove("closed"); g.scrollIntoView({ behavior: "smooth", block: "start" }); } }));
@@ -1386,6 +1401,8 @@ function wire() {
   wireDrop();
   const F = S.file; if (!F) return;
   ROOT.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => { S.view = b.dataset.v; render(); }));
+  wireBadges();
+  ROOT.querySelectorAll("[data-gerr]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const g = F.model.groups[+b.dataset.gerr], f = firstIssue("error", g); if (f) jumpTo(f.id); }));
   $("#xeClose").onclick = () => { if (F.dirtyIds && F.dirtyIds.size && !window.confirm("Close without saving your changes?")) return; gen++; S = fresh(); render(); };
   const undo = $("#xeUndo"); if (undo) undo.onclick = () => { if (!window.confirm("Throw away every change since the form was opened?")) return; F.ds = openDatasets(F.origDs, F.model.root.name); F.dirtyIds = new Set(); rebuild(); S.res = null; render(); };
   $("#xeSave").onclick = () => doSave();
