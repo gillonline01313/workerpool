@@ -1138,5 +1138,5 @@ function leave() { // on lock: forget every file
   S.im.items.forEach((x) => URL.revokeObjectURL(x.url)); S.im = { items: [], size: "fit", margin: "0", quality: "original", name: "", res: null };
   if (S.w && S.w.doc && window.WPDocx) window.WPDocx.release(S.w.doc); S.w = null; S.busy = false; S.err = ""; fontCssCache = null;
 }
-window.WPPdfTools = { load, leave, core: { XFA_CSS, inspectForm, flattenAcro, xfaRender, xfaImagePdf, xfaPageCanvas, rasterPdf, lossless, recompress, compressTo, mergePdfs, splitPdf, parseGroups, parsePages, describe, zipStore, unpredict } };
+window.WPPdfTools = { load, leave, core: { XFA_CSS, printPages, clearPrint, inspectForm, flattenAcro, xfaRender, xfaImagePdf, xfaPageCanvas, rasterPdf, lossless, recompress, compressTo, mergePdfs, splitPdf, parseGroups, parsePages, describe, zipStore, unpredict } };
 })();

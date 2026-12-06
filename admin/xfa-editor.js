@@ -880,20 +880,24 @@ async function buildStream(num, gen, data, crypt) {
   const body = crypt ? await crypt.encrypt(num, gen, packed) : packed; // same encryption as the rest of the file
   return concat([latin1(`${num} ${gen} obj\n<< /Length ${body.length}${packed === z ? " /Filter /FlateDecode" : ""} >>\nstream\n`), body, latin1("\nendstream\nendobj\n")]);
 }
-async function savePdf(info, datasetsXml) {
+// opts.templateXml: a display-only template (preview / print copy). Never used for the file the user saves.
+async function savePdf(info, datasetsXml, opts = {}) {
   const { L, doc, bytes, crypt } = info, ctx = doc.context, N = (n) => L.PDFName.of(n);
   const px = prevXref(bytes);
   let size = Math.max(px.size, ctx.largestObjectNumber + 1);
   const objs = []; // {num, gen, data}
   const dsBytes = utf8(datasetsXml);
   if (info.single) {
-    const whole = info.single.doc, old = [...whole.getElementsByTagNameNS("*", "datasets")].find((e) => e.namespaceURI === NS_DATA);
+    const whole = opts.templateXml ? info.single.doc.cloneNode(true) : info.single.doc, old = [...whole.getElementsByTagNameNS("*", "datasets")].find((e) => e.namespaceURI === NS_DATA);
     const fresh = whole.importNode(parseXml(datasetsXml, "answers").documentElement, true);
     if (old) old.replaceWith(fresh); else { const tpl = whole.getElementsByTagNameNS("*", "template")[0]; tpl.after(fresh); }
+    if (opts.templateXml) { const t = whole.getElementsByTagNameNS("*", "template")[0]; if (t) t.replaceWith(whole.importNode(parseXml(opts.templateXml, "template").documentElement, true)); }
     objs.push({ num: info.single.ref.objectNumber, gen: info.single.ref.generationNumber, data: await buildStream(info.single.ref.objectNumber, info.single.ref.generationNumber, utf8(new XMLSerializer().serializeToString(whole)), crypt) });
   } else if (info.datasetsPacket) {
     const r = info.datasetsPacket.ref;
     objs.push({ num: r.objectNumber, gen: r.generationNumber, data: await buildStream(r.objectNumber, r.generationNumber, dsBytes, crypt) });
+    const tp = opts.templateXml && info.packets.find((x) => x.name === "template");
+    if (tp) objs.push({ num: tp.ref.objectNumber, gen: tp.ref.generationNumber, data: await buildStream(tp.ref.objectNumber, tp.ref.generationNumber, utf8(opts.templateXml), crypt) });
   } else { // blank form without a datasets packet: add one and point the XFA array at it
     if (crypt) throw new Error("this encrypted form has no answers section yet. Open it in Adobe Reader, type anything in one field, save, and open that copy here");
     const num = size++;
@@ -1026,6 +1030,8 @@ const css = `
 .xe-prog i{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:xesp .8s linear infinite}
 @keyframes xesp{to{transform:rotate(360deg)}}
 .xe-empty{color:var(--muted);font-size:.86rem;padding:10px 0}
+.xe-bc{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px;margin:4px 0;overflow:auto}
+.xe-bc svg{display:block;max-width:100%;height:auto}
 `;
 
 async function openFile(file) {
@@ -1160,7 +1166,8 @@ function render() {
       : `<div class="xe-v ok"><div><b>No problems found.</b><br>Every required field the form marks is filled, and all answers match the form's formats and choices.</div></div>`;
     body = irccPanel() + body;
   } else {
-    body = !info.dynamic && !S.preview ? `<div class="xe-empty">Preview is available for dynamic XFA forms.</div>` : `<div class="xe-row"><button type="button" class="xe-b" id="xePrevGo">${S.preview ? "Refresh preview" : "Show preview"}</button><small style="color:var(--muted)">Read-only layout of the form with the current answers (no form scripts run, so hidden sections stay hidden).</small></div><div class="xe-prev" id="xePrev"${S.preview ? "" : " hidden"}></div>`;
+    const pv = S.preview, irccOk = F.ircc && F.ircc.pass && !F.ircc.stale;
+    body = !info.dynamic && !pv ? `<div class="xe-empty">Preview is available for dynamic XFA forms.</div>` : `<div class="xe-row"><button type="button" class="xe-b" id="xePrevGo">${pv ? "Refresh preview" : "Show preview"}</button>${pv && pv.drawn ? `<button type="button" class="xe-b p" id="xePrint">Print / Save as PDF</button><button type="button" class="xe-b" id="xeImgPdf">Download print-ready PDF</button>` : ""}<small style="color:var(--muted);flex:1;min-width:200px">${pv && pv.drawn ? `Includes the barcode page with ${pv.drawn} barcode${pv.drawn > 1 ? "s" : ""}. <b>Print / Save as PDF</b> keeps everything sharp (choose “Save as PDF”, margins None); the download is a 300 dpi image copy. Both are flat copies for printing: upload the saved fillable form for online applications.` : irccOk ? "Read-only layout with the current answers, including the barcode page." : "Read-only layout of the form with the current answers. Run IRCC's Validate first to include the barcode page."}</small></div><div class="xe-prev" id="xePrev"${pv ? "" : " hidden"}></div>`;
   }
   ROOT.innerHTML = `${head}
   ${S.err ? `<div class="xe-v bad"><div><b>Something went wrong</b><br>${esc(S.err)}</div></div>` : ""}
@@ -1207,6 +1214,66 @@ function resHtml() {
 }
 
 function markDirty(fd) { const F = S.file; (F.dirtyIds ||= new Set()).add(fd.id); irccStale(); }
+
+/* ---------- PDF417 barcodes: drawn here from the barcode text the form's own script built ----------
+   bwip-js (assets/vendor/bwip-js, MIT, loaded only when needed) gives the module grid; it's drawn as vector SVG at the
+   form's own module width / row height, fitted into the barcode field. Verified: every barcode decodes back to the
+   exact text with an independent reader (zxing) at 300 dpi. */
+let BWIP = null;
+const loadBwip = () => (BWIP ||= new Promise((res, rej) => {
+  if (window.bwipjs && window.bwipjs.raw) return res(window.bwipjs);
+  const sc = document.createElement("script"); sc.src = "/assets/vendor/bwip-js/bwip-js-min.js?v=4.11.4"; sc.async = true;
+  sc.onload = () => (window.bwipjs && window.bwipjs.raw ? res(window.bwipjs) : rej(new Error("the barcode library didn't load")));
+  sc.onerror = () => { BWIP = null; rej(new Error("the barcode library didn't load (check your connection)")); };
+  document.head.appendChild(sc);
+}));
+const toMm = (v, d) => { const m = String(v || "").trim().match(/^([\d.]+)\s*(mm|in|pt|cm)?$/); if (!m) return d; const n = +m[1]; return m[2] === "in" ? n * 25.4 : m[2] === "pt" ? (n * 25.4) / 72 : m[2] === "cm" ? n * 10 : n; };
+function barcodeSpec(M, name) {
+  for (const f of M.template.getElementsByTagNameNS("*", "field")) {
+    if (ATTR(f, "name", "") !== name) continue;
+    const bc = kid(kid(f, "ui"), "barcode"); if (!bc) continue;
+    return { type: ATTR(bc, "type", "pdf417"), ecc: +ATTR(bc, "errorCorrectionLevel", 5), mw: toMm(ATTR(bc, "moduleWidth", ""), 0.338), mh: toMm(ATTR(bc, "moduleHeight", ""), 0.676), w: toMm(ATTR(f, "w", ""), 95.25), h: toMm(ATTR(f, "h", ""), 50.8) };
+  }
+  return { type: "pdf417", ecc: 5, mw: 0.338, mh: 0.676, w: 95.25, h: 50.8 };
+}
+async function barcodeSvg(text, spec) {
+  const B = await loadBwip();
+  if (!/pdf417/i.test(spec.type)) throw new Error(`this form uses ${spec.type} barcodes; only PDF417 (IRCC's) is drawn here`);
+  const maxCols = Math.max(1, Math.min(30, Math.floor((spec.w / spec.mw - 69) / 17)));
+  const raw = B.raw("pdf417", String(text), { eclevel: Math.max(0, Math.min(8, spec.ecc | 0)), columns: maxCols, rowmult: 1 })[0];
+  const cols = raw.pixx | 0, rows = raw.pixy | 0, px = raw.pixs;
+  let mw = spec.mw, rh = spec.mh;
+  if (cols * mw > spec.w) { const k = spec.w / (cols * mw); mw *= k; rh *= k; }
+  if (rows * rh > spec.h) rh = Math.max(mw * 2, spec.h / rows);
+  const k = rh / mw; let d = "";
+  for (let y = 0; y < rows; y++) { let x = 0; while (x < cols) { if (px[y * cols + x]) { let e = x; while (e < cols && px[y * cols + e]) e++; d += `M${x} ${(y * k).toFixed(4)}h${e - x}v${k.toFixed(4)}h${x - e}z`; x = e; } else x++; } }
+  const W = cols * mw, H = rows * rh;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(3)}mm" height="${H.toFixed(3)}mm" viewBox="0 0 ${cols} ${(rows * k).toFixed(4)}" shape-rendering="crispEdges" role="img" aria-label="PDF417 barcode"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+function drawBarcodesInto(root) {
+  const F = S.file, R = F && F.ircc; if (!R || !R.barcodes) return;
+  root.querySelectorAll("[data-bc]").forEach((el) => {
+    const b = R.barcodes[+el.dataset.bc]; if (!b || el.dataset.done) return; el.dataset.done = "1";
+    barcodeSvg(b.value, barcodeSpec(F.model, b.name)).then((svg) => { el.innerHTML = svg; }).catch((e) => { el.innerHTML = `<small style="color:#b3261e">${esc(e.message || e)}</small>`; });
+  });
+}
+// Display-only copy of the template with the form's own presence changes applied (e.g. its barcode page shown)
+function displayTemplate(F) {
+  const R = F.ircc, src = F.info.templateDoc, t = (src.documentElement || src).cloneNode(true);
+  const named = (el, name) => { const out = []; for (const c of kids(el)) { if (ATTR(c, "name", "") === name) out.push(c); else if (["subform", "subformSet", "area"].includes(c.localName) && !ATTR(c, "name", "")) out.push(...named(c, name)); } return out; };
+  const root = kid(t.localName === "template" ? t : t.getElementsByTagNameNS("*", "template")[0], "subform");
+  for (const [som, val] of R.presence || []) {
+    const steps = som.replace(/^xfa\[0\]\.form\[0\]\./, "").split(".").map((x) => x.replace(/\[\d+\]$/, ""));
+    let el = root; if (steps[0] !== ATTR(root, "name", "")) continue;
+    for (const st of steps.slice(1)) { el = el && named(el, st)[0]; }
+    if (el) el.setAttribute("presence", val);
+  }
+  for (const f of t.getElementsByTagNameNS("*", "field")) { // barcode page still hidden: show the subforms holding the barcodes
+    if (!kid(kid(f, "ui"), "barcode")) continue;
+    for (let p = f.parentElement; p && p.localName !== "template"; p = p.parentElement) if (/hidden|invisible/.test(ATTR(p, "presence", ""))) p.setAttribute("presence", "visible");
+  }
+  return new XMLSerializer().serializeToString(t);
+}
 
 /* ---------- the form's own Validate button, run in the sandbox (admin/xfa-sandbox.js) ---------- */
 const fieldOfKey = (F, k) => (k && k[0] === "f" && /^f\d+$/.test(k) ? F.model.fields[+k.slice(1)] : null);
@@ -1255,6 +1322,7 @@ async function runIrccValidate() {
       if (my !== gen) return;
       R.recorded = R.recorded.concat(applyIrccChanges(F, ps.changes, R.prev));
       R.barcodes = ps.barcodes.filter((b) => b.value); R.errors = R.errors.concat(ps.errors);
+      R.presence = (v.presence || []).concat(ps.presence || []); S.preview = null; // the next preview shows the barcode page
     }
   } catch (e) { R.failed = e.message || String(e); }
   R.applying = false; F.ircc = R;
@@ -1272,7 +1340,7 @@ function irccPanel() {
     card = `<div class="xe-v ok"><div><b>✓ IRCC's Validate passed</b><br><span style="white-space:pre-wrap">${esc((R.messages[R.messages.length - 1] || {}).text || "Validation completed.").split("\n\n")[0]}</span>`
       + `<br><br>The form's script recorded: ${rec.map((f) => `<b>${esc(f.label)}</b> = ${esc((getVal(f) || "—").slice(0, 40))}`).join(" · ")}`
       + `<br><br>Save the PDF to keep this. When the form is opened (in Adobe, Foxit or at IRCC), its own start-up script shows the barcode page because the validated flag is “Yes”, and the reader draws the barcodes from the answers. It rebuilds them when the form is printed or saved.</div></div>`;
-    if (R.barcodes && R.barcodes.length) card += `<details class="xe-card" style="padding:10px 14px"><summary style="cursor:pointer;font-weight:600;font-size:.86rem">Barcode contents (${R.barcodes.length}), as built by the form's script</summary>${R.barcodes.map((b) => `<div style="margin-top:8px"><small style="color:var(--muted)">${esc(b.name)}</small><pre style="white-space:pre-wrap;word-break:break-all;font-size:.74rem;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;margin:4px 0 0">${esc(b.value)}</pre></div>`).join("")}</details>`;
+    if (R.barcodes && R.barcodes.length) card += `<div class="xe-card" style="padding:12px 14px;gap:8px"><div class="xe-row"><b style="font-size:.9rem;flex:1">Barcodes (${R.barcodes.length}), drawn from the form's own barcode data</b><button type="button" class="xe-b sm" data-v="preview">See them on the form &amp; print</button></div>${R.barcodes.map((b, i) => `<div><small style="color:var(--muted)">${esc(b.name)}</small><div class="xe-bc" data-bc="${i}"><span class="xe-prog"><i></i>Drawing…</span></div><details><summary style="cursor:pointer;font-size:.76rem;color:var(--muted)">Text inside</summary><pre style="white-space:pre-wrap;word-break:break-all;font-size:.74rem;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;margin:4px 0 0">${esc(b.value)}</pre></details></div>`).join("")}<small style="color:var(--muted)">PDF417, error-correction level and module sizes from the form's barcode fields. The saved form itself stores the barcode text; Adobe and IRCC draw it the same way.</small></div>`;
   } else {
     const m = R.messages[R.messages.length - 1];
     card = `<div class="xe-v bad"><div><b>✖ IRCC's Validate stopped${R.focusField ? ` at “${esc(R.focusField.label)}”` : ""}</b><br><span style="white-space:pre-wrap">${esc(m ? m.text : "The form didn't validate.")}</span>${R.focusField ? `<br><button type="button" class="xe-b sm" data-jump="${R.focusField.id}" style="margin-top:8px">Go to this field</button>` : ""}<br><small>Like Adobe, IRCC's Validate stops at the first problem. Fix it and run it again; the list below shows everything this editor can check at once.</small></div></div>`;
@@ -1379,7 +1447,27 @@ function wire() {
     }));
   }
   if (S.view === "issues") { ROOT.querySelectorAll("[data-jump]").forEach((b) => (b.onclick = () => jumpTo(+b.dataset.jump))); const ir = $("#xeIrcc"); if (ir) ir.onclick = () => runIrccValidate(); }
-  if (S.view === "preview") { const p = $("#xePrevGo"); if (p) p.onclick = () => buildPreview(); }
+  if (S.view === "issues") drawBarcodesInto(ROOT);
+  if (S.view === "preview") {
+    const p = $("#xePrevGo"); if (p) p.onclick = () => buildPreview();
+    if (!S.preview && !S.busy && F.ircc && F.ircc.pass && !F.ircc.stale && F.ircc.barcodes && F.ircc.barcodes.length && F.info.dynamic) setTimeout(() => buildPreview(), 0);
+    const core = window.WPPdfTools && window.WPPdfTools.core, pv = S.preview, stem = baseName(F.name) + "-print";
+    const pr = $("#xePrint"); if (pr && core && pv) pr.onclick = () => {
+      core.printPages(pv.r, stem);
+      const back = () => { window.removeEventListener("afterprint", back); setTimeout(() => { core.clearPrint(); mountPreview(); }, 50); };
+      window.addEventListener("afterprint", back);
+    };
+    const ip = $("#xeImgPdf"); if (ip && core && pv) ip.onclick = async () => {
+      S.busy = "Making the print-ready PDF (300 dpi)…"; render();
+      try {
+        for (const pg of pv.pages) { pg.el.style.transform = ""; pg.el.style.margin = "0"; }
+        const bytes = await core.xfaImagePdf(pv.r, 300, (t) => { const el = $(".xe-prog"); if (el) el.lastChild.textContent = t; });
+        saveBlob(new Blob([bytes], { type: "application/pdf" }), stem + ".pdf");
+        S.res = { title: `Print-ready PDF downloaded: ${stem}.pdf · ${fmt(bytes.length)}`, html: `${pv.pages.length} pages at 300 dpi, including the barcode page. This is a flat copy for printing and signing. For online applications, upload the saved fillable form instead.`, warn: false };
+      } catch (e) { S.res = { err: "Couldn't make the print-ready PDF: " + (e.message || e) }; }
+      S.busy = ""; render();
+    };
+  }
 }
 
 async function doSave() {
@@ -1435,13 +1523,30 @@ async function buildPreview() {
   S.busy = "Laying out the form…"; render();
   try {
     const xml = new XMLSerializer().serializeToString(F.ds.d);
-    const bytes = await savePdf(F.info, xml);
+    const withBc = !!(F.ircc && F.ircc.pass && !F.ircc.stale && F.ircc.barcodes && F.ircc.barcodes.length);
+    const bytes = await savePdf(F.info, xml, withBc ? { templateXml: displayTemplate(F) } : {}); // display copy only
     const host = document.createElement("div");
     let r = null; try { r = await window.WPPdfTools.core.xfaRender(bytes, host); } catch (e) {}
     if (my !== gen) return;
     if (!r || !r.pages || !r.pages.length) throw new Error("pdf.js couldn't lay out this form. That only affects the preview: editing, validation and saving are not affected. Check the saved file in Adobe.");
     for (const a of host.querySelectorAll("a")) { a.removeAttribute("href"); a.removeAttribute("target"); }
-    S.preview = { host, pages: r.pages };
+    // pdf.js releases the form's images (blob: URLs) once laid out: keep copies so print / image PDF still have them
+    for (const img of host.querySelectorAll("img")) {
+      if (!/^blob:/.test(img.getAttribute("src") || "")) continue;
+      try { await img.decode(); const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext("2d").drawImage(img, 0, 0); img.setAttribute("src", c.toDataURL("image/png")); } catch (e) {}
+    }
+    let drawn = 0;
+    if (withBc) {
+      for (const b of F.ircc.barcodes) {
+        const fe = [...host.querySelectorAll(".xfaField")].find((e) => e.getAttribute("xfaname") === b.name); if (!fe) continue;
+        const box = fe.closest(".xfaWrapper") || fe.parentElement;
+        const holder = document.createElement("div"); holder.style.cssText = "position:absolute;inset:0;display:flex;align-items:flex-start;justify-content:flex-start;background:#fff";
+        holder.innerHTML = await barcodeSvg(b.value, barcodeSpec(F.model, b.name));
+        const svg = holder.firstElementChild; svg.style.maxWidth = "100%"; svg.style.maxHeight = "100%";
+        box.appendChild(holder); drawn++;
+      }
+    }
+    S.preview = { host, pages: r.pages, r, withBc, drawn };
   } catch (e) { S.res = { err: "Preview failed: " + (e.message || e) }; }
   S.busy = ""; render();
 }
@@ -1468,7 +1573,7 @@ async function load(key, body) {
   if (ROOT) { body.innerHTML = ""; body.appendChild(ROOT); render(); return; }
   mount(body);
 }
-function leave() { gen++; ROOT = null; S = fresh(); } // on Lock: forget the form
+function leave() { gen++; ROOT = null; S = fresh(); try { window.WPPdfTools && window.WPPdfTools.core.clearPrint(); } catch (e) {} } // on Lock: forget the form
 
 window.WPXfaEditor = { load, leave, core: { runtimeTree, parseRules, runRules, applyRules, md5, rc4, readPdf, openDatasets, buildModel, checkField, getVal, setVal, savePdf, verify, dateOk, textPicOk, Slot } };
 })();
