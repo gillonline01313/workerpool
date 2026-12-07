@@ -13,8 +13,8 @@ import { json } from "../../_lib.js";
 
 const SHORT_MODELS = ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-4-scout-17b-16e-instruct", "@cf/mistralai/mistral-small-3.1-24b-instruct"];
 const LONG_MODELS = ["@cf/meta/llama-4-scout-17b-16e-instruct", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"];
-const PER_MODEL_MS = 50000, FETCH_MS = 12000, MAX_PAGE = 1_500_000, MAX_PDF = 8_000_000;
-const TOTAL_CHARS = 70000, MAX_SUB = 6;
+const PER_MODEL_MS = 40000, AI_BUDGET_MS = 85000, FETCH_MS = 12000, MAX_PAGE = 1_500_000, MAX_PDF = 8_000_000;
+const TOTAL_CHARS = 60000, MAX_SUB = 6;
 const NO_STORE = { "cache-control": "no-store", "x-stored": "none" };
 const reply = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", ...NO_STORE } });
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 WorkerPoolLinkSummary/1.0";
@@ -55,8 +55,8 @@ async function handle({ request, env }) {
   if (!pages.length) return reply({ ok: false, error: "There's no readable text on that page." }, 400);
   const linkList = uniq((Array.isArray(b.links) ? b.links : []).filter((l) => l && safeUrl(l.url)).map((l) => ({ url: safeUrl(l.url).href, text: str(l.text, 140) || "" }))).filter((l) => l.text.length > 2).slice(0, 80);
   const body = pages.map((p, i) => `=== ${i ? "Related page" : "Main page"}: ${p.title || "(no title)"} — ${p.url || "uploaded"}${p.modified ? ` (page date modified ${p.modified})` : ""} ===\n${p.text}`).join("\n\n");
-  const out = await ask(env, SYSTEM, prompt(body, today, focus, linkList, pages.length), body.length > 28000);
-  if (!out) return reply({ ok: false, error: "The page couldn't be summarised automatically. Try again, or untick “related pages” for a shorter read." }, 502);
+  const out = await ask(env, SYSTEM, prompt(body, today, focus, linkList, pages.length), body.length > 45000);
+  if (!out) return reply({ ok: false, error: "The page couldn't be summarised automatically" + (ask.last ? ` (${ask.last})` : "") + ". Try again, or untick “related pages” for a shorter read." }, 502);
   const allowed = new Set(linkList.map((l) => l.url).concat(pages.map((p) => p.url)));
   return reply({ ok: true, stored: false, result: clean(out, allowed),
     source: { url: pages[0].url, title: pages[0].title, modified: pages[0].modified, pages: pages.map((p) => ({ url: p.url, title: p.title, modified: p.modified, chars: p.text.length })) } });
@@ -103,17 +103,22 @@ const uniq = (ls) => { const s = new Set(); return ls.filter((l) => !s.has(l.url
 const findDate = (t) => ((/(?:date modified|last updated|updated on)\s*:?\s*(\d{4}-\d{2}-\d{2})/i.exec(t) || [])[1] || null);
 
 /* ---------------- AI ---------------- */
+// Stays under Cloudflare's 100-second limit for one request: models are tried in turn only while time is left.
 async function ask(env, system, p, long) {
+  const t0 = Date.now(); let last = "";
   for (const model of long ? LONG_MODELS : SHORT_MODELS) {
+    const left = AI_BUDGET_MS - (Date.now() - t0); if (left < 15000) break;
     try {
       const r = await Promise.race([
         env.AI.run(model, { messages: [{ role: "system", content: system }, { role: "user", content: p }], max_tokens: 3200, temperature: 0 }),
-        new Promise((_, no) => setTimeout(() => no(new Error("timeout")), PER_MODEL_MS)),
+        new Promise((_, no) => setTimeout(() => no(new Error("timeout")), Math.min(PER_MODEL_MS, left))),
       ]);
       const o = parse(r && (r.response ?? r.result ?? r));
       if (o && (o.overview || o.eligibility || o.key_facts)) return o;
-    } catch (e) { /* try the next model */ }
+      last = model.split("/").pop() + ": answer wasn't usable";
+    } catch (e) { last = model.split("/").pop() + ": " + String(e && e.message || e).slice(0, 160); }
   }
+  ask.last = last;
   return null;
 }
 const SYSTEM = `You summarise official Canadian immigration web pages (IRCC, provincial nominee programs, ESDC / LMIA, community pilots) for an immigration file processor.

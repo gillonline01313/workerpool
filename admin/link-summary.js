@@ -135,11 +135,14 @@ async function call(body, ms) {
 }
 async function jsonOf(r) {
   const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch (e) {}
-  if (!j) { const e = new Error(r.status >= 500 ? `the server stopped before answering (${r.status}${/\b1\d{3}\b/.test(txt) ? ", Cloudflare error " + txt.match(/\b1\d{3}\b/)[0] : ""}). Try again; if it repeats, untick “related pages”` : `unexpected answer (${r.status})`); throw e; }
+  if (!j) { const said = txt.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 140); throw new Error(`the server stopped before answering (${r.status}${said ? `: “${said}”` : ""})`); }
   if (!r.ok || !j.ok) { const e = new Error(j.message || j.error || `the reader didn't answer (${r.status})`); e.code = j.error; throw e; }
   return j;
 }
 async function fetchPage(url) { // → { url, pdf: ArrayBuffer } or { url, html }
+  try { return await fetchPage0(url); } catch (e) { e.message = "while opening the page, " + e.message; throw e; }
+}
+async function fetchPage0(url) {
   const r = await call({ mode: "fetch", url }, 30000);
   const ct = r.headers.get("content-type") || "";
   if (!r.ok || /json/.test(ct)) await jsonOf(r); // throws the server's message
@@ -149,7 +152,11 @@ async function fetchPage(url) { // → { url, pdf: ArrayBuffer } or { url, html 
   try { html = new TextDecoder(cs).decode(buf); } catch (e) { html = new TextDecoder().decode(buf); }
   return { url: final, html };
 }
-async function summarise(pages, links) { return jsonOf(await call({ pages, links, focus: ROOT.querySelector("#lsFocus").value.trim(), today: isoDay(TODAY()) }, 170000)); }
+async function summarise(pages, links) {
+  const n = pages.reduce((t, p) => t + p.text.length, 0);
+  try { return await summarise0(pages, links); } catch (e) { if (e.code !== "ai-off") e.message = `while summarising (${pages.length} page${pages.length > 1 ? "s" : ""}, ${Math.round(n / 1000)}k characters), ${e.message}`; throw e; }
+}
+async function summarise0(pages, links) { return jsonOf(await call({ pages, links, focus: ROOT.querySelector("#lsFocus").value.trim(), today: isoDay(TODAY()) }, 170000)); }
 
 /* ---------------- reading a page in this tab ---------------- */
 const DROP = "script,style,noscript,svg,template,iframe,form,button,select,nav,header,footer,aside,.pagedetails,.gc-pg-hlpfl,.wb-share,#wb-lng,.wb-slc,[hidden],[aria-hidden=true]";
@@ -195,7 +202,7 @@ function pickSubpages(links, base) { // pages under this page, or in the same fo
   }
   return out.sort((a, c) => c.score - a.score);
 }
-const MAX_SUB = 6, SUB_CHARS = 9000, MAIN_CHARS = 40000;
+const MAX_SUB = 5, SUB_CHARS = 6000, MAIN_CHARS = 30000;
 async function pdfText(buf) {
   const p = await K.pdfRead(buf);
   if (p.text.replace(/\s/g, "").length < 300) throw new Error("this PDF is a scan with no text layer — download it and use Doc summary, which reads scans");
