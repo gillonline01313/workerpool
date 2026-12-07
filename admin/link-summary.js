@@ -184,10 +184,12 @@ function readHtml(html, url) {
   const meta = (sel) => { const e = d.querySelector(sel); return e ? e.getAttribute("content") || e.textContent : ""; };
   const mod = ((meta('time[property="dateModified"]') || meta('meta[name="dcterms.modified"]') || meta('meta[property="article:modified_time"]')).match(/\d{4}-\d{2}-\d{2}/) || [])[0] || "";
   const main = d.querySelector("main") || d.querySelector("[role=main]") || d.querySelector("article") || d.body || d.documentElement;
-  main.querySelectorAll(DROP).forEach((e) => e.remove());
   const title = (d.title || "").replace(/\s*-\s*Canada\.ca\s*$/i, "").trim() || ((main.querySelector("h1") || {}).textContent || "").trim();
   const links = []; const seen = new Set();
+  // links are collected BEFORE menus are removed: canada.ca keeps a program's step pages (Check if you can apply,
+  // How to apply, After you apply) in a "gc-subway" <nav> inside <main>
   for (const a of main.querySelectorAll("a[href]")) { try { const u = new URL(a.getAttribute("href"), url); u.hash = ""; if (/^https?:$/.test(u.protocol) && !seen.has(u.href)) { seen.add(u.href); links.push({ url: u.href, text: a.textContent.replace(/\s+/g, " ").trim().slice(0, 140) }); } } catch (e) {} }
+  main.querySelectorAll(DROP).forEach((e) => e.remove());
   const out = [];
   const walk = (n) => {
     for (const c of n.childNodes) {
@@ -220,7 +222,7 @@ function pickSubpages(links, base) { // pages under this page, or in the same fo
   }
   return out.sort((a, c) => c.score - a.score);
 }
-const MAX_SUB = 5, SUB_CHARS = 6000, MAIN_CHARS = 30000;
+const MAX_SUB = 5, SUB_CHARS = 7000, MAIN_CHARS = 30000;
 async function pdfText(buf) {
   const p = await K.pdfRead(buf);
   if (p.text.replace(/\s/g, "").length < 300) throw new Error("this PDF is a scan with no text layer — download it and use Doc summary, which reads scans");
@@ -271,15 +273,21 @@ function goLink() {
     }
     steps(S, 1);
     const main = readHtml(first.html, first.url);
-    if (main.text.replace(/\s/g, "").length < 200) throw new Error("that page has almost no readable text (it may need a sign-in or load its content with scripts). Save it as PDF from your browser and upload it instead");
+    if (main.text.replace(/\s/g, "").length < 120) throw new Error("that page has almost no readable text (it may need a sign-in or load its content with scripts). Save it as PDF from your browser and upload it instead");
     main.text = main.text.slice(0, MAIN_CHARS);
     const pages = [main]; let links = main.links;
-    if (deep) {
-      const subs = pickSubpages(main.links, first.url).slice(0, MAX_SUB);
-      const got = await Promise.all(subs.map((l) => fetchPage(l.url).then((r) => (r.html ? readHtml(r.html, r.url) : null)).catch(() => null)));
-      for (const p of got) {
-        if (!p || p.text.replace(/\s/g, "").length < 200 || pages.some((x) => x.url === p.url)) continue;
-        p.text = p.text.slice(0, SUB_CHARS); pages.push(p); links = links.concat(p.links);
+    if (deep) { // pages under this one first (following their step menus one level down); same-folder pages only if there are none
+      const seen = new Set([url, first.url]), queue = []; let below = false;
+      const add = (ls) => { for (const l of pickSubpages(ls, first.url)) if (!seen.has(l.url)) { seen.add(l.url); queue.push(l); if (l.score === 3) below = true; } queue.sort((a, c) => c.score - a.score); };
+      add(main.links);
+      while (pages.length - 1 < MAX_SUB) {
+        const batch = []; while (queue.length && batch.length < Math.min(3, MAX_SUB - (pages.length - 1))) { const l = queue.shift(); if (l.score === 3 || !below) batch.push(l); }
+        if (!batch.length) break;
+        const got = await Promise.all(batch.map((l) => fetchPage(l.url).then((r) => (r.html ? readHtml(r.html, r.url) : null)).catch(() => null)));
+        for (const p of got) {
+          if (!p || p.text.replace(/\s/g, "").length < 200 || pages.some((x) => x.url === p.url)) continue;
+          p.text = p.text.slice(0, SUB_CHARS); pages.push(p); links = links.concat(p.links); add(p.links);
+        }
       }
     }
     steps(S, 2);
@@ -335,5 +343,5 @@ async function load(key, body) {
   mount(body);
 }
 function leave() { ROOT = null; M = null; SESS = []; KEY = ""; }
-window.WPLinkSum = { load, leave, _test: { build, values, TEMPLATES } };
+window.WPLinkSum = { load, leave, _test: { build, values, TEMPLATES, readHtml, pickSubpages, fetchPage } };
 })();
