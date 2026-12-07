@@ -231,7 +231,7 @@
     const x = await fetch("/api/gdrive/" + path, { method: method || "GET", headers: { "x-admin-key": KEY } });
     const j = await x.json().catch(() => ({})); if (!x.ok || !j.ok) throw new Error(j.error || "Google Drive request failed"); return j;
   }
-  async function driveCard(el, r, name, form, docs) {
+  async function driveCard(el, r, name, form, docs, ctx) {
     if (!el) return;
     const head = `<h3>Send to Google Drive (for Claude)</h3>`;
     try { if (!DRV) DRV = await driveApi("status"); } catch (e) { el.innerHTML = head + `<span class="ik-note">${esc(e.message)}</span>`; return; }
@@ -239,17 +239,35 @@
     if (!DRV.connected) {
       el.innerHTML = head + `<p class="ik-note" style="margin:0 0 10px">Connect your Google Drive once. WorkerPool can then copy a client's answers and documents into a folder in your Drive, where Claude can read them and build the client file. WorkerPool only sees the folders it creates.</p><button class="ik-btn" type="button" id="dvCon">Connect Google Drive</button>`;
       el.querySelector("#dvCon").onclick = async (e) => { try { const j = await driveApi("start", "POST"); window.open(j.url, "_blank", "noopener"); e.target.textContent = "Finish signing in to Google, then come back here"; } catch (x) { alert(x.message); } };
-      const back = () => { if (document.hidden) return; DRV = null; driveApi("status").then((j) => { DRV = j; if (j.connected) { document.removeEventListener("visibilitychange", back); driveCard(el, r, name, form, docs); } }).catch(() => {}); };
+      const back = () => { if (document.hidden) return; DRV = null; driveApi("status").then((j) => { DRV = j; if (j.connected) { document.removeEventListener("visibilitychange", back); driveCard(el, r, name, form, docs, ctx); } }).catch(() => {}); };
       document.addEventListener("visibilitychange", back);
       return;
     }
-    const msgFor = (folder) => `Build the client file for ${name} (${form.name}) from my Google Drive folder "WorkerPool Client Files/${folder}".`;
+    // The message pasted into Claude: what to build, the checks to run, the RCIC, and where the file stands now.
+    const msgFor = (folder) => {
+      const miss = (ctx && ctx.missing) || [], mDocs = miss.filter((x) => x.startsWith("Document: ")).length, rep = ctx && ctx.rep;
+      const job = /work permit|lmia|c11|express entry|pnp|provincial|permanent|caregiver|agri|rcip|fcip/i.test(form.name + " " + (r.form_key || ""));
+      return [
+        `Build the client file for ${name} (${form.name}) from my Google Drive folder "WorkerPool Client Files/${folder}".`,
+        ``,
+        `Where it stands: ${r.partial ? `partial form, ${r.progress || 0}% complete` : r.status === "submitted" ? "form submitted" : `still being filled, ${r.progress || 0}%`} · ${docs.length} document${docs.length === 1 ? "" : "s"} uploaded · ${miss.length} required item${miss.length === 1 ? "" : "s"} missing (${mDocs} document${mDocs === 1 ? "" : "s"}).`,
+        `RCIC: ${rep ? `${rep.name}${rep.licence ? ", CICC licence " + rep.licence : ""}${rep.firm ? ", " + rep.firm : ""}${rep.address ? ", " + rep.address : ""}. Write the cover letter and explanation letters from this RCIC's point of view, signed by them.` : "none chosen yet. Ask me whether to add an RCIC (saved RCIC profiles)."}`,
+        job ? `NOC: ask me for the NOC code, fetch its main duties and employment requirements from ESDC (NOC 2021) and Job Bank, including the wage for the job's area, then write the "proof that the applicant meets the job requirements" document and a cover letter that justifies it from the documents and answers.` : `NOC: not needed for this application.`,
+        ``,
+        `What I need back:`,
+        `- Letters as PDFs, cover letter first, for "Assemble client file" (client info file: cover letter on top, each document behind its own header sheet, placeholders for anything missing).`,
+        `- IRCC upload pack: one PDF per upload slot, each under 4 MB.`,
+        ``,
+        `Checks to run and report: missing documents (against IRCC's checklist), mismatch finder (names, dates of birth, passport numbers, job dates, employers across the form and documents), job fit score (against the NOC)${job ? "" : " if a job is involved"}, wage and refusal risks.`,
+        `Keep everything confidential: send files in the chat only, no shared links.`,
+      ].join("\n");
+    };
     const last = r.drive_link ? `<div class="ik-note" style="margin-bottom:8px">Last sent ${when(r.drive_at)} · <a href="${esc(r.drive_link)}" target="_blank" rel="noopener">Open in Drive ↗</a></div>` : "";
     el.innerHTML = head + `<p class="ik-note" style="margin:0 0 8px">Copies the answers summary, a machine-readable answers file and all ${docs.length} document${docs.length === 1 ? "" : "s"} into a new folder in <b>${esc(DRV.email || "your Google Drive")}</b> → WorkerPool Client Files. Then paste the message below into your Claude chat.</p>${last}
       <div class="ik-acts"><button class="ik-btn" type="button" id="dvGo"${r.docs_destroyed_at ? " disabled" : ""}>${r.drive_link ? "Send again (new folder)" : "Send to Google Drive"}</button><button class="ik-btn g" type="button" id="dvOff">Disconnect Drive</button></div>
       <div id="dvOut" class="ik-note" style="margin-top:8px"></div>`;
     const out = el.querySelector("#dvOut");
-    el.querySelector("#dvOff").onclick = async () => { if (!confirm("Disconnect Google Drive? Folders already in your Drive stay there.")) return; try { await driveApi("disconnect", "POST"); DRV = null; driveCard(el, r, name, form, docs); } catch (e) { alert(e.message); } };
+    el.querySelector("#dvOff").onclick = async () => { if (!confirm("Disconnect Google Drive? Folders already in your Drive stay there.")) return; try { await driveApi("disconnect", "POST"); DRV = null; driveCard(el, r, name, form, docs, ctx); } catch (e) { alert(e.message); } };
     el.querySelector("#dvGo").onclick = async (e) => {
       const b = e.target; b.disabled = true; const fails = [];
       try {
@@ -265,7 +283,7 @@
         const m = msgFor(st.folderName);
         out.innerHTML = `<div style="border:1px solid var(--accent);border-radius:12px;padding:12px;margin-top:4px;color:var(--fg)"><b>${fails.length ? "Sent, with problems" : "Sent ✓"}</b> · ${st.docs.length - fails.length} of ${st.docs.length} documents copied · <a href="${esc(done.link)}" target="_blank" rel="noopener">Open in Drive ↗</a>
           ${fails.length ? `<ul style="color:#b42318">${fails.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}
-          <div style="margin-top:8px">Paste this into your Claude chat:</div><textarea class="ik-in" id="dvMsg" rows="2" style="width:100%;margin-top:4px">${esc(m)}</textarea>
+          <div style="margin-top:8px">Paste this into your Claude chat:</div><textarea class="ik-in" id="dvMsg" rows="8" style="width:100%;margin-top:4px">${esc(m)}</textarea>
           <button class="ik-btn" type="button" id="dvCopy" style="margin-top:6px">Copy message for Claude</button></div>`;
         out.querySelector("#dvCopy").onclick = (ev) => copy(out.querySelector("#dvMsg").value, ev.target);
         b.textContent = "Send again (new folder)";
@@ -339,8 +357,8 @@
         <p class="ik-note" style="margin:0">Only you can see this page. Files are stored privately and are never public.</p></div></div>`;
     const $ = (s) => body.querySelector(s), msg = (t) => $("#ikMsg").textContent = t;
     $("#ikBack").onclick = back;
-    driveCard($("#ikDrive"), r, name, form, docs);
     const asmCtx = { name, form, docs, missing, rep: null };
+    driveCard($("#ikDrive"), r, name, form, docs, asmCtx);
     if (window.WPAssemble && !r.docs_destroyed_at) window.WPAssemble.card($("#ikAsm"), KEY, asmCtx); else $("#ikAsm").remove();
     rcicCard($("#ikRcic"), r, asmCtx);
     $("#ikSave").onclick = async () => { try { await post("status", { id: r.id, status: $("#ikSt").value, note: $("#ikNotes").value }); r.admin_status = $("#ikSt").value; r.admin_note = $("#ikNotes").value; msg("Saved ✓"); } catch (e) { msg(e.message); } };
