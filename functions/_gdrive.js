@@ -34,11 +34,24 @@ async function token(env, body) {
   const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: env.GDRIVE_CLIENT_ID, client_secret: env.GDRIVE_CLIENT_SECRET, ...body }) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error("Google: " + (j.error_description || j.error || r.status));
+  if (!r.ok) { const e = new Error("Google: " + [j.error, j.error_description].filter(Boolean).join(" – ") || r.status); e.code = j.error || ""; throw e; }
   return j;
 }
 export async function finishAuth(env, code) {
-  const j = await token(env, { code, grant_type: "authorization_code", redirect_uri: redirect(env) });
+  let j;
+  try { j = await token(env, { code, grant_type: "authorization_code", redirect_uri: redirect(env) }); }
+  catch (e) {
+    // The same sign-in link opened twice (browser preload, refresh): Google refuses the second use. If the first worked, say so.
+    if (e.code === "invalid_grant") {
+      await ensureDriveTable(env);
+      const r = await env.DB.prepare(`SELECT email, connected FROM gdrive_auth WHERE k = 'main' AND refresh IS NOT NULL`).first();
+      if (r && Date.now() - Date.parse(r.connected) < 10 * 60000) return r.email;
+      throw new Error("Google said this sign-in code was already used or has expired (invalid_grant). Go back to the admin and press Connect Google Drive once more, then finish signing in within a few minutes.");
+    }
+    if (e.code === "invalid_client" || e.code === "unauthorized_client") throw new Error("Google didn't accept the Client ID or Client secret (" + e.code + "). Check GDRIVE_CLIENT_ID and GDRIVE_CLIENT_SECRET in Cloudflare (no spaces), redeploy, and connect again.");
+    if (e.code === "redirect_uri_mismatch") throw new Error("The redirect URI in Google Cloud must be exactly https://workerpool.ca/api/gdrive/callback (redirect_uri_mismatch).");
+    throw e;
+  }
   if (!j.refresh_token) throw new Error("Google didn't give a lasting sign-in. Remove WorkerPool from your Google account's third-party access and connect again.");
   let email = "";
   try { email = JSON.parse(atob(j.id_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email || ""; } catch (e) {}

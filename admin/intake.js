@@ -32,6 +32,8 @@
 .ik-btn.g{background:var(--surface);color:var(--fg);border-color:var(--line)}
 .ik-btn.red{background:transparent;color:#b3412e;border-color:#b3412e}
 .ik-btn:disabled{opacity:.55;cursor:not-allowed}
+.ik-asmrow{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:900px){.ik-asmrow{grid-template-columns:1fr}}
 .ik-inv{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:8px;align-items:end}
 @media (max-width:760px){.ik-inv{grid-template-columns:1fr}}
 .ik-inv label{display:flex;flex-direction:column;gap:4px;font-size:.78rem;font-weight:600;color:var(--muted)}
@@ -191,6 +193,38 @@
     if (btn) { const o = btn.textContent; btn.textContent = "Copied ✓"; setTimeout(() => btn.textContent = o, 1600); }
   }
 
+  /* ---------- RCIC for this file (saved profiles, picked per form) ---------- */
+  let RC = null;
+  async function rcicCard(el, r, ctx) {
+    if (!el) return;
+    const head = `<h3>RCIC for this file</h3>`;
+    try { if (!RC) RC = (await call("rcics")).rows; } catch (e) { el.innerHTML = head + `<span class="ik-note">${esc(e.message)}</span>`; return; }
+    let edit = null;
+    const draw = () => {
+      const cur = RC.find((x) => x.id === r.rcic_id) || null; ctx.rep = cur;
+      const F = edit || {}, inp = (k, l, ph) => `<label class="ik-note" style="display:flex;flex-direction:column;gap:3px">${l}<input class="ik-in" data-rf="${k}" value="${esc(F[k] || "")}" placeholder="${esc(ph || "")}"></label>`;
+      el.innerHTML = head + `<p class="ik-note" style="margin:0 0 8px">Pick the RCIC who represents this client. They're named on the client file's header sheets, a placeholder is added for the Use of a Representative form (IMM 5476), and Claude writes the letters from their point of view (send to Google Drive again after picking).</p>
+        <label class="ik-note" style="display:flex;flex-direction:column;gap:3px">Representative<select class="ik-in" id="rcSel"><option value="">No RCIC (client applies in own name)</option>${RC.map((x) => `<option value="${esc(x.id)}"${x.id === r.rcic_id ? " selected" : ""}>${esc(x.name)}${x.firm ? " – " + esc(x.firm) : ""}</option>`).join("")}</select></label>
+        ${cur && !edit ? `<div class="ik-note" style="margin-top:8px;line-height:1.5;color:var(--fg)"><b>${esc(cur.name)}</b>${cur.licence ? ` · CICC licence ${esc(cur.licence)}` : ` · <span style="color:#b42318">licence number missing</span>`}<br>${esc(cur.firm || "")}${cur.address ? "<br>" + esc(cur.address) : ""}${cur.phone || cur.email ? "<br>" + esc([cur.phone, cur.email].filter(Boolean).join(" · ")) : ""}</div>` : ""}
+        ${edit ? `<div style="display:grid;gap:8px;margin-top:10px">${inp("name", "Full name *", "e.g. Gurdeep Singh Sidhu")}${inp("licence", "CICC licence number", "R123456")}${inp("firm", "Firm", "e.g. Flying Falcon Immigration")}${inp("address", "Office address")}${inp("phone", "Phone")}${inp("email", "Email")}
+          <div class="ik-acts"><button class="ik-btn" type="button" id="rcSave">Save RCIC</button><button class="ik-btn g" type="button" id="rcX">Cancel</button>${F.id ? `<button class="ik-btn red" type="button" id="rcDel">Delete</button>` : ""}</div></div>`
+        : `<div class="ik-acts" style="margin-top:10px"><button class="ik-btn g" type="button" id="rcNew">+ Add RCIC</button>${cur ? `<button class="ik-btn g" type="button" id="rcEd">Edit</button>` : ""}</div>`}
+        <div class="ik-note" id="rcMsg" style="margin-top:6px"></div>`;
+      const q = (s) => el.querySelector(s), msg = (t) => q("#rcMsg").textContent = t;
+      q("#rcSel").onchange = async (e) => { try { await post("rcic-pick", { id: r.id, rcic: e.target.value }); r.rcic_id = e.target.value || null; edit = null; draw(); msg("Saved ✓"); } catch (x) { msg(x.message); } };
+      if (q("#rcNew")) q("#rcNew").onclick = () => { edit = {}; draw(); };
+      if (q("#rcEd")) q("#rcEd").onclick = () => { edit = { ...cur }; draw(); };
+      if (q("#rcX")) q("#rcX").onclick = () => { edit = null; draw(); };
+      el.querySelectorAll("[data-rf]").forEach((i) => i.oninput = () => edit[i.dataset.rf] = i.value);
+      if (q("#rcSave")) q("#rcSave").onclick = async () => {
+        try { const j = await post("rcic-save", { rcic: edit }); RC = j.rows; if (!edit.id) { await post("rcic-pick", { id: r.id, rcic: j.id }); r.rcic_id = j.id; } edit = null; draw(); msg("Saved ✓"); } catch (x) { msg(x.message); } };
+      if (q("#rcDel")) q("#rcDel").onclick = async () => {
+        if (!confirm(`Delete ${edit.name} from your saved RCICs? Forms that use them will show no RCIC.`)) return;
+        try { const j = await post("rcic-delete", { rcic: edit.id }); RC = j.rows; if (r.rcic_id === edit.id) r.rcic_id = null; edit = null; draw(); } catch (x) { msg(x.message); } };
+    };
+    draw();
+  }
+
   /* ---------- Send to Google Drive (Claude builds the client file from the Drive folder) ---------- */
   let DRV = null;
   async function driveApi(path, method) {
@@ -291,6 +325,7 @@
           <div><button class="ik-btn" type="button" id="ikSave">Save</button></div></div><div class="ik-note" id="ikMsg"></div>
         ${missing.length ? `<div class="ik-miss"><b>${missing.length} required item${missing.length > 1 ? "s" : ""} not complete</b>${r.status === "submitted" ? (r.partial ? " (the client submitted a partial form)" : " (the form rules changed after they submitted)") : ""}<ul>${missing.slice(0, 60).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
       </div>
+      <div class="ik-asmrow"><div class="wpa-card" id="ikAsm"></div><div class="wpa-card" id="ikRcic"></div></div>
       <div class="wpa-card wide" id="ikDrive"><h3>Send to Google Drive (for Claude)</h3><span class="ik-note">Checking Google Drive…</span></div>
       ${lifeCard(r, docs)}
       ${retCard(r, form)}
@@ -305,6 +340,9 @@
     const $ = (s) => body.querySelector(s), msg = (t) => $("#ikMsg").textContent = t;
     $("#ikBack").onclick = back;
     driveCard($("#ikDrive"), r, name, form, docs);
+    const asmCtx = { name, form, docs, missing, rep: null };
+    if (window.WPAssemble && !r.docs_destroyed_at) window.WPAssemble.card($("#ikAsm"), KEY, asmCtx); else $("#ikAsm").remove();
+    rcicCard($("#ikRcic"), r, asmCtx);
     $("#ikSave").onclick = async () => { try { await post("status", { id: r.id, status: $("#ikSt").value, note: $("#ikNotes").value }); r.admin_status = $("#ikSt").value; r.admin_note = $("#ikNotes").value; msg("Saved ✓"); } catch (e) { msg(e.message); } };
     $("#ikCopy").onclick = (e) => copy(asText(r, form, A, docs), e.target);
     $("#ikPrint").onclick = () => printView(r, form, A, docs, name);

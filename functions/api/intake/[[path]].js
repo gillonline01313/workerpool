@@ -259,6 +259,18 @@ async function submitForPartner(env, u, a, form, { now, resub, who, files, pct, 
   return json({ ok: true });
 }
 
+/* ======================= RCIC profiles (admin) =======================
+   Saved once, picked per intake form. Used on the assembled client file and sent to Claude with the Drive folder,
+   so cover letters and explanation letters are written from the RCIC's point of view. */
+let rcicReady = false;
+async function rcicTable(env) {
+  if (rcicReady) return;
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS rcic_profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, licence TEXT, firm TEXT, address TEXT, phone TEXT, email TEXT, updated TEXT)`).run();
+  try { await env.DB.prepare(`ALTER TABLE intakes ADD COLUMN rcic_id TEXT`).run(); } catch (e) {}
+  rcicReady = true;
+}
+async function rcicList(env) { await rcicTable(env); return (await env.DB.prepare(`SELECT * FROM rcic_profiles ORDER BY name`).all()).results; }
+
 /* ======================= Send to Google Drive (for Claude) =======================
    drive-start: makes "WorkerPool Client Files/<client> - <form> - <date time>", uploads the answers summary PDF,
    a machine-readable answers file and a note for Claude, and returns the documents to copy.
@@ -278,6 +290,9 @@ async function toDrive(env, r, route, b) {
       const extra = (await intakeForm(env, full)).extra;
       const plan = planCompleteFile(row, docs, acct, extra);
       const info = answersJson(row, docs, acct, extra, plan);
+      await rcicTable(env);
+      const rep = full.rcic_id ? await env.DB.prepare(`SELECT name, licence, firm, address, phone, email FROM rcic_profiles WHERE id = ?1`).bind(full.rcic_id).first() : null;
+      info.representative = rep ? { role: "RCIC (paid representative)", ...rep } : null;
       const stamp = new Date().toLocaleString("sv-SE", { timeZone: "America/Edmonton" }).slice(0, 16).replace(" ", " at ").replace(":", "h");
       const folderName = `${plan.name} - ${plan.form.name} - ${stamp}`.replace(/[\\/]/g, "-").slice(0, 200);
       const folder = await makeFolder(env, folderName, await rootFolder(env));
@@ -309,7 +324,9 @@ async function toDrive(env, r, route, b) {
   return json({ ok: false, error: "Not found." }, 404);
 }
 function readMe(plan, info) {
+  const rep = info.representative;
   return `WorkerPool client folder: ${plan.name} - ${plan.form.name}
+Representative: ${rep ? `${rep.name}, RCIC${rep.licence ? " (CICC licence " + rep.licence + ")" : ""}${rep.firm ? ", " + rep.firm : ""}. Write the cover letter and explanation letters from this RCIC's point of view, signed by them.` : "none chosen in WorkerPool - ask DG whether to add an RCIC."}
 Copied from the WorkerPool admin (Intake forms) on ${new Date().toISOString()}.
 CONFIDENTIAL client information. Do not share outside this Drive.
 
@@ -352,6 +369,7 @@ async function admin({ request, env }, route, m) {
       FROM intake_invites v WHERE archived = 0 AND partner_id IS NULL ORDER BY created DESC LIMIT 500`).all();
     return json({ ok: true, rows: rows.results.map((r) => { const d = parse(r.data); delete r.data; return { ...r, name: applicantName(d), phone: (d.contact || {}).phone || "", email: (d.contact || {}).email || "" }; }), invites: invites.results });
   }
+  if (route === "rcics" && m === "GET") return json({ ok: true, rows: await rcicList(env) });
   if (route === "count" && m === "GET") {
     const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM intakes WHERE (status = 'submitted' AND admin_seen IS NULL) OR req_new IS NOT NULL`).first();
     return json({ ok: true, unseen: (r && r.n) || 0 });
@@ -395,6 +413,21 @@ async function admin({ request, env }, route, m) {
   }
   if (m !== "POST") return json({ ok: false, error: "Not found." }, 404);
   const b = await readJson(request, 20000) || {};
+  if (route === "rcic-save") { // add or change a saved RCIC profile
+    await rcicTable(env);
+    const x = b.rcic || {}, f = (k, n) => str(x[k], n);
+    if (!f("name", 120)) return json({ ok: false, error: "Enter the RCIC's name." }, 400);
+    const id = str(x.id, 40) || "r_" + randomToken().slice(0, 12);
+    await env.DB.prepare(`INSERT INTO rcic_profiles (id, name, licence, firm, address, phone, email, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+      ON CONFLICT(id) DO UPDATE SET name = excluded.name, licence = excluded.licence, firm = excluded.firm, address = excluded.address, phone = excluded.phone, email = excluded.email, updated = excluded.updated`)
+      .bind(id, f("name", 120), f("licence", 40), f("firm", 160), f("address", 400), f("phone", 60), f("email", 160), new Date().toISOString()).run();
+    return json({ ok: true, id, rows: await rcicList(env) });
+  }
+  if (route === "rcic-delete") {
+    await rcicTable(env);
+    await env.DB.prepare(`DELETE FROM rcic_profiles WHERE id = ?1`).bind(str(b.rcic, 40)).run();
+    return json({ ok: true, rows: await rcicList(env) });
+  }
   if (route === "invite") {
     const fk = str(b.f, 40);
     if (!FORMS[fk]) return json({ ok: false, error: "That form isn't ready yet." }, 400);
@@ -418,6 +451,11 @@ async function admin({ request, env }, route, m) {
   const r = await env.DB.prepare(`SELECT * FROM intakes WHERE id = ?1`).bind(str(b.id, 60)).first();
   if (!r) return json({ ok: false, error: "Not found." }, 404);
   if (route.startsWith("drive-")) return await toDrive(env, r, route, b);
+  if (route === "rcic-pick") { // which RCIC (if any) represents this client
+    await rcicTable(env);
+    await env.DB.prepare(`UPDATE intakes SET rcic_id = ?1 WHERE id = ?2`).bind(str(b.rcic, 40) || null, r.id).run();
+    return json({ ok: true });
+  }
   if (route === "status") {
     const st = ["new", "reviewing", "need-info", "in-progress", "done"].includes(b.status) ? b.status : r.admin_status;
     await env.DB.prepare(`UPDATE intakes SET admin_status = ?1, admin_note = ?2, admin_seen = COALESCE(admin_seen, ?3) WHERE id = ?4`)
