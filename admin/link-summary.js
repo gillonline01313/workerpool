@@ -4,6 +4,8 @@
    fees, dates, forms, after approval, exceptions, important notes, legal references, related pages and what the
    page doesn't cover — plus the page's "date modified". "Read related pages" also reads up to 6 linked pages from
    the same section (e.g. the Eligibility / Documents / How to apply pages of a program).
+   The server only fetches the raw page (Cloudflare's free plan allows ~10 ms CPU per request); this tab parses it
+   with the browser's own HTML parser, picks the related pages, and sends the clean text to be summarised.
    A link to a PDF is read here with pdf.js. If a site refuses the request, save the page as PDF or HTML and upload it.
    Same editing, copy for Word, Word / PDF download, print and letter templates as Doc summary (admin/summary-kit.js).
    Nothing is stored: /api/tools/link-summary fetches the page and hands it to Workers AI in memory. */
@@ -123,17 +125,77 @@ function values(m) {
 const PROFILE = { id: "link", templates: TEMPLATES, ph: PH, values, lsKey: "wp_linksum_templates" };
 
 /* ---------------- server ---------------- */
-async function post(body) {
-  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 150000); let r;
+async function call(body, ms) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms); let r;
   try { r = await fetch("/api/tools/link-summary", { method: "POST", headers: { "content-type": "application/json", "x-admin-key": KEY }, body: JSON.stringify(body), signal: ac.signal }); }
-  catch (e) { throw new Error(e.name === "AbortError" ? "Reading the page took too long. Try again, or untick “related pages”." : "The link reader couldn't be reached."); }
+  catch (e) { throw new Error(e.name === "AbortError" ? "That took too long. Try again, or untick “related pages”." : "The link reader couldn't be reached."); }
   finally { clearTimeout(t); }
-  let j = {}; try { j = await r.json(); } catch (e) {}
   if (r.status === 401) throw new Error("The admin key was rejected. Lock and sign in again.");
-  if (!r.ok || !j.ok) { const e = new Error(j.message || j.error || "The reader didn't answer (" + r.status + ")"); e.code = j.error; throw e; }
+  return r;
+}
+async function jsonOf(r) {
+  const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch (e) {}
+  if (!j) { const e = new Error(r.status >= 500 ? `the server stopped before answering (${r.status}${/\b1\d{3}\b/.test(txt) ? ", Cloudflare error " + txt.match(/\b1\d{3}\b/)[0] : ""}). Try again; if it repeats, untick “related pages”` : `unexpected answer (${r.status})`); throw e; }
+  if (!r.ok || !j.ok) { const e = new Error(j.message || j.error || `the reader didn't answer (${r.status})`); e.code = j.error; throw e; }
   return j;
 }
-const unb64 = (s) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
+async function fetchPage(url) { // → { url, pdf: ArrayBuffer } or { url, html }
+  const r = await call({ mode: "fetch", url }, 30000);
+  const ct = r.headers.get("content-type") || "";
+  if (!r.ok || /json/.test(ct)) await jsonOf(r); // throws the server's message
+  const final = r.headers.get("x-final-url") || url, buf = await r.arrayBuffer();
+  if (/pdf/.test(ct)) return { url: final, pdf: buf };
+  const cs = (/charset=([\w-]+)/.exec(ct) || [, "utf-8"])[1]; let html;
+  try { html = new TextDecoder(cs).decode(buf); } catch (e) { html = new TextDecoder().decode(buf); }
+  return { url: final, html };
+}
+async function summarise(pages, links) { return jsonOf(await call({ pages, links, focus: ROOT.querySelector("#lsFocus").value.trim(), today: isoDay(TODAY()) }, 170000)); }
+
+/* ---------------- reading a page in this tab ---------------- */
+const DROP = "script,style,noscript,svg,template,iframe,form,button,select,nav,header,footer,aside,.pagedetails,.gc-pg-hlpfl,.wb-share,#wb-lng,.wb-slc,[hidden],[aria-hidden=true]";
+const BLOCK = new Set("P DIV SECTION ARTICLE UL OL TABLE TR DL DD DT BLOCKQUOTE FIGURE FIGCAPTION CAPTION DETAILS ADDRESS PRE MAIN".split(" "));
+function readHtml(html, url) {
+  const d = new DOMParser().parseFromString(html, "text/html");
+  const meta = (sel) => { const e = d.querySelector(sel); return e ? e.getAttribute("content") || e.textContent : ""; };
+  const mod = ((meta('time[property="dateModified"]') || meta('meta[name="dcterms.modified"]') || meta('meta[property="article:modified_time"]')).match(/\d{4}-\d{2}-\d{2}/) || [])[0] || "";
+  const main = d.querySelector("main") || d.querySelector("[role=main]") || d.querySelector("article") || d.body || d.documentElement;
+  main.querySelectorAll(DROP).forEach((e) => e.remove());
+  const title = (d.title || "").replace(/\s*-\s*Canada\.ca\s*$/i, "").trim() || ((main.querySelector("h1") || {}).textContent || "").trim();
+  const links = []; const seen = new Set();
+  for (const a of main.querySelectorAll("a[href]")) { try { const u = new URL(a.getAttribute("href"), url); u.hash = ""; if (/^https?:$/.test(u.protocol) && !seen.has(u.href)) { seen.add(u.href); links.push({ url: u.href, text: a.textContent.replace(/\s+/g, " ").trim().slice(0, 140) }); } } catch (e) {} }
+  const out = [];
+  const walk = (n) => {
+    for (const c of n.childNodes) {
+      if (c.nodeType === 3) { out.push(c.nodeValue.replace(/\s+/g, " ")); continue; }
+      if (c.nodeType !== 1) continue;
+      const t = c.tagName;
+      if (/^H[1-6]$/.test(t)) { out.push(`\n\n${"#".repeat(Math.min(+t[1] + 1, 4))} ${c.textContent.replace(/\s+/g, " ").trim()}\n`); continue; }
+      if (t === "SUMMARY") { out.push(`\n\n### ${c.textContent.replace(/\s+/g, " ").trim()}\n`); continue; }
+      if (t === "BR") { out.push("\n"); continue; }
+      if (t === "LI") out.push("\n- ");
+      walk(c);
+      if (t === "TD" || t === "TH") out.push(" | ");
+      else if (BLOCK.has(t)) out.push("\n");
+    }
+  };
+  walk(main);
+  const text = out.join("").replace(/[ \t ]+/g, " ").replace(/ *\n */g, "\n").replace(/^-\s*$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+  return { url, title, modified: mod, text, links };
+}
+function pickSubpages(links, base) { // pages under this page, or in the same folder, on the same site
+  const b = new URL(base), dir = b.pathname.replace(/\/[^/]*$/, "/"), stem = b.pathname.replace(/\.html?$/i, "");
+  const out = [];
+  for (const l of links) {
+    let u; try { u = new URL(l.url); } catch (e) { continue; }
+    if (u.host !== b.host || u.href === b.href || /\.(pdf|docx?|xlsx?|zip|jpe?g|png|gif|mp4)$/i.test(u.pathname) || u.search.length > 60) continue;
+    if (/\/(fr|francais)\//.test(u.pathname) !== /\/(fr|francais)\//.test(b.pathname)) continue;
+    const p = u.pathname.replace(/\.html?$/i, "");
+    const score = p.startsWith(stem + "/") ? 3 : u.pathname.startsWith(dir) && dir.length > 12 ? 2 : 0;
+    if (score) out.push({ ...l, url: u.href, score });
+  }
+  return out.sort((a, c) => c.score - a.score);
+}
+const MAX_SUB = 6, SUB_CHARS = 9000, MAIN_CHARS = 40000;
 async function pdfText(buf) {
   const p = await K.pdfRead(buf);
   if (p.text.replace(/\s/g, "").length < 300) throw new Error("this PDF is a scan with no text layer — download it and use Doc summary, which reads scans");
@@ -166,23 +228,38 @@ async function run(task) {
   catch (e) { console.error(e); clearInterval(TICK); ROOT.querySelector("#lsSteps").innerHTML = ""; if (e.code === "ai-off") AI = false; err.textContent = "Couldn't summarise that: " + e.message + "."; }
   BUSY = false; btn.disabled = false;
 }
-const common = () => ({ focus: ROOT.querySelector("#lsFocus").value.trim(), today: isoDay(TODAY()) });
 function goLink() {
   let url = ROOT.querySelector("#lsUrl").value.trim();
   if (url && !/^https?:\/\//i.test(url)) url = "https://" + url;
   if (!/^https?:\/\/[^\s/]+\.[^\s/]+/i.test(url)) { ROOT.querySelector("#lsErr").textContent = "Paste a full link, e.g. https://www.canada.ca/…"; return; }
   const deep = ROOT.querySelector("#lsDeep").checked;
-  const S = ["Opening the link", deep ? "Reading the page and related pages" : "Reading the page", "Summarising"];
+  const S = ["Opening the link", deep ? "Reading related pages" : "Reading the page", "Summarising"];
   run(async () => {
-    steps(S, 0); setTimeout(() => BUSY && steps(S, 1), 2500);
-    let j = await post({ url, deep, ...common() });
-    if (j.pdf) {
-      steps(["Opening the PDF", "Reading the text", "Summarising"], 1);
-      const p = await pdfText(unb64(j.pdf)); j.pdf = null;
-      steps(["Opening the PDF", "Reading the text", "Summarising"], 2);
-      j = await post({ mode: "text", url: j.url, title: decodeURIComponent((j.url.split("/").pop() || "").replace(/\.pdf$/i, "")), text: p.text, ...common() });
-      j.source.kind = `PDF (${p.pages} page${p.pages > 1 ? "s" : ""})`;
-    } else j.source.kind = j.source.pages.length > 1 ? `Web page + ${j.source.pages.length - 1} related` : "Web page";
+    steps(S, 0);
+    const first = await fetchPage(url);
+    if (first.pdf) {
+      const P = ["Opening the link", "Reading the PDF", "Summarising"]; steps(P, 1);
+      const p = await pdfText(first.pdf); steps(P, 2);
+      const j = await summarise([{ url: first.url, title: decodeURIComponent((first.url.split("/").pop() || "").replace(/\.pdf$/i, "")), text: p.text.slice(0, 70000) }], []);
+      j.source.kind = `PDF (${p.pages} page${p.pages > 1 ? "s" : ""})`; steps(P, 3, true);
+      return build(j.result, j.source);
+    }
+    steps(S, 1);
+    const main = readHtml(first.html, first.url);
+    if (main.text.replace(/\s/g, "").length < 200) throw new Error("that page has almost no readable text (it may need a sign-in or load its content with scripts). Save it as PDF from your browser and upload it instead");
+    main.text = main.text.slice(0, MAIN_CHARS);
+    const pages = [main]; let links = main.links;
+    if (deep) {
+      const subs = pickSubpages(main.links, first.url).slice(0, MAX_SUB);
+      const got = await Promise.all(subs.map((l) => fetchPage(l.url).then((r) => (r.html ? readHtml(r.html, r.url) : null)).catch(() => null)));
+      for (const p of got) {
+        if (!p || p.text.replace(/\s/g, "").length < 200 || pages.some((x) => x.url === p.url)) continue;
+        p.text = p.text.slice(0, SUB_CHARS); pages.push(p); links = links.concat(p.links);
+      }
+    }
+    steps(S, 2);
+    const j = await summarise(pages.map(({ url, title, modified, text }) => ({ url, title, modified, text })), links.slice(0, 200));
+    j.source.kind = j.source.pages.length > 1 ? `Web page + ${j.source.pages.length - 1} related` : "Web page";
     steps(S, 3, true);
     return build(j.result, j.source);
   });
@@ -192,16 +269,18 @@ function goFile(file) {
   const S = ["Opening the file", "Summarising"];
   run(async () => {
     steps(S, 0);
-    const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [, ""])[1].toLowerCase(), url = ROOT.querySelector("#lsUrl").value.trim();
-    let j;
-    if (ext === "pdf") { const p = await pdfText(await file.arrayBuffer()); steps(S, 1); j = await post({ mode: "text", url, title: file.name.replace(/\.pdf$/i, ""), text: p.text, ...common() }); j.source.kind = `Saved PDF (${p.pages} page${p.pages > 1 ? "s" : ""})`; }
-    else if (ext === "txt") { steps(S, 1); j = await post({ mode: "text", url, title: file.name, text: await file.text(), ...common() }); j.source.kind = "Text file"; }
+    const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [, ""])[1].toLowerCase();
+    let url = ROOT.querySelector("#lsUrl").value.trim(); if (url && !/^https?:\/\//i.test(url)) url = "https://" + url;
+    let page, kind;
+    if (ext === "pdf") { const p = await pdfText(await file.arrayBuffer()); page = { url, title: file.name.replace(/\.pdf$/i, ""), text: p.text.slice(0, 70000) }; kind = `Saved PDF (${p.pages} page${p.pages > 1 ? "s" : ""})`; }
+    else if (ext === "txt") { page = { url, title: file.name, text: (await file.text()).slice(0, 70000) }; kind = "Text file"; }
     else {
       let html = await file.text();
       if (ext === "mhtml") { const m = /<html[\s\S]*<\/html>/i.exec(html.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/g, (x, h) => String.fromCharCode(parseInt(h, 16)))); html = m ? m[0] : html; }
-      if (html.length > 3_500_000) throw new Error("that saved page is too large");
-      steps(S, 1); j = await post({ mode: "html", url, title: file.name.replace(/\.(html?|mhtml)$/i, ""), html, ...common() }); j.source.kind = "Saved web page";
+      const p = readHtml(html, url || "https://saved.page/"); page = { url, title: p.title || file.name.replace(/\.(html?|mhtml)$/i, ""), modified: p.modified, text: p.text.slice(0, 70000) }; kind = "Saved web page";
     }
+    steps(S, 1);
+    const j = await summarise([page], []); j.source.kind = kind;
     steps(S, 2, true);
     return build(j.result, j.source);
   });

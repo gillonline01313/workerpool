@@ -2,20 +2,19 @@
 // the related pages in the same section, and returns every key element of the program: eligibility, documents,
 // steps, fees, dates, forms, conditions, exceptions and important notes. Admin only (x-admin-key).
 //
-// GET                                                   → { ok, ai }
-// POST { url, deep, focus, today }                      → { ok, result, source }   (page fetched here)
-//                                                        → { ok, pdf: base64, url } when the link is a PDF (the tab
-//                                                          reads its text with pdf.js and posts it back as mode "text")
-// POST { mode: "text", url, title, text, focus, today } → { ok, result, source }   (PDF read in the tab)
-// POST { mode: "html", url, title, html, focus, today } → { ok, result, source }   (page saved from the browser, uploaded)
-//
+// GET                                         → { ok, ai }
+// POST { mode: "fetch", url }                 → the page (HTML) or PDF itself, header x-final-url. The admin's browser
+//                                               parses it (main content, links, date modified) and picks related pages:
+//                                               Cloudflare's free plan allows ~10 ms CPU per request, too little to parse
+//                                               several canada.ca pages here.
+// POST { pages: [{url,title,modified,text}], links: [{url,text}], focus, today } → { ok, result, source }
 // Nothing is stored: pages are fetched, read by Cloudflare Workers AI in memory and forgotten.
 import { json } from "../../_lib.js";
 
 const SHORT_MODELS = ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-4-scout-17b-16e-instruct", "@cf/mistralai/mistral-small-3.1-24b-instruct"];
 const LONG_MODELS = ["@cf/meta/llama-4-scout-17b-16e-instruct", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"];
-const PER_MODEL_MS = 55000, FETCH_MS = 15000, MAX_PAGE = 3_000_000, MAX_PDF = 8_000_000;
-const MAIN_CHARS = 40000, SUB_CHARS = 9000, TOTAL_CHARS = 70000, MAX_SUB = 6;
+const PER_MODEL_MS = 50000, FETCH_MS = 12000, MAX_PAGE = 1_500_000, MAX_PDF = 8_000_000;
+const TOTAL_CHARS = 70000, MAX_SUB = 6;
 const NO_STORE = { "cache-control": "no-store", "x-stored": "none" };
 const reply = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", ...NO_STORE } });
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 WorkerPoolLinkSummary/1.0";
@@ -28,52 +27,34 @@ export async function onRequestGet({ request, env }) {
   return reply({ ok: true, ai: !!(env.AI && env.AI.run) });
 }
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost(ctx) {
+  try { return await handle(ctx); }
+  catch (e) { return reply({ ok: false, error: "The link reader hit a problem: " + (e && e.message || e) }, 500); }
+}
+async function handle({ request, env }) {
   if (!isAdmin(request, env)) return json({ ok: false, error: "Wrong admin key." }, 401);
-  if (!env.AI || !env.AI.run) return reply({ ok: false, error: "ai-off", message: "Workers AI isn't connected (Pages → Settings → Bindings → Workers AI, name AI)." }, 503);
   if ((+request.headers.get("content-length") || 0) > 4_000_000) return reply({ ok: false, error: "That's too much text." }, 413);
   let b; try { b = JSON.parse(await request.text()); } catch { b = null; }
   if (!b) return reply({ ok: false, error: "Bad request." }, 400);
-  const today = /^\d{4}-\d{2}-\d{2}$/.test(b.today || "") ? b.today : new Date().toISOString().slice(0, 10);
-  const focus = str(b.focus, 400) || "";
 
-  let pages, links = [];
-  if (b.mode === "html") { // a page saved from the browser and uploaded in the tab
-    const u = safeUrl(b.url), main = extract(typeof b.html === "string" ? b.html : "", u ? u.href : "https://saved.page/");
-    if (!u) main.url = ""; if (str(b.title, 200) && !main.title) main.title = str(b.title, 200);
-    if (main.text.replace(/\s/g, "").length < 200) return reply({ ok: false, error: "That saved page has almost no readable text." }, 422);
-    main.text = main.text.slice(0, TOTAL_CHARS); pages = [main]; links = main.links;
-  } else if (b.mode === "text") {
-    const text = typeof b.text === "string" ? b.text.slice(0, TOTAL_CHARS) : "";
-    if (!text.trim()) return reply({ ok: false, error: "There's no readable text in that page." }, 400);
-    const u = safeUrl(b.url);
-    pages = [{ url: u ? u.href : "", title: str(b.title, 200) || "", modified: findDate(text), text }];
-  } else {
+  if (b.mode === "fetch") { // raw page or PDF, passed straight back: parsing happens in the admin's browser
     const u = safeUrl(b.url);
     if (!u) return reply({ ok: false, error: "Paste a full web address starting with https://" }, 400);
-    let first;
-    try { first = await grab(u.href); } catch (e) { return reply({ ok: false, error: e.message }, 502); }
-    if (first.pdf) {
-      if (first.pdf.byteLength > MAX_PDF) return reply({ ok: false, error: "That PDF is larger than 8 MB. Download it and use Doc summary instead." }, 413);
-      return reply({ ok: true, pdf: b64(first.pdf), url: first.url });
-    }
-    const main = extract(first.html, first.url);
-    if (main.text.replace(/\s/g, "").length < 200) return reply({ ok: false, error: "That page has almost no readable text (it may need a sign-in or load its content with scripts). Save it as PDF from your browser and upload that instead." }, 422);
-    main.text = main.text.slice(0, MAIN_CHARS);
-    pages = [main]; links = main.links;
-    if (b.deep) {
-      const subs = pickSubpages(main.links, first.url).slice(0, MAX_SUB);
-      const got = await Promise.all(subs.map((l) => grab(l.url).then((r) => (r.html ? extract(r.html, r.url) : null)).catch(() => null)));
-      let total = main.text.length;
-      for (const p of got) {
-        if (!p || p.text.replace(/\s/g, "").length < 200 || pages.some((x) => x.url === p.url)) continue;
-        p.text = p.text.slice(0, Math.min(SUB_CHARS, TOTAL_CHARS - total)); if (p.text.length < 300) break;
-        total += p.text.length; pages.push(p); links = links.concat(p.links);
-      }
-    }
+    let r; try { r = await grab(u.href); } catch (e) { return reply({ ok: false, error: e.message }, 502); }
+    return new Response(r.pdf || r.bytes, { headers: { "content-type": r.pdf ? "application/pdf" : "text/html; charset=" + r.charset, "x-final-url": r.url, ...NO_STORE } });
   }
-  const body = pages.map((p, i) => `=== ${i ? "Related page" : "Main page"}: ${p.title || "(no title)"} — ${p.url}${p.modified ? ` (page date modified ${p.modified})` : ""} ===\n${p.text}`).join("\n\n");
-  const linkList = uniq(links).filter((l) => l.text.length > 2).slice(0, 80);
+
+  if (!env.AI || !env.AI.run) return reply({ ok: false, error: "ai-off", message: "Workers AI isn't connected (Pages → Settings → Bindings → Workers AI, name AI)." }, 503);
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(b.today || "") ? b.today : new Date().toISOString().slice(0, 10);
+  const focus = str(b.focus, 400) || "";
+  let left = TOTAL_CHARS;
+  const pages = (Array.isArray(b.pages) ? b.pages : []).slice(0, 1 + MAX_SUB).map((p) => {
+    const u = safeUrl(p && p.url), text = typeof (p && p.text) === "string" ? p.text.slice(0, Math.max(0, left)) : ""; left -= text.length;
+    return { url: u ? u.href : "", title: str(p.title, 200) || "", modified: D(p.modified) || findDate(text), text };
+  }).filter((p) => p.text.replace(/\s/g, "").length > 100);
+  if (!pages.length) return reply({ ok: false, error: "There's no readable text on that page." }, 400);
+  const linkList = uniq((Array.isArray(b.links) ? b.links : []).filter((l) => l && safeUrl(l.url)).map((l) => ({ url: safeUrl(l.url).href, text: str(l.text, 140) || "" }))).filter((l) => l.text.length > 2).slice(0, 80);
+  const body = pages.map((p, i) => `=== ${i ? "Related page" : "Main page"}: ${p.title || "(no title)"} — ${p.url || "uploaded"}${p.modified ? ` (page date modified ${p.modified})` : ""} ===\n${p.text}`).join("\n\n");
   const out = await ask(env, SYSTEM, prompt(body, today, focus, linkList, pages.length), body.length > 28000);
   if (!out) return reply({ ok: false, error: "The page couldn't be summarised automatically. Try again, or untick “related pages” for a shorter read." }, 502);
   const allowed = new Set(linkList.map((l) => l.url).concat(pages.map((p) => p.url)));
@@ -108,7 +89,7 @@ async function grab(href) {
   const head = new Uint8Array(buf.slice(0, 5));
   if (/pdf/.test(ct) || String.fromCharCode(...head) === "%PDF-") return { url, pdf: buf };
   if (ct && !/(html|xml|text\/plain)/.test(ct)) throw new Error("That link isn't a web page or PDF (" + ct.split(";")[0] + ").");
-  return { url, html: new TextDecoder(charset(ct)).decode(buf) };
+  return { url, bytes: buf, charset: charset(ct) };
 }
 const charset = (ct) => { const m = /charset=([\w-]+)/.exec(ct); try { new TextDecoder(m ? m[1] : "utf-8"); return m ? m[1] : "utf-8"; } catch { return "utf-8"; } };
 async function readCapped(r, cap) {
@@ -117,47 +98,7 @@ async function readCapped(r, cap) {
   const out = new Uint8Array(Math.min(n, cap)); let o = 0; for (const p of parts) { out.set(p.subarray(0, out.length - o), o); o += p.length; if (o >= out.length) break; }
   return out.buffer;
 }
-function b64(buf) { const u = new Uint8Array(buf); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
 
-/* ---------------- HTML → readable text ---------------- */
-const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", hellip: "…", eacute: "é", egrave: "è", agrave: "à", ccedil: "ç", ecirc: "ê", ocirc: "ô", rarr: "→", bull: "•", middot: "·", copy: "©", reg: "®", trade: "™", dollar: "$", percnt: "%", deg: "°", frac12: "½", times: "×" };
-const decode = (s) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+\d*);/gi, (m, e) => (e[0] === "#" ? (() => { const c = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : +e.slice(1); return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : " "; })() : ENT[e.toLowerCase()] ?? m));
-const stripTags = (s) => decode(s.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
-function extract(html, base) {
-  html = String(html || "").replace(/<!--[\s\S]*?-->/g, " ").replace(/<(script|style|noscript|svg|template)\b[\s\S]*?<\/\1>/gi, " ");
-  const title = stripTags((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html) || [])[1] || "").replace(/\s*-\s*Canada\.ca\s*$/i, "") || stripTags((/<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(html) || [])[1] || "");
-  const modified = (/<time[^>]*property=["']?dateModified["']?[^>]*>\s*(\d{4}-\d{2}-\d{2})/i.exec(html) || /<meta[^>]+name=["']dcterms\.modified["'][^>]+content=["'](\d{4}-\d{2}-\d{2})/i.exec(html) || /<meta[^>]+property=["']article:modified_time["'][^>]+content=["'](\d{4}-\d{2}-\d{2})/i.exec(html) || /Date modified:\s*(?:<[^>]+>\s*)*(\d{4}-\d{2}-\d{2})/i.exec(html) || [])[1] || null;
-  let body = (/<main\b[^>]*>([\s\S]*)<\/main>/i.exec(html) || /<article\b[^>]*>([\s\S]*)<\/article>/i.exec(html) || /<body\b[^>]*>([\s\S]*)<\/body>/i.exec(html) || [, html])[1];
-  body = body.replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg|template|iframe|form|button|select)\b[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<(nav|header|footer|aside)\b[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<section[^>]*class=["'][^"']*pagedetails[^"']*["'][\s\S]*?<\/section>/gi, " ")
-    .replace(/<div[^>]*class=["'][^"']*(?:pagedetails|gc-pg-hlpfl|wb-share)[^"']*["'][\s\S]*?<\/div>/gi, " ");
-  const links = []; let m; const re = /<a\b[^>]*href=["']([^"'#][^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
-  while ((m = re.exec(body)) && links.length < 300) { try { const u = new URL(decode(m[1]), base); if (/^https?:$/.test(u.protocol)) { u.hash = ""; links.push({ url: u.href, text: stripTags(m[2]).slice(0, 140) }); } } catch {} }
-  let t = body
-    .replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (x, n, s) => `\n\n${"#".repeat(Math.min(+n + 1, 4))} ${stripTags(s)}\n`)
-    .replace(/<summary[^>]*>([\s\S]*?)<\/summary>/gi, (x, s) => `\n\n### ${stripTags(s)}\n`)
-    .replace(/<li[^>]*>/gi, "\n- ").replace(/<\/(td|th)>/gi, " | ").replace(/<(br|hr)\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|tr|li|ul|ol|table|section|details|dd|dt|blockquote|figure|caption)>/gi, "\n").replace(/<dt[^>]*>/gi, "\n")
-    .replace(/<[^>]+>/g, " ");
-  t = decode(t).replace(/[ \t ]+/g, " ").replace(/ *\n */g, "\n").replace(/^\s*-\s*$/gm, "").replace(/\n(- [^\n]*)\n\n(?=- )/g, "\n$1\n").replace(/\n{3,}/g, "\n\n").trim();
-  return { url: base, title, modified, text: t, links };
-}
-function pickSubpages(links, base) {
-  const b = new URL(base), dir = b.pathname.replace(/\.[a-z]+$/i, "").replace(/\/[^/]*$/, "/"), stem = b.pathname.replace(/\.html?$/i, "");
-  const seen = new Set([b.href]), out = [];
-  for (const l of links) {
-    let u; try { u = new URL(l.url); } catch { continue; }
-    if (u.host !== b.host || seen.has(u.href) || /\.(pdf|docx?|xlsx?|zip|jpe?g|png|gif|mp4)$/i.test(u.pathname) || u.search.length > 60) continue;
-    if (/\/(fr|francais)\//.test(u.pathname) && !/\/(fr|francais)\//.test(b.pathname)) continue;
-    const p = u.pathname.replace(/\.html?$/i, "");
-    const score = p.startsWith(stem + "/") ? 3 : u.pathname.startsWith(dir) && dir.length > 12 ? 2 : 0;
-    if (!score) continue;
-    seen.add(u.href); out.push({ ...l, url: u.href, score });
-  }
-  return out.sort((a, c) => c.score - a.score);
-}
 const uniq = (ls) => { const s = new Set(); return ls.filter((l) => !s.has(l.url) && s.add(l.url)); };
 const findDate = (t) => ((/(?:date modified|last updated|updated on)\s*:?\s*(\d{4}-\d{2}-\d{2})/i.exec(t) || [])[1] || null);
 
