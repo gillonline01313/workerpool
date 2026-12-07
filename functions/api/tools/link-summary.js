@@ -40,7 +40,7 @@ async function handle({ request, env }) {
   if (b.mode === "fetch") { // raw page or PDF, passed straight back: parsing happens in the admin's browser
     const u = safeUrl(b.url);
     if (!u) return reply({ ok: false, error: "Paste a full web address starting with https://" }, 400);
-    let r; try { r = await grab(u.href); } catch (e) { return reply({ ok: false, error: e.message }, 502); }
+    let r; try { r = await grab(u.href); } catch (e) { return reply({ ok: false, error: e.message }, 200); } // 200: Cloudflare replaces some 5xx bodies with its own page
     return new Response(r.pdf || r.bytes, { headers: { "content-type": r.pdf ? "application/pdf" : "text/html; charset=" + r.charset, "x-final-url": r.url, ...NO_STORE } });
   }
 
@@ -83,6 +83,7 @@ async function grab(href) {
     if (r.status >= 300 && r.status < 400 && r.headers.get("location")) { const n = safeUrl(new URL(r.headers.get("location"), url).href); if (!n) throw new Error("The page redirects somewhere that can't be opened."); url = n.href; continue; }
     break;
   }
+  if (r.status >= 520 && r.status <= 530) throw new Error(`The website refused WorkerPool's server (error ${r.status}). Save the page as PDF from your browser and upload it instead.`);
   if (!r.ok) throw new Error(r.status === 403 || r.status === 429 ? `The website refused the request (${r.status}). Save the page as PDF from your browser and upload it instead.` : `The page answered with error ${r.status}.`);
   const ct = (r.headers.get("content-type") || "").toLowerCase();
   const buf = await readCapped(r, /pdf/.test(ct) || /\.pdf$/i.test(new URL(url).pathname) ? MAX_PDF + 1 : MAX_PAGE);

@@ -4,7 +4,9 @@
    fees, dates, forms, after approval, exceptions, important notes, legal references, related pages and what the
    page doesn't cover — plus the page's "date modified". "Read related pages" also reads up to 6 linked pages from
    the same section (e.g. the Eligibility / Documents / How to apply pages of a program).
-   The server only fetches the raw page (Cloudflare's free plan allows ~10 ms CPU per request); this tab parses it
+   Pages are fetched straight from this browser when the site allows it (canada.ca does, and refuses Cloudflare's
+   servers with error 520); otherwise the server fetches the raw page. This tab parses it (Cloudflare's free plan
+   allows ~10 ms CPU per request)
    with the browser's own HTML parser, picks the related pages, and sends the clean text to be summarised.
    A link to a PDF is read here with pdf.js. If a site refuses the request, save the page as PDF or HTML and upload it.
    Same editing, copy for Word, Word / PDF download, print and letter templates as Doc summary (admin/summary-kit.js).
@@ -139,8 +141,24 @@ async function jsonOf(r) {
   if (!r.ok || !j.ok) { const e = new Error(j.message || j.error || `the reader didn't answer (${r.status})`); e.code = j.error; throw e; }
   return j;
 }
+// Pages are read straight from this browser when the site allows it (canada.ca does; Cloudflare's servers get
+// error 520 from canada.ca, so the server can't fetch it). Other sites fall back to WorkerPool's server.
 async function fetchPage(url) { // → { url, pdf: ArrayBuffer } or { url, html }
+  try { const d = await direct(url); if (d) return d; } catch (e) { /* not allowed from the browser: use the server */ }
   try { return await fetchPage0(url); } catch (e) { e.message = "while opening the page, " + e.message; throw e; }
+}
+async function direct(url) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 20000);
+  try {
+    const r = await fetch(url, { mode: "cors", credentials: "omit", redirect: "follow", signal: ac.signal, cache: "no-store" });
+    if (!r.ok) return null;
+    const ct = (r.headers.get("content-type") || "").toLowerCase(), buf = await r.arrayBuffer(), u = r.url || url;
+    if (/pdf/.test(ct) || /\.pdf$/i.test(new URL(u).pathname)) return { url: u, pdf: buf };
+    if (ct && !/(html|xml|text\/plain)/.test(ct)) return null;
+    const cs = (/charset=([\w-]+)/.exec(ct) || [, "utf-8"])[1]; let html;
+    try { html = new TextDecoder(cs).decode(buf); } catch (e) { html = new TextDecoder().decode(buf); }
+    return { url: u, html };
+  } finally { clearTimeout(t); }
 }
 async function fetchPage0(url) {
   const r = await call({ mode: "fetch", url }, 30000);
