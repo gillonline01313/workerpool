@@ -6,6 +6,7 @@
 // Client routes take the link's token (?t= or the x-quick-token header). Admin routes are under /api/quick/admin/
 // and need x-admin-key. Tables are created automatically. Files live privately in the RESUMES R2 bucket under quick/.
 import { json, readJson, str, isEmail, sendEmail, randomToken, fileName, fileCheck, fileResponse, FILE_MAX } from "../../_lib.js";
+import { tgQuick } from "../../_telegram.js";
 import { sectionOn, fieldOn, missing, progress } from "../../../assets/intake-config.js";
 import { buildSpec, QUICK_CONSENT } from "../../../assets/quick-config.js";
 import { summaryPdf, zip } from "../../_intake_file.js";
@@ -78,6 +79,7 @@ async function client({ request, env }, route, m) {
     if (state === "closed" || state === "expired") return json({ ok: false, error: closedMsg[state] }, 410);
     const now = new Date().toISOString();
     await env.DB.prepare(`UPDATE quick_forms SET opens = opens + 1, last_open = ?1, first_open = COALESCE(first_open, ?1) WHERE id = ?2`).bind(now, r.id).run();
+    if (!r.first_open) await tgQuick(env, r, "opened");
     const docs = (await docsOf(env, r.id)).map(({ r2_key, ...d }) => d);
     return json({ ok: true, name: first(r.name), full_name: r.name || "", title: spec.title, message: r.message || "", state, expires: r.expires,
       submitted: r.submitted, done: r.admin_status === "done", spec: { sections: spec.sections, docs: spec.docs }, data, docs, consent: QUICK_CONSENT });
@@ -95,6 +97,7 @@ async function client({ request, env }, route, m) {
     if (state !== "submitted") return json({ ok: true, already: true });
     if (r.admin_status === "done") return json({ ok: false, error: "Our team has finished with this form. Contact us to make a change." }, 409);
     await env.DB.prepare(`UPDATE quick_forms SET state = 'open', updated = ?1 WHERE id = ?2`).bind(new Date().toISOString(), r.id).run();
+    await tgQuick(env, r, "reopen");
     return json({ ok: true });
   }
   if (state !== "open") return json({ ok: false, error: "This form was already submitted. Press Make changes to edit it." }, 409);
@@ -123,6 +126,7 @@ async function client({ request, env }, route, m) {
       .bind(id, r.id, dk, name, buf.byteLength, chk.type, key, now).run();
     const pct = progress(spec, data, keysOf(await docsOf(env, r.id)));
     await env.DB.prepare(`UPDATE quick_forms SET progress = ?1, updated = ?2 WHERE id = ?3`).bind(pct, now, r.id).run();
+    await tgQuick(env, r, "upload", { doc: (spec.docs.find((d) => d.k === dk) || {}).l || dk, docId: id, total: ((c && c.n) || 0) + 1 });
     return json({ ok: true, doc: { id, doc_key: dk, name, size: buf.byteLength, uploaded: now }, progress: pct });
   }
   if (route === "doc" && m === "DELETE") {
@@ -144,6 +148,7 @@ async function client({ request, env }, route, m) {
         consent_at = ?3, consent_text = ?5, admin_seen = NULL WHERE id = ?6`).bind(pct, miss.length, now, resub ? now : null, QUICK_CONSENT, r.id).run();
     const row = { ...r, state: "submitted", progress: pct, missing_n: miss.length, submitted: r.submitted || now, resubmitted: resub ? now : null, consent_at: now };
     const sent = await notify(env, row, spec, data, docs, miss, resub);
+    await tgQuick(env, r, "submit", { resub, partial: !!miss.length, pct, files: docs.length, missing: miss.length });
     if (sent) await env.DB.prepare(`UPDATE quick_forms SET notified = ?1 WHERE id = ?2`).bind(now, r.id).run();
     if (r.email) await sendEmail(env, r.email, `We received your information`,
       `Hi ${first(r.name)},\n\nThank you. We received ${resub ? "the changes to " : ""}your information${docs.length ? ` and ${docs.length} document${docs.length === 1 ? "" : "s"}` : ""} (${spec.title}).${miss.length ? `\n\nYou sent what you had so far. Open your link again any time before ${day(r.expires)} to add the rest:\n${linkOf(env, r.token)}` : ""}\n\nOur team will review everything and contact you if anything else is needed.\n\nWorkerPool`);

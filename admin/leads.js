@@ -270,6 +270,7 @@ textarea.ld-in{resize:vertical;min-height:64px}
     if (!bIv) bIv = setInterval(() => { if (!document.hidden) badge(); }, 60000);
   }
   function leave() { open = null; item = null; flash = ""; }
-  window.WPLeads = { load, badge, leave };
+  function focus(id) { open = id; item = null; flash = ""; }   // /admin/#leads=<id> (from Telegram) opens this lead
+  window.WPLeads = { load, badge, leave, focus };
 })();
 try { const k = sessionStorage.getItem("wp_admin"); if (k) window.WPLeads.badge(k); } catch (e) {}

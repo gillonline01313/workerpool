@@ -352,9 +352,9 @@ $("#gate").onsubmit=e=>{ e.preventDefault(); KEY=$("#key").value.trim(); if(!KEY
 $("#out").onclick=()=>lock("");
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{ tab=b.dataset.t; newsEdit=null; drEdit=null; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x===b)); controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load(); });
 let iv=null;
-// Direct links from phone alerts: /admin/#intake=<id> opens an intake form, /admin/#crm=<id> a CRM contact.
-function intakeHash(){ const h=location.hash.match(/^#(intake|crm)=([\w-]{8,64})$/); if(!h) return false;
-  const t=h[1], id=h[2], mod=()=>t==="crm"?window.WPCrm:window.WPIntake;
+// Direct links from phone alerts: /admin/#intake=<id> intake form, #crm=<id> CRM contact, #quick=<id> temporary form, #leads=<id> lead.
+function intakeHash(){ const h=location.hash.match(/^#(intake|crm|quick|leads)=([\w-]{8,64})$/); if(!h) return false;
+  const t=h[1], id=h[2], mod=()=>({crm:window.WPCrm,quick:window.WPQuick,leads:window.WPLeads,intake:window.WPIntake})[t];
   tab=t; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t===t)); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){}
   if(mod()&&mod().focus) mod().focus(id);
   else addEventListener("DOMContentLoaded",()=>{ if(!mod()||!mod().focus) return; mod().focus(id); $("#wpaBody").innerHTML=`<div class="wpa-empty">Opening…</div>`; load(); },{once:true}); // tab scripts load after this one
@@ -1632,12 +1632,12 @@ if(KEY) start();
 <script src="/assets/cc-media.js?v=1"></script>
 <script src="/admin/client-chat.js?v=1"></script>
 <script src="/admin/history.js?v=3"></script>
-<script src="/admin/quick.js?v=1"></script>
+<script src="/admin/quick.js?v=2"></script>
 <script src="/admin/assemble.js?v=2"></script>
 <script src="/admin/intake.js?v=16"></script>
 <script src="/admin/crm.js?v=8"></script>
 <script src="/admin/partners.js?v=3"></script>
-<script src="/admin/leads.js?v=2"></script>
+<script src="/admin/leads.js?v=3"></script>
 <script src="/admin/profile-scan.js?v=2"></script>
 <script src="/admin/smart-tool.js?v=2"></script>
 <script src="/admin/summary-kit.js?v=1"></script>
@@ -1654,6 +1654,6 @@ if(KEY) start();
 <script src="/assets/esign-ui.js?v=9"></script>
 <script src="/admin/esign.js?v=1"></script>
 <script src="/admin/pay-attempts.js?v=1"></script>
-<script src="/admin/alerts.js?v=4"></script>
+<script src="/admin/alerts.js?v=5"></script>
 </body>
 </html>

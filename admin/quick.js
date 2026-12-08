@@ -362,6 +362,7 @@
   }
   async function back() { S.open = null; S.item = null; body.innerHTML = `<div class="wpa-empty">Loading…</div>`; try { S.list = await call("list"); } catch (e) {} draw(); badge(); }
   function leave() { S.open = null; S.item = null; }
-  window.WPQuick = { load, badge, leave };
+  function focus(id) { S.open = id; S.item = null; }   // /admin/#quick=<id> (from Telegram) opens this form
+  window.WPQuick = { load, badge, leave, focus };
 })();
 try { const k = sessionStorage.getItem("wp_admin"); if (k) window.WPQuick.badge(k); } catch (e) {}
