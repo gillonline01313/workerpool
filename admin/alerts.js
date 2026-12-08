@@ -50,11 +50,12 @@
       ${S.code ? `<div class="al-note">If START doesn't show, send the bot this message: <code>/start ${esc(S.code)}</code></div>` : ""}</div>` : "";
     const linked = S.connected ? `<div class="al-card"><h3>Connected</h3>
       <div class="al-ok">Alerts go to <b>${esc(S.chatName || "your Telegram")}</b> from @${esc(S.bot)}.</div>
+      <div class="al-note">${S.twoWay ? "💬 <b>Two-way chat is on.</b> Client chat messages arrive with their full text. To answer, reply to the message in Telegram (swipe left on it, or long-press → Reply). Your reply goes into that client's chat, and they're emailed if they've left the page. Files and voice notes come as secure links; send files from admin." : "⚠️ Two-way chat isn't set up yet. Press Disconnect, then link again."}</div>
       <div class="al-row"><button class="al-btn" id="alTest" ${busy ? "disabled" : ""}>Send a test alert</button><button class="al-btn g" id="alOff" ${busy ? "disabled" : ""}>Disconnect</button></div></div>` : "";
     const evs = `<div class="al-card"><h3>Which alerts</h3>
       ${Object.entries(S.labels).map(([k, l]) => `<label class="al-ev"><input type="checkbox" data-ev="${k}" ${S.events[k] ? "checked" : ""}><span>${esc(l)}</span></label>`).join("")}
       <div class="al-row"><button class="al-btn" id="alEv" ${busy ? "disabled" : ""}>Save alert choices</button></div>
-      <div class="al-note">Each alert has only the client's name, the form or document title and a link to admin. Answers, documents, emails and phone numbers are never sent to Telegram. Intake alerts cover your own and partner firms' forms.</div></div>`;
+      <div class="al-note">Intake and eSign alerts have only the client's name, the form or document title and links. The two chat alerts send the client's full message text to Telegram (stored on Telegram and your phone). Documents, files and voice notes are never sent: they open through secure 24-hour links that need your admin key. Intake alerts cover your own and partner firms' forms.</div></div>`;
     body.innerHTML = `<style>${css}</style><div class="al">${err ? `<div class="al-err">${esc(err)}</div>` : ""}${msg ? `<div class="al-ok">${esc(msg)}</div>` : ""}${linked}${S.connected ? "" : step1 + step2}${evs}</div>`;
     const $ = (id) => body.querySelector("#" + id);
     if ($("alSave")) $("alSave").onclick = () => act("token", { token: $("alTok").value }, "Token saved. Now link your phone.");

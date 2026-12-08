@@ -22,7 +22,7 @@ export async function onRequestPost({ request, env }) {
   await env.DB.prepare(`INSERT INTO chat_files (id, thread_id, msg_id, sender, name, size, type, r2_key, created) VALUES (?1, ?2, ?3, 'visitor', ?4, ?5, ?6, ?7, ?8)`)
     .bind(fid, t.id, ins.meta.last_row_id, name, buf.byteLength, k.type, key, now).run();
   await env.DB.prepare(`UPDATE chat_threads SET status = 'open', updated = ?1, visitor_seen = ?1 WHERE id = ?2`).bind(now, t.id).run();
-  await chatNotify(env, t, { open, isNew: false, text: shot ? `[Sent a screenshot of the part of the form they're on. Open the Live chat tab to see it.]` : `[Sent a file: ${name}, ${Math.max(1, Math.round(buf.byteLength / 1024))} KB]`, where });
+  await chatNotify(env, t, { open, isNew: false, text: shot ? `[Sent a screenshot of the part of the form they're on. Open the Live chat tab to see it.]` : `[Sent a file: ${name}, ${Math.max(1, Math.round(buf.byteLength / 1024))} KB]`, where, fileId: fid, body: shot ? "📸 Screenshot of the part of the form they're on" : `📎 ${name}` });
   return json({ ok: true });
 }
 export async function onRequestGet({ request, env }) {

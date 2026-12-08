@@ -105,7 +105,8 @@ export async function chatSchema(env) {
 export const CHAT_MSG_SQL = `SELECT m.id, m.sender, m.body, m.ctx, m.created, f.id AS file_id, f.name AS file_name, f.size AS file_size, f.type AS file_type
   FROM chat_messages m LEFT JOIN chat_files f ON f.msg_id = m.id WHERE m.thread_id = ?1 AND m.id > ?2 ORDER BY m.id LIMIT ?3`;
 // Email the admin for a new chat, any message outside live hours, or after 10 quiet minutes on an ongoing chat.
-export async function chatNotify(env, t, { open, isNew, text, voice, where }) {
+export async function chatNotify(env, t, { open, isNew, text, voice, where, fileId, body }) {
+  try { const { tgLiveChat } = await import("./_telegram.js"); await tgLiveChat(env, t, { text: body !== undefined ? body : text, where, fileId, voice, isNew }); } catch (e) { /* alerts never block the chat */ }
   if (!(voice || isNew || !open || !t.last_notified || Date.now() - Date.parse(t.last_notified) > 6e5)) return;
   await env.DB.prepare(`UPDATE chat_threads SET last_notified = ?1 WHERE id = ?2`).bind(new Date().toISOString(), t.id).run();
   await sendEmail(env, env.ADMIN_EMAIL, `${voice ? "Voice note" : open ? "Live chat" : "Offline chat message"} from ${t.name}`,

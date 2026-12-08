@@ -7,6 +7,8 @@
 // x-admin-key. Tables are created automatically. Files and voice notes live privately in the RESUMES R2 bucket under cchat/.
 // Optional TURN relay for calls on strict networks: TURN_KEY_ID + TURN_KEY_API_TOKEN (Cloudflare Realtime → TURN).
 import { json, readJson, str, isEmail, sendEmail, randomToken, voiceCheck, fileResponse } from "../../_lib.js";
+import { ccAddMsg as addMsg, ccEmailClient as emailClient } from "../../_chat_core.js";
+import { tgClientChat } from "../../_telegram.js";
 
 const FILE_MAX = 25 * 1024 * 1024, MAX_FILES = 500, RING_SECS = 45, PING_SECS = 30, ONLINE_SECS = 30;
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
@@ -64,15 +66,7 @@ const MSG_COLS = `id, sender, kind, body, file_name, file_size, file_type, secs,
 const msgsAfter = async (env, linkId, after, limit = 500) =>
   (await env.DB.prepare(`SELECT ${MSG_COLS} FROM cc_msgs WHERE link_id = ?1 AND id > ?2 ORDER BY id LIMIT ?3`).bind(linkId, after, limit).all()).results;
 
-async function addMsg(env, link, sender, m) {
-  const t = now();
-  const r = await env.DB.prepare(`INSERT INTO cc_msgs (link_id, sender, kind, body, file_name, file_size, file_type, r2_key, secs, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`)
-    .bind(link.id, sender, m.kind || "text", m.body || "", m.file_name || null, m.file_size || null, m.file_type || null, m.r2_key || null, m.secs || null, t).run();
-  const mid = r.meta.last_row_id;
-  // Your own message counts as read by you.
-  await env.DB.prepare(`UPDATE cc_links SET updated = ?1, ${sender === "admin" ? "admin_read" : "client_read"} = ?2 WHERE id = ?3`).bind(t, mid, link.id).run();
-  return mid;
-}
+// addMsg (save a message) lives in functions/_chat_core.js, shared with Telegram replies.
 
 // Accepted files: PDF, images, Word, Excel and ZIP, up to 25 MB, checked by their first bytes.
 const TYPES = {
@@ -146,6 +140,7 @@ async function finishCall(env, link, c, state) {
   const secs = c.answered ? Math.max(1, Math.round((Date.parse(t) - Date.parse(c.answered)) / 1000)) : 0;
   const body = state === "missed" ? "Missed voice call" : state === "declined" ? "Voice call declined" : c.answered ? `Voice call · ${len(secs)}` : "Voice call cancelled";
   await addMsg(env, link, c.caller, { kind: "call", body, secs: secs || null });
+  if (state === "missed" && c.caller === "client") await tgClientChat(env, link, { call: true });
   if (state === "missed" && c.caller === "client")
     await sendEmail(env, env.ADMIN_EMAIL, `Missed call from ${link.name} (client chat)`,
       `${link.name}${link.phone ? " (" + link.phone + ")" : ""} tried to call you from their WorkerPool chat link and nobody answered.\n\nCall back or reply in admin → Chats: ${site(env)}/admin/#chats`, link.email || undefined);
@@ -214,15 +209,7 @@ async function notifyAdmin(env, link, text) {
   await sendEmail(env, env.ADMIN_EMAIL, `New message from ${link.name} (client chat)`,
     `${link.name}${link.about ? " · " + link.about : ""} wrote in their chat:\n\n${text}\n\nReply in admin → Chats: ${site(env)}/admin/#chats`, link.email || undefined);
 }
-// The client gets an email (if we have one) when we reply while they're away, at most every 30 minutes.
-async function emailClient(env, link, text, force) {
-  if (!link.email || link.state !== "active") return false;
-  if (link.client_seen && link.client_seen > ago(ONLINE_SECS * 2)) return false;
-  if (!force && link.client_emailed && Date.now() - Date.parse(link.client_emailed) < 18e5) return false;
-  await env.DB.prepare(`UPDATE cc_links SET client_emailed = ?1 WHERE id = ?2`).bind(now(), link.id).run();
-  return sendEmail(env, link.email, "You have a new message from WorkerPool",
-    `Hi ${first(link.name)},\n\n${text}\n\nOpen your chat: ${linkOf(env, link.token)}\n\nKeep this link private. It opens your conversation with our team.\n\nWorkerPool`);
-}
+// emailClient (tell an away client we replied) lives in functions/_chat_core.js.
 
 /* ======================= client (the link's token is the key) ======================= */
 async function byToken(env, t) {
@@ -261,10 +248,19 @@ async function client({ request, env }, route, m) {
     if (burst && burst.n >= 60) return json({ ok: false, error: "You're sending messages too fast. Wait a few minutes." }, 429);
     const id = await addMsg(env, link, "client", { body });
     await notifyAdmin(env, link, body);
+    await tgClientChat(env, link, { text: body });
     return json({ ok: true, id });
   }
-  if (route === "file" && m === "POST") { const r = await saveFile(env, request, link, "client"); if (r.status === 200) await notifyAdmin(env, link, `[Sent a file: ${hdr(request, "x-file-name", 120)}]`); return r; }
-  if (route === "voice" && m === "POST") { const r = await saveVoice(env, request, link, "client"); if (r.status === 200) await notifyAdmin(env, link, "[Sent a voice note]"); return r; }
+  if (route === "file" && m === "POST") {
+    const r = await saveFile(env, request, link, "client");
+    if (r.status === 200) { await notifyAdmin(env, link, `[Sent a file: ${hdr(request, "x-file-name", 120)}]`); const { id } = await r.clone().json(); await tgClientChat(env, link, { text: hdr(request, "x-caption", 500), fileMsg: id, fileName: cleanName(hdr(request, "x-file-name", 200)) }); }
+    return r;
+  }
+  if (route === "voice" && m === "POST") {
+    const r = await saveVoice(env, request, link, "client");
+    if (r.status === 200) { await notifyAdmin(env, link, "[Sent a voice note]"); const { id } = await r.clone().json(); await tgClientChat(env, link, { fileMsg: id, voice: true }); }
+    return r;
+  }
   if (route === "file" && m === "GET") return getFile(env, link, url.searchParams.get("id"));
   if (route === "call" && m === "POST") return callAction(env, await readJson(request, 40000), link, "client");
   if (route === "call" && m === "GET") return json({ ok: true, call: await callPing(env, link, "client", url.searchParams.get("id") || "") });

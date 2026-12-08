@@ -44,7 +44,8 @@ input{font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:
   function fail(msg) { app.innerHTML = `<h1>WorkerPool admin</h1><div class="err">${esc(msg)}</div><p><a class="btn g" href="/admin/">Open admin dashboard</a></p>`; }
 
   async function get(path, extra) {
-    const r = await fetch(`/api/intake/admin/${path}?${q}${extra || ""}`, { headers: { "x-admin-key": KEY }, cache: "no-store", referrerPolicy: "no-referrer" });
+    const base = /^[cm]$/.test(p.get("k") || "") ? "/api/alerts/" : "/api/intake/admin/";   // chat files vs intake documents
+    const r = await fetch(`${base}${path}?${q}${extra || ""}`, { headers: { "x-admin-key": KEY }, cache: "no-store", referrerPolicy: "no-referrer" });
     if (r.status === 401) { try { sessionStorage.removeItem("wp_admin"); } catch (e) {} KEY = ""; throw Object.assign(new Error("Wrong admin key."), { gate: true }); }
     return r;
   }
@@ -61,8 +62,8 @@ input{font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:
     let j;
     try { const r = await get("link-files"); j = await r.json(); if (!j.ok) return fail(j.error || "Couldn't open this link."); }
     catch (e) { return e.gate ? gate(e.message) : fail("Couldn't reach WorkerPool. Check your connection and try again."); }
-    const one = p.get("k") === "d";
-    app.innerHTML = `<div><h1>${esc(j.who || "Client")} – ${esc(j.form)}</h1><p class="muted" style="margin:2px 0 0">${one ? "Document from a phone alert" : `${j.docs.length} document${j.docs.length === 1 ? "" : "s"} on this form`}. Nothing is saved on this device.</p></div>
+    const one = p.get("k") !== "i";
+    app.innerHTML = `<div><h1>${esc(j.who || "Client")} – ${esc(j.form)}</h1><p class="muted" style="margin:2px 0 0">${one ? (/^[cm]$/.test(p.get("k")) ? "File from a chat alert" : "Document from a phone alert") : `${j.docs.length} document${j.docs.length === 1 ? "" : "s"} on this form`}. Nothing is saved on this device.</p></div>
       ${j.destroyed && !j.docs.length ? `<div class="err">The documents on this form were destroyed.</div>` : ""}
       ${!j.docs.length && !j.destroyed ? `<div class="err">${one ? "This document was removed." : "No documents on this form yet."}</div>` : ""}
       <div class="card">${j.docs.map((d) => `<div class="doc"><b>${esc(d.label)}</b><span class="muted">${esc(d.name)} · ${kb(d.size)} · ${esc(when(d.uploaded))}</span>
@@ -77,6 +78,7 @@ input{font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:
       try {
         const u = await blob(d.id);
         if (/^image\//.test(d.type)) box.innerHTML = `<img src="${u}" alt="">`;
+        else if (/^audio\//.test(d.type)) box.innerHTML = `<audio controls autoplay src="${u}" style="width:100%"></audio>`;
         else if (d.type === "application/pdf") box.innerHTML = `<iframe src="${u}" title="Document"></iframe><p class="muted">PDF not showing? <a href="${u}" target="_blank" rel="noopener">Open it full screen</a>.</p>`;
         else { const a = document.createElement("a"); a.href = u; a.download = d.name; a.click(); }
         b.textContent = "Hide";

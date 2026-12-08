@@ -14,6 +14,8 @@ export const EVENTS = {
   esign_done: "eSign envelope completed (everyone signed)",
   esign_declined: "Someone declines to sign",
   esign_all: "Include eSign envelopes sent by subscribers (not only admin's)",
+  chat_live: "Website live chat messages (full text in Telegram; reply to answer)",
+  chat_client: "Client chat link messages, files, voice notes and missed calls (full text in Telegram; reply to answer)",
 };
 const DEFAULT_OFF = new Set(["esign_all"]);
 const UPLOAD_GAP = 15 * 60 * 1000;
@@ -33,7 +35,7 @@ export async function docLink(env, k, id, hours = LINK_HOURS) {
 }
 // "ok", "expired" or "bad"
 export async function checkLink(env, k, id, exp, sig) {
-  if (!(k === "d" || k === "i") || !id || !/^\d{9,11}$/.test(String(exp || "")) || !sig || !(env.LINK_SECRET || env.ADMIN_KEY)) return "bad";
+  if (!["d", "i", "c", "m"].includes(k) || !id || !/^\d{9,11}$/.test(String(exp || "")) || !sig || !(env.LINK_SECRET || env.ADMIN_KEY)) return "bad";
   const want = await linkSig(env, k, id, exp);
   if (want.length !== String(sig).length) return "bad";
   let d = 0; for (let i = 0; i < want.length; i++) d |= want.charCodeAt(i) ^ String(sig).charCodeAt(i);
@@ -47,6 +49,8 @@ export async function ensureTg(env) {
   await env.DB.batch([
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS tg_settings (k TEXT PRIMARY KEY, v TEXT)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS tg_log (k TEXT PRIMARY KEY, at TEXT, n INTEGER DEFAULT 0)`),
+    // which chat a bot message belongs to, so replying to it in Telegram answers that client
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS tg_map (tg_id INTEGER PRIMARY KEY, kind TEXT, ref TEXT, created TEXT)`),
   ]);
   ready = true;
 }
@@ -57,7 +61,7 @@ export async function tgSettings(env) {
   let ev = {}; try { ev = JSON.parse(s.events || "{}"); } catch { /* default */ }
   const events = Object.fromEntries(Object.keys(EVENTS).map((k) => [k, k in ev ? !!ev[k] : !DEFAULT_OFF.has(k)]));
   return { token: env.TELEGRAM_BOT_TOKEN || s.token || "", tokenFromEnv: !!env.TELEGRAM_BOT_TOKEN, chat: s.chat_id || "", chatName: s.chat_name || "",
-    bot: s.bot_username || "", code: s.link_code || "", events, raw: s };
+    bot: s.bot_username || "", code: s.link_code || "", hook: s.hook_secret || "", events, raw: s };
 }
 export async function tgSet(env, k, v) {
   await ensureTg(env);
@@ -72,12 +76,13 @@ export async function tgApi(token, method, body) {
   } catch (e) { return { ok: false, description: String(e && e.message || e) }; }
 }
 // Send one message to the linked chat. Never throws: alerts must not break the page that triggered them.
-export async function tgSend(env, text, s) {
+// Returns the Telegram message id (truthy) or false.
+export async function tgSend(env, text, s, extra) {
   try {
     s = s || await tgSettings(env);
     if (!s.token || !s.chat) return false;
-    const r = await tgApi(s.token, "sendMessage", { chat_id: s.chat, text: String(text).slice(0, 3500), disable_web_page_preview: true });
-    return !!r.ok;
+    const r = await tgApi(s.token, "sendMessage", { chat_id: s.chat, text: String(text).slice(0, 4000), disable_web_page_preview: true, ...(extra || {}) });
+    return r.ok ? r.result.message_id || true : false;
   } catch { return false; }
 }
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
@@ -130,3 +135,70 @@ export const esignDone = (env, e) =>
   alert(env, "esign_done", `🎉 Envelope completed – everyone signed\n"${e.title}"${e.owner !== "admin" ? `\nSender: ${e.owner_name}` : ""}\n${admin(env, "eSign")}`, { esignOwner: e.owner });
 export const esignDeclined = (env, e, name, reason) =>
   alert(env, "esign_declined", `❌ ${name} declined to sign\n"${e.title}"\nReason: ${String(reason || "").slice(0, 300)}\n${admin(env, "eSign")}`, { esignOwner: e.owner });
+
+/* ---- chats → Telegram, and Telegram replies → chats ----
+   Each client message is sent with its full text (DG chose this). Files, screenshots and voice notes are never sent:
+   they arrive as secure 24-hour links (k=c live chat file, k=m client chat message) that need the admin key.
+   Replying to a bot message (swipe left, or long-press → Reply) posts the reply into that client's chat.
+   The bot learns about replies through a webhook (/api/alerts/hook) with a secret header; it is set automatically. */
+export async function ensureHook(env, s) {
+  try {
+    s = s || await tgSettings(env);
+    if (!s.token || !s.chat || s.hook) return !!s.hook;
+    const secret = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const r = await tgApi(s.token, "setWebhook", { url: `${site(env)}/api/alerts/hook`, secret_token: secret, allowed_updates: ["message"], drop_pending_updates: true });
+    if (!r.ok) return false;
+    await tgSet(env, "hook_secret", secret);
+    return true;
+  } catch { return false; }
+}
+async function mapMsg(env, tgId, kind, ref) {
+  if (!tgId || tgId === true) return;
+  await env.DB.prepare(`INSERT OR REPLACE INTO tg_map (tg_id, kind, ref, created) VALUES (?1, ?2, ?3, ?4)`).bind(tgId, kind, ref, new Date().toISOString()).run();
+}
+async function chatOut(env, event, kind, ref, text) {
+  try {
+    const s = await tgSettings(env);
+    if (!s.token || !s.chat || !s.events[event]) return false;
+    await ensureHook(env, s);
+    const id = await tgSend(env, text, s);
+    await mapMsg(env, id, kind, ref);
+    return !!id;
+  } catch { return false; }
+}
+const REPLY_HINT = "↩️ Reply to this message to answer";
+export async function tgLiveChat(env, t, { text, where, fileId, voice, isNew }) {
+  const file = fileId ? `\n${voice ? "🎤 Listen" : "📎 Open file"} (24 h, admin key):\n${await docLink(env, "c", fileId)}` : "";
+  return chatOut(env, "chat_live", "live", t.id,
+    `💬 ${t.name || "Visitor"} · website chat${isNew ? " (new)" : ""}${/^Intake form/.test(t.page || "") ? `\n${t.page}` : ""}\n\n${String(text || "").slice(0, 3000)}${where ? `\n\n📍 ${where}` : ""}${file}\n\n${REPLY_HINT}`);
+}
+export async function tgClientChat(env, link, { text, fileMsg, fileName, voice, call }) {
+  const head = `💬 ${link.name || "Client"} · client chat${link.about ? `\n${link.about}` : ""}`;
+  let bodyText = call ? "📞 Missed voice call. Call back from admin → Chats." : String(text || "").slice(0, 3000);
+  if (fileMsg) bodyText = `${voice ? "🎤 Voice note" : `📎 ${fileName || "File"}`}${bodyText ? `\n${bodyText}` : ""}\n${voice ? "Listen" : "Open"} (24 h, admin key):\n${await docLink(env, "m", String(fileMsg))}`;
+  return chatOut(env, "chat_client", "cc", link.id, `${head}\n\n${bodyText}\n\n${REPLY_HINT}`);
+}
+
+// Webhook from Telegram (only the linked chat is listened to).
+export async function tgHook(env, request) {
+  const s = await tgSettings(env);
+  const got = request.headers.get("x-telegram-bot-api-secret-token") || "";
+  if (!s.hook || got.length !== s.hook.length) return false;
+  let d = 0; for (let i = 0; i < got.length; i++) d |= got.charCodeAt(i) ^ s.hook.charCodeAt(i);
+  if (d) return false;
+  let u; try { u = await request.json(); } catch { return true; }
+  const msg = u && u.message;
+  if (!msg || !msg.chat || String(msg.chat.id) !== String(s.chat)) return true;
+  const say = (text, replyTo) => tgSend(env, text, s, replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : undefined);
+  const text = String(msg.text || "").trim();
+  if (/^\/(start|help)\b/.test(text)) { await say("To answer a client, reply to their message here (swipe left on it, or long-press → Reply) and type your answer. It goes into their WorkerPool chat. Only text replies are sent; send files from admin."); return true; }
+  const to = msg.reply_to_message && await env.DB.prepare(`SELECT kind, ref FROM tg_map WHERE tg_id = ?1`).bind(msg.reply_to_message.message_id).first();
+  if (!to) { await say("Who is this for? Reply to the client's message (swipe left on it, or long-press → Reply), then type your answer.", msg.message_id); return true; }
+  if (!text) { await say("Only text replies go through Telegram. Send files and voice notes from admin → Chats.", msg.message_id); return true; }
+  const core = await import("./_chat_core.js");
+  const r = to.kind === "live" ? await core.liveReply(env, to.ref, text.slice(0, to.kind === "live" ? 2000 : 4000)) : await core.ccReply(env, to.ref, text.slice(0, 4000));
+  if (r.error) { await say("⚠️ Not sent. " + r.error, msg.message_id); return true; }
+  const ok = await say(`✓ Sent to ${r.name || "the client"}${r.emailed ? " (they're away, so they were emailed too)" : ""}`, msg.message_id);
+  await mapMsg(env, ok, to.kind, to.ref);   // replying to the confirmation also reaches the same client
+  return true;
+}
