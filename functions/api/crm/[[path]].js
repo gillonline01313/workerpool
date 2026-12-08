@@ -19,8 +19,10 @@
 // Shared logins (wp_cs cookie, page /team-crm/, see functions/_crmshare.js) use the same routes, limited to people whose
 // internal notes carry their tag (e.g. NPIS): everything else is invisible to them, they can't delete people, and a
 // person they punch is tagged automatically. Their entries are stamped with their name.
+// Everything a shared login does is written to crm_share_log (admin → CRM → Shared logins → Activity): return visits,
+// each person they open, every change with before → after, and attempts to open or change someone outside their tag.
 import { json, readJson, str, isEmail, sendEmail, randomToken } from "../../_lib.js";
-import { getShareUser, hasTag, likeOf } from "../../_crmshare.js";
+import { getShareUser, hasTag, likeOf, logShare } from "../../_crmshare.js";
 import { ensureIntake } from "../../_partners.js";
 import { FORMS, applicantName, upgradeIntake } from "../../../assets/intake-config.js";
 
@@ -154,100 +156,111 @@ export async function onRequest(ctx) {
   const route = (params.path || []).join("/"), m = request.method, url = new URL(request.url), q = (k) => url.searchParams.get(k) || "";
   try {
     if (share) { const r = await shared(env, share, route, m, q, request); if (r) return r; }
-    if (route === "list" && m === "GET") return await list(env, q);
-    if (route === "count" && m === "GET") {   // for the CRM tab button: tasks overdue or due today (by the admin's own date)
-      const d = /^\d{4}-\d{2}-\d{2}$/.test(q("today")) ? q("today") : nowIso().slice(0, 10);
-      const r = await env.DB.prepare(`SELECT SUM(CASE WHEN due < ?1 THEN 1 ELSE 0 END) AS over, SUM(CASE WHEN due = ?1 THEN 1 ELSE 0 END) AS today FROM crm_tasks WHERE status = 'open'`).bind(d).first();
-      return json({ ok: true, over: (r && r.over) || 0, today: (r && r.today) || 0 });
-    }
-    if (route === "lookup" && m === "GET") {
-      const c = await findContact(env, { phone: q("phone"), email: q("email"), whatsapp: q("whatsapp"), telegram: q("telegram") });
-      if (!c) return json({ ok: true, contact: null });
-      const n = await env.DB.prepare(`SELECT COUNT(*) AS n FROM crm_events WHERE contact_id = ?1 AND type IN ('query','call','email','whatsapp','telegram','meeting')`).bind(c.id).first();
-      return json({ ok: true, contact: { id: c.id, name: c.name, phone: c.phone, email: c.email, status: c.status, service: c.service, last_at: c.last_at, contacts: n ? n.n : 0, rcic_name: c.rcic_name, whatsapp: c.whatsapp, telegram: c.telegram } });
-    }
-    if (route === "item" && m === "GET") return await item(env, q("id"));
-    if (m !== "POST") return json({ ok: false, error: "Not found." }, 404);
-    const b = await readJson(request, 40000) || {};
-    if (route === "capture") return await capture(env, b);
-    const c = await env.DB.prepare(`SELECT * FROM crm_contacts WHERE id = ?1`).bind(str(b.id, 60)).first();
-    if (!c) return json({ ok: false, error: "Contact not found." }, 404);
-    if (route === "update") return await update(env, c, b);
-    if (route === "event") {
-      const type = TYPES.includes(b.type) ? b.type : "query", detail = str(b.detail, 8000);
-      if (!detail && type === "note") return json({ ok: false, error: "Write the note first." }, 400);
-      const e = await addEvent(env, c.id, { type, channel: type === "note" ? null : str(b.channel, 40) || null, at: atOf(b.at), detail });
-      if (type !== "note" && ["lost", "cancelled", "refunded"].includes(c.status)) await env.DB.prepare(`UPDATE crm_contacts SET status = 'follow-up' WHERE id = ?1`).bind(c.id).run();
-      return json({ ok: true, event: e });
-    }
-    if (route === "event-delete") {
-      await env.DB.prepare(`DELETE FROM crm_events WHERE id = ?1 AND contact_id = ?2`).bind(str(b.eid, 60), c.id).run();
-      const l = await env.DB.prepare(`SELECT MAX(at) AS at FROM crm_events WHERE contact_id = ?1 AND type IN ('query','call','email','whatsapp','telegram','meeting')`).bind(c.id).first();
-      await env.DB.prepare(`UPDATE crm_contacts SET last_at = ?1, updated = ?2 WHERE id = ?3`).bind(l && l.at, nowIso(), c.id).run();
-      return json({ ok: true });
-    }
-    if (route === "retain") {
-      const at = atOf(b.at), service = str(b.service, 120) || c.service, fee = str(b.fee, 60) || null;
-      await env.DB.prepare(`UPDATE crm_contacts SET status = CASE WHEN status IN ('in-progress','submitted','done') THEN status ELSE 'retained' END, retained_at = ?1, service = ?2, fee = ?3, updated = ?4 WHERE id = ?5`)
-        .bind(at, service, fee, nowIso(), c.id).run();
-      await addEvent(env, c.id, { type: "retained", at, detail: [`Retained WorkerPool${service ? ` for ${service}` : ""}${fee ? ` · fee ${fee}` : ""}.`, str(b.detail, 4000)].filter(Boolean).join("\n"), meta: { service, fee } });
-      return json({ ok: true });
-    }
-    if (route === "unretain") {
-      await env.DB.prepare(`UPDATE crm_contacts SET status = 'follow-up', retained_at = NULL, fee = NULL, updated = ?1 WHERE id = ?2`).bind(nowIso(), c.id).run();
-      await addEvent(env, c.id, { type: "status", at: nowIso(), detail: "Retention removed." });
-      return json({ ok: true });
-    }
-    if (route === "rcic") {
-      const name = str(b.name, 120), firm = str(b.firm, 160), lic = str(b.licence, 40), at = atOf(b.at);
-      if (!name && !firm) return json({ ok: false, error: "Enter the RCIC's name or firm." }, 400);
-      await env.DB.prepare(`UPDATE crm_contacts SET rcic_name = ?1, rcic_firm = ?2, rcic_licence = ?3, rcic_at = ?4, updated = ?5 WHERE id = ?6`).bind(name || null, firm || null, lic || null, at, nowIso(), c.id).run();
-      await addEvent(env, c.id, { type: "rcic", at, detail: [`Retained RCIC: ${[name, firm].filter(Boolean).join(" – ")}${lic ? ` (licence ${lic})` : ""}.`, str(b.detail, 4000)].filter(Boolean).join("\n"), meta: { name, firm, licence: lic } });
-      return json({ ok: true });
-    }
-    if (route === "intake") return await sendIntake(env, c, b);
-    if (route === "task") {
-      const kind = TASK_KINDS.includes(b.kind) ? b.kind : "Other", title = str(b.title, 300), note = str(b.note, 4000) || null;
-      const due = /^\d{4}-\d{2}-\d{2}$/.test(b.due || "") ? b.due : null;   // a calendar date (deadline), no time
-      if (!due) return json({ ok: false, error: "Pick a deadline." }, 400);
-      const now = nowIso(), label = title || kind;
-      if (b.tid) {
-        const t = await env.DB.prepare(`SELECT * FROM crm_tasks WHERE id = ?1 AND contact_id = ?2`).bind(str(b.tid, 60), c.id).first();
-        if (!t) return json({ ok: false, error: "Task not found." }, 404);
-        await env.DB.prepare(`UPDATE crm_tasks SET kind = ?1, title = ?2, note = ?3, due = ?4, updated = ?5 WHERE id = ?6`).bind(kind, title || null, note, due, now, t.id).run();
-        if (t.due !== due) await addEvent(env, c.id, { type: "task", at: now, detail: `Task deadline moved: ${label} · ${t.due} → ${due}` });
-        return json({ ok: true, id: t.id });
-      }
-      const id = uid();
-      await env.DB.prepare(`INSERT INTO crm_tasks (id, contact_id, kind, title, note, due, status, created, updated) VALUES (?1,?2,?3,?4,?5,?6,'open',?7,?7)`).bind(id, c.id, kind, title || null, note, due, now).run();
-      await addEvent(env, c.id, { type: "task", at: now, detail: `Task added: ${kind}${title ? ` – ${title}` : ""} · due ${due}${note ? `\n${note}` : ""}` });
-      return json({ ok: true, id });
-    }
-    if (route === "task-done" || route === "task-delete") {
-      const t = await env.DB.prepare(`SELECT * FROM crm_tasks WHERE id = ?1 AND contact_id = ?2`).bind(str(b.tid, 60), c.id).first();
-      if (!t) return json({ ok: false, error: "Task not found." }, 404);
-      const now = nowIso(), label = `${t.kind}${t.title ? ` – ${t.title}` : ""}`;
-      if (route === "task-delete") { await env.DB.prepare(`DELETE FROM crm_tasks WHERE id = ?1`).bind(t.id).run(); await addEvent(env, c.id, { type: "task", at: now, detail: `Task removed: ${label}` }); return json({ ok: true }); }
-      const done = b.done !== false;
-      await env.DB.prepare(`UPDATE crm_tasks SET status = ?1, done_at = ?2, updated = ?3 WHERE id = ?4`).bind(done ? "done" : "open", done ? now : null, now, t.id).run();
-      await addEvent(env, c.id, { type: "task", at: now, detail: done ? `Task done: ${label}${t.due < now.slice(0, 10) ? ` (was due ${t.due})` : ""}` : `Task reopened: ${label}` });
-      return json({ ok: true });
-    }
-    if (route === "delete") {
-      await env.DB.batch([env.DB.prepare(`DELETE FROM crm_tasks WHERE contact_id = ?1`).bind(c.id), env.DB.prepare(`DELETE FROM crm_events WHERE contact_id = ?1`).bind(c.id), env.DB.prepare(`DELETE FROM crm_contacts WHERE id = ?1`).bind(c.id)]);
-      return json({ ok: true });
-    }
-    return json({ ok: false, error: "Not found." }, 404);
+    if (!share) return await main(env, route, m, q, request);
+    const before = await snapshot(env, route, m, request);
+    const res = await main(env, route, m, q, request);
+    await logActivity(env, share, route, m, q, request, before, res);
+    return res;
   } catch (e) {
     console.error("crm", route, e);
     return json({ ok: false, error: "Something went wrong. Try again." }, 500);
   }
 }
 
+async function main(env, route, m, q, request) {
+  if (route === "list" && m === "GET") return await list(env, q);
+  if (route === "count" && m === "GET") {   // for the CRM tab button: tasks overdue or due today (by the admin's own date)
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(q("today")) ? q("today") : nowIso().slice(0, 10);
+    const r = await env.DB.prepare(`SELECT SUM(CASE WHEN due < ?1 THEN 1 ELSE 0 END) AS over, SUM(CASE WHEN due = ?1 THEN 1 ELSE 0 END) AS today FROM crm_tasks WHERE status = 'open'`).bind(d).first();
+    return json({ ok: true, over: (r && r.over) || 0, today: (r && r.today) || 0 });
+  }
+  if (route === "lookup" && m === "GET") {
+    const c = await findContact(env, { phone: q("phone"), email: q("email"), whatsapp: q("whatsapp"), telegram: q("telegram") });
+    if (!c) return json({ ok: true, contact: null });
+    const n = await env.DB.prepare(`SELECT COUNT(*) AS n FROM crm_events WHERE contact_id = ?1 AND type IN ('query','call','email','whatsapp','telegram','meeting')`).bind(c.id).first();
+    return json({ ok: true, contact: { id: c.id, name: c.name, phone: c.phone, email: c.email, status: c.status, service: c.service, last_at: c.last_at, contacts: n ? n.n : 0, rcic_name: c.rcic_name, whatsapp: c.whatsapp, telegram: c.telegram } });
+  }
+  if (route === "item" && m === "GET") return await item(env, q("id"));
+  if (m !== "POST") return json({ ok: false, error: "Not found." }, 404);
+  const b = await readJson(request, 40000) || {};
+  if (route === "capture") return await capture(env, b);
+  const c = await env.DB.prepare(`SELECT * FROM crm_contacts WHERE id = ?1`).bind(str(b.id, 60)).first();
+  if (!c) return json({ ok: false, error: "Contact not found." }, 404);
+  if (route === "update") return await update(env, c, b);
+  if (route === "event") {
+    const type = TYPES.includes(b.type) ? b.type : "query", detail = str(b.detail, 8000);
+    if (!detail && type === "note") return json({ ok: false, error: "Write the note first." }, 400);
+    const e = await addEvent(env, c.id, { type, channel: type === "note" ? null : str(b.channel, 40) || null, at: atOf(b.at), detail });
+    if (type !== "note" && ["lost", "cancelled", "refunded"].includes(c.status)) await env.DB.prepare(`UPDATE crm_contacts SET status = 'follow-up' WHERE id = ?1`).bind(c.id).run();
+    return json({ ok: true, event: e });
+  }
+  if (route === "event-delete") {
+    await env.DB.prepare(`DELETE FROM crm_events WHERE id = ?1 AND contact_id = ?2`).bind(str(b.eid, 60), c.id).run();
+    const l = await env.DB.prepare(`SELECT MAX(at) AS at FROM crm_events WHERE contact_id = ?1 AND type IN ('query','call','email','whatsapp','telegram','meeting')`).bind(c.id).first();
+    await env.DB.prepare(`UPDATE crm_contacts SET last_at = ?1, updated = ?2 WHERE id = ?3`).bind(l && l.at, nowIso(), c.id).run();
+    return json({ ok: true });
+  }
+  if (route === "retain") {
+    const at = atOf(b.at), service = str(b.service, 120) || c.service, fee = str(b.fee, 60) || null;
+    await env.DB.prepare(`UPDATE crm_contacts SET status = CASE WHEN status IN ('in-progress','submitted','done') THEN status ELSE 'retained' END, retained_at = ?1, service = ?2, fee = ?3, updated = ?4 WHERE id = ?5`)
+      .bind(at, service, fee, nowIso(), c.id).run();
+    await addEvent(env, c.id, { type: "retained", at, detail: [`Retained WorkerPool${service ? ` for ${service}` : ""}${fee ? ` · fee ${fee}` : ""}.`, str(b.detail, 4000)].filter(Boolean).join("\n"), meta: { service, fee } });
+    return json({ ok: true });
+  }
+  if (route === "unretain") {
+    await env.DB.prepare(`UPDATE crm_contacts SET status = 'follow-up', retained_at = NULL, fee = NULL, updated = ?1 WHERE id = ?2`).bind(nowIso(), c.id).run();
+    await addEvent(env, c.id, { type: "status", at: nowIso(), detail: "Retention removed." });
+    return json({ ok: true });
+  }
+  if (route === "rcic") {
+    const name = str(b.name, 120), firm = str(b.firm, 160), lic = str(b.licence, 40), at = atOf(b.at);
+    if (!name && !firm) return json({ ok: false, error: "Enter the RCIC's name or firm." }, 400);
+    await env.DB.prepare(`UPDATE crm_contacts SET rcic_name = ?1, rcic_firm = ?2, rcic_licence = ?3, rcic_at = ?4, updated = ?5 WHERE id = ?6`).bind(name || null, firm || null, lic || null, at, nowIso(), c.id).run();
+    await addEvent(env, c.id, { type: "rcic", at, detail: [`Retained RCIC: ${[name, firm].filter(Boolean).join(" – ")}${lic ? ` (licence ${lic})` : ""}.`, str(b.detail, 4000)].filter(Boolean).join("\n"), meta: { name, firm, licence: lic } });
+    return json({ ok: true });
+  }
+  if (route === "intake") return await sendIntake(env, c, b);
+  if (route === "task") {
+    const kind = TASK_KINDS.includes(b.kind) ? b.kind : "Other", title = str(b.title, 300), note = str(b.note, 4000) || null;
+    const due = /^\d{4}-\d{2}-\d{2}$/.test(b.due || "") ? b.due : null;   // a calendar date (deadline), no time
+    if (!due) return json({ ok: false, error: "Pick a deadline." }, 400);
+    const now = nowIso(), label = title || kind;
+    if (b.tid) {
+      const t = await env.DB.prepare(`SELECT * FROM crm_tasks WHERE id = ?1 AND contact_id = ?2`).bind(str(b.tid, 60), c.id).first();
+      if (!t) return json({ ok: false, error: "Task not found." }, 404);
+      await env.DB.prepare(`UPDATE crm_tasks SET kind = ?1, title = ?2, note = ?3, due = ?4, updated = ?5 WHERE id = ?6`).bind(kind, title || null, note, due, now, t.id).run();
+      if (t.due !== due) await addEvent(env, c.id, { type: "task", at: now, detail: `Task deadline moved: ${label} · ${t.due} → ${due}` });
+      return json({ ok: true, id: t.id });
+    }
+    const id = uid();
+    await env.DB.prepare(`INSERT INTO crm_tasks (id, contact_id, kind, title, note, due, status, created, updated) VALUES (?1,?2,?3,?4,?5,?6,'open',?7,?7)`).bind(id, c.id, kind, title || null, note, due, now).run();
+    await addEvent(env, c.id, { type: "task", at: now, detail: `Task added: ${kind}${title ? ` – ${title}` : ""} · due ${due}${note ? `\n${note}` : ""}` });
+    return json({ ok: true, id });
+  }
+  if (route === "task-done" || route === "task-delete") {
+    const t = await env.DB.prepare(`SELECT * FROM crm_tasks WHERE id = ?1 AND contact_id = ?2`).bind(str(b.tid, 60), c.id).first();
+    if (!t) return json({ ok: false, error: "Task not found." }, 404);
+    const now = nowIso(), label = `${t.kind}${t.title ? ` – ${t.title}` : ""}`;
+    if (route === "task-delete") { await env.DB.prepare(`DELETE FROM crm_tasks WHERE id = ?1`).bind(t.id).run(); await addEvent(env, c.id, { type: "task", at: now, detail: `Task removed: ${label}` }); return json({ ok: true }); }
+    const done = b.done !== false;
+    await env.DB.prepare(`UPDATE crm_tasks SET status = ?1, done_at = ?2, updated = ?3 WHERE id = ?4`).bind(done ? "done" : "open", done ? now : null, now, t.id).run();
+    await addEvent(env, c.id, { type: "task", at: now, detail: done ? `Task done: ${label}${t.due < now.slice(0, 10) ? ` (was due ${t.due})` : ""}` : `Task reopened: ${label}` });
+    return json({ ok: true });
+  }
+  if (route === "delete") {
+    await env.DB.batch([env.DB.prepare(`DELETE FROM crm_tasks WHERE contact_id = ?1`).bind(c.id), env.DB.prepare(`DELETE FROM crm_events WHERE contact_id = ?1`).bind(c.id), env.DB.prepare(`DELETE FROM crm_contacts WHERE id = ?1`).bind(c.id)]);
+    return json({ ok: true });
+  }
+  return json({ ok: false, error: "Not found." }, 404);
+}
+
 // A shared login's requests: checks the person is theirs before handing over to the normal route. Returns a response
 // to stop there, or null to carry on with the normal handler.
 async function shared(env, u, route, m, q, request) {
-  const tag = u.tag, no = () => json({ ok: false, error: "Contact not found." }, 404);
+  const tag = u.tag;
+  const deny = async (detail, id) => { const c = id ? await env.DB.prepare(`SELECT name FROM crm_contacts WHERE id = ?1`).bind(id).first() : null;
+    await logShare(env, request, u.id, { action: "denied", contact_id: c ? id : null, contact_name: c && c.name, detail }); };
+  const no = async (what, id) => { if (what) await deny(what, id); return json({ ok: false, error: "Contact not found." }, 404); };
   if (route === "list" && m === "GET") return await list(env, q, tag);
   if (route === "count" && m === "GET") {
     const ids = [...await scopeIds(env, tag)], d = /^\d{4}-\d{2}-\d{2}$/.test(q("today")) ? q("today") : nowIso().slice(0, 10);
@@ -259,32 +272,36 @@ async function shared(env, u, route, m, q, request) {
     if (c && !(await inScope(env, tag, c.id))) return json({ ok: true, contact: null, elsewhere: true });
     return null;
   }
-  if (route === "item" && m === "GET") return (await inScope(env, tag, q("id"))) ? null : no();
-  if (route === "me" && m === "GET") return json({ ok: true, me: { name: u.name, username: u.username, tag } });
+  if (route === "item" && m === "GET") return (await inScope(env, tag, q("id"))) ? null : no(q("id") ? `Tried to open a person outside "${tag}"` : "", q("id"));
+  if (route === "me" && m === "GET") {   // the page opened while still signed in (cookie): counts as a visit, once per 30 minutes
+    await logShare(env, request, u.id, { action: "visit", detail: "Opened the shared CRM (still signed in)", dedupeMin: 30, dedupeActions: ["visit", "login"] });
+    return json({ ok: true, me: { name: u.name, username: u.username, tag } });
+  }
   if (m !== "POST") return no();
   const b = await readJson(request.clone(), 40000) || {};
   if (route === "capture") {
     const hit = await findContact(env, { phone: str(b.phone, 40), email: str(b.email, 160), whatsapp: str(b.whatsapp, 60), telegram: str(b.telegram, 80) });
-    if (hit && !(await inScope(env, tag, hit.id))) return json({ ok: false, error: `This person is already in the main WorkerPool CRM. Ask the admin to add "${tag}" to their internal notes so you can see them.` }, 409);
+    if (hit && !(await inScope(env, tag, hit.id))) { await deny(`Tried to punch someone who is in the main CRM but not tagged "${tag}" (${[b.name, b.phone, b.email].filter(Boolean).join(", ")})`, hit.id); return json({ ok: false, error: `This person is already in the main WorkerPool CRM. Ask the admin to add "${tag}" to their internal notes so you can see them.` }, 409); }
     const res = await capture(env, b), out = await res.clone().json().catch(() => ({}));
     if (out.ok && out.created) await env.DB.prepare(`UPDATE crm_contacts SET pinned = ?1 WHERE id = ?2`).bind(tag, out.id).run();   // theirs from the start
+    if (out.ok) await logActivity(env, u, route, m, q, request, { b, contact: null, event: null, task: null }, res);
     return res;
   }
-  if (route === "delete") return json({ ok: false, error: "Only the WorkerPool admin can delete a person." }, 403);
   const id = str(b.id, 60);
-  if (!(await inScope(env, tag, id))) return no();
+  if (route === "delete") { await deny("Tried to delete this person (not allowed)", (await inScope(env, tag, id)) ? id : null); return json({ ok: false, error: "Only the WorkerPool admin can delete a person." }, 403); }
+  if (!(await inScope(env, tag, id))) return no(`Tried to change a person outside "${tag}" (${route})`, id);
   // Don't let them take the tag off the last place it is, or the person would drop out of their view.
   const keep = json({ ok: false, error: `Keep "${tag}" in the pinned notes or in an internal note, or this person leaves your shared CRM. Ask the admin if they should be removed.` }, 400);
   if (route === "update" && b.pinned !== undefined && !hasTag(b.pinned, tag)) {
     const notes = (await env.DB.prepare(`SELECT detail FROM crm_events WHERE contact_id = ?1 AND type = 'note'`).bind(id).all()).results;
-    if (!notes.some((n) => hasTag(n.detail, tag))) return keep;
+    if (!notes.some((n) => hasTag(n.detail, tag))) { await deny(`Tried to remove "${tag}" from the pinned notes (refused)`, id); return keep; }
   }
   if (route === "event-delete") {
     const ev = await env.DB.prepare(`SELECT type, detail FROM crm_events WHERE id = ?1 AND contact_id = ?2`).bind(str(b.eid, 60), id).first();
     if (ev && ev.type === "note" && hasTag(ev.detail, tag)) {
       const c = await env.DB.prepare(`SELECT pinned FROM crm_contacts WHERE id = ?1`).bind(id).first();
       const others = (await env.DB.prepare(`SELECT detail FROM crm_events WHERE contact_id = ?1 AND type = 'note' AND id != ?2`).bind(id, str(b.eid, 60)).all()).results;
-      if (!hasTag(c && c.pinned, tag) && !others.some((n) => hasTag(n.detail, tag))) return keep;
+      if (!hasTag(c && c.pinned, tag) && !others.some((n) => hasTag(n.detail, tag))) { await deny(`Tried to delete the last internal note carrying "${tag}" (refused)`, id); return keep; }
     }
   }
   return null;
@@ -410,4 +427,55 @@ async function sendIntake(env, c, b) {
   await addEvent(env, c.id, { type: "intake", at: now, detail: `Intake form sent: ${FORMS[fk].name}${emailed ? ` (emailed to ${email})` : " (link copied to send)"}`, meta: { code, form: fk, link } });
   if (["new", "follow-up"].includes(c.status) && b.mark !== false) await env.DB.prepare(`UPDATE crm_contacts SET status = CASE WHEN retained_at IS NOT NULL THEN 'in-progress' ELSE status END WHERE id = ?1`).bind(c.id).run();
   return json({ ok: true, link, emailed, code });
+}
+
+// ---------- shared-login activity (see functions/_crmshare.js) ----------
+const cut = (t, n = 300) => { t = String(t ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+const FIELD_LABEL = { name: "Name", phone: "Phone", email: "Email", whatsapp: "WhatsApp", telegram: "Telegram", referred_by: "Referred by", location: "Location", status: "Status", service: "Service type", pinned: "Pinned notes" };
+const EV_LABEL = { query: "query", call: "call", email: "email", whatsapp: "WhatsApp", telegram: "Telegram", meeting: "meeting", note: "internal note" };
+// What the record looked like before a shared login's change, so the log can show before → after.
+async function snapshot(env, route, m, request) {
+  if (m !== "POST") return null;
+  const b = await readJson(request.clone(), 40000) || {}, id = str(b.id, 60);
+  const contact = id ? await env.DB.prepare(`SELECT * FROM crm_contacts WHERE id = ?1`).bind(id).first() : null;
+  const event = route === "event-delete" ? await env.DB.prepare(`SELECT type, channel, at, detail FROM crm_events WHERE id = ?1 AND contact_id = ?2`).bind(str(b.eid, 60), id).first() : null;
+  const task = b.tid ? await env.DB.prepare(`SELECT * FROM crm_tasks WHERE id = ?1 AND contact_id = ?2`).bind(str(b.tid, 60), id).first() : null;
+  return { b, contact, event, task };
+}
+async function logActivity(env, u, route, m, q, request, before, res) {
+  try {
+    if (!res || !res.ok) return;
+    if (route === "item" && m === "GET") {   // opened a person: once per 10 minutes per person (the page re-opens it after every save)
+      const c = await env.DB.prepare(`SELECT name FROM crm_contacts WHERE id = ?1`).bind(q("id")).first();
+      return await logShare(env, request, u.id, { action: "view", contact_id: q("id"), contact_name: c && c.name, detail: "Opened this person (details, history, tasks, intake forms)", dedupeMin: 10 });
+    }
+    if (m !== "POST" || !before) return;
+    const { b, contact: c0, event: e0, task: t0 } = before, out = await res.clone().json().catch(() => ({}));
+    const id = c0 ? c0.id : out.id, c1 = id ? await env.DB.prepare(`SELECT * FROM crm_contacts WHERE id = ?1`).bind(id).first() : null;
+    const name = (c1 && c1.name) || (c0 && c0.name) || null;
+    let d = "";
+    if (route === "capture") d = out.created ? `Added a new person${b.name ? ` (${cut(b.name, 80)})` : ""} with a query${b.channel ? ` by ${b.channel}` : ""}: ${cut(b.detail)}` : `Punched a new query${b.channel ? ` by ${b.channel}` : ""}: ${cut(b.detail)}`;
+    else if (route === "update") {
+      const lines = [];
+      for (const k of Object.keys(FIELD_LABEL)) {
+        const a = (c0 && c0[k]) || "", z = (c1 && c1[k]) || "";
+        if (a === z) continue;
+        const show = (v) => v ? (k === "status" ? STATUSES[v] || v : cut(v, k === "pinned" ? 400 : 120)) : "(empty)";
+        lines.push(`${FIELD_LABEL[k]}: ${show(a)} → ${show(z)}`);
+      }
+      if (!lines.length) return;   // saved without changing anything
+      d = "Edited details\n" + lines.join("\n");
+    }
+    else if (route === "event") d = `Added ${EV_LABEL[b.type] || "entry"}${b.type !== "note" && b.channel ? ` (${b.channel})` : ""}: ${cut(b.detail, 600)}`;
+    else if (route === "event-delete") d = e0 ? `Deleted a history entry (${EV_LABEL[e0.type] || e0.type}, ${String(e0.at || "").slice(0, 10)}): ${cut(e0.detail, 600)}` : "Deleted a history entry";
+    else if (route === "retain") d = `Marked retained${b.service ? ` for ${b.service}` : ""}${b.fee ? ` · fee ${b.fee}` : ""}${b.detail ? `: ${cut(b.detail)}` : ""}`;
+    else if (route === "unretain") d = "Removed the retention";
+    else if (route === "rcic") d = `Set RCIC: ${[b.name, b.firm].filter(Boolean).join(" – ")}${b.licence ? ` (licence ${b.licence})` : ""}${c0 && (c0.rcic_name || c0.rcic_firm) ? ` (was ${[c0.rcic_name, c0.rcic_firm].filter(Boolean).join(" – ")})` : ""}`;
+    else if (route === "intake") d = `${b.send ? "Sent" : "Made"} an intake form link: ${(FORMS[b.form] || {}).name || b.form || "form"}${b.email ? ` to ${b.email}` : ""}`;
+    else if (route === "task") d = t0 ? `Edited task: ${t0.kind}${t0.title ? ` – ${t0.title}` : ""}${t0.due !== b.due ? ` · due ${t0.due} → ${b.due}` : ""}` : `Added task: ${b.kind || "Other"}${b.title ? ` – ${cut(b.title, 120)}` : ""} · due ${b.due}`;
+    else if (route === "task-done") d = `${b.done === false ? "Reopened" : "Completed"} task: ${t0 ? `${t0.kind}${t0.title ? ` – ${t0.title}` : ""}` : ""}`;
+    else if (route === "task-delete") d = `Removed task: ${t0 ? `${t0.kind}${t0.title ? ` – ${t0.title}` : ""} (due ${t0.due})` : ""}`;
+    else d = `Changed: ${route}`;
+    await logShare(env, request, u.id, { action: "change", contact_id: id || null, contact_name: name, detail: d });
+  } catch (e) { console.error("crm share activity", e); }
 }
