@@ -9,7 +9,7 @@
 //   GET  link-files / link-doc ?k=c|m&id&exp&sig   chat files opened from a secure alert link (admin key + valid link)
 import { json, readJson, str } from "../../_lib.js";
 import { same } from "../../_webmail.js";
-import { EVENTS, tgSettings, tgSet, tgApi, tgSend, ensureHook, tgHook, checkLink } from "../../_telegram.js";
+import { EVENTS, tgSettings, tgSet, tgApi, tgSend, ensureHook, tgHook, checkLink, repairHook, hookInfo } from "../../_telegram.js";
 import { fileResponse } from "../../_lib.js";
 
 const bad = (error, status = 400) => json({ ok: false, error }, status);
@@ -35,7 +35,11 @@ export async function onRequest({ request, env, params }) {
       if (s.token && !s.bot) { const me = await tgApi(s.token, "getMe"); if (me.ok) { await tgSet(env, "bot_username", me.result.username); s = await tgSettings(env); } }
       if (s.token && !s.code && !s.chat) { await tgSet(env, "link_code", code()); s = await tgSettings(env); }
       if (s.token && s.chat && !s.hookCurrent && await ensureHook(env, s)) s = await tgSettings(env);
-      return json(status(s));
+      // Telegram reports delivery problems; a recent error (or the wrong address) means it's out of step: fix it now.
+      let info = s.token && s.chat ? await hookInfo(s) : null;
+      const recent = info && info.lastError && Date.now() - Date.parse(info.lastErrorAt) < 6 * 3600e3;
+      if (info && s.hook && (recent || !info.url) && await repairHook(env, s, true)) info = { ...(await hookInfo(s)), repaired: true };
+      return json({ ...status(s), hookInfo: info });
     }
     if (route === "token" && m === "POST") {
       if (s.tokenFromEnv) return bad("The bot token is set as a Cloudflare variable (TELEGRAM_BOT_TOKEN). Change it there.");
@@ -69,6 +73,12 @@ export async function onRequest({ request, env, params }) {
       const ev = {}; for (const k of Object.keys(EVENTS)) ev[k] = !!(b.events && b.events[k]);
       await tgSet(env, "events", JSON.stringify(ev));
       return json(status(await tgSettings(env)));
+    }
+    if (route === "repair" && m === "POST") {
+      if (!s.token || !s.chat) return bad("Connect Telegram first.");
+      if (!s.hook) { await ensureHook(env, s); s = await tgSettings(env); }
+      const ok = await repairHook(env, s, true);
+      return ok ? json({ ...status(await tgSettings(env)), hookInfo: await hookInfo(s) }) : bad("Telegram didn't accept the repair. Press Disconnect and link the bot again.");
     }
     if (route === "test" && m === "POST") {
       if (!s.token || !s.chat) return bad("Connect Telegram first.");

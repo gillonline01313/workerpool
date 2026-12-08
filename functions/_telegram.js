@@ -146,16 +146,40 @@ export async function ensureHook(env, s) {
   try {
     s = s || await tgSettings(env);
     if (!s.token || !s.chat || s.hookCurrent) return s.hookCurrent;
-    const secret = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
-    const r = await tgApi(s.token, "setWebhook", { url: `${site(env)}/api/alerts/hook`, secret_token: secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: true });
+    // Keep the secret we already have: two setups running at once (a webhook upgrade and the admin tab, say) then agree,
+    // instead of Telegram keeping one new secret while we saved the other (which made every update fail).
+    const secret = s.hook || [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (!s.hook) await tgSet(env, "hook_secret", secret);   // saved before Telegram is told, never after
+    const r = await tgApi(s.token, "setWebhook", { url: `${site(env)}/api/alerts/hook`, secret_token: secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: !s.hook });
     if (!r.ok) return false;
-    await tgSet(env, "hook_secret", secret); await tgSet(env, "hook_v", HOOK_V);
+    await tgSet(env, "hook_v", HOOK_V);
     await tgApi(s.token, "setMyCommands", { commands: [
       { command: "new", description: "Add a CRM query (sends the form to fill)" },
       { command: "find", description: "Find a CRM contact: /find name or phone" },
       { command: "help", description: "How to reply to chats and use the CRM" } ] });
     return true;
   } catch { return false; }
+}
+// Telegram is sending a secret we don't have (it got out of step): tell it ours again, at most once a minute.
+// Safe even for a forged request: it can only make Telegram use the secret WorkerPool already has.
+export async function repairHook(env, s, force) {
+  try {
+    if (!s.token || !s.chat || !s.hook) return false;
+    const last = await env.DB.prepare(`SELECT at FROM tg_log WHERE k = 'hook-repair'`).first();
+    if (!force && last && Date.now() - Date.parse(last.at) < 60000) return false;
+    await env.DB.prepare(`INSERT INTO tg_log (k, at, n) VALUES ('hook-repair', ?1, 1) ON CONFLICT(k) DO UPDATE SET at = excluded.at, n = tg_log.n + 1`).bind(new Date().toISOString()).run();
+    const r = await tgApi(s.token, "setWebhook", { url: `${site(env)}/api/alerts/hook`, secret_token: s.hook, allowed_updates: ["message", "callback_query"] });
+    if (r.ok) await tgSet(env, "hook_v", HOOK_V);
+    return !!r.ok;
+  } catch { return false; }
+}
+// What Telegram says about delivering to our webhook (for the admin tab).
+export async function hookInfo(s) {
+  if (!s.token) return null;
+  const r = await tgApi(s.token, "getWebhookInfo", {});
+  if (!r.ok) return { error: r.description || "Telegram didn't answer." };
+  const w = r.result || {};
+  return { url: w.url || "", pending: w.pending_update_count || 0, lastError: w.last_error_message || "", lastErrorAt: w.last_error_date ? new Date(w.last_error_date * 1000).toISOString() : "" };
 }
 async function mapMsg(env, tgId, kind, ref) {
   if (!tgId || tgId === true) return;
@@ -202,9 +226,9 @@ On a contact card: tap a status button, or reply to the card with
 export async function tgHook(env, request) {
   const s = await tgSettings(env);
   const got = request.headers.get("x-telegram-bot-api-secret-token") || "";
-  if (!s.hook || got.length !== s.hook.length) return false;
-  let d = 0; for (let i = 0; i < got.length; i++) d |= got.charCodeAt(i) ^ s.hook.charCodeAt(i);
-  if (d) return false;
+  let d = !s.hook || got.length !== s.hook.length ? 1 : 0;
+  if (!d) for (let i = 0; i < got.length; i++) d |= got.charCodeAt(i) ^ s.hook.charCodeAt(i);
+  if (d) { await repairHook(env, s); return false; }
   let u; try { u = await request.json(); } catch { return true; }
   if (!s.hookCurrent) { await ensureHook(env, s); Object.assign(s, await tgSettings(env)); }   // older webhook (no buttons): upgrade it
   const say = (text, extra) => tgSend(env, text, s, typeof extra === "number" ? { reply_parameters: { message_id: extra, allow_sending_without_reply: true } } : extra);
