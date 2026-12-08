@@ -217,6 +217,10 @@ export async function storeInbound(env, rawBytes, envelopeTo, envelopeFrom) {
     m.messageId, m.inReplyTo, m.references.slice(0, 2000), thread, date, atts.some((a) => !a.inline) ? 1 : 0, JSON.stringify(atts), rawBytes.length, m.auth, "received", now()
   ).run();
   if (folder === "inbox") await saveContact(env, { email: fromEmail, name: m.from.name });
+  try {   // phone alert (admin → Phone alerts → New emails)
+    const { tgMail } = await import("./_telegram.js");
+    await tgMail(env, { folder, mailbox, thread, from: fromEmail, fromName: m.from.name || "", subject: m.subject, snippet: text, atts: atts.filter((a) => !a.inline).length });
+  } catch (e) { /* never block mail */ }
   s.last_inbound_at = now();
   await saveMailSettings(env, s);
   return { id, folder, mailbox, thread };

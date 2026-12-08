@@ -16,7 +16,10 @@ export const EVENTS = {
   esign_all: "Include eSign envelopes sent by subscribers (not only admin's)",
   chat_live: "Website live chat messages (full text in Telegram; reply to answer)",
   chat_client: "Client chat link messages, files, voice notes and missed calls (full text in Telegram; reply to answer)",
+  invoice: "Invoices: email opened, invoice viewed, payment started, e-Transfer sent, payment received",
+  mail: "New emails to the mailboxes listed below (sender, subject, short preview and a link to open the email)",
 };
+export const DEFAULT_MAILBOXES = ["info@workerpool.ca", "hello@workerpool.ca", "admin@workerpool.ca", "noreply@workerpool.ca"];
 const DEFAULT_OFF = new Set(["esign_all"]);
 const UPLOAD_GAP = 15 * 60 * 1000;
 export const LINK_HOURS = 24;
@@ -62,6 +65,7 @@ export async function tgSettings(env) {
   let ev = {}; try { ev = JSON.parse(s.events || "{}"); } catch { /* default */ }
   const events = Object.fromEntries(Object.keys(EVENTS).map((k) => [k, k in ev ? !!ev[k] : !DEFAULT_OFF.has(k)]));
   return { token: env.TELEGRAM_BOT_TOKEN || s.token || "", tokenFromEnv: !!env.TELEGRAM_BOT_TOKEN, chat: s.chat_id || "", chatName: s.chat_name || "",
+    mailboxes: (s.mail_boxes ? s.mail_boxes.split(/[\s,;]+/) : DEFAULT_MAILBOXES).map((x) => x.trim().toLowerCase()).filter(Boolean),
     bot: s.bot_username || "", code: s.link_code || "", hook: s.hook_secret || "", hookCurrent: !!s.hook_secret && s.hook_v === HOOK_V, events, raw: s };
 }
 export async function tgSet(env, k, v) {
@@ -258,4 +262,33 @@ export async function tgHook(env, request) {
   const ok = await say(`✓ Sent to ${r.name || "the client"}${r.emailed ? " (they're away, so they were emailed too)" : ""}`, msg.message_id);
   await mapMsg(env, ok, to.kind, to.ref);   // replying to the confirmation also reaches the same client
   return true;
+}
+
+/* ---- invoices and mail ---- */
+const money = (c, cur) => `$${((c || 0) / 100).toFixed(2)}${cur && cur !== "CAD" ? " " + cur : ""}`;
+// Repeats of the same kind of event on one invoice are grouped: at most one alert per 30 minutes (payments always alert).
+export async function tgInvoice(env, inv, type, headline, where) {
+  try {
+    const s = await tgSettings(env);
+    if (!s.token || !s.chat || !s.events.invoice) return false;
+    if (type !== "paid" && type !== "etransfer_claimed") {
+      const k = `inv:${inv.id}:${type}:${headline.slice(0, 12)}`, row = await env.DB.prepare(`SELECT at FROM tg_log WHERE k = ?1`).bind(k).first();
+      if (row && Date.now() - Date.parse(row.at) < 30 * 60000) return false;
+      await env.DB.prepare(`INSERT INTO tg_log (k, at, n) VALUES (?1, ?2, 1) ON CONFLICT(k) DO UPDATE SET at = excluded.at, n = tg_log.n + 1`).bind(k, new Date().toISOString()).run();
+    }
+    const bal = (inv.total_cents || 0) - (inv.paid_cents || 0);
+    return !!(await tgSend(env, `🧾 ${headline}\nInvoice ${inv.number} · ${inv.client_name || "client"}\nTotal ${money(inv.total_cents, inv.currency)} · paid ${money(inv.paid_cents, inv.currency)}${bal > 0 ? ` · balance ${money(bal, inv.currency)}` : " · paid in full"}${where ? `\n📍 ${where}` : ""}\n\n🔗 Open the invoice (admin key):\n${site(env)}/admin/invoices/#${inv.id}`, s));
+  } catch { return false; }
+}
+// A new email in one of the chosen mailboxes (not spam or trash). Shows sender, subject and a short preview;
+// the link opens the whole email (with attachments) in admin → Mail and needs the admin key.
+export async function tgMail(env, m) {
+  try {
+    const s = await tgSettings(env);
+    if (!s.token || !s.chat || !s.events.mail) return false;
+    if (m.folder === "spam" || m.folder === "trash") return false;
+    if (!s.mailboxes.includes(String(m.mailbox || "").toLowerCase())) return false;
+    const prev = String(m.snippet || "").replace(/\s+/g, " ").trim();
+    return !!(await tgSend(env, `📧 New email to ${m.mailbox}\nFrom: ${m.fromName ? `${m.fromName} <${m.from}>` : m.from}\nSubject: ${m.subject || "(no subject)"}${prev ? `\n\n${prev.slice(0, 280)}${prev.length > 280 ? "…" : ""}` : ""}${m.atts ? `\n📎 ${m.atts} attachment${m.atts === 1 ? "" : "s"}` : ""}\n\n🔗 Open the full email (admin key):\n${site(env)}/admin/mail/#inbox/${m.mailbox}/${m.thread || ""}`, s));
+  } catch { return false; }
 }

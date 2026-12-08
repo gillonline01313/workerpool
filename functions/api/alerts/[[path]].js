@@ -29,7 +29,7 @@ export async function onRequest({ request, env, params }) {
     let s = await tgSettings(env);
     const status = (x) => ({ ok: true, connected: !!(x.token && x.chat), hasToken: !!x.token, tokenFromEnv: x.tokenFromEnv, token: mask(x.token),
       bot: x.bot, chatName: x.chatName, linkUrl: x.bot && x.code ? `https://t.me/${x.bot}?start=${x.code}` : "", code: x.code,
-      twoWay: !!x.hook, events: x.events, labels: EVENTS });
+      twoWay: !!x.hook, events: x.events, labels: EVENTS, mailboxes: x.mailboxes });
 
     if (route === "status" && m === "GET") {
       if (s.token && !s.bot) { const me = await tgApi(s.token, "getMe"); if (me.ok) { await tgSet(env, "bot_username", me.result.username); s = await tgSettings(env); } }
@@ -79,6 +79,13 @@ export async function onRequest({ request, env, params }) {
       if (!s.hook) { await ensureHook(env, s); s = await tgSettings(env); }
       const ok = await repairHook(env, s, true);
       return ok ? json({ ...status(await tgSettings(env)), hookInfo: await hookInfo(s) }) : bad("Telegram didn't accept the repair. Press Disconnect and link the bot again.");
+    }
+    if (route === "mailboxes" && m === "POST") {
+      const list = [...new Set(String(b.list || "").toLowerCase().split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean))];
+      const badOne = list.find((x) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x));
+      if (badOne) return bad(`"${badOne}" isn't an email address.`);
+      await tgSet(env, "mail_boxes", list.join(","));
+      return json(status(await tgSettings(env)));
     }
     if (route === "test" && m === "POST") {
       if (!s.token || !s.chat) return bad("Connect Telegram first.");

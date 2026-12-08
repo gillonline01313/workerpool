@@ -138,7 +138,7 @@ function renderNav(){
  $('#nav [data-v="notify"]').onclick=async()=>{if(!('Notification'in window))return toast('This browser does not support alerts');const p=await Notification.requestPermission();toast(p==='granted'?'Alerts on while this page is open':'Alerts blocked in browser settings')};
 }
 function go(){$('#side').classList.remove('open');location.hash=[ST.view||ST.folder,ST.mailbox,ST.thread||''].join('/');ST.view==='settings'?settings():(list(),ST.thread?thread(ST.thread):clearReader());renderNav()}
-function fromHash(){const [f,m,t]=location.hash.slice(1).split('/');if(f==='settings')ST.view='settings';else if(FOLD.some(x=>x[0]===f))ST.folder=f;ST.mailbox=m||'';ST.thread=t||null;if(ST.view==='settings')settings();else if(ST.thread)thread(ST.thread)}
+function fromHash(){const [f,m,t]=location.hash.slice(1).split('/').map(x=>{try{return decodeURIComponent(x)}catch(e){return x}});if(f==='settings')ST.view='settings';else if(FOLD.some(x=>x[0]===f))ST.folder=f;ST.mailbox=m||'';ST.thread=t||null;if(ST.view==='settings')settings();else if(ST.thread)thread(ST.thread)}
 $('#menuBtn').onclick=()=>$('#side').classList.toggle('open');
 $('#refresh').onclick=()=>{counts();if(ST.view!=='settings')list()};
 let qt;$('#q').oninput=e=>{clearTimeout(qt);qt=setTimeout(()=>{ST.q=e.target.value;ST.page=0;ST.view='';list()},350)};

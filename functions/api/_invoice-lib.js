@@ -234,6 +234,11 @@ export async function sendEmail(env, { from, to, cc, reply_to, subject, html, te
 }
 
 export async function notifyAdmin(env, settings, inv, type, headline, extraHtml = '', request = null, key = type) {
+  try {   // phone alert (admin → Phone alerts), separate from the email setting below
+    const { tgInvoice } = await import('../_telegram.js');
+    const where = request ? [request.headers.get('cf-ipcity'), request.headers.get('cf-region'), request.headers.get('cf-ipcountry')].filter(Boolean).join(', ') : '';
+    await tgInvoice(env, inv, type, headline, where);
+  } catch (e) { /* never block invoices */ }
   if (settings.notify && settings.notify[type] === false) return;
   if (!settings.notify_email) return;
   if (type !== 'paid' && !(await shouldNotify(env, inv.id, key))) return;
