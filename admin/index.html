@@ -352,11 +352,12 @@ $("#gate").onsubmit=e=>{ e.preventDefault(); KEY=$("#key").value.trim(); if(!KEY
 $("#out").onclick=()=>lock("");
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{ tab=b.dataset.t; newsEdit=null; drEdit=null; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x===b)); controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load(); });
 let iv=null;
-// Direct link to one intake form (from phone alerts): /admin/#intake=<id>
-function intakeHash(){ const h=location.hash.match(/^#intake=([\w-]{8,64})$/); if(!h) return false;
-  tab="intake"; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t==="intake")); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){}
-  if(window.WPIntake) window.WPIntake.focus(h[1]);
-  else addEventListener("DOMContentLoaded",()=>{ if(!window.WPIntake) return; window.WPIntake.focus(h[1]); $("#wpaBody").innerHTML=`<div class="wpa-empty">Opening…</div>`; load(); },{once:true}); // tab scripts load after this one
+// Direct links from phone alerts: /admin/#intake=<id> opens an intake form, /admin/#crm=<id> a CRM contact.
+function intakeHash(){ const h=location.hash.match(/^#(intake|crm)=([\w-]{8,64})$/); if(!h) return false;
+  const t=h[1], id=h[2], mod=()=>t==="crm"?window.WPCrm:window.WPIntake;
+  tab=t; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t===t)); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){}
+  if(mod()&&mod().focus) mod().focus(id);
+  else addEventListener("DOMContentLoaded",()=>{ if(!mod()||!mod().focus) return; mod().focus(id); $("#wpaBody").innerHTML=`<div class="wpa-empty">Opening…</div>`; load(); },{once:true}); // tab scripts load after this one
   return true; }
 addEventListener("hashchange",()=>{ if(KEY&&intakeHash()){ controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load(); } });
 function start(){ $("#gate").hidden=true; $("#app").hidden=false; intakeHash(); controls(); load(); clearInterval(iv); iv=setInterval(load,60000); chatStart(); vsStart(); if(window.WPIntake) window.WPIntake.badge(KEY); if(window.WPQuick) window.WPQuick.badge(KEY); if(window.WPCrm) window.WPCrm.badge(KEY); if(window.WPPartners) window.WPPartners.badge(KEY); if(window.WPLeads) window.WPLeads.badge(KEY); if(window.WPClientChat) window.WPClientChat.badge(KEY); if(window.WPHistory) window.WPHistory.badge(KEY); }
@@ -1634,7 +1635,7 @@ if(KEY) start();
 <script src="/admin/quick.js?v=1"></script>
 <script src="/admin/assemble.js?v=2"></script>
 <script src="/admin/intake.js?v=16"></script>
-<script src="/admin/crm.js?v=7"></script>
+<script src="/admin/crm.js?v=8"></script>
 <script src="/admin/partners.js?v=3"></script>
 <script src="/admin/leads.js?v=2"></script>
 <script src="/admin/profile-scan.js?v=2"></script>

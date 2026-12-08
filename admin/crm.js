@@ -370,5 +370,6 @@
     $("#cDel").onclick = async () => { if (!confirm(`Delete ${c.name || "this person"} and their whole history? This can't be undone.`)) return; await call("delete", { id: c.id }); S.act = null; await refresh(); draw(); };
   }
   function leave() { S.open = null; S.item = null; S.act = null; S.list = null; S.draft = null; }
-  window.WPCrm = { load, leave, badge: tabBadge };
+  function focus(id) { S.open = id; S.item = null; }   // open this contact when the tab loads (e.g. /admin/#crm=<id> from Telegram)
+  window.WPCrm = { load, leave, badge: tabBadge, focus };
 })();

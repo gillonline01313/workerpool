@@ -34,7 +34,7 @@ export async function onRequest({ request, env, params }) {
     if (route === "status" && m === "GET") {
       if (s.token && !s.bot) { const me = await tgApi(s.token, "getMe"); if (me.ok) { await tgSet(env, "bot_username", me.result.username); s = await tgSettings(env); } }
       if (s.token && !s.code && !s.chat) { await tgSet(env, "link_code", code()); s = await tgSettings(env); }
-      if (s.token && s.chat && !s.hook && await ensureHook(env, s)) s = await tgSettings(env);
+      if (s.token && s.chat && !s.hookCurrent && await ensureHook(env, s)) s = await tgSettings(env);
       return json(status(s));
     }
     if (route === "token" && m === "POST") {
