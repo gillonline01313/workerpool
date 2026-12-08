@@ -57,6 +57,9 @@
     const evs = `<div class="al-card"><h3>Which alerts</h3>
       ${Object.entries(S.labels).map(([k, l]) => `<label class="al-ev"><input type="checkbox" data-ev="${k}" ${S.events[k] ? "checked" : ""}><span>${esc(l)}</span></label>`).join("")}
       <div class="al-row"><button class="al-btn" id="alEv" ${busy ? "disabled" : ""}>Save alert choices</button></div>
+      <div class="al-note" style="margin-top:6px"><b>Mailboxes for email alerts</b> (one per line). Spam and trash never alert.</div>
+      <textarea id="alMb" rows="4" style="font:inherit;font-size:.9rem;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg);width:100%;box-sizing:border-box">${esc((S.mailboxes || []).join("\n"))}</textarea>
+      <div class="al-row"><button class="al-btn g" id="alMbSave" ${busy ? "disabled" : ""}>Save mailboxes</button></div>
       <div class="al-note">Intake and eSign alerts have only the client's name, the form or document title and links. The two chat alerts send the client's full message text to Telegram (stored on Telegram and your phone). Documents, files and voice notes are never sent: they open through secure 24-hour links that need your admin key. Intake alerts cover your own and partner firms' forms.</div></div>`;
     body.innerHTML = `<style>${css}</style><div class="al">${err ? `<div class="al-err">${esc(err)}</div>` : ""}${msg ? `<div class="al-ok">${esc(msg)}</div>` : ""}${linked}${S.connected ? "" : step1 + step2}${evs}</div>`;
     const $ = (id) => body.querySelector("#" + id);
@@ -65,6 +68,7 @@
     if ($("alFix")) $("alFix").onclick = () => act("repair", {}, "Repaired. Send /help to the bot to check it answers.");
     if ($("alTest")) $("alTest").onclick = () => act("test", {}, "Test sent. Check Telegram.");
     if ($("alOff")) $("alOff").onclick = () => { if (confirm("Stop phone alerts and forget this Telegram chat?")) act("disconnect", {}, "Disconnected."); };
+    $("alMbSave").onclick = () => act("mailboxes", { list: $("alMb").value }, "Mailboxes saved.");
     $("alEv").onclick = () => { const ev = {}; body.querySelectorAll("[data-ev]").forEach((c) => (ev[c.dataset.ev] = c.checked)); act("events", { events: ev }, "Alert choices saved."); };
   }
 
