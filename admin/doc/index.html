@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>Document – WorkerPool admin</title>
+<style>
+:root{--fg:#1d2420;--muted:#667069;--line:#dfe3df;--surface:#fff;--bg:#f4f6f3;--accent:#1f5d45;--soft:#e7f0ea}
+@media (prefers-color-scheme:dark){:root{--fg:#e8ece9;--muted:#9aa49d;--line:#2d3530;--surface:#171c19;--bg:#0f1311;--accent:#5fbf95;--soft:#1d2a23}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:720px;margin:0 auto;padding:18px 14px 40px;display:flex;flex-direction:column;gap:14px}
+h1{font-size:1.15rem;margin:0}.muted{color:var(--muted);font-size:.86rem}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+input{font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg);width:100%}
+.btn{font:inherit;font-weight:600;font-size:.88rem;padding:9px 15px;border-radius:999px;border:1px solid var(--accent);background:var(--accent);color:var(--surface);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+.btn.g{background:var(--surface);color:var(--fg);border-color:var(--line)}.btn:disabled{opacity:.5}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.doc{border-top:1px solid var(--line);padding-top:10px}.doc:first-child{border-top:0;padding-top:0}
+.doc b{display:block;overflow-wrap:anywhere}
+.err{background:#fde4e1;color:#b42318;border-radius:12px;padding:10px 14px}
+.view img{max-width:100%;border-radius:10px;border:1px solid var(--line)}
+.view iframe{width:100%;height:75vh;border:1px solid var(--line);border-radius:10px;background:#fff}
+</style>
+</head>
+<body>
+<main id="app"><p class="muted">Loading…</p></main>
+<script>
+(function () {
+  const app = document.getElementById("app");
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const kb = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round((n || 0) / 1024)) + " KB";
+  const when = (t) => t ? new Date(t).toLocaleString("en-CA", { timeZone: "America/Edmonton", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+  const p = new URLSearchParams(location.search), q = ["k", "id", "exp", "sig"].map((k) => k + "=" + encodeURIComponent(p.get(k) || "")).join("&");
+  let KEY = ""; try { KEY = sessionStorage.getItem("wp_admin") || ""; } catch (e) {}
+  const urls = [];
+
+  function gate(msg) {
+    app.innerHTML = `<h1>WorkerPool admin</h1><form class="card" id="g"><p class="muted" style="margin:0">Enter your admin key to open this document. It's remembered until you close this browser tab.</p>
+      ${msg ? `<div class="err">${esc(msg)}</div>` : ""}<input id="key" type="password" autocomplete="current-password" placeholder="Admin key" required><button class="btn" type="submit">Open</button></form>`;
+    document.getElementById("g").onsubmit = (e) => { e.preventDefault(); KEY = document.getElementById("key").value.trim(); try { sessionStorage.setItem("wp_admin", KEY); } catch (x) {} load(); };
+  }
+  function fail(msg) { app.innerHTML = `<h1>WorkerPool admin</h1><div class="err">${esc(msg)}</div><p><a class="btn g" href="/admin/">Open admin dashboard</a></p>`; }
+
+  async function get(path, extra) {
+    const r = await fetch(`/api/intake/admin/${path}?${q}${extra || ""}`, { headers: { "x-admin-key": KEY }, cache: "no-store", referrerPolicy: "no-referrer" });
+    if (r.status === 401) { try { sessionStorage.removeItem("wp_admin"); } catch (e) {} KEY = ""; throw Object.assign(new Error("Wrong admin key."), { gate: true }); }
+    return r;
+  }
+  async function blob(id) {
+    const r = await get("link-doc", "&doc=" + encodeURIComponent(id));
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || "Couldn't open the document."); }
+    const u = URL.createObjectURL(await r.blob()); urls.push(u); return u;
+  }
+
+  async function load() {
+    if (!p.get("sig")) return fail("This link is incomplete. Copy the whole link from Telegram.");
+    if (!KEY) return gate();
+    app.innerHTML = `<p class="muted">Loading…</p>`;
+    let j;
+    try { const r = await get("link-files"); j = await r.json(); if (!j.ok) return fail(j.error || "Couldn't open this link."); }
+    catch (e) { return e.gate ? gate(e.message) : fail("Couldn't reach WorkerPool. Check your connection and try again."); }
+    const one = p.get("k") === "d";
+    app.innerHTML = `<div><h1>${esc(j.who || "Client")} – ${esc(j.form)}</h1><p class="muted" style="margin:2px 0 0">${one ? "Document from a phone alert" : `${j.docs.length} document${j.docs.length === 1 ? "" : "s"} on this form`}. Nothing is saved on this device.</p></div>
+      ${j.destroyed && !j.docs.length ? `<div class="err">The documents on this form were destroyed.</div>` : ""}
+      ${!j.docs.length && !j.destroyed ? `<div class="err">${one ? "This document was removed." : "No documents on this form yet."}</div>` : ""}
+      <div class="card">${j.docs.map((d) => `<div class="doc"><b>${esc(d.label)}</b><span class="muted">${esc(d.name)} · ${kb(d.size)} · ${esc(when(d.uploaded))}</span>
+        <div class="row" style="margin-top:6px"><button class="btn" data-view="${esc(d.id)}">View</button><button class="btn g" data-dl="${esc(d.id)}">Download</button></div>
+        <div class="view" id="v_${esc(d.id)}"></div></div>`).join("")}</div>
+      <div class="row"><a class="btn g" href="/admin/">Admin dashboard</a><button class="btn g" id="lock">Lock</button></div>`;
+    const doc = (id) => j.docs.find((d) => d.id === id);
+    app.querySelectorAll("[data-view]").forEach((b) => (b.onclick = async () => {
+      const d = doc(b.dataset.view), box = document.getElementById("v_" + d.id);
+      if (box.innerHTML) { box.innerHTML = ""; b.textContent = "View"; return; }
+      b.disabled = true; b.textContent = "Opening…";
+      try {
+        const u = await blob(d.id);
+        if (/^image\//.test(d.type)) box.innerHTML = `<img src="${u}" alt="">`;
+        else if (d.type === "application/pdf") box.innerHTML = `<iframe src="${u}" title="Document"></iframe><p class="muted">PDF not showing? <a href="${u}" target="_blank" rel="noopener">Open it full screen</a>.</p>`;
+        else { const a = document.createElement("a"); a.href = u; a.download = d.name; a.click(); }
+        b.textContent = "Hide";
+      } catch (e) { if (e.gate) return gate(e.message); box.innerHTML = `<div class="err">${esc(e.message)}</div>`; b.textContent = "View"; }
+      b.disabled = false;
+    }));
+    app.querySelectorAll("[data-dl]").forEach((b) => (b.onclick = async () => {
+      const d = doc(b.dataset.dl); b.disabled = true;
+      try { const u = await blob(d.id), a = document.createElement("a"); a.href = u; a.download = d.name; document.body.appendChild(a); a.click(); a.remove(); }
+      catch (e) { if (e.gate) return gate(e.message); alert(e.message); }
+      b.disabled = false;
+    }));
+    document.getElementById("lock").onclick = () => { try { sessionStorage.removeItem("wp_admin"); } catch (e) {} KEY = ""; urls.forEach((u) => URL.revokeObjectURL(u)); gate(); };
+    if (one && j.docs.length === 1) app.querySelector("[data-view]").click();
+  }
+  addEventListener("pagehide", () => urls.forEach((u) => URL.revokeObjectURL(u)));
+  load();
+})();
+</script>
+</body>
+</html>

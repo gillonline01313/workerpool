@@ -8,7 +8,7 @@ import { buildCompleteFile, planCompleteFile, answersJson, flatName, otherName, 
 import { rootFolder, makeFolder, upload as driveUpload, folderAlive } from "../../_gdrive.js";
 import { openReturn, listReturns, pubReturn, secTitles, sendBack, returnAction, closeReturns } from "../../_intake_return.js";
 import { ensureIntake } from "../../_partners.js";
-import { intakeStarted, intakeSubmitted, intakeUploaded, intakeReopened } from "../../_telegram.js";
+import { intakeStarted, intakeSubmitted, intakeUploaded, intakeReopened, checkLink } from "../../_telegram.js";
 
 const MAX_FILES = 150, MAX_PER_DOC = 20;
 const ensure = ensureIntake;   // creates every intake, link and partner table and column
@@ -158,7 +158,7 @@ async function client({ request, env }, route, m) {
       .bind(docId, a.id, dk, name, buf.byteLength, chk.type, key, now, forReq ? forReq.id : null).run();
     const pct = progress(form, parse(a.data), await docKeys(env, a.id));
     await env.DB.prepare(`UPDATE intakes SET progress = ?1, updated = ?2${forReq ? ", req_new = ?2" : ""} WHERE id = ?3`).bind(pct, now, a.id).run();
-    await intakeUploaded(env, { intakeId: a.id, who: applicantName(parse(a.data)) || u.name, form: form.name, doc: (form.docs.find((d) => d.k === dk) || {}).l || dk, total: ((c && c.n) || 0) + 1, requested: !!forReq });
+    await intakeUploaded(env, { intakeId: a.id, docId, who: applicantName(parse(a.data)) || u.name, form: form.name, doc: (form.docs.find((d) => d.k === dk) || {}).l || dk, total: ((c && c.n) || 0) + 1, requested: !!forReq });
     return json({ ok: true, doc: { id: docId, doc_key: dk, name, size: buf.byteLength, uploaded: now }, progress: pct });
   }
   if (route === "doc" && m === "DELETE") {
@@ -204,7 +204,7 @@ async function client({ request, env }, route, m) {
     await env.DB.prepare(`UPDATE intakes SET status = 'submitted', progress = ?6, updated = ?1, submitted = COALESCE(submitted, ?1), resubmitted = ?2, admin_seen = NULL,
         consent_at = ?1, consent_text = ?3, keep_file = ?4, keep_changed = ?1 WHERE id = ?5`)
       .bind(now, resub ? now : null, `[${CONSENT_V}] ${CONSENT_TEXT} | Keep a copy: ${KEEP_TEXT[keep]}`, keep, a.id, pct).run();
-    await intakeSubmitted(env, { who, form: form.name, pct, files, partial, resub, returned: !!ret });
+    await intakeSubmitted(env, { intakeId: a.id, who, form: form.name, pct, files, partial, resub, returned: !!ret });
     await sendEmail(env, env.ADMIN_EMAIL, `${ret ? "Sections returned" : resub ? "Updated" : "New"}${partial ? " (partial)" : ""} intake form: ${form.name} – ${who}`,
       `${ret ? "The client reviewed the sections you sent back and returned the form." : resub ? "A client made changes and resubmitted their intake form." : "A client submitted an intake form."}\n${extraLines}\nApplicant: ${who}\nAccount: ${u.name} (${u.email}, ${u.phone})\nForm: ${form.name}\nProgress: ${pct}%\nFiles uploaded: ${files}\nSubmitted: ${now}\nConsent given: yes (documents to be destroyed, complete file to be shared with the client)\nKeep a copy with WorkerPool: ${keep ? "YES" : "NO"}\n\nOpen it in the admin dashboard: ${site(env)}/admin/ (Intake forms tab)`, u.email);
     await sendEmail(env, u.email, `We received your ${form.name} form`,
@@ -256,7 +256,7 @@ async function submitForPartner(env, u, a, form, { now, resub, who, files, pct, 
   await env.DB.prepare(`UPDATE intakes SET status = 'submitted', progress = ?5, updated = ?1, submitted = COALESCE(submitted, ?1), resubmitted = ?2, admin_seen = NULL, partner_seen = NULL,
       consent_at = ?1, consent_text = ?3, keep_file = NULL, keep_changed = NULL WHERE id = ?4`)
     .bind(now, resub ? now : null, `[${CONSENT_V}-partner] ${partnerConsent(firm)}`, a.id, pct).run();
-  await intakeSubmitted(env, { who, form: form.name, firm, pct, files, partial, resub, returned: !!ret });
+  await intakeSubmitted(env, { intakeId: a.id, who, form: form.name, firm, pct, files, partial, resub, returned: !!ret });
   const body = `${ret ? "Your client reviewed the sections sent back to them and returned the form." : resub ? "Your client made changes and resubmitted their intake form." : "Your client submitted an intake form."}\n${extraLines}\nApplicant: ${who}\nClient account: ${u.name} (${u.email}, ${u.phone})\nForm: ${form.name}\nFiles uploaded: ${files}\nSubmitted: ${now}\n\nOpen it in your partner portal to view and download the answers and documents: ${site(env)}/partners/`;
   if (a.firm_email) await sendEmail(env, a.firm_email, `${ret ? "Sections returned" : resub ? "Updated" : "New"}${partial ? " (partial)" : ""} client intake form: ${form.name} – ${who}`, body + "\n\nWorkerPool", u.email);
   await sendEmail(env, env.ADMIN_EMAIL, `${ret ? "Sections returned" : resub ? "Updated" : "New"}${partial ? " (partial)" : ""} partner intake form (${firm}): ${form.name} – ${who}`,
@@ -359,10 +359,43 @@ Notes for Claude (building the client file)
 `;
 }
 
+/* ======================= secure document links (from phone alerts) =======================
+   /admin/doc/ calls these with the admin key AND the signed link: link-files lists what the link covers, link-doc
+   opens one of those files. An expired or altered link opens nothing, even with the admin key. */
+async function linkRoutes(env, url, route) {
+  const k = url.searchParams.get("k"), id = url.searchParams.get("id") || "";
+  const chk = await checkLink(env, k, id, url.searchParams.get("exp"), url.searchParams.get("sig"));
+  if (chk === "expired") return json({ ok: false, error: "This link has expired. Open the form in admin → Intake forms instead." }, 410);
+  if (chk !== "ok") return json({ ok: false, error: "This link isn't valid." }, 403);
+  const intakeId = k === "i" ? id : ((await env.DB.prepare(`SELECT intake_id FROM intake_docs WHERE id = ?1`).bind(id).first()) || {}).intake_id;
+  const a = intakeId ? await env.DB.prepare(`SELECT id, form_key, form_v, data, docs_destroyed_at FROM intakes WHERE id = ?1`).bind(intakeId).first() : null;
+  if (!intakeId) return json({ ok: false, error: "This document was removed or destroyed." }, 404);
+  if (!a) return json({ ok: false, error: "This form was deleted." }, 404);
+  const docs = (await env.DB.prepare(`SELECT id, doc_key, name, size, type, uploaded FROM intake_docs WHERE intake_id = ?1 ${k === "d" ? "AND id = ?2" : ""} ORDER BY uploaded`).bind(...(k === "d" ? [a.id, id] : [a.id])).all()).results;
+  if (route === "link-files") {
+    const form = formOf(a);
+    const label = (dk) => (form && (form.docs.find((d) => d.k === dk) || {}).l) || dk;
+    return json({ ok: true, who: applicantName(parse(a.data)) || "", form: form ? form.name : a.form_key, destroyed: !!a.docs_destroyed_at,
+      docs: docs.map((d) => ({ id: d.id, name: d.name, size: d.size, type: d.type, uploaded: d.uploaded, label: label(d.doc_key) })) });
+  }
+  if (route === "link-doc") {
+    const d = docs.find((x) => x.id === url.searchParams.get("doc"));
+    if (!d || !env.RESUMES) return json({ ok: false, error: "This document was removed or destroyed." }, 404);
+    const row = await env.DB.prepare(`SELECT r2_key FROM intake_docs WHERE id = ?1`).bind(d.id).first();
+    const obj = await env.RESUMES.get(row.r2_key);
+    if (!obj) return json({ ok: false, error: "This document was removed or destroyed." }, 404);
+    const inline = /^(application\/pdf|image\/(png|jpeg))$/.test(d.type || "");
+    return new Response(obj.body, { headers: { "content-type": d.type || "application/octet-stream",
+      "content-disposition": `${inline ? "inline" : "attachment"}; filename="${String(d.name).replace(/["\r\n]/g, "")}"`, "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
+  }
+  return json({ ok: false, error: "Not found." }, 404);
+}
+
 /* ======================= admin ======================= */
 const INV_COLS = `code, form_key, label, email, note, created, opens, first_open, last_open`;
 async function admin({ request, env }, route, m) {
   const url = new URL(request.url);
+  if (route.startsWith("link-") && m === "GET") return await linkRoutes(env, url, route);
   if (route === "list" && m === "GET") {
     await sweep(env);
     const rows = await env.DB.prepare(`SELECT i.id, i.form_key, i.form_v, i.req_new, i.invite_code, i.status, i.data, i.progress, i.created, i.updated, i.submitted, i.resubmitted, i.admin_seen, i.admin_status, i.admin_note, i.keep_file, i.final_at, i.docs_destroyed_at, i.partial, i.missing_n,
@@ -607,7 +640,7 @@ async function requestRoutes(env, request, url, route, m) {
       .bind(docId, a.id, dk, name, buf.byteLength, chk.type, key, now, q.id).run();
     const pct = a.status === "submitted" ? a.progress : progress(form, parse(a.data), await docKeys(env, a.id));
     await env.DB.prepare(`UPDATE intakes SET progress = ?1, updated = ?2, req_new = ?2 WHERE id = ?3`).bind(pct, now, a.id).run();
-    await intakeUploaded(env, { intakeId: a.id, who: applicantName(parse(a.data)) || "Client", form: form.name, doc: ((q.items.find((it) => it.k === dk) || {}).l) || ((form.docs.find((d) => d.k === dk) || {}).l) || dk, total: ((c && c.n) || 0) + 1, requested: true });
+    await intakeUploaded(env, { intakeId: a.id, docId, who: applicantName(parse(a.data)) || "Client", form: form.name, doc: ((q.items.find((it) => it.k === dk) || {}).l) || ((form.docs.find((d) => d.k === dk) || {}).l) || dk, total: ((c && c.n) || 0) + 1, requested: true });
     return json({ ok: true, doc: { id: docId, doc_key: dk, name, size: buf.byteLength, uploaded: now } });
   }
   if (route === "req-doc" && m === "DELETE") {
