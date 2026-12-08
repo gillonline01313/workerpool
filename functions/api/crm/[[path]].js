@@ -290,6 +290,11 @@ async function shared(env, u, route, m, q, request) {
   return null;
 }
 
+// Every contact (query, call, email, WhatsApp, Telegram, meeting) as "time|type" pairs, plus the first one, so the list can be
+// filtered by date of first contact, latest contact, or any contact on a given day.
+const CONTACT_DATES = `(SELECT MIN(e.at) FROM crm_events e WHERE e.contact_id = c.id AND e.type IN ('query','call','email','whatsapp','telegram','meeting')) AS first_contact,
+      (SELECT MAX(e.at) FROM crm_events e WHERE e.contact_id = c.id AND e.type IN ('query','call','email','whatsapp','telegram','meeting')) AS latest_contact,
+      (SELECT group_concat(e.at || '|' || e.type, ';') FROM crm_events e WHERE e.contact_id = c.id AND e.type IN ('query','call','email','whatsapp','telegram','meeting')) AS contact_log`;
 async function list(env, q, tag) {
   if (tag) return await listShared(env, tag);
   const synced = await syncWebsite(env);
@@ -297,7 +302,8 @@ async function list(env, q, tag) {
       (SELECT e.channel FROM crm_events e WHERE e.contact_id = c.id AND e.type IN ('query','call','email','whatsapp','telegram','meeting') ORDER BY e.at DESC LIMIT 1) AS last_channel,
       (SELECT COUNT(*) FROM intake_invites v WHERE v.crm_id = c.id) AS intakes_sent,
       (SELECT COUNT(*) FROM crm_tasks t WHERE t.contact_id = c.id AND t.status = 'open') AS tasks_open,
-      (SELECT MIN(t.due) FROM crm_tasks t WHERE t.contact_id = c.id AND t.status = 'open') AS next_due
+      (SELECT MIN(t.due) FROM crm_tasks t WHERE t.contact_id = c.id AND t.status = 'open') AS next_due,
+      ${CONTACT_DATES}
     FROM crm_contacts c ORDER BY COALESCE(c.last_at, c.created) DESC LIMIT 5000`).all();
   const used = await env.DB.prepare(`SELECT DISTINCT service FROM crm_contacts WHERE service IS NOT NULL AND service != ''`).all();
   const refs = await env.DB.prepare(`SELECT referred_by AS r, COUNT(*) AS n FROM crm_contacts WHERE referred_by IS NOT NULL AND referred_by != '' GROUP BY LOWER(referred_by) ORDER BY n DESC LIMIT 200`).all();
@@ -316,7 +322,8 @@ async function listShared(env, tag) {
       (SELECT e.channel FROM crm_events e WHERE e.contact_id = c.id AND e.type IN ('query','call','email','whatsapp','telegram','meeting') ORDER BY e.at DESC LIMIT 1) AS last_channel,
       (SELECT COUNT(*) FROM intake_invites v WHERE v.crm_id = c.id) AS intakes_sent,
       (SELECT COUNT(*) FROM crm_tasks t WHERE t.contact_id = c.id AND t.status = 'open') AS tasks_open,
-      (SELECT MIN(t.due) FROM crm_tasks t WHERE t.contact_id = c.id AND t.status = 'open') AS next_due
+      (SELECT MIN(t.due) FROM crm_tasks t WHERE t.contact_id = c.id AND t.status = 'open') AS next_due,
+      ${CONTACT_DATES}
     FROM crm_contacts c ORDER BY COALESCE(c.last_at, c.created) DESC LIMIT 5000`).all()).results.filter((r) => ids.has(r.id));
   const tasks = (await env.DB.prepare(`SELECT t.*, c.name, c.phone, c.service, c.status AS c_status FROM crm_tasks t JOIN crm_contacts c ON c.id = t.contact_id
     WHERE t.status = 'open' ORDER BY t.due, t.created LIMIT 5000`).all()).results.filter((t) => ids.has(t.contact_id));
