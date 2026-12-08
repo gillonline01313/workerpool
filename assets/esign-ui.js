@@ -144,11 +144,12 @@
       S.view = "list"; S.id = null;
       root.innerHTML = `<div class="es-card"><div class="es-row es-sp"><h3>Envelopes</h3><div class="es-row">
         ${opts.admin ? `<select class="es-in" id="esScope"><option value="mine">Sent by WorkerPool</option><option value="subs">Sent by subscribers</option><option value="all">Everything</option></select>` : ""}
-        <input class="es-in" id="esQ" type="search" placeholder="Search title or signer…" style="width:220px"><button class="es-btn" id="esNew" type="button">+ New envelope</button></div></div>
+        <input class="es-in" id="esQ" type="search" placeholder="Search title or signer…" style="width:220px"><button class="es-btn g" id="esReact" type="button" title="Unlock signers who were locked out by too many code attempts">Reactivate locked signers</button><button class="es-btn" id="esNew" type="button">+ New envelope</button></div></div>
         <div class="es-seg" id="esF"></div><div id="esList"><div class="es-note">Loading…</div></div></div>`;
       if (opts.admin) { root.querySelector("#esScope").value = S.scope; root.querySelector("#esScope").onchange = (e) => { S.scope = e.target.value; refreshList(); }; }
       root.querySelector("#esQ").value = S.q; root.querySelector("#esQ").oninput = (e) => { S.q = e.target.value; drawList(); };
       root.querySelector("#esNew").onclick = newEnvelope;
+      root.querySelector("#esReact").onclick = reactivateAll;
       await refreshList();
     }
     async function refreshList() {
@@ -165,7 +166,7 @@
       const L = S.rows.filter((r) => (S.filter === "all" || (S.filter === "ended" ? ["voided", "declined", "expired"].includes(r.status) : r.status === S.filter)) && (!q || [r.title, r.names, r.owner_name, r.owner_email, r.id].some((x) => String(x || "").toLowerCase().includes(q))));
       box.innerHTML = L.length ? `<div class="es-tbl"><table><thead><tr><th>Document</th><th>Signers</th><th>Status</th><th>Last change</th><th></th></tr></thead><tbody>
         ${L.map((r) => { const st = STATUS[r.status] || [r.status, ""]; return `<tr class="click" data-id="${r.id}" tabindex="0"><td><b>${esc(r.title)}</b><br><span class="es-note">${r.pages || 0} page${r.pages === 1 ? "" : "s"}${opts.admin && r.owner !== "admin" ? ` · from ${esc(r.owner_name)} (${esc(r.owner_email)})` : ""}</span></td>
-          <td>${esc(r.names || "–")}<br><span class="es-note">${r.signed}/${r.signers} signed</span></td><td><span class="es-badge ${st[1]}">${st[0]}</span>${r.final_error ? `<br><span class="es-err">Final PDF failed</span>` : ""}</td>
+          <td>${esc(r.names || "–")}<br><span class="es-note">${r.signed}/${r.signers} signed</span></td><td><span class="es-badge ${st[1]}">${st[0]}</span>${r.status === "sent" && r.locked ? `<br><span class="es-badge bad" title="Too many code attempts">🔒 ${r.locked} locked</span>` : ""}${r.final_error ? `<br><span class="es-err">Final PDF failed</span>` : ""}</td>
           <td>${when(r.updated || r.created)}${r.status === "sent" && r.expires_at ? `<br><span class="es-note">Expires ${when(r.expires_at)}</span>` : ""}</td>
           <td style="text-align:right">${r.status === "draft" ? `<button class="es-btn red sm" type="button" data-del-draft="${r.id}" title="Delete this draft">Delete</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`
         : `<div class="es-note" style="padding:12px 2px">${S.rows.length ? "Nothing matches." : "No envelopes yet. Press <b>+ New envelope</b> to upload a document and send it for signature."}</div>`;
@@ -557,11 +558,12 @@
       <div class="es-card"><h3>Recipients</h3><div class="es-tl">${j.recipients.map((r, i) => `<div class="r"><span style="width:14px;height:14px;border-radius:4px;background:${COLORS[i % 8]}"></span>
         <div><b>${esc(r.name)}</b> <span class="es-note">${esc(r.email)} · ${r.role === "cc" ? "receives a copy" : (e.seq ? "signing order " + r.ord : "signer")}${r.has_access ? " · access code" : ""}</span>
           <div class="es-note">${[r.sent_at && "Sent " + when(r.sent_at), r.viewed_at && "Opened " + when(r.viewed_at), r.verified_at && "Identity confirmed " + when(r.verified_at), r.signed_at && "Signed " + when(r.signed_at), r.declined_at && "Declined " + when(r.declined_at)].filter(Boolean).join(" · ") || (r.role === "cc" ? "Gets the completed document" : "Waiting for earlier signers")}</div>
+          ${e.status === "sent" && r.locked ? `<div class="es-err">🔒 Link locked — ${r.otp_count >= 8 ? `${r.otp_count} codes requested` : `${r.otp_tries} wrong codes entered`}. Reactivate it so they can sign.</div>` : ""}
           ${r.decline_reason ? `<div class="es-note">Reason: “${esc(r.decline_reason)}”</div>` : ""}
           ${r.signed_at ? `<div class="es-note">IP ${esc(r.ip || "–")}${r.geo ? " · " + esc(r.geo) : ""}</div>` : ""}
           ${r.sig_png ? `<img class="es-sig" alt="Signature of ${esc(r.name)}" src="${r.sig_png}">` : ""}</div>
         <div style="text-align:right"><span class="es-badge ${r.status === "signed" || r.status === "completed" ? "done" : r.status === "declined" ? "bad" : r.status === "created" ? "" : "out"}">${RSTATUS[r.status] || r.status}</span>
-          ${e.status === "sent" && r.role === "signer" && ["sent", "viewed", "verified"].includes(r.status) ? `<br><button class="es-btn g sm" type="button" data-rem="${r.id}" style="margin-top:6px">Resend</button>` : ""}
+          ${e.status === "sent" && r.role === "signer" && ["sent", "viewed", "verified"].includes(r.status) ? `<br><button class="es-btn ${r.locked ? "" : "g "}sm" type="button" data-react="${r.id}" style="margin-top:6px">${r.locked ? "Reactivate link" : "Resend / new link"}</button>` : ""}
           ${e.status === "sent" && (r.role === "cc" || !["signed", "declined"].includes(r.status)) ? `<br><button class="es-btn g sm" type="button" data-fix="${r.id}" style="margin-top:6px">Correct email</button>` : ""}</div></div>`).join("")}</div></div>
       <div class="es-card"><div class="es-row es-sp"><h3>Audit trail</h3><span class="es-note">${j.chain.ok ? `✓ Hash chain intact (${j.chain.count} events)` : `<b style="color:#b3412e">⚠ Audit trail was altered at event ${j.chain.at}</b>`}</span></div>
         <div class="es-tbl"><table><thead><tr><th>Time</th><th>Action</th><th>By</th><th>IP / location</th></tr></thead><tbody>
@@ -574,6 +576,7 @@
         btn("Certificate", "g", () => download("cert", e.id, `${fname} - Certificate of Completion.pdf`).catch((x) => toast(x.message)));
       }
       btn("Original", "g", () => download("doc", e.id, `${fname}.pdf`, true).catch((x) => toast(x.message)));
+      if (e.status === "sent" && j.recipients.some((r) => r.locked)) btn("Reactivate all locked", "", () => reactivateModal(e, null, j.recipients.filter((r) => r.locked)));
       if (e.status === "sent") btn("Remind everyone", "g", async () => { try { const r = await post("remind", { id: e.id }); toast(`Reminder sent to ${r.sent}`); open(e.id); } catch (x) { toast(x.message); } });
       if (e.status === "completed" && (e.final_error || !e.has_final)) btn("Rebuild signed PDF", "g", async () => { try { await post("rebuild", { id: e.id }); toast("Signed PDF built"); open(e.id); } catch (x) { toast(x.message); } });
       btn("Copy to new draft", "g", async () => { try { const r = await post("copy", { id: e.id }); toast("Copy created"); open(r.id); } catch (x) { toast(x.message); } });
@@ -600,8 +603,49 @@
         try { await post("delete", { id: e.id, confirm: true }); toast("Deleted"); showList(); } catch (x) { toast(x.message); }
       });
       root.querySelector("#dBack").onclick = showList;
-      root.querySelectorAll("[data-rem]").forEach((b) => b.onclick = async () => { try { await post("remind", { id: e.id, rcpt: b.dataset.rem }); toast("Reminder sent"); open(e.id); } catch (x) { toast(x.message); } });
+      root.querySelectorAll("[data-react]").forEach((b) => b.onclick = () => { const r = j.recipients.find((x) => x.id === b.dataset.react); reactivateModal(e, r, [r]); });
       root.querySelectorAll("[data-fix]").forEach((b) => b.onclick = () => correctRecipient(e, j.recipients.find((r) => r.id === b.dataset.fix)));
+    }
+    // Reactivate a signing link (one signer, or every locked signer on this envelope when r is null).
+    function reactivateModal(e, r, list) {
+      const who = r ? `<b>${esc(r.name)}</b> (${esc(r.email)})` : `${list.length} locked signer${list.length === 1 ? "" : "s"}: ${list.map((x) => esc(x.name)).join(", ")}`;
+      modal(`<h3>${r && !r.locked ? "Resend signing link" : "Reactivate signing link"}</h3>
+        <div class="es-note">For ${who}. Their code attempts are reset either way, and it's recorded in the audit trail.</div>
+        <label class="es-note" style="display:flex;gap:8px;align-items:flex-start;margin-top:8px"><input type="radio" name="rm" value="same" checked> <span><b>Reactivate the same link</b> — the link they already have works again. Email it to them again too <input type="checkbox" id="rN" checked></span></label>
+        <label class="es-note" style="display:flex;gap:8px;align-items:flex-start;margin-top:6px"><input type="radio" name="rm" value="new"> <span><b>Send a new link</b> — the old link stops working and a fresh signing email goes out.</span></label>
+        <div class="es-err" id="rE"></div><div class="es-row"><button class="es-btn" type="button" id="rGo">Reactivate</button><button class="es-btn g" type="button" id="rNo">Cancel</button></div>`, (m, close) => {
+        m.querySelector("#rNo").onclick = close;
+        const go = m.querySelector("#rGo");
+        go.onclick = async () => {
+          const mode = m.querySelector('input[name="rm"]:checked').value, notify = mode === "new" || m.querySelector("#rN").checked;
+          go.disabled = true;
+          try {
+            const res = await post("reactivate", { id: e.id, ...(r ? { rcpt: r.id } : {}), mode, notify });
+            close(); toast(`${mode === "new" ? "New link sent" : "Link reactivated"} for ${res.reactivated}${notify ? (res.failed ? ` · ${res.failed} email(s) not delivered` : " · emailed") : ""}`); open(e.id);
+          } catch (x) { m.querySelector("#rE").textContent = x.message; go.disabled = false; }
+        };
+      });
+    }
+    // Every envelope out for signature: unlock locked signers (or reset and re-email everyone pending).
+    function reactivateAll() {
+      modal(`<h3>Reactivate signers on all pending envelopes</h3>
+        <div class="es-note">Applies to every envelope that is out for signature and not expired${opts.admin ? ` (${S.scope === "mine" ? "sent by WorkerPool" : S.scope === "subs" ? "sent by subscribers" : "everything"})` : ""}. Code attempts are reset and each change is recorded in that envelope's audit trail.</div>
+        <label class="es-note" style="display:flex;gap:8px;margin-top:8px"><input type="radio" name="ra" value="locked" checked> Only signers who are locked out</label>
+        <label class="es-note" style="display:flex;gap:8px;margin-top:4px"><input type="radio" name="ra" value="all"> Every signer still waiting to sign (also re-emails them)</label>
+        <hr style="border:0;border-top:1px solid #e3e3e3;margin:10px 0">
+        <label class="es-note" style="display:flex;gap:8px"><input type="radio" name="rm" value="same" checked> Keep the same links and email them again</label>
+        <label class="es-note" style="display:flex;gap:8px;margin-top:4px"><input type="radio" name="rm" value="new"> Send new links (old links stop working)</label>
+        <div class="es-err" id="rE"></div><div class="es-row"><button class="es-btn" type="button" id="rGo">Reactivate</button><button class="es-btn g" type="button" id="rNo">Cancel</button></div>`, (m, close) => {
+        m.querySelector("#rNo").onclick = close;
+        const go = m.querySelector("#rGo");
+        go.onclick = async () => {
+          go.disabled = true; go.textContent = "Working…";
+          try {
+            const res = await post("reactivate-all", { mode: m.querySelector('input[name="rm"]:checked').value, all: m.querySelector('input[name="ra"]:checked').value === "all", scope: S.scope });
+            close(); toast(res.reactivated ? `Reactivated ${res.reactivated} signer${res.reactivated === 1 ? "" : "s"} on ${res.envelopes} envelope${res.envelopes === 1 ? "" : "s"}${res.failed ? ` · ${res.failed} email(s) not delivered` : ""}` : "No locked signers found"); refreshList();
+          } catch (x) { m.querySelector("#rE").textContent = x.message; go.disabled = false; go.textContent = "Reactivate"; }
+        };
+      });
     }
     // Fix a wrong email (or name) for someone who hasn't signed yet, or a CC, while the envelope is out for signature.
     function correctRecipient(e, r) {
