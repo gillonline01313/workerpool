@@ -5,9 +5,12 @@
 //   POST events {events}   switch alerts on or off
 //   POST test              send a test message
 //   POST disconnect        forget the linked chat (and the saved token)
+//   POST hook              Telegram webhook (no admin key; checked by the secret header Telegram sends): replies → chats
+//   GET  link-files / link-doc ?k=c|m&id&exp&sig   chat files opened from a secure alert link (admin key + valid link)
 import { json, readJson, str } from "../../_lib.js";
 import { same } from "../../_webmail.js";
-import { EVENTS, tgSettings, tgSet, tgApi, tgSend } from "../../_telegram.js";
+import { EVENTS, tgSettings, tgSet, tgApi, tgSend, ensureHook, tgHook, checkLink } from "../../_telegram.js";
+import { fileResponse } from "../../_lib.js";
 
 const bad = (error, status = 400) => json({ ok: false, error }, status);
 const mask = (t) => (t ? t.slice(0, 4) + "…" + t.slice(-4) : "");
@@ -15,6 +18,10 @@ const code = () => [...crypto.getRandomValues(new Uint8Array(9))].map((b) => "ab
 
 export async function onRequest({ request, env, params }) {
   if (!env.DB) return bad("Database not connected.", 503);
+  if ((params.path || []).join("/") === "hook" && request.method === "POST") {
+    try { const ok = await tgHook(env, request); return new Response(ok ? "ok" : "forbidden", { status: ok ? 200 : 403 }); }
+    catch (e) { console.error("tg hook", e); return new Response("ok"); }   // a 200 stops Telegram retrying a message that failed once
+  }
   if (!env.ADMIN_KEY || !same(request.headers.get("x-admin-key") || "", env.ADMIN_KEY)) return bad("Wrong admin key.", 401);
   const route = (params.path || []).join("/"), m = request.method;
   const b = m === "POST" ? (await readJson(request, 20000)) || {} : {};
@@ -22,11 +29,12 @@ export async function onRequest({ request, env, params }) {
     let s = await tgSettings(env);
     const status = (x) => ({ ok: true, connected: !!(x.token && x.chat), hasToken: !!x.token, tokenFromEnv: x.tokenFromEnv, token: mask(x.token),
       bot: x.bot, chatName: x.chatName, linkUrl: x.bot && x.code ? `https://t.me/${x.bot}?start=${x.code}` : "", code: x.code,
-      events: x.events, labels: EVENTS });
+      twoWay: !!x.hook, events: x.events, labels: EVENTS });
 
     if (route === "status" && m === "GET") {
       if (s.token && !s.bot) { const me = await tgApi(s.token, "getMe"); if (me.ok) { await tgSet(env, "bot_username", me.result.username); s = await tgSettings(env); } }
       if (s.token && !s.code && !s.chat) { await tgSet(env, "link_code", code()); s = await tgSettings(env); }
+      if (s.token && s.chat && !s.hook && await ensureHook(env, s)) s = await tgSettings(env);
       return json(status(s));
     }
     if (route === "token" && m === "POST") {
@@ -36,13 +44,14 @@ export async function onRequest({ request, env, params }) {
       const me = await tgApi(token, "getMe");
       if (!me.ok) return bad("Telegram didn't accept that token. Copy it again from BotFather.");
       await tgApi(token, "deleteWebhook", {});   // getUpdates (used for linking) doesn't work while a webhook is set
-      await tgSet(env, "token", token); await tgSet(env, "bot_username", me.result.username);
+      await tgSet(env, "token", token); await tgSet(env, "bot_username", me.result.username); await tgSet(env, "hook_secret", null);
       await tgSet(env, "link_code", code()); await tgSet(env, "chat_id", null); await tgSet(env, "chat_name", null);
       return json(status(await tgSettings(env)));
     }
     if (route === "link" && m === "POST") {
       if (!s.token) return bad("Save the bot token first.");
       if (!s.code) { await tgSet(env, "link_code", code()); return bad("Open the bot with the link shown, press Start, then try again."); }
+      if (s.hook) { await tgApi(s.token, "deleteWebhook", {}); await tgSet(env, "hook_secret", null); }   // getUpdates doesn't work while a webhook is set
       const up = await tgApi(s.token, "getUpdates", { limit: 100, allowed_updates: ["message"] });
       if (!up.ok) return bad("Couldn't read the bot's messages: " + (up.description || "Telegram error"));
       const hit = (up.result || []).map((u) => u.message).filter(Boolean).reverse()
@@ -52,6 +61,7 @@ export async function onRequest({ request, env, params }) {
       await tgSet(env, "chat_id", hit.chat.id); await tgSet(env, "chat_name", name); await tgSet(env, "link_code", null);
       const last = up.result[up.result.length - 1]; if (last) await tgApi(s.token, "getUpdates", { offset: last.update_id + 1, limit: 1 });
       s = await tgSettings(env);
+      await ensureHook(env, s); s = await tgSettings(env);
       await tgSend(env, "✅ WorkerPool alerts are connected. You'll get a message here when clients start or submit intake forms, upload documents, and when eSign envelopes are signed.", s);
       return json(status(s));
     }
@@ -66,12 +76,33 @@ export async function onRequest({ request, env, params }) {
       return ok ? json({ ok: true }) : bad("Telegram didn't deliver the test. If you blocked or deleted the bot, connect again.");
     }
     if (route === "disconnect" && m === "POST") {
-      for (const k of ["chat_id", "chat_name", "link_code", ...(s.tokenFromEnv ? [] : ["token", "bot_username"])]) await tgSet(env, k, null);
+      if (s.token && s.hook) await tgApi(s.token, "deleteWebhook", {});
+      for (const k of ["chat_id", "chat_name", "link_code", "hook_secret", ...(s.tokenFromEnv ? [] : ["token", "bot_username"])]) await tgSet(env, k, null);
       return json(status(await tgSettings(env)));
     }
+    if ((route === "link-files" || route === "link-doc") && m === "GET") return await chatFile(env, new URL(request.url), route);
     return bad("Not found.", 404);
   } catch (e) {
     console.error("alerts", route, e);
     return bad("Something went wrong. Try again.", 500);
   }
+}
+
+// A chat file opened from an alert's secure link: k=c live chat file (chat_files.id), k=m client chat message (cc_msgs.id).
+async function chatFile(env, url, route) {
+  const k = url.searchParams.get("k"), id = url.searchParams.get("id") || "";
+  if (k !== "c" && k !== "m") return bad("This link isn't valid.", 403);
+  const chk = await checkLink(env, k, id, url.searchParams.get("exp"), url.searchParams.get("sig"));
+  if (chk === "expired") return bad("This link has expired. Open the chat in admin instead.", 410);
+  if (chk !== "ok") return bad("This link isn't valid.", 403);
+  const f = k === "c"
+    ? await env.DB.prepare(`SELECT f.id, f.name, f.size, f.type, f.r2_key, f.created AS uploaded, t.name AS who FROM chat_files f LEFT JOIN chat_threads t ON t.id = f.thread_id WHERE f.id = ?1`).bind(id).first()
+    : await env.DB.prepare(`SELECT m.id, m.file_name AS name, m.file_size AS size, m.file_type AS type, m.r2_key, m.created AS uploaded, m.kind, l.name AS who FROM cc_msgs m LEFT JOIN cc_links l ON l.id = m.link_id WHERE m.id = ?1 AND m.r2_key IS NOT NULL`).bind(parseInt(id) || 0).first();
+  if (!f) return bad("This file was removed.", 404);
+  if (route === "link-files") return json({ ok: true, who: f.who || "", form: k === "c" ? "Website chat" : "Client chat", destroyed: false,
+    docs: [{ id: String(f.id), name: f.name, size: f.size, type: f.type, uploaded: f.uploaded, label: /^audio\//.test(f.type || "") ? "Voice note" : "File sent in chat" }] });
+  if (String(f.id) !== (url.searchParams.get("doc") || "") || !env.RESUMES) return bad("This file was removed.", 404);
+  const obj = await env.RESUMES.get(f.r2_key);
+  if (!obj) return bad("This file was removed.", 404);
+  return fileResponse(obj, f.name, f.type);
 }
