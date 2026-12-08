@@ -51,7 +51,9 @@
     const linked = S.connected ? `<div class="al-card"><h3>Connected</h3>
       <div class="al-ok">Alerts go to <b>${esc(S.chatName || "your Telegram")}</b> from @${esc(S.bot)}.</div>
       <div class="al-note">${S.twoWay ? "💬 <b>Two-way chat is on.</b> Client chat messages arrive with their full text. To answer, reply to the message in Telegram (swipe left on it, or long-press → Reply). Your reply goes into that client's chat, and they're emailed if they've left the page. Files and voice notes come as secure links; send files from admin." : "⚠️ Two-way chat isn't set up yet. Press Disconnect, then link again."}</div>
-      <div class="al-row"><button class="al-btn" id="alTest" ${busy ? "disabled" : ""}>Send a test alert</button><button class="al-btn g" id="alOff" ${busy ? "disabled" : ""}>Disconnect</button></div></div>` : "";
+      ${S.hookInfo && S.hookInfo.repaired ? `<div class="al-ok">The bot had stopped receiving your messages. It has been fixed; anything you sent meanwhile will be answered now.</div>` : ""}
+      ${S.hookInfo && S.hookInfo.lastError && !S.hookInfo.repaired ? `<div class="al-note">Last delivery problem Telegram reported (${esc(new Date(S.hookInfo.lastErrorAt).toLocaleString("en-CA"))}): ${esc(S.hookInfo.lastError)}${S.hookInfo.pending ? ` · ${S.hookInfo.pending} message(s) waiting` : ""}</div>` : ""}
+      <div class="al-row"><button class="al-btn" id="alTest" ${busy ? "disabled" : ""}>Send a test alert</button><button class="al-btn g" id="alFix" ${busy ? "disabled" : ""}>Bot not answering? Repair</button><button class="al-btn g" id="alOff" ${busy ? "disabled" : ""}>Disconnect</button></div></div>` : "";
     const evs = `<div class="al-card"><h3>Which alerts</h3>
       ${Object.entries(S.labels).map(([k, l]) => `<label class="al-ev"><input type="checkbox" data-ev="${k}" ${S.events[k] ? "checked" : ""}><span>${esc(l)}</span></label>`).join("")}
       <div class="al-row"><button class="al-btn" id="alEv" ${busy ? "disabled" : ""}>Save alert choices</button></div>
@@ -60,6 +62,7 @@
     const $ = (id) => body.querySelector("#" + id);
     if ($("alSave")) $("alSave").onclick = () => act("token", { token: $("alTok").value }, "Token saved. Now link your phone.");
     if ($("alLink")) $("alLink").onclick = () => act("link", {}, "Connected. Check Telegram for the confirmation message.");
+    if ($("alFix")) $("alFix").onclick = () => act("repair", {}, "Repaired. Send /help to the bot to check it answers.");
     if ($("alTest")) $("alTest").onclick = () => act("test", {}, "Test sent. Check Telegram.");
     if ($("alOff")) $("alOff").onclick = () => { if (confirm("Stop phone alerts and forget this Telegram chat?")) act("disconnect", {}, "Disconnected."); };
     $("alEv").onclick = () => { const ev = {}; body.querySelectorAll("[data-ev]").forEach((c) => (ev[c.dataset.ev] = c.checked)); act("events", { events: ev }, "Alert choices saved."); };
