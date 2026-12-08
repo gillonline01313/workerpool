@@ -8,6 +8,7 @@ import { buildCompleteFile, planCompleteFile, answersJson, flatName, otherName, 
 import { rootFolder, makeFolder, upload as driveUpload, folderAlive } from "../../_gdrive.js";
 import { openReturn, listReturns, pubReturn, secTitles, sendBack, returnAction, closeReturns } from "../../_intake_return.js";
 import { ensureIntake } from "../../_partners.js";
+import { intakeStarted, intakeSubmitted, intakeUploaded, intakeReopened } from "../../_telegram.js";
 
 const MAX_FILES = 150, MAX_PER_DOC = 20;
 const ensure = ensureIntake;   // creates every intake, link and partner table and column
@@ -106,6 +107,8 @@ async function client({ request, env }, route, m) {
     if (!b.other) { const [g, ...rest] = String(u.name || "").trim().split(/\s+/); if (rest.length) data.personal = { given_names: g, family_name: rest.join(" ") }; data.about = { for_whom: "Myself" }; }
     await env.DB.prepare(`INSERT INTO intakes (id, user_id, form_key, invite_code, status, data, progress, created, updated, partner_id, form_v) VALUES (?1, ?2, ?3, ?4, 'draft', ?5, 0, ?6, ?6, ?7, ?8)`)
       .bind(id, u.id, fk, code, JSON.stringify(data), now, partnerId, FORM_V).run();
+    const firm = partnerId ? ((await env.DB.prepare(`SELECT firm FROM partners WHERE id = ?1`).bind(partnerId).first()) || {}).firm : "";
+    await intakeStarted(env, { who: (applicantName(data) || u.name) + (b.other ? " (filling for someone else)" : ""), form: FORMS[fk].name, firm });
     return json({ ok: true, id });
   }
   if (route === "item" && m === "GET") {
@@ -155,6 +158,7 @@ async function client({ request, env }, route, m) {
       .bind(docId, a.id, dk, name, buf.byteLength, chk.type, key, now, forReq ? forReq.id : null).run();
     const pct = progress(form, parse(a.data), await docKeys(env, a.id));
     await env.DB.prepare(`UPDATE intakes SET progress = ?1, updated = ?2${forReq ? ", req_new = ?2" : ""} WHERE id = ?3`).bind(pct, now, a.id).run();
+    await intakeUploaded(env, { intakeId: a.id, who: applicantName(parse(a.data)) || u.name, form: form.name, doc: (form.docs.find((d) => d.k === dk) || {}).l || dk, total: ((c && c.n) || 0) + 1, requested: !!forReq });
     return json({ ok: true, doc: { id: docId, doc_key: dk, name, size: buf.byteLength, uploaded: now }, progress: pct });
   }
   if (route === "doc" && m === "DELETE") {
@@ -200,6 +204,7 @@ async function client({ request, env }, route, m) {
     await env.DB.prepare(`UPDATE intakes SET status = 'submitted', progress = ?6, updated = ?1, submitted = COALESCE(submitted, ?1), resubmitted = ?2, admin_seen = NULL,
         consent_at = ?1, consent_text = ?3, keep_file = ?4, keep_changed = ?1 WHERE id = ?5`)
       .bind(now, resub ? now : null, `[${CONSENT_V}] ${CONSENT_TEXT} | Keep a copy: ${KEEP_TEXT[keep]}`, keep, a.id, pct).run();
+    await intakeSubmitted(env, { who, form: form.name, pct, files, partial, resub, returned: !!ret });
     await sendEmail(env, env.ADMIN_EMAIL, `${ret ? "Sections returned" : resub ? "Updated" : "New"}${partial ? " (partial)" : ""} intake form: ${form.name} – ${who}`,
       `${ret ? "The client reviewed the sections you sent back and returned the form." : resub ? "A client made changes and resubmitted their intake form." : "A client submitted an intake form."}\n${extraLines}\nApplicant: ${who}\nAccount: ${u.name} (${u.email}, ${u.phone})\nForm: ${form.name}\nProgress: ${pct}%\nFiles uploaded: ${files}\nSubmitted: ${now}\nConsent given: yes (documents to be destroyed, complete file to be shared with the client)\nKeep a copy with WorkerPool: ${keep ? "YES" : "NO"}\n\nOpen it in the admin dashboard: ${site(env)}/admin/ (Intake forms tab)`, u.email);
     await sendEmail(env, u.email, `We received your ${form.name} form`,
@@ -234,6 +239,7 @@ async function client({ request, env }, route, m) {
     if (a.partner_id && a.partner_status === "done") return json({ ok: false, error: `${a.firm || "Your representative"} has finished working on this form. Contact them to make a change.` }, 409);
     await env.DB.prepare(`UPDATE intakes SET status = 'editing', updated = ?1 WHERE id = ?2`).bind(new Date().toISOString(), a.id).run();
     const form = formOf(a);
+    await intakeReopened(env, { who: applicantName(parse(a.data)) || u.name, form: form ? form.name : a.form_key });
     if (a.partner_id && a.firm_email) await sendEmail(env, a.firm_email, `Client reopened their form: ${form ? form.name : a.form_key} – ${applicantName(parse(a.data)) || u.name}`,
       `Your client reopened a submitted intake form to make changes. Hold work on it until they resubmit; you'll get another email when they do.\n\nClient account: ${u.name} (${u.email}, ${u.phone})\n\nPartner portal: ${site(env)}/partners/\n\nWorkerPool`, u.email);
     await sendEmail(env, env.ADMIN_EMAIL, `Intake form reopened for changes: ${form ? form.name : a.form_key} – ${applicantName(parse(a.data)) || u.name}`,
@@ -250,6 +256,7 @@ async function submitForPartner(env, u, a, form, { now, resub, who, files, pct, 
   await env.DB.prepare(`UPDATE intakes SET status = 'submitted', progress = ?5, updated = ?1, submitted = COALESCE(submitted, ?1), resubmitted = ?2, admin_seen = NULL, partner_seen = NULL,
       consent_at = ?1, consent_text = ?3, keep_file = NULL, keep_changed = NULL WHERE id = ?4`)
     .bind(now, resub ? now : null, `[${CONSENT_V}-partner] ${partnerConsent(firm)}`, a.id, pct).run();
+  await intakeSubmitted(env, { who, form: form.name, firm, pct, files, partial, resub, returned: !!ret });
   const body = `${ret ? "Your client reviewed the sections sent back to them and returned the form." : resub ? "Your client made changes and resubmitted their intake form." : "Your client submitted an intake form."}\n${extraLines}\nApplicant: ${who}\nClient account: ${u.name} (${u.email}, ${u.phone})\nForm: ${form.name}\nFiles uploaded: ${files}\nSubmitted: ${now}\n\nOpen it in your partner portal to view and download the answers and documents: ${site(env)}/partners/`;
   if (a.firm_email) await sendEmail(env, a.firm_email, `${ret ? "Sections returned" : resub ? "Updated" : "New"}${partial ? " (partial)" : ""} client intake form: ${form.name} – ${who}`, body + "\n\nWorkerPool", u.email);
   await sendEmail(env, env.ADMIN_EMAIL, `${ret ? "Sections returned" : resub ? "Updated" : "New"}${partial ? " (partial)" : ""} partner intake form (${firm}): ${form.name} – ${who}`,
@@ -600,6 +607,7 @@ async function requestRoutes(env, request, url, route, m) {
       .bind(docId, a.id, dk, name, buf.byteLength, chk.type, key, now, q.id).run();
     const pct = a.status === "submitted" ? a.progress : progress(form, parse(a.data), await docKeys(env, a.id));
     await env.DB.prepare(`UPDATE intakes SET progress = ?1, updated = ?2, req_new = ?2 WHERE id = ?3`).bind(pct, now, a.id).run();
+    await intakeUploaded(env, { intakeId: a.id, who: applicantName(parse(a.data)) || "Client", form: form.name, doc: ((q.items.find((it) => it.k === dk) || {}).l) || ((form.docs.find((d) => d.k === dk) || {}).l) || dk, total: ((c && c.n) || 0) + 1, requested: true });
     return json({ ok: true, doc: { id: docId, doc_key: dk, name, size: buf.byteLength, uploaded: now } });
   }
   if (route === "req-doc" && m === "DELETE") {
