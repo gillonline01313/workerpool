@@ -21,6 +21,7 @@ import {
   normCode, syncStripeSub, access, maskEmail, fmtDate, fmtTime, sendCompleted, SITE, BRAND, MAX_ENVELOPE, MAX_RECIPIENTS, MAX_FIELDS, FIELD_TYPES,
   DISCLOSURE, DISCLOSURE_V, hmac,
 } from "../../_esign.js";
+import { esignSigned, esignDone, esignDeclined } from "../../_telegram.js";
 
 const isAdminKey = (request, env) => !!env.ADMIN_KEY && same(request.headers.get("x-admin-key") || "", env.ADMIN_KEY);
 const bad = (error, status = 400) => json({ ok: false, error }, status);
@@ -444,6 +445,7 @@ async function signerRoutes({ request, env }, route, m) {
       env.DB.prepare(`UPDATE esign_envelopes SET status = 'declined', ended_at = ?1, end_reason = ?2 WHERE id = ?3`).bind(t2, `Declined by ${r.name}: ${reason}`, e.id),
     ]);
     await logEvent(env, e, { rcpt: r.id, actor: who, action: "Declined to sign", detail: reason, request });
+    await esignDeclined(env, e, r.name, reason);
     if (e.owner_email) await mail(env, { to: e.owner_email, subject: `Declined: ${e.title}`, fromName: BRAND, replyTo: r.email,
       text: `${r.name} (${r.email}) declined to sign "${e.title}".\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}\n${SITE(env)}${e.owner === "admin" ? "/admin/" : "/esign/"}`,
       html: emailHtml({ heading: `${r.name} declined to sign`, lines: [`<b>${esc(e.title)}</b>`, `Reason: ${esc(reason)}`], button: "OPEN ESIGN", link: `${SITE(env)}${e.owner === "admin" ? "/admin/" : "/esign/"}`, foot: [`Envelope ID: ${e.id}`] }) });
@@ -483,8 +485,8 @@ async function signerRoutes({ request, env }, route, m) {
     let done = false;
     if (next === "done") {
       const fresh = await env.DB.prepare(`SELECT * FROM esign_envelopes WHERE id = ?1`).bind(e.id).first();
-      if (fresh.status === "sent") done = await complete(env, fresh, request);
-    }
+      if (fresh.status === "sent") { done = await complete(env, fresh, request); await esignDone(env, fresh); }
+    } else await esignSigned(env, e, r.name);
     return json({ ok: true, completed: next === "done", final: done });
   }
   return bad("Not found.", 404);
