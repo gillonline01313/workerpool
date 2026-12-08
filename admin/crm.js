@@ -174,9 +174,12 @@
       ${!U ? `<div class="note">Loading…</div>` : `
       <p class="note" style="margin:0">They sign in at <b>${esc(U.link)}</b> <button class="btn g sm" type="button" data-cp2="${esc(U.link)}">Copy link</button><br>
         A person is theirs when <b>pinned internal notes</b> or any <b>internal note</b> in the history contains the tag (whole word, any case). It's the same live CRM, so changes show on both sides straight away; their entries are marked "by" their name. They can't see anyone else, delete people or open intake forms in admin.</p>
-      ${U.users.length ? `<div class="wpa-tbl"><table><thead><tr><th>Name</th><th>Username</th><th>Tag</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody>${U.users.map((x) => `<tr>
-        <td><b>${esc(x.name)}</b></td><td>${esc(x.username)}</td><td>${esc(x.tag)}</td><td>${x.status === "active" ? "Active" : "Paused"}</td><td>${x.last_login ? when(x.last_login) : "Never"}</td>
-        <td class="row" style="gap:6px"><button class="btn g sm" type="button" data-she="${x.id}">Edit / new password</button><button class="btn g sm" type="button" data-shs="${x.id}" data-to="${x.status === "active" ? "paused" : "active"}">${x.status === "active" ? "Pause" : "Turn on"}</button><button class="btn red sm" type="button" data-shx="${x.id}">Remove</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="note">No shared logins yet.</div>`}
+      ${U.users.length ? `<div class="wpa-tbl"><table><thead><tr><th>Name</th><th>Username</th><th>Tag</th><th>Status</th><th>Sign-ins</th><th>People viewed</th><th>Changes</th><th>Last active</th><th></th></tr></thead><tbody>${U.users.map((x) => `<tr>
+        <td><b>${esc(x.name)}</b></td><td>${esc(x.username)}</td><td>${esc(x.tag)}</td><td>${x.status === "active" ? "Active" : "Paused"}</td>
+        <td title="Signed in with password ${x.logins || 0}× · came back while still signed in ${x.visits || 0}×">${(x.logins || 0) + (x.visits || 0)}</td><td>${x.people_viewed || 0}</td><td>${x.changes || 0}</td>
+        <td>${x.last_active ? when(x.last_active) : x.last_login ? when(x.last_login) : "Never"}</td>
+        <td class="row" style="gap:6px"><button class="btn sm" type="button" data-sha="${x.id}">${S.shareAct === x.id ? "Hide activity" : "Activity"}</button><button class="btn g sm" type="button" data-she="${x.id}">Edit / new password</button><button class="btn g sm" type="button" data-shs="${x.id}" data-to="${x.status === "active" ? "paused" : "active"}">${x.status === "active" ? "Pause" : "Turn on"}</button><button class="btn red sm" type="button" data-shx="${x.id}">Remove</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="note">No shared logins yet.</div>`}
+      ${S.shareAct ? actHtml() : ""}
       ${e ? `<form class="box g" id="shF" autocomplete="off">
         <label>Their name<input class="in" name="name" value="${esc(u ? u.name : "")}" placeholder="e.g. Simran"></label>
         <label>Username<input class="in" name="username" value="${esc(u ? u.username : "")}" placeholder="e.g. npis.simran" autocapitalize="off"></label>
@@ -186,6 +189,39 @@
         <div class="full note">Send them the link, username and password yourself (WhatsApp or phone). A new password or tag signs them out everywhere.</div></form>`
         : `<div class="row"><button class="btn" type="button" id="shN">+ New shared login</button>${S.shareMsg ? `<span class="note" style="color:var(--accent);font-weight:600">✓ ${esc(S.shareMsg)}</span>` : ""}</div>`}`}</details>`;
   }
+  /* Activity of one shared login: sign-ins, people opened, changes made (before → after), blocked attempts. */
+  const ACT = { login: ["🔓", "Signed in"], visit: ["👋", "Came back (still signed in)"], logout: ["🚪", "Signed out"], login_failed: ["⛔", "Sign-in failed"], password: ["🔑", "Password changed"],
+    view: ["👁️", "Viewed"], change: ["✏️", "Changed"], denied: ["🚫", "Blocked"] };
+  const ACT_F = { all: ["All", null], sign: ["Sign-ins", ["login", "visit", "logout", "login_failed", "password"]], view: ["Views", ["view"]], change: ["Changes", ["change"]], denied: ["Blocked", ["denied"]] };
+  function actHtml() {
+    const A = S.actData;
+    if (!A) return `<div class="box"><div class="note">Loading activity…</div></div>`;
+    if (A.error) return `<div class="box"><div class="err">${esc(A.error)}</div></div>`;
+    const t = A.totals || {}, f = ACT_F[S.actF] || ACT_F.all, per = S.actPerson;
+    const L = A.log.filter((x) => (!f[1] || f[1].includes(x.action)) && (!per || x.contact_id === per));
+    const pName = per ? ((A.people.find((p) => p.contact_id === per) || {}).name || "this person") : "";
+    return `<div class="box" id="shAct">
+      <div class="row sp"><h3 style="margin:0">Activity · ${esc(A.user.name)} <span class="note">(${esc(A.user.username)} · ${esc(A.user.tag)})</span></h3><button class="btn g sm" type="button" id="shAR">↻ Refresh</button></div>
+      <div class="facts">
+        <div class="fact"><small>Sign-ins</small><b>${t.logins || 0}</b> with password · <b>${t.visits || 0}</b> return visits${t.failed ? `<br><span style="color:#b3412e">${t.failed} failed</span>` : ""}</div>
+        <div class="fact"><small>People viewed</small><b>${t.people_viewed || 0}</b> people · ${t.views || 0} views</div>
+        <div class="fact"><small>Changes made</small><b>${t.changes || 0}</b> changes on ${t.people_changed || 0} people</div>
+        <div class="fact"><small>Last active</small>${t.last_active ? when(t.last_active) : "Never"}${t.denied ? `<br><span style="color:#b3412e">${t.denied} blocked attempt${t.denied == 1 ? "" : "s"}</span>` : ""}</div>
+      </div>
+      ${A.people.length ? `<details${S.actPeopleOpen ? " open" : ""} id="shAP"><summary style="cursor:pointer;font-weight:600">People they opened or changed (${A.people.length})</summary>
+        <div class="wpa-tbl"><table><thead><tr><th>Person</th><th>Views</th><th>First viewed</th><th>Last viewed</th><th>Changes</th><th>Last change</th><th></th></tr></thead><tbody>${A.people.map((p) => `<tr${per === p.contact_id ? ' style="background:var(--accent-soft)"' : ""}>
+          <td><b>${esc(p.name || "(no name)")}</b>${p.exists_now ? "" : ' <span class="note">(deleted)</span>'}</td><td>${p.views || 0}</td><td>${p.first_view ? when(p.first_view) : "–"}</td><td>${p.last_view ? when(p.last_view) : "–"}</td>
+          <td>${p.changes || 0}</td><td>${p.last_change ? when(p.last_change) : "–"}</td>
+          <td class="row" style="gap:6px"><button class="btn g sm" type="button" data-shp="${esc(p.contact_id)}">${per === p.contact_id ? "Show everyone" : "Only this person"}</button>${p.exists_now ? `<button class="btn g sm" type="button" data-sho="${esc(p.contact_id)}">Open in CRM</button>` : ""}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
+      <div class="row">${Object.entries(ACT_F).map(([k, v]) => `<button class="btn ${S.actF === k ? "" : "g "}sm" type="button" data-shf="${k}">${v[0]}</button>`).join("")}
+        ${per ? `<span class="note">Only <b>${esc(pName)}</b> <button class="btn g sm" type="button" data-shp="">✕</button></span>` : ""}</div>
+      ${L.length ? `<div class="tl">${L.slice(0, S.actMore ? 2000 : 150).map((x) => { const a = ACT[x.action] || ["•", x.action]; return `<div class="ev"><div class="ic">${a[0]}</div><div>
+          <div class="t"><b>${a[1]}</b>${x.contact_id ? ` · <a href="#" style="color:var(--accent);font-weight:600" data-sho="${esc(x.contact_id)}">${esc(x.contact_name || "(no name)")}</a>` : ""} · ${when(x.at)}</div>
+          ${x.detail && x.action !== "view" ? `<div class="d">${esc(x.detail)}</div>` : ""}
+          ${x.place ? `<div class="note">${esc(x.place)}</div>` : ""}</div><div></div></div>`; }).join("")}</div>
+        ${L.length > 150 && !S.actMore ? `<button class="btn g sm" type="button" id="shAM">Show all ${L.length}</button>` : ""}` : `<div class="note">Nothing here yet.</div>`}
+      <div class="note">Views count once per person every 10 minutes; return visits once every 30 minutes. Activity is kept until the login is removed.</div></div>`;
+  }
   async function shareCall(path, b) {
     const r = await fetch("/api/crm-share/admin/" + path, b ? { method: "POST", headers: { "x-admin-key": KEY, "content-type": "application/json" }, body: JSON.stringify(b) } : { headers: { "x-admin-key": KEY } });
     const j = await r.json().catch(() => ({})); if (!r.ok || !j.ok) throw new Error(j.error || "Request failed"); return j;
@@ -193,7 +229,7 @@
   const pwGen = () => { const a = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789", v = crypto.getRandomValues(new Uint32Array(12)); return [...v].map((n) => a[n % a.length]).join(""); };
   function wireShare() {
     const d = body.querySelector("#shD"); if (!d) return;
-    const redraw = () => { const n = document.createElement("div"); n.innerHTML = shareHtml(); d.replaceWith(n.firstElementChild); wireShare(); };
+    const redraw = () => { const cur = body.querySelector("#shD"); if (!cur) return; const n = document.createElement("div"); n.innerHTML = shareHtml(); cur.replaceWith(n.firstElementChild); wireShare(); };   // always the section on screen now
     const reload = async (msg) => { try { S.shares = await shareCall("users"); } catch (x) { S.shares = { users: [], link: "/team-crm/" }; S.shareMsg = x.message; } if (msg !== undefined) S.shareMsg = msg; redraw(); };
     d.ontoggle = () => { S.shareOpen = d.open; if (d.open && !S.shares) reload(); };
     if (S.shareOpen && !S.shares) { reload(); return; }
@@ -201,8 +237,16 @@
     const n = d.querySelector("#shN"); if (n) n.onclick = () => { S.shareEdit = "new"; S.sharePw = pwGen(); S.shareMsg = ""; redraw(); };
     const c = d.querySelector("#shC"); if (c) c.onclick = () => { S.shareEdit = null; redraw(); };
     d.querySelectorAll("[data-she]").forEach((b) => b.onclick = () => { S.shareEdit = b.dataset.she; S.shareMsg = ""; redraw(); });
+    const loadAct = async () => { const id = S.shareAct; S.actData = null; redraw(); try { const j = await shareCall("activity?id=" + encodeURIComponent(id)); if (S.shareAct === id) S.actData = j; } catch (x) { S.actData = { error: x.message }; } if (S.shareAct === id) redraw(); };
+    d.querySelectorAll("[data-sha]").forEach((b) => b.onclick = () => { if (S.shareAct === b.dataset.sha) { S.shareAct = null; redraw(); return; } S.shareAct = b.dataset.sha; S.actF = "all"; S.actPerson = ""; S.actMore = false; loadAct(); });
+    const ar = d.querySelector("#shAR"); if (ar) ar.onclick = loadAct;
+    const am = d.querySelector("#shAM"); if (am) am.onclick = () => { S.actMore = true; redraw(); };
+    const ap = d.querySelector("#shAP"); if (ap) ap.ontoggle = () => { S.actPeopleOpen = ap.open; };
+    d.querySelectorAll("[data-shf]").forEach((b) => b.onclick = () => { S.actF = b.dataset.shf; redraw(); });
+    d.querySelectorAll("[data-shp]").forEach((b) => b.onclick = () => { S.actPerson = b.dataset.shp; redraw(); });
+    d.querySelectorAll("[data-sho]").forEach((b) => b.onclick = (ev) => { ev.preventDefault(); openItem(b.dataset.sho); });
     d.querySelectorAll("[data-shs]").forEach((b) => b.onclick = async () => { try { await shareCall("status", { id: b.dataset.shs, status: b.dataset.to }); reload(b.dataset.to === "paused" ? "Paused and signed out." : "Turned on."); } catch (x) { alert(x.message); } });
-    d.querySelectorAll("[data-shx]").forEach((b) => b.onclick = async () => { if (!confirm("Remove this shared login? They're signed out straight away. Nothing in the CRM is deleted.")) return; try { await shareCall("delete", { id: b.dataset.shx }); reload("Login removed."); } catch (x) { alert(x.message); } });
+    d.querySelectorAll("[data-shx]").forEach((b) => b.onclick = async () => { if (!confirm("Remove this shared login? They're signed out straight away and their activity log is deleted. Nothing in the CRM is deleted.")) return; try { await shareCall("delete", { id: b.dataset.shx }); if (S.shareAct === b.dataset.shx) S.shareAct = null; reload("Login removed."); } catch (x) { alert(x.message); } });
     const f = d.querySelector("#shF");
     if (f) f.onsubmit = async (e) => { e.preventDefault(); const b = Object.fromEntries(new FormData(f)); if (S.shareEdit !== "new") b.id = S.shareEdit;
       const btn = f.querySelector("button[type=submit]"); btn.disabled = true;
