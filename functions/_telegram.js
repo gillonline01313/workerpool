@@ -20,6 +20,7 @@ export const EVENTS = {
 const DEFAULT_OFF = new Set(["esign_all"]);
 const UPLOAD_GAP = 15 * 60 * 1000;
 export const LINK_HOURS = 24;
+const HOOK_V = "2";   // raise when the webhook settings change (2: buttons for the CRM), so it's set again
 
 /* Secure document links in alerts. The link names one document (k=d) or one form's documents (k=i), expires after
    LINK_HOURS, and is signed so it can't be changed to reach another file. Opening it still needs the admin key
@@ -61,7 +62,7 @@ export async function tgSettings(env) {
   let ev = {}; try { ev = JSON.parse(s.events || "{}"); } catch { /* default */ }
   const events = Object.fromEntries(Object.keys(EVENTS).map((k) => [k, k in ev ? !!ev[k] : !DEFAULT_OFF.has(k)]));
   return { token: env.TELEGRAM_BOT_TOKEN || s.token || "", tokenFromEnv: !!env.TELEGRAM_BOT_TOKEN, chat: s.chat_id || "", chatName: s.chat_name || "",
-    bot: s.bot_username || "", code: s.link_code || "", hook: s.hook_secret || "", events, raw: s };
+    bot: s.bot_username || "", code: s.link_code || "", hook: s.hook_secret || "", hookCurrent: !!s.hook_secret && s.hook_v === HOOK_V, events, raw: s };
 }
 export async function tgSet(env, k, v) {
   await ensureTg(env);
@@ -144,11 +145,15 @@ export const esignDeclined = (env, e, name, reason) =>
 export async function ensureHook(env, s) {
   try {
     s = s || await tgSettings(env);
-    if (!s.token || !s.chat || s.hook) return !!s.hook;
+    if (!s.token || !s.chat || s.hookCurrent) return s.hookCurrent;
     const secret = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
-    const r = await tgApi(s.token, "setWebhook", { url: `${site(env)}/api/alerts/hook`, secret_token: secret, allowed_updates: ["message"], drop_pending_updates: true });
+    const r = await tgApi(s.token, "setWebhook", { url: `${site(env)}/api/alerts/hook`, secret_token: secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: true });
     if (!r.ok) return false;
-    await tgSet(env, "hook_secret", secret);
+    await tgSet(env, "hook_secret", secret); await tgSet(env, "hook_v", HOOK_V);
+    await tgApi(s.token, "setMyCommands", { commands: [
+      { command: "new", description: "Add a CRM query (sends the form to fill)" },
+      { command: "find", description: "Find a CRM contact: /find name or phone" },
+      { command: "help", description: "How to reply to chats and use the CRM" } ] });
     return true;
   } catch { return false; }
 }
@@ -179,6 +184,20 @@ export async function tgClientChat(env, link, { text, fileMsg, fileName, voice, 
   return chatOut(env, "chat_client", "cc", link.id, `${head}\n\n${bodyText}\n\n${REPLY_HINT}`);
 }
 
+const HELP = `WorkerPool bot
+
+💬 Chats: reply to a client's message (swipe left on it, or long-press → Reply) and type your answer. It goes into their WorkerPool chat. Text only; send files from admin.
+
+👤 CRM
+/new – the bot sends a form; fill it in and send it back to punch a query (matched to an existing person by phone, WhatsApp, Telegram or email)
+/find name or phone – look up a contact
+On a contact card: tap a status button, or reply to the card with
+• a plain note
+• call: / whatsapp: / telegram: / email: / meeting: … (logs that contact)
+• status: retained
+• service: study permit
+• task: Call back tomorrow | about passport (dates: 2026-12-15, today, tomorrow, in 3 days)
+• retained: $500 visitor record`;
 // Webhook from Telegram (only the linked chat is listened to).
 export async function tgHook(env, request) {
   const s = await tgSettings(env);
@@ -187,16 +206,30 @@ export async function tgHook(env, request) {
   let d = 0; for (let i = 0; i < got.length; i++) d |= got.charCodeAt(i) ^ s.hook.charCodeAt(i);
   if (d) return false;
   let u; try { u = await request.json(); } catch { return true; }
+  if (!s.hookCurrent) { await ensureHook(env, s); Object.assign(s, await tgSettings(env)); }   // older webhook (no buttons): upgrade it
+  const say = (text, extra) => tgSend(env, text, s, typeof extra === "number" ? { reply_parameters: { message_id: extra, allow_sending_without_reply: true } } : extra);
+  const io = { say, map: (id, kind, ref) => mapMsg(env, id, kind, ref),
+    edit: (mid, text, extra) => tgApi(s.token, "editMessageText", { chat_id: s.chat, message_id: mid, text: String(text).slice(0, 4000), disable_web_page_preview: true, ...(extra || {}) }),
+    answer: (id, text) => tgApi(s.token, "answerCallbackQuery", { callback_query_id: id, text: text || "" }) };
+  const cb = u && u.callback_query;
+  if (cb) {   // a button on a CRM card or a /find list
+    if (!cb.message || String(cb.message.chat.id) !== String(s.chat)) { await io.answer(cb.id, ""); return true; }
+    const crm = await import("./_tg_crm.js");
+    await crm.onButton(env, cb.data, cb, io);
+    return true;
+  }
   const msg = u && u.message;
   if (!msg || !msg.chat || String(msg.chat.id) !== String(s.chat)) return true;
-  const say = (text, replyTo) => tgSend(env, text, s, replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : undefined);
   const text = String(msg.text || "").trim();
-  if (/^\/(start|help)\b/.test(text)) { await say("To answer a client, reply to their message here (swipe left on it, or long-press → Reply) and type your answer. It goes into their WorkerPool chat. Only text replies are sent; send files from admin."); return true; }
+  if (/^\/(start|help)\b/.test(text)) { await say(HELP); return true; }
+  if (/^\/new\b/i.test(text)) { const crm = await import("./_tg_crm.js"); await crm.onNew(env, text, io); return true; }
+  if (/^\/(find|crm)\b/i.test(text)) { const crm = await import("./_tg_crm.js"); await crm.onFind(env, text.replace(/^\/(find|crm)(@\w+)?/i, ""), io); return true; }
   const to = msg.reply_to_message && await env.DB.prepare(`SELECT kind, ref FROM tg_map WHERE tg_id = ?1`).bind(msg.reply_to_message.message_id).first();
-  if (!to) { await say("Who is this for? Reply to the client's message (swipe left on it, or long-press → Reply), then type your answer.", msg.message_id); return true; }
-  if (!text) { await say("Only text replies go through Telegram. Send files and voice notes from admin → Chats.", msg.message_id); return true; }
+  if (!to) { await say("Who is this for? Reply to a client's message or a CRM card (swipe left on it, or long-press → Reply). /new adds a CRM query, /find looks one up.", msg.message_id); return true; }
+  if (!text) { await say("Only text goes through Telegram. Send files and voice notes from admin.", msg.message_id); return true; }
+  if (to.kind === "crm") { const crm = await import("./_tg_crm.js"); await crm.onCardReply(env, to.ref, text, io, msg.message_id); return true; }
   const core = await import("./_chat_core.js");
-  const r = to.kind === "live" ? await core.liveReply(env, to.ref, text.slice(0, to.kind === "live" ? 2000 : 4000)) : await core.ccReply(env, to.ref, text.slice(0, 4000));
+  const r = to.kind === "live" ? await core.liveReply(env, to.ref, text.slice(0, 2000)) : await core.ccReply(env, to.ref, text.slice(0, 4000));
   if (r.error) { await say("⚠️ Not sent. " + r.error, msg.message_id); return true; }
   const ok = await say(`✓ Sent to ${r.name || "the client"}${r.emailed ? " (they're away, so they were emailed too)" : ""}`, msg.message_id);
   await mapMsg(env, ok, to.kind, to.ref);   // replying to the confirmation also reaches the same client
