@@ -30,7 +30,14 @@
   const ICON = { telegram: "✈️", task: "⏰", query: "❓", call: "📞", email: "✉️", whatsapp: "💬", meeting: "🤝", note: "📝", retained: "✅", rcic: "🧑‍⚖️", intake: "📋", status: "🔄", form: "📄" };
   const TYPE_LABEL = { query: "Query", call: "Call", email: "Email", whatsapp: "WhatsApp", meeting: "Meeting", note: "Internal note", retained: "Retained", rcic: "RCIC retained", intake: "Intake form", status: "Update", form: "Intake form", task: "Task", telegram: "Telegram" };
   let KEY = "", body = null, C = null, SHARE = null;   // SHARE: { tag, onAuth } when opened from a shared login (/team-crm/)
-  const S = { list: null, q: "", st: "all", svc: "", open: null, item: null, act: null, busy: false, look: null, draft: null, tf: "due", taskEdit: null, showDone: false };
+  const S = { list: null, q: "", st: "all", svc: "", open: null, item: null, act: null, busy: false, look: null, draft: null, tf: "due", taskEdit: null, showDone: false, dk: "", d1: "", d2: "" };
+  // Contact-date filter: dk = "first" (date of first contact) · "latest" (date of latest contact) · "any" (contacted on that day / in that range)
+  const localDay = (t) => { if (!t) return ""; const d = new Date(t); if (isNaN(d)) return ""; d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+  const contactsOf = (r) => String(r.contact_log || "").split(";").filter(Boolean).map((x) => { const i = x.lastIndexOf("|"); return { at: x.slice(0, i), type: x.slice(i + 1) }; }).sort((a, b) => a.at < b.at ? -1 : 1);
+  const firstAt = (r) => r.first_contact || r.created;
+  const latestAt = (r) => r.latest_contact || r.last_at || r.created;
+  const inRange = (day) => { const a = S.d1, b = S.d2 || S.d1; return !!day && day >= (a < b ? a : b) && day <= (a < b ? b : a); };
+  const DK_LABEL = { first: "First contact", latest: "Latest contact", any: "Contacted on" };
 
   const css = `
 .crm{display:flex;flex-direction:column;gap:16px}
@@ -147,6 +154,14 @@
           <div class="row"><input id="cS" class="in" type="search" placeholder="Search name, phone, email, RCIC…" value="${esc(S.q)}" style="width:240px">
           <select id="cSv" class="in" style="width:auto"><option value="">Every service</option>${[...new Set(R.map((r) => r.service).filter(Boolean))].sort().map((s) => `<option${s === S.svc ? " selected" : ""}>${esc(s)}</option>`).join("")}</select></div></div>
         <div class="wpa-seg" style="align-self:flex-start;flex-wrap:wrap">${segs.map(([k, l]) => `<button type="button" data-st="${k}" aria-pressed="${S.st === k}">${esc(l)} (${counts[k] || 0})</button>`).join("")}</div>
+        <div class="row" id="cDF" style="flex-wrap:wrap;gap:8px;align-items:center">
+          <b style="font-size:.88rem">📅 Contact date</b>
+          <select id="cDk" class="in" style="width:auto"><option value="">No date filter</option><option value="first"${S.dk === "first" ? " selected" : ""}>Date of first contact</option><option value="latest"${S.dk === "latest" ? " selected" : ""}>Date of latest contact</option><option value="any"${S.dk === "any" ? " selected" : ""}>All contacts on a date</option></select>
+          <label class="note" style="display:flex;gap:6px;align-items:center">${S.d2 ? "From" : "Date"}<input id="cD1" class="in" type="date" value="${esc(S.d1)}" style="width:auto"></label>
+          <label class="note" style="display:flex;gap:6px;align-items:center">to (optional)<input id="cD2" class="in" type="date" value="${esc(S.d2)}" style="width:auto"></label>
+          <button class="btn g sm" type="button" data-dq="0">Today</button><button class="btn g sm" type="button" data-dq="-1">Yesterday</button><button class="btn g sm" type="button" data-dq="-7">Last 7 days</button>
+          ${S.dk || S.d1 ? `<button class="btn g sm" type="button" id="cDx">Clear</button>` : ""}
+        </div>
         ${S.list.synced ? `<div class="note">${S.list.synced} new website request${S.list.synced === 1 ? "" : "s"} added from the Candidates questionnaire.</div>` : ""}
         <div id="cList">${tableHtml()}</div></div></div>`;
     wireList(); if (!SHARE) wireShare();
@@ -210,19 +225,31 @@
           <td><a href="#" data-pid="${t.contact_id}"><b>${esc(t.name || "(no name)")}</b></a><br><span class="note">${esc(t.phone || "")}</span></td><td>${esc(t.service || "–")}</td></tr>`).join("")}
       </tbody></table></div>` : `<div class="note">${T.length ? (S.tf === "due" ? "Nothing overdue or due today. 🎉" : "Nothing due in the next 7 days.") : "No open tasks. Add tasks from a person's file (file preparation, review, payment follow-up, refund…)."}</div>`}</div>`;
   }
+  const dateOn = () => !!(S.dk && S.d1);
+  // The contacts that fall in the chosen date(s), for "All contacts on a date".
+  const hitsOf = (r) => contactsOf(r).filter((x) => inRange(localDay(x.at)));
   function rowsFiltered() {
     const q = S.q.trim().toLowerCase(), qd = digits(q);
-    return S.list.rows.filter((r) => (S.st === "all" || r.status === S.st) && (!S.svc || r.service === S.svc) &&
-      (!q || [r.name, r.email, r.service, r.rcic_name, r.rcic_firm, r.location, r.pinned, r.telegram, r.whatsapp, r.referred_by].some((x) => String(x || "").toLowerCase().includes(q)) || (qd.length >= 3 && (digits(r.phone).includes(qd) || digits(r.whatsapp).includes(qd)))));
+    const L = S.list.rows.filter((r) => (S.st === "all" || r.status === S.st) && (!S.svc || r.service === S.svc) &&
+      (!q || [r.name, r.email, r.service, r.rcic_name, r.rcic_firm, r.location, r.pinned, r.telegram, r.whatsapp, r.referred_by].some((x) => String(x || "").toLowerCase().includes(q)) || (qd.length >= 3 && (digits(r.phone).includes(qd) || digits(r.whatsapp).includes(qd)))) &&
+      (!dateOn() || (S.dk === "first" ? inRange(localDay(firstAt(r))) : S.dk === "latest" ? inRange(localDay(latestAt(r))) : hitsOf(r).length > 0)));
+    if (!dateOn()) return L;
+    const key = (r) => S.dk === "first" ? firstAt(r) : S.dk === "latest" ? latestAt(r) : (hitsOf(r).pop() || {}).at;
+    return L.sort((a, b) => String(key(b) || "").localeCompare(String(key(a) || "")));
   }
   function tableHtml() {
     const L = rowsFiltered();
-    if (!L.length) return `<div class="wpa-empty">${S.list.rows.length ? "No one matches." : "No one yet. Punch the first query above."}</div>`;
-    return `<div class="wpa-tbl"><table><thead><tr><th>Person</th><th>Service</th><th>Status</th><th>RCIC</th><th>Last contact</th><th>Contacts</th></tr></thead><tbody>
+    const range = S.d2 && S.d2 !== S.d1 ? `${dueDay(S.d1 < S.d2 ? S.d1 : S.d2)} – ${dueDay(S.d1 < S.d2 ? S.d2 : S.d1)}` : S.d1 ? dueDay(S.d1) : "";
+    const sum = dateOn() ? `<div class="note" style="margin-bottom:6px"><b>${L.length}</b> ${L.length === 1 ? "person" : "people"} · ${S.dk === "any" ? `contacted on ${range} (${L.reduce((n, r) => n + hitsOf(r).length, 0)} contacts)` : `${DK_LABEL[S.dk].toLowerCase()} on ${range}`}</div>`
+      : S.dk && !S.d1 ? `<div class="note" style="margin-bottom:6px">Pick a date to filter by ${DK_LABEL[S.dk].toLowerCase()}.</div>` : "";
+    if (!L.length) return sum + `<div class="wpa-empty">${S.list.rows.length ? "No one matches." : "No one yet. Punch the first query above."}</div>`;
+    return sum + `<div class="wpa-tbl"><table><thead><tr><th>Person</th><th>Service</th><th>Status</th><th>RCIC</th><th>First contact</th><th>Latest contact</th><th>Contacts</th></tr></thead><tbody>
       ${L.slice(0, 500).map((r) => `<tr class="click" data-id="${r.id}" tabindex="0"><td><b>${esc(r.name || "(no name)")}</b><br><span class="note">${esc(reach(r))}${r.referred_by ? `<br>Referred by ${esc(r.referred_by)}` : ""}</span></td>
         <td>${esc(r.service || "–")}</td><td>${badge(r.status)}${r.intakes_sent ? `<br><span class="note">📋 ${r.intakes_sent} form${r.intakes_sent > 1 ? "s" : ""} sent</span>` : ""}${r.tasks_open ? `<br><span class="note">⏰ ${r.tasks_open} task${r.tasks_open > 1 ? "s" : ""} · </span>${dueTag(r.next_due)}` : ""}</td>
         <td>${esc([r.rcic_name, r.rcic_firm].filter(Boolean).join(" – ") || "–")}</td>
-        <td>${day(r.last_at || r.created)}${r.last_channel ? `<br><span class="note">${esc(r.last_channel)}</span>` : ""}</td><td>${r.touches || 0}</td></tr>`).join("")}
+        <td>${day(firstAt(r))}</td>
+        <td>${day(latestAt(r))}${r.last_channel ? `<br><span class="note">${esc(r.last_channel)}</span>` : ""}</td>
+        <td>${r.touches || 0}${S.dk === "any" && dateOn() ? `<br>${hitsOf(r).map((x) => `<span class="note" style="white-space:nowrap">${ICON[x.type] || "•"} ${esc(x.type)} · ${range.includes("–") ? day(x.at) + " " : ""}${new Date(x.at).toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" })}</span>`).join("<br>")}` : ""}</td></tr>`).join("")}
       </tbody></table></div>${L.length > 500 ? `<div class="note">Showing the first 500. Search to narrow it down.</div>` : ""}`;
   }
   let lookT = 0;
@@ -250,6 +277,13 @@
     };
     const s = body.querySelector("#cS"); s.oninput = () => { S.q = s.value; body.querySelector("#cList").innerHTML = tableHtml(); wireRows(); };
     body.querySelector("#cSv").onchange = (e) => { S.svc = e.target.value; body.querySelector("#cList").innerHTML = tableHtml(); wireRows(); };
+    // contact-date filter
+    const redrawDF = () => { const keepFocus = document.activeElement && document.activeElement.id; draw(); const n = keepFocus && body.querySelector("#" + keepFocus); if (n) n.focus(); };
+    body.querySelector("#cDk").onchange = (e) => { S.dk = e.target.value; if (S.dk && !S.d1) S.d1 = today(); redrawDF(); };
+    body.querySelector("#cD1").onchange = (e) => { S.d1 = e.target.value; if (S.d1 && !S.dk) S.dk = "any"; redrawDF(); };
+    body.querySelector("#cD2").onchange = (e) => { S.d2 = e.target.value; if (S.d2 && !S.d1) S.d1 = S.d2; if (S.d2 && !S.dk) S.dk = "any"; redrawDF(); };
+    body.querySelectorAll("[data-dq]").forEach((b) => b.onclick = () => { const n = +b.dataset.dq; if (n === -7) { S.d1 = plusDays(-6); S.d2 = today(); } else { S.d1 = plusDays(n); S.d2 = ""; } if (!S.dk) S.dk = "any"; redrawDF(); });
+    const dx = body.querySelector("#cDx"); if (dx) dx.onclick = () => { S.dk = ""; S.d1 = ""; S.d2 = ""; redrawDF(); };
     body.querySelectorAll("[data-st]").forEach((b) => b.onclick = () => { S.st = b.dataset.st; draw(); });
     body.querySelectorAll("[data-tf]").forEach((b) => b.onclick = () => { S.tf = b.dataset.tf; draw(); });
     body.querySelectorAll("[data-pid]").forEach((a) => a.onclick = (e) => { e.preventDefault(); openItem(a.dataset.pid); });
