@@ -15,7 +15,12 @@
 // POST task   { id, tid?, kind, title, due, note }      add or edit a task (deadline = due date)
 // POST task-done { id, tid, done }   POST task-delete { id, tid }
 // POST delete  { id }
+//
+// Shared logins (wp_cs cookie, page /team-crm/, see functions/_crmshare.js) use the same routes, limited to people whose
+// internal notes carry their tag (e.g. NPIS): everything else is invisible to them, they can't delete people, and a
+// person they punch is tagged automatically. Their entries are stamped with their name.
 import { json, readJson, str, isEmail, sendEmail, randomToken } from "../../_lib.js";
+import { getShareUser, hasTag, likeOf } from "../../_crmshare.js";
 import { ensureIntake } from "../../_partners.js";
 import { FORMS, applicantName, upgradeIntake } from "../../../assets/intake-config.js";
 
@@ -79,6 +84,7 @@ async function findContact(env, { phone, email, whatsapp, telegram } = {}, excep
   return null;
 }
 async function addEvent(env, contactId, { type, channel, at, detail, meta, ref }) {
+  if (env._by) meta = { ...(meta || {}), by: env._by };   // made by a shared login
   const e = { id: uid(), contact_id: contactId, type, channel: channel || null, at: at || nowIso(), detail: detail || null, meta: meta ? JSON.stringify(meta) : null, ref: ref || null, created: nowIso() };
   await env.DB.prepare(`INSERT OR IGNORE INTO crm_events (id, contact_id, type, channel, at, detail, meta, ref, created) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)`)
     .bind(e.id, e.contact_id, e.type, e.channel, e.at, e.detail, e.meta, e.ref, e.created).run();
@@ -125,13 +131,29 @@ async function syncWebsite(env) {
   return rows.length;
 }
 
+// Ids of the people a tag covers: the tag in their pinned notes or in any internal note (whole word, any case).
+async function scopeIds(env, tag, id) {
+  const one = id ? " AND id = ?2" : "", oneE = id ? " AND contact_id = ?2" : "", like = likeOf(tag), args = id ? [like, id] : [like];
+  const a = (await env.DB.prepare(`SELECT id, pinned AS t FROM crm_contacts WHERE pinned LIKE ?1 ESCAPE '\\'${one}`).bind(...args).all()).results;
+  const b = (await env.DB.prepare(`SELECT contact_id AS id, detail AS t FROM crm_events WHERE type = 'note' AND detail LIKE ?1 ESCAPE '\\'${oneE}`).bind(...args).all()).results;
+  return new Set([...a, ...b].filter((r) => hasTag(r.t, tag)).map((r) => r.id));
+}
+const inScope = async (env, tag, id) => !!id && (await scopeIds(env, tag, id)).has(id);
+
 export async function onRequest(ctx) {
-  const { request, env, params } = ctx;
+  const { request, params } = ctx;
+  let env = ctx.env;
   if (!env.DB) return json({ ok: false, error: "Database not connected." }, 503);
-  if (!isAdmin(request, env)) return json({ ok: false, error: "Wrong admin key." }, 401);
+  let share = null;
+  if (!isAdmin(request, env)) {
+    share = await getShareUser(request, env);
+    if (!share) return json({ ok: false, error: "Please sign in again.", auth: true }, 401);
+    env = Object.assign(Object.create(env), { _by: share.name });   // per request: stamps their entries with their name
+  }
   await ensure(env);
   const route = (params.path || []).join("/"), m = request.method, url = new URL(request.url), q = (k) => url.searchParams.get(k) || "";
   try {
+    if (share) { const r = await shared(env, share, route, m, q, request); if (r) return r; }
     if (route === "list" && m === "GET") return await list(env, q);
     if (route === "count" && m === "GET") {   // for the CRM tab button: tasks overdue or due today (by the admin's own date)
       const d = /^\d{4}-\d{2}-\d{2}$/.test(q("today")) ? q("today") : nowIso().slice(0, 10);
@@ -222,7 +244,54 @@ export async function onRequest(ctx) {
   }
 }
 
-async function list(env, q) {
+// A shared login's requests: checks the person is theirs before handing over to the normal route. Returns a response
+// to stop there, or null to carry on with the normal handler.
+async function shared(env, u, route, m, q, request) {
+  const tag = u.tag, no = () => json({ ok: false, error: "Contact not found." }, 404);
+  if (route === "list" && m === "GET") return await list(env, q, tag);
+  if (route === "count" && m === "GET") {
+    const ids = [...await scopeIds(env, tag)], d = /^\d{4}-\d{2}-\d{2}$/.test(q("today")) ? q("today") : nowIso().slice(0, 10);
+    const open = ids.length ? (await env.DB.prepare(`SELECT due, contact_id FROM crm_tasks WHERE status = 'open'`).all()).results.filter((t) => ids.includes(t.contact_id)) : [];
+    return json({ ok: true, over: open.filter((t) => t.due < d).length, today: open.filter((t) => t.due === d).length });
+  }
+  if (route === "lookup" && m === "GET") {
+    const c = await findContact(env, { phone: q("phone"), email: q("email"), whatsapp: q("whatsapp"), telegram: q("telegram") });
+    if (c && !(await inScope(env, tag, c.id))) return json({ ok: true, contact: null, elsewhere: true });
+    return null;
+  }
+  if (route === "item" && m === "GET") return (await inScope(env, tag, q("id"))) ? null : no();
+  if (route === "me" && m === "GET") return json({ ok: true, me: { name: u.name, username: u.username, tag } });
+  if (m !== "POST") return no();
+  const b = await readJson(request.clone(), 40000) || {};
+  if (route === "capture") {
+    const hit = await findContact(env, { phone: str(b.phone, 40), email: str(b.email, 160), whatsapp: str(b.whatsapp, 60), telegram: str(b.telegram, 80) });
+    if (hit && !(await inScope(env, tag, hit.id))) return json({ ok: false, error: `This person is already in the main WorkerPool CRM. Ask the admin to add "${tag}" to their internal notes so you can see them.` }, 409);
+    const res = await capture(env, b), out = await res.clone().json().catch(() => ({}));
+    if (out.ok && out.created) await env.DB.prepare(`UPDATE crm_contacts SET pinned = ?1 WHERE id = ?2`).bind(tag, out.id).run();   // theirs from the start
+    return res;
+  }
+  if (route === "delete") return json({ ok: false, error: "Only the WorkerPool admin can delete a person." }, 403);
+  const id = str(b.id, 60);
+  if (!(await inScope(env, tag, id))) return no();
+  // Don't let them take the tag off the last place it is, or the person would drop out of their view.
+  const keep = json({ ok: false, error: `Keep "${tag}" in the pinned notes or in an internal note, or this person leaves your shared CRM. Ask the admin if they should be removed.` }, 400);
+  if (route === "update" && b.pinned !== undefined && !hasTag(b.pinned, tag)) {
+    const notes = (await env.DB.prepare(`SELECT detail FROM crm_events WHERE contact_id = ?1 AND type = 'note'`).bind(id).all()).results;
+    if (!notes.some((n) => hasTag(n.detail, tag))) return keep;
+  }
+  if (route === "event-delete") {
+    const ev = await env.DB.prepare(`SELECT type, detail FROM crm_events WHERE id = ?1 AND contact_id = ?2`).bind(str(b.eid, 60), id).first();
+    if (ev && ev.type === "note" && hasTag(ev.detail, tag)) {
+      const c = await env.DB.prepare(`SELECT pinned FROM crm_contacts WHERE id = ?1`).bind(id).first();
+      const others = (await env.DB.prepare(`SELECT detail FROM crm_events WHERE contact_id = ?1 AND type = 'note' AND id != ?2`).bind(id, str(b.eid, 60)).all()).results;
+      if (!hasTag(c && c.pinned, tag) && !others.some((n) => hasTag(n.detail, tag))) return keep;
+    }
+  }
+  return null;
+}
+
+async function list(env, q, tag) {
+  if (tag) return await listShared(env, tag);
   const synced = await syncWebsite(env);
   const r = await env.DB.prepare(`SELECT c.*, (SELECT COUNT(*) FROM crm_events e WHERE e.contact_id = c.id AND e.type IN ('query','call','email','whatsapp','telegram','meeting')) AS touches,
       (SELECT e.channel FROM crm_events e WHERE e.contact_id = c.id AND e.type IN ('query','call','email','whatsapp','telegram','meeting') ORDER BY e.at DESC LIMIT 1) AS last_channel,
@@ -238,6 +307,24 @@ async function list(env, q) {
     WHERE t.status = 'open' ORDER BY t.due, t.created LIMIT 2000`).all()).results;
   return json({ ok: true, synced, rows: r.results, tasks, task_kinds: TASK_KINDS, statuses: STATUSES, channels: CHANNELS,
     services: [...new Set([...SERVICES, ...used.results.map((x) => x.service)])], rcics: [...rc.results, ...firms], referrers: refs.results.map((x) => x.r) });
+}
+
+// The list for a shared login: only their people, and pick-lists (RCICs, referrers, services) built from those people only.
+async function listShared(env, tag) {
+  const ids = await scopeIds(env, tag);
+  const rows = (await env.DB.prepare(`SELECT c.*, (SELECT COUNT(*) FROM crm_events e WHERE e.contact_id = c.id AND e.type IN ('query','call','email','whatsapp','telegram','meeting')) AS touches,
+      (SELECT e.channel FROM crm_events e WHERE e.contact_id = c.id AND e.type IN ('query','call','email','whatsapp','telegram','meeting') ORDER BY e.at DESC LIMIT 1) AS last_channel,
+      (SELECT COUNT(*) FROM intake_invites v WHERE v.crm_id = c.id) AS intakes_sent,
+      (SELECT COUNT(*) FROM crm_tasks t WHERE t.contact_id = c.id AND t.status = 'open') AS tasks_open,
+      (SELECT MIN(t.due) FROM crm_tasks t WHERE t.contact_id = c.id AND t.status = 'open') AS next_due
+    FROM crm_contacts c ORDER BY COALESCE(c.last_at, c.created) DESC LIMIT 5000`).all()).results.filter((r) => ids.has(r.id));
+  const tasks = (await env.DB.prepare(`SELECT t.*, c.name, c.phone, c.service, c.status AS c_status FROM crm_tasks t JOIN crm_contacts c ON c.id = t.contact_id
+    WHERE t.status = 'open' ORDER BY t.due, t.created LIMIT 5000`).all()).results.filter((t) => ids.has(t.contact_id));
+  const uniq = (a) => [...new Set(a.filter(Boolean))];
+  const rcics = []; const seen = new Set();
+  for (const r of rows) { if (!r.rcic_name && !r.rcic_firm) continue; const k = (r.rcic_name || "").toLowerCase() + "|" + (r.rcic_firm || "").toLowerCase(); if (seen.has(k)) continue; seen.add(k); rcics.push({ name: r.rcic_name, firm: r.rcic_firm, licence: r.rcic_licence, at: r.rcic_at }); }
+  return json({ ok: true, synced: 0, rows, tasks, task_kinds: TASK_KINDS, statuses: STATUSES, channels: CHANNELS, tag,
+    services: uniq([...SERVICES, ...rows.map((x) => x.service)]), rcics, referrers: uniq(rows.map((x) => x.referred_by)) });
 }
 
 async function capture(env, b) {
