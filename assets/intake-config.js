@@ -34,6 +34,7 @@ export const CATALOG = [
       { key: "wp-lmia-out", name: "Work permit – LMIA-based", ready: 1 },
       { key: "wp-exempt-out", name: "Work permit – LMIA-exempt (employer-specific)", ready: 1 },
       { key: "c11-out", name: "Work permit – C11 business owner (entrepreneur / self-employed)", ready: 1 },
+      { key: "c16-out", name: "Work permit – C16 Francophone Mobility", ready: 1 },
       { key: "sowp-out", name: "Spousal open work permit", ready: 1 },
       { key: "iec-out", name: "International Experience Canada (IEC)", ready: 1 },
       { key: "trp-out", name: "Temporary resident permit (TRP)", ready: 1 },
@@ -45,6 +46,7 @@ export const CATALOG = [
       { key: "wp-ext", name: "Work permit extension or new employer", ready: 1 },
       { key: "wp-renew", name: "Work permit extension (regular)", ready: 1 },
       { key: "c11-in", name: "Work permit – C11 business owner (inside Canada)", ready: 1 },
+      { key: "c16-in", name: "Work permit – C16 Francophone Mobility (inside Canada)", ready: 1 },
       { key: "pgwp", name: "Post-graduation work permit (PGWP)", ready: 1 },
       { key: "sowp-in", name: "Spousal open work permit (inside Canada)", ready: 1 },
       { key: "bowp", name: "Bridging open work permit (BOWP)", ready: 1 },
@@ -2198,6 +2200,171 @@ const C11_IN = {
   ], D_C11, D_FAMILY, D_BACK, D_OTHER),
 };
 
+/* ---------- C16: Francophone Mobility (Mobilité francophone) [R205(c) – C16] ----------
+   Follows IRCC's program delivery instructions "Francophone mobility – [R205(c) – C16] – Canadian interests –
+   International Mobility Program" and the applicant pages "Francophone Mobility work permit: Check if you can apply"
+   (modified 2026-04-20) and "How to apply" (modified 2026-04-21). For applications on or after June 15, 2023:
+   general work permit requirements (R200); destined to live and work in a province or territory outside Quebec;
+   French speaking and listening at CLB / NCLC 5 or higher (TEF Canada or TCF Canada speaking and listening results,
+   a transcript or official completion letter from a French-language college or university program, or other proof of
+   education in French; reading and writing aren't needed); a job offer in any TEER 0 to 5 occupation except primary
+   agriculture jobs in TEER 4 or 5. The language of work doesn't have to be French. The employer submits the offer in
+   the IRCC Employer Portal under code C16 (Mobilité Francophone), pays the $230 employer compliance fee and gives the
+   worker the offer of employment number (A + 7 digits). Applying from inside Canada follows R199 (visitors no longer
+   can). Spouses get an open work permit only in the occupations IRCC lists for C41. */
+const C16_PROVINCES = PROVINCES.filter((p) => p !== "Quebec");
+const C16_PROOF = ["TEF Canada", "TCF Canada", "French-language college or university program (transcript or completion letter)", "Other education in French (school taught in French)", "Not tested yet"];
+const C16_TEST = "french.proof=TEF Canada|TCF Canada";
+const C16_EDU = "french.proof=French-language college or university program (transcript or completion letter)|Other education in French (school taught in French)";
+const C16_NCLC = ["NCLC 10 or higher", "NCLC 9", "NCLC 8", "NCLC 7", "NCLC 6", "NCLC 5", "NCLC 4 or lower", "Not sure"];
+const C16_FRENCH = { id: "french", title: "Your French (speaking and listening)", intro: "Francophone Mobility needs French speaking and listening at NCLC level 5 or higher. Reading and writing are not assessed. The job itself does not have to be in French. Copy the scores exactly from the test report.", fields: [
+  { k: "proof", l: "How will you prove your French?", t: "s", r: 1, full: 1, o: C16_PROOF, h: "A TEF Canada or TCF Canada result is the clearest proof. Education in French is also accepted. Other tests (DELF, DALF, TEF for studies) are not on IRCC's list." },
+  { k: "book_note", l: "Book a TEF Canada or TCF Canada test, speaking and listening at least. Continue the form; we will add the results when you have them.", t: "h", if: "french.proof=Not tested yet" },
+  { k: "booked", l: "Test booked for (date and centre), if booked", t: "t", if: "french.proof=Not tested yet", full: 1 },
+  { k: "test_h", l: "Test result", t: "h", if: C16_TEST },
+  { k: "test_date", l: "Test date", t: "d", r: 1, if: C16_TEST, h: "IRCC treats results as valid for 2 years from the test date." },
+  { k: "test_no", l: "Candidate or registration number on the report", t: "t", r: 1, if: C16_TEST },
+  { k: "test_centre", l: "Test centre and city", t: "t", if: C16_TEST },
+  { k: "listen", l: "Listening (compréhension de l'oral) score", t: "n", r: 1, if: C16_TEST },
+  { k: "speak", l: "Speaking (expression orale) score", t: "n", r: 1, if: C16_TEST },
+  { k: "read", l: "Reading score (if taken)", t: "n", if: C16_TEST },
+  { k: "write", l: "Writing score (if taken)", t: "n", if: C16_TEST },
+  { k: "listen_nclc", l: "Listening level (NCLC)", t: "s", r: 1, if: C16_TEST, o: C16_NCLC, h: "Leave 'Not sure' and we will convert the score." },
+  { k: "speak_nclc", l: "Speaking level (NCLC)", t: "s", r: 1, if: C16_TEST, o: C16_NCLC },
+  { k: "edu_h", l: "Education in French", t: "h", if: C16_EDU },
+  { k: "edu_school", l: "School, college or university, and city / country", t: "t", r: 1, if: C16_EDU, full: 1 },
+  { k: "edu_program", l: "Program or level of study", t: "t", r: 1, if: C16_EDU },
+  { k: "edu_from", l: "From", t: "d", r: 1, if: C16_EDU },
+  { k: "edu_to", l: "To (or expected)", t: "d", r: 1, if: C16_EDU },
+  { k: "edu_completed", l: "Did you complete the program?", t: "yn", r: 1, if: C16_EDU },
+  { k: "edu_letter", l: "Can the school give a letter confirming teaching was in French?", t: "s", r: 1, if: C16_EDU, o: ["Yes, I have it", "Yes, I can ask for it", "No", "Not sure"], full: 1 },
+  { k: "first_lang", l: "Is French your first language, or an official language of your country?", t: "yn", r: 1, full: 1 },
+  { k: "where_learned", l: "Where and how you learned French, and how you use it now", t: "ta", r: 1, full: 1, h: "Officers can test French at an interview or at the border. Answer in your own words." },
+  { k: "other_c16", l: "Has anyone (you or another person) used a French test result or certificate for you that you did not take yourself?", t: "yn", r: 1, full: 1, h: "Tell us honestly. A false language document is misrepresentation and can bar you for 5 years." },
+]};
+const C16_JOB = { id: "job", title: "The job offer", intro: "Your employer must submit the offer in the IRCC Employer Portal under code C16 – Mobilité Francophone, pay the $230 employer compliance fee and give you the offer of employment number. Copy the details from the signed offer.", fields: [
+  { k: "portal_yn", l: "Has the employer already submitted the offer in the IRCC Employer Portal?", t: "s", r: 1, full: 1, o: ["Yes, I have the offer number", "Not yet", "Not sure"], h: "You can't apply until you have the offer number. We can guide your employer through it." },
+  { k: "offer_no", l: "Offer of employment number", t: "t", r: 1, if: "job.portal_yn=Yes, I have the offer number", h: "A followed by 7 digits, e.g. A1234567." },
+  { k: "code_ok", l: "Does the offer use code C16 – Mobilité Francophone?", t: "s", r: 1, if: "job.portal_yn=Yes, I have the offer number", o: ["Yes", "No, another code", "Not sure"] },
+  { k: "fee_paid", l: "Has the employer paid the $230 compliance fee?", t: "s", r: 1, if: "job.portal_yn=Yes, I have the offer number", o: ["Yes", "No", "Not sure"] },
+  { k: "emp_h", l: "Employer", t: "h" },
+  { k: "employer", l: "Employer's legal business name", t: "t", r: 1 },
+  { k: "trade_name", l: "Operating (trade) name, if different", t: "t" },
+  { k: "cra_bn", l: "Employer's CRA business number (9 digits), if you know it", t: "t" },
+  { k: "emp_address", l: "Employer's business address", t: "ta", r: 1, full: 1 },
+  { k: "emp_contact", l: "Contact person, title, phone and email", t: "t", r: 1, full: 1 },
+  { k: "emp_since", l: "Year the business started", t: "n" },
+  { k: "emp_staff", l: "Number of employees", t: "n" },
+  { k: "emp_rel", l: "Are you related to the owner or a shareholder, or do you (or family) own any part of the business?", t: "yn", r: 1, full: 1, h: "Owners of 51% or more apply under C11, not C16." },
+  { k: "emp_rel_details", l: "Explain the relationship or ownership", t: "t", r: 1, if: "job.emp_rel=Yes", full: 1 },
+  { k: "job_h", l: "Job", t: "h" },
+  { k: "job_title", l: "Job title", t: "t", r: 1 },
+  { k: "noc", l: "NOC 2021 code", t: "t", r: 1, h: "5 digits, e.g. 65201. It's on the Employer Portal offer." },
+  { k: "teer", l: "TEER category", t: "s", r: 1, o: ["TEER 0", "TEER 1", "TEER 2", "TEER 3", "TEER 4", "TEER 5", "Not sure"], h: "The 2nd digit of the NOC code." },
+  { k: "prim_ag", l: "Is it a primary agriculture job (farm, greenhouse, nursery, livestock, harvesting)?", t: "yn", r: 1, full: 1 },
+  { k: "ag_note", l: "Primary agriculture jobs in TEER 4 or 5 are not eligible for Francophone Mobility. Continue anyway and we will advise you on other options.", t: "h", if: "job.prim_ag=Yes&job.teer=TEER 4|TEER 5" },
+  { k: "province", l: "Province or territory of work", t: "s", r: 1, o: C16_PROVINCES, h: "Jobs in Quebec are not eligible for C16." },
+  { k: "city", l: "City or town of work", t: "t", r: 1 },
+  { k: "work_address", l: "Work address, if different from the business address", t: "t", full: 1 },
+  { k: "live_outside_qc", l: "Will you live outside Quebec too?", t: "yn", r: 1, h: "C16 workers must live and work outside Quebec." },
+  { k: "wage", l: "Wage (per hour or per year)", t: "t", r: 1 },
+  { k: "hours", l: "Hours per week", t: "n", r: 1 },
+  { k: "overtime", l: "Overtime rate and benefits (vacation, health plan)", t: "t", full: 1 },
+  { k: "start", l: "Start date", t: "d", r: 1 },
+  { k: "end", l: "End date on the offer (or permit length requested)", t: "t", r: 1, h: "C16 permits can be issued for the length of the job offer, up to the passport expiry." },
+  { k: "duties", l: "Main duties", t: "ta", r: 1, full: 1 },
+  { k: "work_lang", l: "Language(s) used at work", t: "s", r: 1, o: ["English", "French", "English and French", "Other"] },
+  { k: "how_found", l: "How did you find this job?", t: "t", r: 1, full: 1 },
+  { k: "interview", l: "Were you interviewed for the job? When and how?", t: "t", full: 1 },
+  { k: "recruiter", l: "Did a recruiter or agency help you get this job?", t: "yn", r: 1 },
+  { k: "recruiter_details", l: "Recruiter's name, company and licence number (if the province licenses recruiters)", t: "t", r: 1, if: "job.recruiter=Yes", full: 1 },
+  { k: "fee", l: "Did you or anyone pay money to get this job offer?", t: "yn", r: 1, h: "Employers and recruiters may not charge workers for a job. Tell us honestly." },
+  { k: "fee_details", l: "Who was paid, how much and when", t: "t", r: 1, if: "job.fee=Yes", full: 1 },
+]};
+const C16_QUAL = { ...QUAL, fields: QUAL.fields.filter((f) => f.k !== "family_come") };
+const C16_STAY = { id: "stay", title: "Settling in and your plans", intro: "Every work permit applicant must satisfy the officer that they can support themselves until the first pay and will leave Canada if their status ends (R200).", fields: [
+  { k: "funds", l: "Money you will have available to settle in Canada (CAD)", t: "n", r: 1, h: "Enough for travel, a first month's rent and living costs until the first pay." },
+  { k: "housing", l: "Where will you live? (arranged, with family or friends, looking)", t: "t", r: 1, full: 1 },
+  { k: "family_ca", l: "Do you have family in Canada?", t: "yn", r: 1 },
+  { k: "family_ca_details", l: "Who, where, and their status in Canada", t: "t", r: 1, if: "stay.family_ca=Yes", full: 1 },
+  { k: "ties", l: "Your ties outside Canada (family, property, job or business to return to)", t: "ta", r: 1, full: 1 },
+  { k: "pr_plan", l: "Do you plan to apply for permanent residence later?", t: "s", r: 1, o: ["No", "Yes, through Express Entry (French-language category)", "Yes, through a provincial or Francophone community program", "Not sure"], full: 1, h: "Planning PR is allowed (dual intent). Be honest; it must match your other answers." },
+  { k: "prev_c16", l: "Have you held a Francophone Mobility (C16) permit before?", t: "yn", r: 1 },
+  { k: "prev_c16_details", l: "Permit number, employer and dates", t: "t", r: 1, if: "stay.prev_c16=Yes", full: 1 },
+  { k: "family_come", l: "Will your spouse or children come with you or apply for permits?", t: "yn", r: 1, full: 1, h: "A spouse can get an open work permit only if your job is TEER 0 or 1, or one of the TEER 2 or 3 jobs IRCC lists. Children can come as visitors or students. We will check your case." },
+  { k: "family_come_details", l: "Names, relationship and what each will apply for", t: "ta", r: 1, if: "stay.family_come=Yes", full: 1 },
+]};
+const C16_INTRO = (where) => `For French-speaking workers with a job offer outside Quebec, who can get an employer-specific work permit without an LMIA under Francophone Mobility, code C16 [R205(c)]. This form collects everything for the work permit application ${where} and the supporting documents IRCC expects: French speaking and listening at NCLC 5 or higher, an Employer Portal offer under C16 with the compliance fee paid, a job in TEER 0 to 5 (not primary agriculture in TEER 4 or 5) in a province or territory other than Quebec, and the general work permit requirements. Answer every question truthfully and completely. Wrong or missing information can lead to a refusal or a finding of misrepresentation.`;
+/* Complete document checklist: the C16 case first (offer, French, job fit), then identity, status and background. */
+const D_C16 = [
+  { k: "offer_confirm", l: "Employer Portal offer of employment confirmation, code C16 – Mobilité Francophone (shows the A-number and the $230 compliance fee paid)", r: 1, if: "job.portal_yn=Yes, I have the offer number", h: "If it isn't submitted yet, we add it when your employer sends it." },
+  { k: "contract", l: "Signed job offer letter or employment contract (title, NOC duties, wage, hours, start and end date, work location)", r: 1 },
+  { k: "fr_test", l: "TEF Canada or TCF Canada result report showing listening and speaking (NCLC 5 or higher)", r: 1, if: C16_TEST, h: "Upload the full report. Results must be less than 2 years old when IRCC receives the application." },
+  { k: "fr_edu", l: "Transcript or official completion letter of the French-language college or university program", r: 1, if: "french.proof=French-language college or university program (transcript or completion letter)" },
+  { k: "fr_school", l: "Certificates, transcripts and a school letter confirming the language of instruction was French", r: 1, if: "french.proof=Other education in French (school taught in French)" },
+  { k: "fr_extra", l: "Any other proof of French (diplomas, work in French, earlier French tests)", h: "Helpful extra proof. It doesn't replace the test result or education documents." },
+  { k: "emp_docs", l: "Employer documents, if the employer shares them: business licence, registration, CRA business number letter, recent T4 summary or financial statements", h: "Helps show the offer is genuine. Optional." },
+  { k: "resume", l: "Resume (CV) showing experience for this job", r: 1 },
+  { k: "education", l: "Education certificates and transcripts", r: 1 },
+  { k: "experience", l: "Experience letters for similar work: job title, dates, hours, duties and salary, on letterhead", r: 1, h: "IRCC must be satisfied you can do the job (R200(3)(a))." },
+  { k: "pay_proof", l: "Proof of past pay for that experience (salary slips, bank credits or tax returns)" },
+  { k: "licence", l: "Licence or certificate needed for the job in Canada (Red Seal, nursing, driving class, food safe, etc.)", r: 1, if: "qual.licence=Yes" },
+  { k: "language", l: "English test results (IELTS, CELPIP, PTE), if the job needs English", if: "language.test_yn=Yes" },
+  { k: "ime_job", l: "Immigration medical exam confirmation for this job (IMM 1017 or eMedical information sheet)", r: 1, if: "qual.ime=Yes" },
+  { k: "recruiter_docs", l: "Recruitment agreement and any receipts", if: "job.recruiter=Yes" },
+  { k: "funds", l: "Proof of settlement funds: bank statements for the last 4 to 6 months", r: 1 },
+  { k: "ties", l: "Proof of ties outside Canada (property papers, family documents, employer leave letter)" },
+  { k: "prev_c16", l: "Earlier Francophone Mobility (C16) permits", r: 1, if: "stay.prev_c16=Yes" },
+];
+const C16_OUT = {
+  key: "c16-out",
+  name: "Work permit – C16 Francophone Mobility (outside Canada)",
+  intro: C16_INTRO("from outside Canada (IMM 1295 and the Family Information form)"),
+  sections: [
+    ...OUT_HEAD([
+      { k: "route", l: "How will the application be made?", t: "s", r: 1, full: 1, o: ["Online to IRCC", "At a Canadian port of entry (US citizens, US permanent residents, and residents of St. Pierre and Miquelon only)", "Not sure – advise me"], h: "If approved online, IRCC sends a letter of introduction. The permit itself is issued at the border." },
+    ]),
+    C16_FRENCH, C16_JOB, C16_QUAL, C16_STAY,
+    ...OUT_TAIL, ...END,
+  ],
+  docs: docsOf(D_OUT, D_C16, [
+    D_POLICE,
+  ], D_TRAVEL, D_FAMILY, D_BACK, D_OTHER),
+};
+const C16_ELIG = { id: "elig", title: "Applying from inside Canada", intro: "Visitors can no longer apply for a work permit from inside Canada. You can apply from inside if one of these applies to you (IRPR 199). If none applies, use the outside Canada form.", fields: [
+  { k: "basis", l: "Why can you apply from inside Canada?", t: "s", r: 1, full: 1, o: ["I hold a valid work permit", "I hold a valid study permit", "I'm on maintained status (applied to extend before my permit expired)", "My spouse, partner or parent holds a valid work or study permit", "I hold a temporary resident permit valid for 6 months or more", "I'm restoring my worker status (permit expired less than 90 days ago)", "I'm a visitor", "Other", "Not sure"] },
+  { k: "basis_other", l: "Explain", t: "ta", r: 1, if: "elig.basis=Other", full: 1 },
+  { k: "visitor_note", l: "As a visitor you will most likely need to apply from outside Canada (online, as an outside-Canada application). Continue anyway and we will advise you; your answers carry over.", t: "h", if: "elig.basis=I'm a visitor|Not sure" },
+  { k: "restore_note", l: "Restoration must be applied for within 90 days of losing status, with the restoration fee, and you can't work until it is approved.", t: "h", if: "elig.basis=I'm restoring my worker status (permit expired less than 90 days ago)" },
+  { k: "family_permit", l: "Family member's name, relationship, permit type, number and expiry", t: "t", r: 1, if: "elig.basis=My spouse, partner or parent holds a valid work or study permit", full: 1 },
+  { k: "same_emp", l: "Is the C16 offer from the employer you work for now?", t: "s", r: 1, o: ["Yes, same employer, extending", "No, new employer", "I'm not working now"] },
+  { k: "working", l: "Are you working in Canada now?", t: "yn", r: 1 },
+  { k: "employer", l: "Current employer, job title and since when", t: "t", r: 1, if: "elig.working=Yes", full: 1 },
+  { k: "matches", l: "Has your work or study always matched the conditions on your permit (employer, job, location, hours)?", t: "yn", r: 1, full: 1 },
+  { k: "matches_details", l: "Explain what was different", t: "ta", r: 1, if: "elig.matches=No", full: 1 },
+  { k: "start_new", l: "New employer: you can't start the new job until the new permit is approved (unless IRCC gives interim authorization). Have you already started?", t: "yn", r: 1, if: "elig.same_emp=No, new employer", full: 1 },
+  { k: "stay_len", l: "How long do you plan to stay in Canada?", t: "s", r: 1, o: ["Temporarily, more than 6 months", "Temporarily, less than 6 months"], h: "IRCC asks this in the online application. Choose based on the job offer." },
+  { k: "pr_yn", l: "Have you applied for permanent residence or a provincial nomination?", t: "yn", r: 1 },
+  { k: "pr_details", l: "Program, application or file number, and stage", t: "t", r: 1, if: "elig.pr_yn=Yes", full: 1 },
+]};
+const C16_IN = {
+  key: "c16-in",
+  name: "Work permit – C16 Francophone Mobility (inside Canada)",
+  intro: C16_INTRO("from inside Canada (IMM 5710 and the Family Information form)") + " Apply before your current status expires.",
+  sections: [
+    ...IN_HEAD(),
+    C16_ELIG,
+    C16_FRENCH, C16_JOB, C16_QUAL, C16_STAY,
+    ...TAIL, ...END,
+  ],
+  docs: docsOf(D_ID, D_STATUS, [
+    { k: "family_permit", l: "Your spouse, partner or parent's permit and proof of relationship", r: 1, if: "elig.basis=My spouse, partner or parent holds a valid work or study permit" },
+    { k: "pay", l: "Recent pay stubs (last 3 months) and T4s from your Canadian jobs", r: 1, if: "elig.working=Yes" },
+    { k: "roe", l: "Record of employment (ROE) or reference letter from your current or last Canadian employer", if: "elig.same_emp=No, new employer" },
+    { k: "pr_proof", l: "PR or nomination acknowledgment letter", if: "elig.pr_yn=Yes" },
+  ], D_C16, D_FAMILY, D_BACK, D_OTHER),
+};
+
 /* =====================================================================================================
    BC PNP SKILLS IMMIGRATION. British Columbia Provincial Nominee Program, Skills Immigration category (with or without
    the Express Entry BC option). Follows the Skills Immigration Program Guide in effect from May 28, 2026: the streams
@@ -2425,7 +2592,7 @@ const BCPNP_SKILLS = {
   docs: D_BC,
 };
 
-export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, C11_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, C11_IN, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR, BCPNP_SKILLS].map((f) => [f.key, f]));
+export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, C11_OUT, C16_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, C11_IN, C16_IN, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR, BCPNP_SKILLS].map((f) => [f.key, f]));
 
 /* ---------- consent shown before every submission (stored word for word with the submission) ----------
    Bump CONSENT_V when the wording changes. KEEP_DAYS must match functions/_intake_file.js. */
