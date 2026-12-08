@@ -77,7 +77,27 @@ const pubEnv = (e) => ({ id: e.id, owner: e.owner, owner_name: e.owner_name, own
   sent_at: e.sent_at, completed_at: e.completed_at, expires_at: e.expires_at, ended_at: e.ended_at, end_reason: e.end_reason, last_hash: e.last_hash });
 const pubRcpt = (r) => ({ id: r.id, role: r.role, name: r.name, email: r.email, ord: r.ord, color: r.color, has_access: !!r.access_hash, status: r.status,
   sent_at: r.sent_at, viewed_at: r.viewed_at, verified_at: r.verified_at, consent_at: r.consent_at, signed_at: r.signed_at, declined_at: r.declined_at,
-  decline_reason: r.decline_reason, ip: r.ip, geo: r.geo, ua: r.ua, sig_kind: r.sig_kind, sig_png: r.sig_png || null, remind_count: r.remind_count, last_remind: r.last_remind });
+  decline_reason: r.decline_reason, ip: r.ip, geo: r.geo, ua: r.ua, sig_kind: r.sig_kind, sig_png: r.sig_png || null, remind_count: r.remind_count, last_remind: r.last_remind,
+  otp_count: r.otp_count || 0, otp_tries: r.otp_tries || 0, locked: isLocked(r) });
+// A signer is locked out of their link after too many code requests (OTP_MAX_SENDS) or too many wrong codes (OTP_MAX_TRIES).
+const OTP_MAX_SENDS = 8, OTP_MAX_TRIES = 5;
+const PENDING = ['sent', 'viewed', 'verified'];
+const isLocked = (r) => r.role === "signer" && PENDING.includes(r.status) && ((r.otp_count || 0) >= OTP_MAX_SENDS || (r.otp_tries || 0) >= OTP_MAX_TRIES);
+const LOCKED_SQL = `(x.otp_count >= ${OTP_MAX_SENDS} OR x.otp_tries >= ${OTP_MAX_TRIES})`;
+// Clear a signer's one-time-code counters so their link works again. newLink: also issue a new link (the old one stops working).
+async function reactivateRecipient(env, e, r, { newLink = false, notify = true, actor, request, why = "" } = {}) {
+  const wasLocked = isLocked(r), nonce = newLink ? randomToken().slice(0, 16) : r.nonce;
+  await env.DB.prepare(`UPDATE esign_recipients SET otp_hash = NULL, otp_expires = NULL, otp_tries = 0, otp_sent_at = NULL, otp_count = 0,
+    nonce = ?1, sess_hash = CASE WHEN ?2 = 1 THEN NULL ELSE sess_hash END, sess_expires = CASE WHEN ?2 = 1 THEN NULL ELSE sess_expires END,
+    last_remind = CASE WHEN ?3 = 1 THEN ?4 ELSE last_remind END, remind_count = remind_count + ?3 WHERE id = ?5`)
+    .bind(nonce, newLink ? 1 : 0, notify ? 1 : 0, now(), r.id).run();
+  let delivered = null;
+  if (notify) delivered = await sendInvite(env, e, { ...r, nonce }, !newLink);
+  await logEvent(env, e, { rcpt: r.id, actor, action: newLink ? "Signing link reissued" : wasLocked ? "Signing link reactivated" : "Code attempts reset",
+    detail: `${r.name} <${r.email}>${wasLocked ? ` (was locked: ${r.otp_count || 0} codes requested, ${r.otp_tries || 0} wrong tries)` : ""}; code attempts reset` +
+      `${newLink ? "; previous link cancelled" : "; same link kept"}${notify ? `; email sent${delivered ? "" : " (not delivered)"}` : ""}${why ? "; " + why : ""}`, request });
+  return { delivered, wasLocked };
+}
 
 async function ownerRoutes({ request, env }, owner, route, m) {
   const url = new URL(request.url), q = (k) => url.searchParams.get(k);
@@ -87,7 +107,8 @@ async function ownerRoutes({ request, env }, owner, route, m) {
     const r = await env.DB.prepare(`SELECT e.id, e.owner, e.owner_name, e.owner_email, e.title, e.status, e.pages, e.created, e.updated, e.sent_at, e.completed_at, e.expires_at, e.final_error,
         (SELECT COUNT(*) FROM esign_recipients x WHERE x.env_id = e.id AND x.role = 'signer') AS signers,
         (SELECT COUNT(*) FROM esign_recipients x WHERE x.env_id = e.id AND x.role = 'signer' AND x.status = 'signed') AS signed,
-        (SELECT group_concat(x.name, ', ') FROM esign_recipients x WHERE x.env_id = e.id AND x.role = 'signer') AS names
+        (SELECT group_concat(x.name, ', ') FROM esign_recipients x WHERE x.env_id = e.id AND x.role = 'signer') AS names,
+        (SELECT COUNT(*) FROM esign_recipients x WHERE x.env_id = e.id AND x.role = 'signer' AND x.status IN ('sent','viewed','verified') AND ${LOCKED_SQL}) AS locked
       FROM esign_envelopes e WHERE ${where} ORDER BY COALESCE(e.updated, e.created) DESC LIMIT 1000`).bind(...(owner.admin ? [] : [owner.id])).all();
     return json({ ok: true, rows: r.results, ...(owner.access ? { access: accessView(owner.access) } : {}) });
   }
@@ -120,6 +141,27 @@ async function ownerRoutes({ request, env }, owner, route, m) {
     if (b.undo) await env.DB.prepare(`DELETE FROM esign_contact_hide WHERE owner = ?1 AND email = ?2`).bind(owner.id, em).run();
     else await env.DB.prepare(`INSERT OR REPLACE INTO esign_contact_hide (owner, email, hidden_at) VALUES (?1, ?2, ?3)`).bind(owner.id, em, new Date().toISOString()).run();
     return json({ ok: true });
+  }
+  // Reactivate every locked signer on every envelope that's still out for signature (admin: all envelopes in scope;
+  // subscribers: their own). mode "same" keeps each link and re-emails it; "new" issues fresh links. all=true resets and
+  // re-emails every pending signer, not only the locked ones.
+  if (route === "reactivate-all" && m === "POST") {
+    const b = await readJson(request, 4000) || {}, newLink = b.mode === "new", everyone = !!b.all;
+    const scope = owner.admin ? (b.scope || "all") : "mine";
+    const where = owner.admin ? (scope === "all" ? "1 = 1" : scope === "subs" ? "e.owner != 'admin'" : "e.owner = 'admin'") : "e.owner = ?1";
+    const rows = (await env.DB.prepare(`SELECT x.*, e.id AS e_id FROM esign_recipients x JOIN esign_envelopes e ON e.id = x.env_id
+      WHERE ${where} AND e.status = 'sent' AND (e.expires_at IS NULL OR e.expires_at > ?${owner.admin ? 1 : 2}) AND x.role = 'signer'
+      AND x.status IN ('sent','viewed','verified')${everyone ? "" : ` AND ${LOCKED_SQL}`} LIMIT 300`).bind(...(owner.admin ? [now()] : [owner.id, now()])).all()).results;
+    const actor = `${owner.name} <${owner.email}>`, envs = new Map();
+    let n = 0, failed = 0;
+    for (const r of rows) {
+      let e = envs.get(r.e_id);
+      if (!e) { e = await env.DB.prepare(`SELECT * FROM esign_envelopes WHERE id = ?1`).bind(r.e_id).first(); envs.set(r.e_id, e); }
+      if (!e) continue;
+      const res = await reactivateRecipient(env, e, r, { newLink, notify: b.notify !== false, actor, request, why: "bulk reactivation" });
+      n++; if (res.delivered === false) failed++;
+    }
+    return json({ ok: true, reactivated: n, envelopes: envs.size, failed });
   }
   const id = q("id");
   let b = null;
@@ -262,11 +304,29 @@ async function ownerRoutes({ request, env }, owner, route, m) {
     const rs = (await env.DB.prepare(`SELECT * FROM esign_recipients WHERE env_id = ?1 AND role = 'signer' AND status IN ('sent','viewed','verified')${b.rcpt ? " AND id = ?2" : ""}`).bind(e.id, ...(b.rcpt ? [str(b.rcpt, 40)] : [])).all()).results;
     if (!rs.length) return bad("No one is waiting to sign right now.");
     for (const r of rs) {
+      // A manual resend also clears any code lockout, so the link in the email works again.
+      if (isLocked(r) || (r.otp_count || 0) || (r.otp_tries || 0)) { await reactivateRecipient(env, e, r, { actor, request, why: "resent by sender" }); continue; }
       await sendInvite(env, e, r, true);
       await env.DB.prepare(`UPDATE esign_recipients SET last_remind = ?1, remind_count = remind_count + 1 WHERE id = ?2`).bind(now(), r.id).run();
       await logEvent(env, e, { rcpt: r.id, actor, action: "Reminder sent", detail: `${r.name} <${r.email}>`, request });
     }
     return json({ ok: true, sent: rs.length });
+  }
+  // Reactivate a signer whose link was locked by too many code attempts. mode "same": keep the link (optionally email it again);
+  // mode "new": cancel the old link and email a fresh one. Without rcpt, applies to every pending signer on this envelope.
+  if (route === "reactivate" && m === "POST") {
+    if (e.status !== "sent") return bad("Only an envelope that is out for signature can be reactivated.");
+    if (e.expires_at && e.expires_at < now()) return bad("This envelope has expired. Make a copy and send it again.");
+    const rs = (await env.DB.prepare(`SELECT * FROM esign_recipients WHERE env_id = ?1 AND role = 'signer' AND status IN ('sent','viewed','verified')${b.rcpt ? " AND id = ?2" : ""}`)
+      .bind(e.id, ...(b.rcpt ? [str(b.rcpt, 40)] : [])).all()).results;
+    if (!rs.length) return bad("No one is waiting to sign right now.");
+    const newLink = b.mode === "new", notify = newLink || b.notify !== false;
+    let failed = 0;
+    for (const r of rs) {
+      const res = await reactivateRecipient(env, e, r, { newLink, notify, actor, request });
+      if (res.delivered === false) failed++;
+    }
+    return json({ ok: true, reactivated: rs.length, emailed: notify, failed });
   }
   // Fix a recipient's email (or name) while the envelope is out for signature: for someone who hasn't signed or declined yet,
   // or a CC. The old signing link and any code or session sent to the wrong address stop working, and if the person had
@@ -398,23 +458,28 @@ async function signerRoutes({ request, env }, route, m) {
       }
     }
     if (r.otp_sent_at && Date.now() - Date.parse(r.otp_sent_at) < 45e3) return bad("A code was just sent. Wait a minute before asking for another.");
-    if ((r.otp_count || 0) >= 8) return bad("Too many codes requested. Contact the sender for a new signing link.");
+    if ((r.otp_count || 0) >= OTP_MAX_SENDS) return bad("Too many codes requested, so this link is locked. Ask the sender to reactivate it — the same link will work again.");
     const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
     await env.DB.prepare(`UPDATE esign_recipients SET otp_hash = ?1, otp_expires = ?2, otp_tries = 0, otp_sent_at = ?3, otp_count = otp_count + 1 WHERE id = ?4`)
       .bind(await sha256hex("esign-otp|" + r.id + "|" + code), new Date(Date.now() + OTP_MS).toISOString(), now(), r.id).run();
     const ok = await mail(env, { to: r.email, subject: `${code} is your code to sign "${e.title}"`, fromName: BRAND,
       text: `Your one-time code to open "${e.title}" is:\n\n${code}\n\nIt works for 10 minutes. If you didn't open a signing link just now, ignore this email and don't share the code.\n\nEnvelope ID: ${e.id}`,
       html: emailHtml({ heading: "Your one-time signing code", lines: [`Use this code to open <b>${esc(e.title)}</b>:`, `<span style="font-size:30px;font-weight:700;letter-spacing:6px">${code}</span>`, "It works for 10 minutes."], foot: ["If you didn't open a signing link just now, ignore this email and don't share the code.", `Envelope ID: ${e.id}`] }) });
-    await logEvent(env, e, { rcpt: r.id, actor: who, action: "One-time code sent", detail: `to ${r.email}${r.access_hash ? "; access code accepted" : ""}${ok ? "" : " (email not delivered)"}`, request });
+    await logEvent(env, e, { rcpt: r.id, actor: who, action: "One-time code sent", detail: `to ${r.email}${r.access_hash ? "; access code accepted" : ""}${ok ? "" : " (email not delivered)"}` +
+      `${(r.otp_count || 0) + 1 >= OTP_MAX_SENDS ? `; code limit reached (${OTP_MAX_SENDS}) — the link locks after this code until the sender reactivates it` : ""}`, request });
     if (!ok && !env.RESEND_API_KEY) return bad("Email isn't set up on this site yet, so the code can't be sent.", 503);
     return json({ ok: true, email: maskEmail(r.email) });
   }
   if (route === "verify" && m === "POST") {
     if (!r.otp_hash || !r.otp_expires || r.otp_expires < now()) return bad("That code has expired. Ask for a new one.");
-    if ((r.otp_tries || 0) >= 5) return bad("Too many wrong codes. Ask for a new one.");
+    if ((r.otp_tries || 0) >= OTP_MAX_TRIES) return bad("Too many wrong codes. Ask for a new one.");
     const code = String(b.code || "").replace(/\D/g, "");
     if (!same(await sha256hex("esign-otp|" + r.id + "|" + code), r.otp_hash)) {
       await env.DB.prepare(`UPDATE esign_recipients SET otp_tries = otp_tries + 1 WHERE id = ?1`).bind(r.id).run();
+      if ((r.otp_tries || 0) + 1 >= OTP_MAX_TRIES) {
+        await logEvent(env, e, { rcpt: r.id, actor: who, action: "Too many wrong codes", detail: `${OTP_MAX_TRIES} wrong one-time codes entered`, request });
+        return bad("Too many wrong codes. Ask for a new one.");
+      }
       return bad("That code isn't right. Check the latest email and try again.");
     }
     const sess = randomToken(), t2 = now();
