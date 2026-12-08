@@ -29,7 +29,7 @@
   const ST_CLS = { new: "new", "follow-up": "edit", retained: "ok", "in-progress": "ok", submitted: "ok", done: "", lost: "", cancelled: "gone", refunded: "gone" };
   const ICON = { telegram: "✈️", task: "⏰", query: "❓", call: "📞", email: "✉️", whatsapp: "💬", meeting: "🤝", note: "📝", retained: "✅", rcic: "🧑‍⚖️", intake: "📋", status: "🔄", form: "📄" };
   const TYPE_LABEL = { query: "Query", call: "Call", email: "Email", whatsapp: "WhatsApp", meeting: "Meeting", note: "Internal note", retained: "Retained", rcic: "RCIC retained", intake: "Intake form", status: "Update", form: "Intake form", task: "Task", telegram: "Telegram" };
-  let KEY = "", body = null, C = null;
+  let KEY = "", body = null, C = null, SHARE = null;   // SHARE: { tag, onAuth } when opened from a shared login (/team-crm/)
   const S = { list: null, q: "", st: "all", svc: "", open: null, item: null, act: null, busy: false, look: null, draft: null, tf: "due", taskEdit: null, showDone: false };
 
   const css = `
@@ -87,8 +87,10 @@
 `;
   function addCss() { if (document.getElementById("crmCss")) return; const s = document.createElement("style"); s.id = "crmCss"; s.textContent = css; document.head.appendChild(s); }
   async function call(path, b) {
-    const r = await fetch("/api/crm/" + path, b ? { method: "POST", headers: { "x-admin-key": KEY, "content-type": "application/json" }, body: JSON.stringify(b) } : { headers: { "x-admin-key": KEY } });
+    const h = KEY ? { "x-admin-key": KEY } : {};   // a shared login is signed in by its cookie instead
+    const r = await fetch("/api/crm/" + path, b ? { method: "POST", headers: { ...h, "content-type": "application/json" }, body: JSON.stringify(b) } : { headers: h });
     const j = await r.json().catch(() => ({}));
+    if (r.status === 401 && j.auth && SHARE && SHARE.onAuth) { SHARE.onAuth(); throw new Error("Please sign in again."); }
     if (!r.ok || !j.ok) throw new Error(j.error || "Request failed");
     return j;
   }
@@ -97,8 +99,8 @@
   const datalists = () => `<datalist id="crmSvc">${(S.list ? S.list.services : []).map((s) => `<option value="${esc(s)}">`).join("")}</datalist><datalist id="crmRef">${(S.list && S.list.referrers || []).map((s) => `<option value="${esc(s)}">`).join("")}</datalist>`;
   const chanOpts = (sel) => (S.list ? S.list.channels : ["Phone call"]).map((c) => `<option${c === sel ? " selected" : ""}>${esc(c)}</option>`).join("");
 
-  async function load(key, el) {
-    KEY = key; body = el; addCss();
+  async function load(key, el, opts) {
+    KEY = key; body = el; addCss(); if (opts && opts.share) SHARE = opts.share;
     if (!C) { try { C = await import("/assets/intake-config.js?v=12"); } catch (e) {} }
     if (S.busy) return;
     if (body.querySelector(".crm") && (S.open || document.activeElement && body.contains(document.activeElement))) return;   // don't redraw under the cursor on the minute refresh
@@ -110,7 +112,7 @@
   let bIv = null;
   async function tabBadge(key) {
     if (key) KEY = key;
-    const t = document.querySelector('#tabs [data-t="crm"]'); if (!t || !KEY) return;
+    const t = document.querySelector('#tabs [data-t="crm"]'); if (!t || !KEY || SHARE) return;
     try { const j = await call("count?today=" + today()); const n = j.over + j.today;
       t.textContent = n ? `CRM (${n} due)` : "CRM"; t.style.fontWeight = n ? "700" : ""; t.style.color = j.over ? "#b3412e" : ""; t.title = n ? `${j.over} overdue, ${j.today} due today` : ""; } catch (e) {}
     if (!bIv) bIv = setInterval(() => { if (!document.hidden) tabBadge(); }, 300000);
@@ -124,8 +126,8 @@
     const counts = { all: R.length }; R.forEach((r) => counts[r.status] = (counts[r.status] || 0) + 1);
     const segs = [["all", "All"], ...Object.entries(S.list.statuses)].filter(([k]) => k === "all" || counts[k]);
     body.innerHTML = `<div class="crm">${datalists()}
-      ${boardHtml()}
-      <div class="wpa-card wide"><h3>Punch a query</h3><p class="sub" style="margin:0">Add at least one way to reach them: phone, WhatsApp, Telegram or email. If any of these matches someone already in the CRM, the query is added to their history instead of making a new person.</p>
+      ${boardHtml()}${SHARE ? "" : shareHtml()}
+      <div class="wpa-card wide"><h3>Punch a query</h3><p class="sub" style="margin:0">Add at least one way to reach them: phone, WhatsApp, Telegram or email. If any of these matches someone already in the CRM, the query is added to their history instead of making a new person.${SHARE ? ` New people you add here are tagged <b>${esc(SHARE.tag)}</b> automatically.` : ""}</p>
         <form id="cqF" class="g" autocomplete="off">
           <label>Name<input class="in" name="name" placeholder="Full name" value="${esc(d.name || "")}"></label>
           <label>Phone number<input class="in" name="phone" type="tel" placeholder="+1 780 555 0101" value="${esc(d.phone || "")}"></label>
@@ -147,9 +149,53 @@
         <div class="wpa-seg" style="align-self:flex-start;flex-wrap:wrap">${segs.map(([k, l]) => `<button type="button" data-st="${k}" aria-pressed="${S.st === k}">${esc(l)} (${counts[k] || 0})</button>`).join("")}</div>
         ${S.list.synced ? `<div class="note">${S.list.synced} new website request${S.list.synced === 1 ? "" : "s"} added from the Candidates questionnaire.</div>` : ""}
         <div id="cList">${tableHtml()}</div></div></div>`;
-    wireList();
+    wireList(); if (!SHARE) wireShare();
   }
   /* ---------- open tasks across everyone ---------- */
+  /* ---------- shared logins (admin only): a username + password that sees only people tagged e.g. NPIS ---------- */
+  function shareHtml() {
+    const U = S.shares, e = S.shareEdit, u = e && e !== "new" && U ? U.users.find((x) => x.id === e) : null;
+    return `<details class="wpa-card wide" id="shD"${S.shareOpen ? " open" : ""}><summary style="cursor:pointer"><h3 style="display:inline">🔑 Shared logins</h3> <span class="note">Give someone a username and password that opens only the people tagged in internal notes (e.g. NPIS)</span></summary>
+      ${!U ? `<div class="note">Loading…</div>` : `
+      <p class="note" style="margin:0">They sign in at <b>${esc(U.link)}</b> <button class="btn g sm" type="button" data-cp2="${esc(U.link)}">Copy link</button><br>
+        A person is theirs when <b>pinned internal notes</b> or any <b>internal note</b> in the history contains the tag (whole word, any case). It's the same live CRM, so changes show on both sides straight away; their entries are marked "by" their name. They can't see anyone else, delete people or open intake forms in admin.</p>
+      ${U.users.length ? `<div class="wpa-tbl"><table><thead><tr><th>Name</th><th>Username</th><th>Tag</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody>${U.users.map((x) => `<tr>
+        <td><b>${esc(x.name)}</b></td><td>${esc(x.username)}</td><td>${esc(x.tag)}</td><td>${x.status === "active" ? "Active" : "Paused"}</td><td>${x.last_login ? when(x.last_login) : "Never"}</td>
+        <td class="row" style="gap:6px"><button class="btn g sm" type="button" data-she="${x.id}">Edit / new password</button><button class="btn g sm" type="button" data-shs="${x.id}" data-to="${x.status === "active" ? "paused" : "active"}">${x.status === "active" ? "Pause" : "Turn on"}</button><button class="btn red sm" type="button" data-shx="${x.id}">Remove</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="note">No shared logins yet.</div>`}
+      ${e ? `<form class="box g" id="shF" autocomplete="off">
+        <label>Their name<input class="in" name="name" value="${esc(u ? u.name : "")}" placeholder="e.g. Simran"></label>
+        <label>Username<input class="in" name="username" value="${esc(u ? u.username : "")}" placeholder="e.g. npis.simran" autocapitalize="off"></label>
+        <label>Internal-note tag they see<input class="in" name="tag" value="${esc(u ? u.tag : "NPIS")}"></label>
+        <label>${u ? "New password (leave empty to keep)" : "Password (8+ characters)"}<input class="in" name="password" type="text" value="${u ? "" : esc(S.sharePw || "")}" autocomplete="new-password"></label>
+        <div class="full row"><button class="btn" type="submit">${u ? "Save" : "Create login"}</button><button class="btn g" type="button" id="shC">Cancel</button><span class="err" id="shErr"></span></div>
+        <div class="full note">Send them the link, username and password yourself (WhatsApp or phone). A new password or tag signs them out everywhere.</div></form>`
+        : `<div class="row"><button class="btn" type="button" id="shN">+ New shared login</button>${S.shareMsg ? `<span class="note" style="color:var(--accent);font-weight:600">✓ ${esc(S.shareMsg)}</span>` : ""}</div>`}`}</details>`;
+  }
+  async function shareCall(path, b) {
+    const r = await fetch("/api/crm-share/admin/" + path, b ? { method: "POST", headers: { "x-admin-key": KEY, "content-type": "application/json" }, body: JSON.stringify(b) } : { headers: { "x-admin-key": KEY } });
+    const j = await r.json().catch(() => ({})); if (!r.ok || !j.ok) throw new Error(j.error || "Request failed"); return j;
+  }
+  const pwGen = () => { const a = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789", v = crypto.getRandomValues(new Uint32Array(12)); return [...v].map((n) => a[n % a.length]).join(""); };
+  function wireShare() {
+    const d = body.querySelector("#shD"); if (!d) return;
+    const redraw = () => { const n = document.createElement("div"); n.innerHTML = shareHtml(); d.replaceWith(n.firstElementChild); wireShare(); };
+    const reload = async (msg) => { try { S.shares = await shareCall("users"); } catch (x) { S.shares = { users: [], link: "/team-crm/" }; S.shareMsg = x.message; } if (msg !== undefined) S.shareMsg = msg; redraw(); };
+    d.ontoggle = () => { S.shareOpen = d.open; if (d.open && !S.shares) reload(); };
+    if (S.shareOpen && !S.shares) { reload(); return; }
+    d.querySelectorAll("[data-cp2]").forEach((b) => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.cp2); b.textContent = "Copied ✓"; } catch (x) { prompt("Copy this link:", b.dataset.cp2); } });
+    const n = d.querySelector("#shN"); if (n) n.onclick = () => { S.shareEdit = "new"; S.sharePw = pwGen(); S.shareMsg = ""; redraw(); };
+    const c = d.querySelector("#shC"); if (c) c.onclick = () => { S.shareEdit = null; redraw(); };
+    d.querySelectorAll("[data-she]").forEach((b) => b.onclick = () => { S.shareEdit = b.dataset.she; S.shareMsg = ""; redraw(); });
+    d.querySelectorAll("[data-shs]").forEach((b) => b.onclick = async () => { try { await shareCall("status", { id: b.dataset.shs, status: b.dataset.to }); reload(b.dataset.to === "paused" ? "Paused and signed out." : "Turned on."); } catch (x) { alert(x.message); } });
+    d.querySelectorAll("[data-shx]").forEach((b) => b.onclick = async () => { if (!confirm("Remove this shared login? They're signed out straight away. Nothing in the CRM is deleted.")) return; try { await shareCall("delete", { id: b.dataset.shx }); reload("Login removed."); } catch (x) { alert(x.message); } });
+    const f = d.querySelector("#shF");
+    if (f) f.onsubmit = async (e) => { e.preventDefault(); const b = Object.fromEntries(new FormData(f)); if (S.shareEdit !== "new") b.id = S.shareEdit;
+      const btn = f.querySelector("button[type=submit]"); btn.disabled = true;
+      try { await shareCall("user", b); const made = S.shareEdit === "new"; S.shareEdit = null;
+        if (made) { const txt = `WorkerPool shared CRM\n${S.shares.link}\nUsername: ${b.username.trim().toLowerCase()}\nPassword: ${b.password}`; try { await navigator.clipboard.writeText(txt); } catch (x) {} }
+        reload(made ? "Login created. Link, username and password copied, ready to send." : "Saved."); }
+      catch (x) { btn.disabled = false; f.querySelector("#shErr").textContent = x.message; } };
+  }
   function boardHtml() {
     const T = S.list.tasks || [], n = { over: 0, today: 0, week: 0 };
     T.forEach((t) => { const d = daysTo(t.due); if (d < 0) n.over++; else if (d === 0) n.today++; if (d >= 0 && d <= 7) n.week++; });
@@ -188,7 +234,8 @@
       if (digits(phone).length < 7 && !/@.+\./.test(email) && wa.length < 3 && tg.replace(/^@/, "").length < 3) { hit.innerHTML = ""; return; }
       try { const j = await call(`lookup?phone=${encodeURIComponent(phone)}&email=${encodeURIComponent(email)}&whatsapp=${encodeURIComponent(wa)}&telegram=${encodeURIComponent(tg)}`); S.look = j.contact;
         hit.innerHTML = j.contact ? `<div class="hit">👤 <b>Already in the CRM: ${esc(j.contact.name || "(no name)")}</b> · ${esc(reach(j.contact))} · ${badge(j.contact.status)}${j.contact.service ? ` · ${esc(j.contact.service)}` : ""}${j.contact.rcic_name ? ` · RCIC ${esc(j.contact.rcic_name)}` : ""}
-          <br><span class="note">${j.contact.contacts} earlier contact${j.contact.contacts === 1 ? "" : "s"}, last ${day(j.contact.last_at)}. Saving adds this query to their history.</span> <button class="btn g sm" type="button" id="cqOpen">Open their file</button></div>` : `<div class="note">New person. Saving creates their file.</div>`;
+          <br><span class="note">${j.contact.contacts} earlier contact${j.contact.contacts === 1 ? "" : "s"}, last ${day(j.contact.last_at)}. Saving adds this query to their history.</span> <button class="btn g sm" type="button" id="cqOpen">Open their file</button></div>`
+          : j.elsewhere ? `<div class="hit">This person is already in the main WorkerPool CRM. Ask the admin to add <b>${esc(SHARE ? SHARE.tag : "")}</b> to their internal notes so they show here.</div>` : `<div class="note">New person. Saving creates their file.</div>`;
         const o = hit.querySelector("#cqOpen"); if (o) o.onclick = () => openItem(j.contact.id);
         if (j.contact && !f.name.value.trim() && j.contact.name) f.name.placeholder = j.contact.name;
       } catch (e) {} }, 350); };
@@ -306,20 +353,20 @@
           <button class="btn g" type="button" data-a="retain">${c.retained_at ? "✅ Update retention" : "✅ Mark retained"}</button><button class="btn g" type="button" data-a="rcic">🧑‍⚖️ RCIC retained</button><button class="btn g" type="button" data-a="intake">📋 Send intake form</button><button class="btn g" type="button" id="cTask">⏰ Add task</button></div>
         <div id="cAct">${actBox()}</div></div>
       ${tasksHtml()}
-      <div class="wpa-card wide"><div class="row sp"><h3>Pinned internal notes</h3><span class="note">Only the WorkerPool team sees these</span></div>
+      <div class="wpa-card wide"><div class="row sp"><h3>Pinned internal notes</h3><span class="note">${SHARE ? `Keep <b>${esc(SHARE.tag)}</b> here or in an internal note, or this person leaves your view` : "Only the WorkerPool team sees these"}</span></div>
         <textarea class="in" id="cPin" rows="3" placeholder="Key facts to see first every time: family members, deadlines, what was promised…" style="font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)">${esc(c.pinned || "")}</textarea>
         <div class="row"><button class="btn g sm" type="button" id="cPinS">Save pinned notes</button><span class="note" id="cPinM"></span></div></div>
       ${invites.length || forms.length ? `<div class="wpa-card wide"><h3>Intake forms</h3>
         ${forms.length ? `<div class="wpa-tbl"><table><thead><tr><th>Form</th><th>Applicant</th><th>Progress</th><th>Status</th><th></th></tr></thead><tbody>${forms.map((f) => `<tr><td>${esc(f.form)}</td><td>${esc(f.name || "–")}</td>
           <td><span class="meter"><i style="width:${f.progress || 0}%"></i></span>${f.progress || 0}%${f.partial && f.status === "submitted" ? " · partial" : ""}</td><td>${f.status === "submitted" ? `Submitted ${day(f.resubmitted || f.submitted)}` : f.status === "editing" ? "Client editing" : `Filling · ${day(f.updated)}`}</td>
-          <td><button class="btn g sm" type="button" data-form="${f.id}">Open</button></td></tr>`).join("")}</tbody></table></div>` : ""}
+          <td>${SHARE ? "" : `<button class="btn g sm" type="button" data-form="${f.id}">Open</button>`}</td></tr>`).join("")}</tbody></table></div>` : ""}
         ${invites.filter((v) => !forms.some((f) => f.invite_code === v.code)).map((v) => `<div class="row sp" style="font-size:.88rem;border-top:1px solid var(--line);padding-top:8px"><span>📋 <b>${esc(C && C.FORMS[v.form_key] ? C.FORMS[v.form_key].name : v.form_key)}</b> · link sent ${day(v.created)} · ${v.opens ? `opened ${v.opens}×, last ${day(v.last_open)}` : "not opened yet"}${v.archived ? " · turned off" : ""}</span>
           <span class="row"><button class="btn g sm" type="button" data-cp="${esc(S.item.link + "/intake/?i=" + v.code)}">Copy link</button>${wn ? `<a class="btn g sm" target="_blank" rel="noopener" href="https://wa.me/${esc(encodeURIComponent(wn))}?text=${encodeURIComponent(`Please fill your form here: ${S.item.link}/intake/?i=${v.code}`)}">WhatsApp</a>` : ""}</span></div>`).join("")}</div>` : ""}
       <div class="wpa-card wide"><h3>History (${T.length})</h3><div class="tl">${T.length ? T.map((e) => `<div class="ev ${e.type}"><div class="ic">${ICON[e.type] || "•"}</div>
-          <div><div class="t"><b>${esc(TYPE_LABEL[e.type] || e.type)}</b>${e.channel ? ` · ${esc(e.channel)}` : ""} · ${when(e.at)}</div>${e.detail ? `<div class="d">${esc(e.detail)}</div>` : ""}
+          <div><div class="t"><b>${esc(TYPE_LABEL[e.type] || e.type)}</b>${e.channel ? ` · ${esc(e.channel)}` : ""} · ${when(e.at)}${e.meta && e.meta.by ? ` · by ${esc(e.meta.by)}` : ""}</div>${e.detail ? `<div class="d">${esc(e.detail)}</div>` : ""}
           ${e.meta && e.meta.link ? `<div class="row" style="margin-top:4px"><button class="btn g sm" type="button" data-cp="${esc(e.meta.link)}">Copy form link</button></div>` : ""}</div>
           ${e.ro || !e.id ? "<span></span>" : `<button class="x" type="button" data-del="${e.id}" title="Delete this entry">✕</button>`}</div>`).join("") : `<div class="note">Nothing yet.</div>`}</div></div>
-      <div class="wpa-card wide"><div class="row sp"><span class="note">Delete this person and their whole history (intake forms stay in Intake forms).</span><button class="btn red sm" type="button" id="cDel">Delete person</button></div></div></div>`;
+      ${SHARE ? "" : `<div class="wpa-card wide"><div class="row sp"><span class="note">Delete this person and their whole history (intake forms stay in Intake forms).</span><button class="btn red sm" type="button" id="cDel">Delete person</button></div></div>`}</div>`;
     wireItem();
   }
   function wireItem() {
@@ -367,7 +414,7 @@
     body.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => { if (!confirm("Delete this entry from their history?")) return; await call("event-delete", { id: c.id, eid: b.dataset.del }); again("Entry deleted."); });
     body.querySelectorAll("[data-cp]").forEach((b) => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.cp); b.textContent = "Copied ✓"; } catch (x) { prompt("Copy this link:", b.dataset.cp); } });
     body.querySelectorAll("[data-form]").forEach((b) => b.onclick = () => { if (window.WPIntake && window.WPIntake.focus) window.WPIntake.focus(b.dataset.form); const t = document.querySelector('[data-t="intake"]'); if (t) t.click(); });
-    $("#cDel").onclick = async () => { if (!confirm(`Delete ${c.name || "this person"} and their whole history? This can't be undone.`)) return; await call("delete", { id: c.id }); S.act = null; await refresh(); draw(); };
+    if ($("#cDel")) $("#cDel").onclick = async () => { if (!confirm(`Delete ${c.name || "this person"} and their whole history? This can't be undone.`)) return; await call("delete", { id: c.id }); S.act = null; await refresh(); draw(); };
   }
   function leave() { S.open = null; S.item = null; S.act = null; S.list = null; S.draft = null; }
   function focus(id) { S.open = id; S.item = null; }   // open this contact when the tab loads (e.g. /admin/#crm=<id> from Telegram)
