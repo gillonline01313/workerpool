@@ -82,6 +82,8 @@ export async function tgSend(env, text, s) {
 }
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
 const admin = (env, tab) => `${site(env)}/admin/${tab ? `  (${tab} tab)` : ""}`;
+// Opens that one intake form in admin (asks for the admin key if the browser isn't signed in).
+const formLink = (env, id) => `📋 Open the intake form:\n${site(env)}/admin/#intake=${id}`;
 
 // Fire an alert for one of EVENTS if it's switched on. Returns quickly when alerts aren't set up.
 export async function alert(env, event, text, opts = {}) {
@@ -95,12 +97,12 @@ export async function alert(env, event, text, opts = {}) {
 }
 
 /* ---- intake forms ---- */
-export const intakeStarted = (env, { who, form, firm }) =>
-  alert(env, "start", `📝 Intake form started\n${who} – ${form}${firm ? `\nPartner: ${firm}` : ""}\n${admin(env, "Intake forms")}`);
+export const intakeStarted = (env, { intakeId, who, form, firm }) =>
+  alert(env, "start", `📝 Intake form started\n${who} – ${form}${firm ? `\nPartner: ${firm}` : ""}\n\n${intakeId ? formLink(env, intakeId) : admin(env, "Intake forms")}`);
 export const intakeSubmitted = async (env, { intakeId, who, form, firm, pct, files, partial, resub, returned }) =>
-  alert(env, "submit", `${partial ? "🟡" : "✅"} Intake form ${returned ? "returned (sections you sent back)" : resub ? "resubmitted" : "submitted"}${partial ? ` – partial, ${pct}%` : ""}\n${who} – ${form}${firm ? `\nPartner: ${firm}` : ""}\nFiles: ${files}${files && intakeId ? `\n\n📂 All documents (link works ${LINK_HOURS} h, needs admin key):\n${await docLink(env, "i", intakeId)}` : ""}\n\n${admin(env, "Intake forms")}`);
-export const intakeReopened = (env, { who, form }) =>
-  alert(env, "reopen", `✏️ Client reopened a submitted form to make changes\n${who} – ${form}\n${admin(env, "Intake forms")}`);
+  alert(env, "submit", `${partial ? "🟡" : "✅"} Intake form ${returned ? "returned (sections you sent back)" : resub ? "resubmitted" : "submitted"}${partial ? ` – partial, ${pct}%` : ""}\n${who} – ${form}${firm ? `\nPartner: ${firm}` : ""}\nFiles: ${files}\n\n${intakeId ? formLink(env, intakeId) : admin(env, "Intake forms")}${files && intakeId ? `\n📂 All documents (link works ${LINK_HOURS} h, needs admin key):\n${await docLink(env, "i", intakeId)}` : ""}`);
+export const intakeReopened = (env, { intakeId, who, form }) =>
+  alert(env, "reopen", `✏️ Client reopened a submitted form to make changes\n${who} – ${form}\n\n${intakeId ? formLink(env, intakeId) : admin(env, "Intake forms")}`);
 // Uploads are grouped: the first file alerts at once; files in the next 15 minutes are counted and reported with the
 // next upload after that (and the submit alert shows the total).
 export async function intakeUploaded(env, { intakeId, docId, who, form, doc, total, requested }) {
@@ -116,7 +118,7 @@ export async function intakeUploaded(env, { intakeId, docId, who, form, doc, tot
     const held = row ? row.n || 0 : 0;
     await env.DB.prepare(`INSERT INTO tg_log (k, at, n) VALUES (?1, ?2, 0) ON CONFLICT(k) DO UPDATE SET at = excluded.at, n = 0`).bind(k, new Date(now).toISOString()).run();
     const more = held ? `\n(+${held} more file${held === 1 ? "" : "s"} uploaded since the last alert)` : "";
-    const links = `\n\nLinks work ${LINK_HOURS} h and need your admin key:${docId ? `\n📄 Open this document:\n${await docLink(env, "d", docId)}` : ""}\n📂 All documents on this form:\n${await docLink(env, "i", intakeId)}`;
+    const links = `\n\n${formLink(env, intakeId)}\n\nDocument links work ${LINK_HOURS} h and need your admin key:${docId ? `\n📄 Open this document:\n${await docLink(env, "d", docId)}` : ""}\n📂 All documents on this form:\n${await docLink(env, "i", intakeId)}`;
     return await tgSend(env, `📎 ${requested ? "Requested document uploaded" : "Document uploaded"}\n${who} – ${form}\n${doc}${more}\nFiles on this form: ${total}${links}`, s);
   } catch { return false; }
 }

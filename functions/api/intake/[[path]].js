@@ -108,7 +108,7 @@ async function client({ request, env }, route, m) {
     await env.DB.prepare(`INSERT INTO intakes (id, user_id, form_key, invite_code, status, data, progress, created, updated, partner_id, form_v) VALUES (?1, ?2, ?3, ?4, 'draft', ?5, 0, ?6, ?6, ?7, ?8)`)
       .bind(id, u.id, fk, code, JSON.stringify(data), now, partnerId, FORM_V).run();
     const firm = partnerId ? ((await env.DB.prepare(`SELECT firm FROM partners WHERE id = ?1`).bind(partnerId).first()) || {}).firm : "";
-    await intakeStarted(env, { who: (applicantName(data) || u.name) + (b.other ? " (filling for someone else)" : ""), form: FORMS[fk].name, firm });
+    await intakeStarted(env, { intakeId: id, who: (applicantName(data) || u.name) + (b.other ? " (filling for someone else)" : ""), form: FORMS[fk].name, firm });
     return json({ ok: true, id });
   }
   if (route === "item" && m === "GET") {
@@ -239,7 +239,7 @@ async function client({ request, env }, route, m) {
     if (a.partner_id && a.partner_status === "done") return json({ ok: false, error: `${a.firm || "Your representative"} has finished working on this form. Contact them to make a change.` }, 409);
     await env.DB.prepare(`UPDATE intakes SET status = 'editing', updated = ?1 WHERE id = ?2`).bind(new Date().toISOString(), a.id).run();
     const form = formOf(a);
-    await intakeReopened(env, { who: applicantName(parse(a.data)) || u.name, form: form ? form.name : a.form_key });
+    await intakeReopened(env, { intakeId: a.id, who: applicantName(parse(a.data)) || u.name, form: form ? form.name : a.form_key });
     if (a.partner_id && a.firm_email) await sendEmail(env, a.firm_email, `Client reopened their form: ${form ? form.name : a.form_key} – ${applicantName(parse(a.data)) || u.name}`,
       `Your client reopened a submitted intake form to make changes. Hold work on it until they resubmit; you'll get another email when they do.\n\nClient account: ${u.name} (${u.email}, ${u.phone})\n\nPartner portal: ${site(env)}/partners/\n\nWorkerPool`, u.email);
     await sendEmail(env, env.ADMIN_EMAIL, `Intake form reopened for changes: ${form ? form.name : a.form_key} – ${applicantName(parse(a.data)) || u.name}`,
