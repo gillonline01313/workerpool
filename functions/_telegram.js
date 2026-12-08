@@ -16,6 +16,8 @@ export const EVENTS = {
   esign_all: "Include eSign envelopes sent by subscribers (not only admin's)",
   chat_live: "Website live chat messages (full text in Telegram; reply to answer)",
   chat_client: "Client chat link messages, files, voice notes and missed calls (full text in Telegram; reply to answer)",
+  quick: "Temporary forms: link first opened, documents uploaded (grouped), submitted, reopened to change, resubmitted",
+  leads: "Lead Desk: new lead, manager edits, comments, returned leads, files (CV), manager sign-ups (each with a lead card you can update)",
   invoice: "Invoices: email opened, invoice viewed, payment started, e-Transfer sent, payment received",
   mail: "New emails to the mailboxes listed below (sender, subject, short preview and a link to open the email)",
 };
@@ -23,7 +25,7 @@ export const DEFAULT_MAILBOXES = ["info@workerpool.ca", "hello@workerpool.ca", "
 const DEFAULT_OFF = new Set(["esign_all"]);
 const UPLOAD_GAP = 15 * 60 * 1000;
 export const LINK_HOURS = 24;
-const HOOK_V = "2";   // raise when the webhook settings change (2: buttons for the CRM), so it's set again
+const HOOK_V = "3";   // raise when the webhook settings change (2: buttons for the CRM), so it's set again
 
 /* Secure document links in alerts. The link names one document (k=d) or one form's documents (k=i), expires after
    LINK_HOURS, and is signed so it can't be changed to reach another file. Opening it still needs the admin key
@@ -39,7 +41,7 @@ export async function docLink(env, k, id, hours = LINK_HOURS) {
 }
 // "ok", "expired" or "bad"
 export async function checkLink(env, k, id, exp, sig) {
-  if (!["d", "i", "c", "m"].includes(k) || !id || !/^\d{9,11}$/.test(String(exp || "")) || !sig || !(env.LINK_SECRET || env.ADMIN_KEY)) return "bad";
+  if (!["d", "i", "c", "m", "q", "f", "l"].includes(k) || !id || !/^\d{9,11}$/.test(String(exp || "")) || !sig || !(env.LINK_SECRET || env.ADMIN_KEY)) return "bad";
   const want = await linkSig(env, k, id, exp);
   if (want.length !== String(sig).length) return "bad";
   let d = 0; for (let i = 0; i < want.length; i++) d |= want.charCodeAt(i) ^ String(sig).charCodeAt(i);
@@ -160,6 +162,7 @@ export async function ensureHook(env, s) {
     await tgApi(s.token, "setMyCommands", { commands: [
       { command: "new", description: "Add a CRM query (sends the form to fill)" },
       { command: "find", description: "Find a CRM contact: /find name or phone" },
+      { command: "leads", description: "Lead Desk: /leads (open leads) or /leads name, phone, L-1001" },
       { command: "help", description: "How to reply to chats and use the CRM" } ] });
     return true;
   } catch { return false; }
@@ -225,7 +228,17 @@ On a contact card: tap a status button, or reply to the card with
 • status: retained
 • service: study permit
 • task: Call back tomorrow | about passport (dates: 2026-12-15, today, tomorrow, in 3 days)
-• retained: $500 visitor record`;
+• retained: $500 visitor record
+
+📇 Lead Desk
+/leads – open leads · /leads name, phone or L-1001 – find one
+On a lead card: tap a status button (the manager is emailed), or reply with
+• a plain note (internal, the manager doesn't see it)
+• comment: … (the manager sees it and is emailed)
+• sendback: what the manager needs to do
+• status: in process | optional note
+• fee: 1500 · paid: 500 e-transfer 2026-12-08 | note
+• rcic: Name, R712345 (or rcic: none)`;
 // Webhook from Telegram (only the linked chat is listened to).
 export async function tgHook(env, request) {
   const s = await tgSettings(env);
@@ -240,8 +253,9 @@ export async function tgHook(env, request) {
     edit: (mid, text, extra) => tgApi(s.token, "editMessageText", { chat_id: s.chat, message_id: mid, text: String(text).slice(0, 4000), disable_web_page_preview: true, ...(extra || {}) }),
     answer: (id, text) => tgApi(s.token, "answerCallbackQuery", { callback_query_id: id, text: text || "" }) };
   const cb = u && u.callback_query;
-  if (cb) {   // a button on a CRM card or a /find list
+  if (cb) {   // a button on a CRM card, a lead card, or a /find or /leads list
     if (!cb.message || String(cb.message.chat.id) !== String(s.chat)) { await io.answer(cb.id, ""); return true; }
+    if (/^l[sc]:/.test(cb.data || "")) { const ld = await import("./_tg_leads.js"); await ld.onLeadButton(env, cb.data, cb, io); return true; }
     const crm = await import("./_tg_crm.js");
     await crm.onButton(env, cb.data, cb, io);
     return true;
@@ -251,10 +265,12 @@ export async function tgHook(env, request) {
   const text = String(msg.text || "").trim();
   if (/^\/(start|help)\b/.test(text)) { await say(HELP); return true; }
   if (/^\/new\b/i.test(text)) { const crm = await import("./_tg_crm.js"); await crm.onNew(env, text, io); return true; }
+  if (/^\/leads?\b/i.test(text)) { const ld = await import("./_tg_leads.js"); await ld.onLeadFind(env, text.replace(/^\/leads?(@\w+)?/i, ""), io); return true; }
   if (/^\/(find|crm)\b/i.test(text)) { const crm = await import("./_tg_crm.js"); await crm.onFind(env, text.replace(/^\/(find|crm)(@\w+)?/i, ""), io); return true; }
   const to = msg.reply_to_message && await env.DB.prepare(`SELECT kind, ref FROM tg_map WHERE tg_id = ?1`).bind(msg.reply_to_message.message_id).first();
   if (!to) { await say("Who is this for? Reply to a client's message or a CRM card (swipe left on it, or long-press → Reply). /new adds a CRM query, /find looks one up.", msg.message_id); return true; }
   if (!text) { await say("Only text goes through Telegram. Send files and voice notes from admin.", msg.message_id); return true; }
+  if (to.kind === "lead") { const ld = await import("./_tg_leads.js"); await ld.onLeadReply(env, to.ref, text, io, msg.message_id); return true; }
   if (to.kind === "crm") { const crm = await import("./_tg_crm.js"); await crm.onCardReply(env, to.ref, text, io, msg.message_id); return true; }
   const core = await import("./_chat_core.js");
   const r = to.kind === "live" ? await core.liveReply(env, to.ref, text.slice(0, 2000)) : await core.ccReply(env, to.ref, text.slice(0, 4000));
@@ -290,5 +306,53 @@ export async function tgMail(env, m) {
     if (!s.mailboxes.includes(String(m.mailbox || "").toLowerCase())) return false;
     const prev = String(m.snippet || "").replace(/\s+/g, " ").trim();
     return !!(await tgSend(env, `📧 New email to ${m.mailbox}\nFrom: ${m.fromName ? `${m.fromName} <${m.from}>` : m.from}\nSubject: ${m.subject || "(no subject)"}${prev ? `\n\n${prev.slice(0, 280)}${prev.length > 280 ? "…" : ""}` : ""}${m.atts ? `\n📎 ${m.atts} attachment${m.atts === 1 ? "" : "s"}` : ""}\n\n🔗 Open the full email (admin key):\n${site(env)}/admin/mail/#inbox/${m.mailbox}/${m.thread || ""}`, s));
+  } catch { return false; }
+}
+
+/* ---- temporary forms (admin → Temporary forms) ---- */
+function ioFor(env, s) {
+  return { say: (text, extra) => tgSend(env, text, s, typeof extra === "number" ? { reply_parameters: { message_id: extra, allow_sending_without_reply: true } } : extra),
+    map: (id, kind, ref) => mapMsg(env, id, kind, ref) };
+}
+// kind: opened · upload · submit · reopen.  q = the quick_forms row; extra = { doc, docId, total, partial, pct, resub, files, missing }
+export async function tgQuick(env, q, kind, extra = {}) {
+  try {
+    const s = await tgSettings(env);
+    if (!s.token || !s.chat || !s.events.quick) return false;
+    const title = (() => { try { return JSON.parse(q.spec || "{}").title || "Temporary form"; } catch { return "Temporary form"; } })();
+    const who = `${q.name || "Client"} – ${title}`, open = `📋 Open the form:\n${site(env)}/admin/#quick=${q.id}`;
+    const all = async () => `📂 All documents (24 h, admin key):\n${await docLink(env, "f", q.id)}`;
+    if (kind === "upload") {   // grouped like intake uploads: one alert per form every 15 minutes
+      const k = "qup:" + q.id, now = Date.now(), row = await env.DB.prepare(`SELECT at, n FROM tg_log WHERE k = ?1`).bind(k).first();
+      if (row && now - Date.parse(row.at) < UPLOAD_GAP) { await env.DB.prepare(`UPDATE tg_log SET n = n + 1 WHERE k = ?1`).bind(k).run(); return false; }
+      const held = row ? row.n || 0 : 0;
+      await env.DB.prepare(`INSERT INTO tg_log (k, at, n) VALUES (?1, ?2, 0) ON CONFLICT(k) DO UPDATE SET at = excluded.at, n = 0`).bind(k, new Date(now).toISOString()).run();
+      return !!(await tgSend(env, `📎 Document uploaded (temporary form)\n${who}\n${extra.doc || ""}${held ? `\n(+${held} more since the last alert)` : ""}\nFiles on this form: ${extra.total}\n\n${open}\n📄 This document (24 h, admin key):\n${await docLink(env, "q", extra.docId)}\n${await all()}`, s));
+    }
+    const head = { opened: "👀 Temporary form link opened for the first time", reopen: "✏️ Client reopened a submitted temporary form to make changes",
+      submit: extra.resub ? "🔁 Temporary form resubmitted with changes" : extra.partial ? `🟡 Temporary form submitted – partial, ${extra.pct}%` : "✅ Temporary form submitted" }[kind];
+    if (!head) return false;
+    const tail = kind === "submit" ? `\nFiles: ${extra.files}${extra.missing ? ` · ${extra.missing} item(s) still missing` : ""}\n\n${open}${extra.files ? "\n" + await all() : ""}` : `\n\n${open}`;
+    return !!(await tgSend(env, `${head}\n${who}${tail}`, s));
+  } catch { return false; }
+}
+
+/* ---- Lead Desk ---- */
+// Sends the lead card (with status buttons) under a headline; replying to it updates the lead.
+export async function tgLead(env, leadId, headline, extra = {}) {
+  try {
+    const s = await tgSettings(env);
+    if (!s.token || !s.chat || !s.events.leads) return false;
+    await ensureHook(env, s);
+    const ld = await import("./_tg_leads.js");
+    const head = headline + (extra.text ? `\n“${String(extra.text).slice(0, 1200)}”` : "") + (extra.fileId ? `\n📄 Open the file (24 h, admin key):\n${await docLink(env, "l", extra.fileId)}` : "");
+    return !!(await ld.showLead(env, leadId, ioFor(env, s), head));
+  } catch { return false; }
+}
+export async function tgLeadManager(env, text) {
+  try {
+    const s = await tgSettings(env);
+    if (!s.token || !s.chat || !s.events.leads) return false;
+    return !!(await tgSend(env, `📇 ${text}\n\n${site(env)}/admin/  (Lead Desk tab)`, s));
   } catch { return false; }
 }

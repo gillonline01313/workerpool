@@ -108,10 +108,11 @@ export async function onRequest({ request, env, params }) {
 // A chat file opened from an alert's secure link: k=c live chat file (chat_files.id), k=m client chat message (cc_msgs.id).
 async function chatFile(env, url, route) {
   const k = url.searchParams.get("k"), id = url.searchParams.get("id") || "";
-  if (k !== "c" && k !== "m") return bad("This link isn't valid.", 403);
+  if (!["c", "m", "q", "f", "l"].includes(k)) return bad("This link isn't valid.", 403);
   const chk = await checkLink(env, k, id, url.searchParams.get("exp"), url.searchParams.get("sig"));
   if (chk === "expired") return bad("This link has expired. Open the chat in admin instead.", 410);
   if (chk !== "ok") return bad("This link isn't valid.", 403);
+  if (k === "q" || k === "f" || k === "l") return await formFile(env, url, route, k, id);
   const f = k === "c"
     ? await env.DB.prepare(`SELECT f.id, f.name, f.size, f.type, f.r2_key, f.created AS uploaded, t.name AS who FROM chat_files f LEFT JOIN chat_threads t ON t.id = f.thread_id WHERE f.id = ?1`).bind(id).first()
     : await env.DB.prepare(`SELECT m.id, m.file_name AS name, m.file_size AS size, m.file_type AS type, m.r2_key, m.created AS uploaded, m.kind, l.name AS who FROM cc_msgs m LEFT JOIN cc_links l ON l.id = m.link_id WHERE m.id = ?1 AND m.r2_key IS NOT NULL`).bind(parseInt(id) || 0).first();
@@ -122,4 +123,30 @@ async function chatFile(env, url, route) {
   const obj = await env.RESUMES.get(f.r2_key);
   if (!obj) return bad("This file was removed.", 404);
   return fileResponse(obj, f.name, f.type);
+}
+
+// Temporary form documents (k=q one document, k=f all documents of one form) and Lead Desk files (k=l).
+async function formFile(env, url, route, k, id) {
+  let rows, who = "", form = "";
+  if (k === "l") {
+    const f = await env.DB.prepare(`SELECT f.id, f.name, f.size, f.type, f.r2_key, f.created AS uploaded, f.kind, l.client_name, l.num FROM lead_files f JOIN leads l ON l.id = f.lead_id WHERE f.id = ?1`).bind(id).first();
+    if (!f) return bad("This file was removed.", 404);
+    rows = [f]; who = f.client_name; form = `Lead Desk · L-${f.num}`;
+  } else {
+    const formId = k === "f" ? id : ((await env.DB.prepare(`SELECT form_id FROM quick_docs WHERE id = ?1`).bind(id).first()) || {}).form_id;
+    const q = formId ? await env.DB.prepare(`SELECT id, name, spec FROM quick_forms WHERE id = ?1`).bind(formId).first() : null;
+    if (!q) return bad(k === "f" ? "This form was deleted." : "This document was removed.", 404);
+    let spec = {}; try { spec = JSON.parse(q.spec || "{}"); } catch {}
+    rows = (await env.DB.prepare(`SELECT id, doc_key, name, size, type, r2_key, uploaded FROM quick_docs WHERE form_id = ?1 ${k === "q" ? "AND id = ?2" : ""} ORDER BY uploaded`).bind(...(k === "q" ? [q.id, id] : [q.id])).all()).results;
+    who = q.name || ""; form = spec.title || "Temporary form";
+    const label = (dk) => ((spec.docs || []).find((d) => d.k === dk) || {}).l || dk;
+    rows = rows.map((r) => ({ ...r, label: label(r.doc_key) }));
+  }
+  if (route === "link-files") return json({ ok: true, who, form, destroyed: false,
+    docs: rows.map((d) => ({ id: String(d.id), name: d.name, size: d.size, type: d.type, uploaded: d.uploaded, label: d.label || (d.kind === "cv" ? "Client's CV" : "File on the lead") })) });
+  const d = rows.find((x) => String(x.id) === (url.searchParams.get("doc") || ""));
+  if (!d || !env.RESUMES) return bad("This file was removed.", 404);
+  const obj = await env.RESUMES.get(d.r2_key);
+  if (!obj) return bad("This file was removed.", 404);
+  return fileResponse(obj, d.name, d.type);
 }

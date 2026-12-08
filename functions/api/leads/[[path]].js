@@ -21,6 +21,7 @@
 //   POST status { id, status, note } · fee { id, fee } · payment { id, amount, date, method, note } · payment-delete { id, pid }
 //   POST rcic { id, attached, name, licence } · sendback { id, message } · comment { id, text, internal } · edit { id, ... } · delete { id }
 import { json, readJson, str, isEmail, sendEmail, hashPassword, checkPassword, sha256hex, fileName, fileCheck, fileResponse, FILE_MAX } from "../../_lib.js";
+import { tgLead, tgLeadManager } from "../../_telegram.js";
 import { ensureLeads, LEAD_STATUS, LEAD_SERVICES, PAY_METHODS, leadRef, money, getManager, createLeadSession, leadCookie, leadToken, passwordLink, leadEvent, findManager, phoneKey } from "../../_leads.js";
 
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
@@ -112,6 +113,7 @@ async function manager({ request, env }, route, m) {
       if (clash) return json({ ok: false, error: "That email or phone is already used by another Lead Desk account." }, 400);
       await env.DB.prepare(`UPDATE lead_managers SET email = ?1, phone = ?2, phone_key = ?3 WHERE id = ?4`).bind(email || null, phone || null, phoneKey(phone) || null, mg.id).run();
       await sendEmail(env, env.ADMIN_EMAIL, `${mg.name} signed up to the Lead Desk`, `${mg.name}${mg.company ? ` (${mg.company})` : ""} signed up to the WorkerPool Lead Desk and can now send you leads.\nSigns in with: ${[email, phone].filter(Boolean).join(" or ")}`);
+      await tgLeadManager(env, `${mg.name}${mg.company ? ` (${mg.company})` : ""} signed up to the Lead Desk and can now send you leads.`);
     }
     await env.DB.batch([
       env.DB.prepare(`UPDATE lead_managers SET pass_hash = ?1, fail_count = 0, locked_until = '', last_login = ?3 WHERE id = ?2`).bind(await hashPassword(pass), r.manager_id, nowIso()),
@@ -169,6 +171,7 @@ async function manager({ request, env }, route, m) {
     await leadEvent(env, id, "manager", "created", `Lead punched by ${me.name}${me.company ? ` (${me.company})` : ""}. Service: ${f.service}.`);
     await sendEmail(env, env.ADMIN_EMAIL, `New lead ${leadRef(num)} from ${me.name}: ${f.client_name} · ${f.service}`,
       `${me.name}${me.company ? ` (${me.company})` : ""} sent a new lead.\n\nClient: ${f.client_name}\nService: ${f.service}\nPhone: ${f.phone || "–"}\nWhatsApp: ${f.whatsapp || "–"}\nEmail: ${f.email || "–"}\nLocation: ${f.location || "–"}\n\n${f.details || ""}\n\nOpen it in the admin dashboard: ${site(env)}/admin/ (Lead Desk tab)`, me.email);
+    await tgLead(env, id, `📇 New lead from ${me.name}${me.company ? ` (${me.company})` : ""}`, { text: f.details });
     return json({ ok: true, id, ref: leadRef(num) });
   }
   const l = await own(b.id);
@@ -182,6 +185,7 @@ async function manager({ request, env }, route, m) {
     await env.DB.prepare(`UPDATE leads SET client_name=?1, phone=?2, whatsapp=?3, email=?4, location=?5, service=?6, details=?7 WHERE id = ?8`)
       .bind(f.client_name, f.phone, f.whatsapp, f.email, f.location, f.service, f.details, l.id).run();
     await leadEvent(env, l.id, "manager", "edit", `${me.name} updated the client details (${changed.map((k) => k.replace("client_name", "name").replace("_", " ")).join(", ")}).`);
+    await tgLead(env, l.id, `✏️ ${me.name} edited the lead (${changed.map((k) => k.replace("client_name", "name").replace("_", " ")).join(", ")})`);
     return json({ ok: true });
   }
   if (route === "comment") {
@@ -191,6 +195,7 @@ async function manager({ request, env }, route, m) {
     if (done) await env.DB.prepare(`UPDATE leads SET action_needed = 0 WHERE id = ?1`).bind(l.id).run();
     await sendEmail(env, env.ADMIN_EMAIL, `${done ? "Lead back from" : "Comment from"} ${me.name} on ${leadRef(l.num)} (${l.client_name})`,
       `${me.name} ${done ? "finished what you sent back and returned the lead" : "commented on the lead"} ${leadRef(l.num)} · ${l.client_name} · ${l.service}:\n\n${text || "Done."}\n\nOpen it in the admin dashboard: ${site(env)}/admin/ (Lead Desk tab)`, me.email);
+    await tgLead(env, l.id, done ? `↩️ ${me.name} returned the lead you sent back` : `💬 ${me.name} commented`, { text: text || "Done." });
     return json({ ok: true });
   }
   if (route === "file-delete") {
@@ -430,6 +435,7 @@ async function addFile(env, request, l, by, byName) {
   await env.RESUMES.put(key, buf, { httpMetadata: { contentType: k.type }, customMetadata: { name, lead: l.id, by } });
   await env.DB.prepare(`INSERT INTO lead_files (id, lead_id, kind, name, size, type, r2_key, by, created) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)`).bind(id, l.id, kind, name, buf.byteLength, k.type, key, by, nowIso()).run();
   await leadEvent(env, l.id, by, "file", `${byName} added ${kind === "cv" ? "the client's CV" : "a file"}: ${name}.`);
+  if (by === "manager") await tgLead(env, l.id, `📎 ${byName} added ${kind === "cv" ? "the client's CV" : "a file"}: ${name}`, { fileId: id });
   return json({ ok: true, id });
 }
 async function sendFile(env, f) {
