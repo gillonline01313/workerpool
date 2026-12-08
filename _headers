@@ -6,6 +6,8 @@
 /admin/*
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store
+/admin/doc/*
+  Referrer-Policy: no-referrer
 /invoice/*
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-cache

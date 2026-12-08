@@ -17,6 +17,29 @@ export const EVENTS = {
 };
 const DEFAULT_OFF = new Set(["esign_all"]);
 const UPLOAD_GAP = 15 * 60 * 1000;
+export const LINK_HOURS = 24;
+
+/* Secure document links in alerts. The link names one document (k=d) or one form's documents (k=i), expires after
+   LINK_HOURS, and is signed so it can't be changed to reach another file. Opening it still needs the admin key
+   (the /admin/doc/ page asks for it once per browser session). A destroyed or deleted document can't be opened. */
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+async function linkSig(env, k, id, exp) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("wp-doc-link|" + (env.LINK_SECRET || env.ADMIN_KEY || "")), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return b64url(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${k}|${id}|${exp}`))).slice(0, 32);
+}
+export async function docLink(env, k, id, hours = LINK_HOURS) {
+  const exp = Math.floor(Date.now() / 1000) + hours * 3600;
+  return `${site(env)}/admin/doc/?k=${k}&id=${encodeURIComponent(id)}&exp=${exp}&sig=${await linkSig(env, k, id, exp)}`;
+}
+// "ok", "expired" or "bad"
+export async function checkLink(env, k, id, exp, sig) {
+  if (!(k === "d" || k === "i") || !id || !/^\d{9,11}$/.test(String(exp || "")) || !sig || !(env.LINK_SECRET || env.ADMIN_KEY)) return "bad";
+  const want = await linkSig(env, k, id, exp);
+  if (want.length !== String(sig).length) return "bad";
+  let d = 0; for (let i = 0; i < want.length; i++) d |= want.charCodeAt(i) ^ String(sig).charCodeAt(i);
+  if (d) return "bad";
+  return Number(exp) * 1000 < Date.now() ? "expired" : "ok";
+}
 
 let ready = false;
 export async function ensureTg(env) {
@@ -74,13 +97,13 @@ export async function alert(env, event, text, opts = {}) {
 /* ---- intake forms ---- */
 export const intakeStarted = (env, { who, form, firm }) =>
   alert(env, "start", `📝 Intake form started\n${who} – ${form}${firm ? `\nPartner: ${firm}` : ""}\n${admin(env, "Intake forms")}`);
-export const intakeSubmitted = (env, { who, form, firm, pct, files, partial, resub, returned }) =>
-  alert(env, "submit", `${partial ? "🟡" : "✅"} Intake form ${returned ? "returned (sections you sent back)" : resub ? "resubmitted" : "submitted"}${partial ? ` – partial, ${pct}%` : ""}\n${who} – ${form}${firm ? `\nPartner: ${firm}` : ""}\nFiles: ${files}\n${admin(env, "Intake forms")}`);
+export const intakeSubmitted = async (env, { intakeId, who, form, firm, pct, files, partial, resub, returned }) =>
+  alert(env, "submit", `${partial ? "🟡" : "✅"} Intake form ${returned ? "returned (sections you sent back)" : resub ? "resubmitted" : "submitted"}${partial ? ` – partial, ${pct}%` : ""}\n${who} – ${form}${firm ? `\nPartner: ${firm}` : ""}\nFiles: ${files}${files && intakeId ? `\n\n📂 All documents (link works ${LINK_HOURS} h, needs admin key):\n${await docLink(env, "i", intakeId)}` : ""}\n\n${admin(env, "Intake forms")}`);
 export const intakeReopened = (env, { who, form }) =>
   alert(env, "reopen", `✏️ Client reopened a submitted form to make changes\n${who} – ${form}\n${admin(env, "Intake forms")}`);
 // Uploads are grouped: the first file alerts at once; files in the next 15 minutes are counted and reported with the
 // next upload after that (and the submit alert shows the total).
-export async function intakeUploaded(env, { intakeId, who, form, doc, total, requested }) {
+export async function intakeUploaded(env, { intakeId, docId, who, form, doc, total, requested }) {
   try {
     const s = await tgSettings(env);
     if (!s.token || !s.chat || !s.events.upload) return false;
@@ -93,7 +116,8 @@ export async function intakeUploaded(env, { intakeId, who, form, doc, total, req
     const held = row ? row.n || 0 : 0;
     await env.DB.prepare(`INSERT INTO tg_log (k, at, n) VALUES (?1, ?2, 0) ON CONFLICT(k) DO UPDATE SET at = excluded.at, n = 0`).bind(k, new Date(now).toISOString()).run();
     const more = held ? `\n(+${held} more file${held === 1 ? "" : "s"} uploaded since the last alert)` : "";
-    return await tgSend(env, `📎 ${requested ? "Requested document uploaded" : "Document uploaded"}\n${who} – ${form}\n${doc}${more}\nFiles on this form: ${total}\n${admin(env, "Intake forms")}`, s);
+    const links = `\n\nLinks work ${LINK_HOURS} h and need your admin key:${docId ? `\n📄 Open this document:\n${await docLink(env, "d", docId)}` : ""}\n📂 All documents on this form:\n${await docLink(env, "i", intakeId)}`;
+    return await tgSend(env, `📎 ${requested ? "Requested document uploaded" : "Document uploaded"}\n${who} – ${form}\n${doc}${more}\nFiles on this form: ${total}${links}`, s);
   } catch { return false; }
 }
 
