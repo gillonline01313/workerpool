@@ -25,7 +25,7 @@ export const DEFAULT_MAILBOXES = ["info@workerpool.ca", "hello@workerpool.ca", "
 const DEFAULT_OFF = new Set(["esign_all"]);
 const UPLOAD_GAP = 15 * 60 * 1000;
 export const LINK_HOURS = 24;
-const HOOK_V = "6";   // raise when the webhook settings change (2: buttons for the CRM, 4: /form in the menu, 5: /form wording, 6: /invoice), so it's set again
+const HOOK_V = "7";   // raise when the webhook settings change (2: buttons for the CRM, 4: /form in the menu, 5: /form wording, 6: /invoice, 7: /tform), so it's set again
 
 /* Secure document links in alerts. The link names one document (k=d) or one form's documents (k=i), expires after
    LINK_HOURS, and is signed so it can't be changed to reach another file. Opening it still needs the admin key
@@ -164,6 +164,7 @@ export async function ensureHook(env, s) {
       { command: "find", description: "Find a CRM contact: /find name or phone" },
       { command: "leads", description: "Lead Desk: /leads (open leads) or /leads name, phone, L-1001" },
       { command: "form", description: "Send an intake form link (/form, or /form name or phone)" },
+      { command: "tform", description: "Temporary form: /tform client name, then tick sections and documents" },
       { command: "invoice", description: "Make an invoice (sends the form to fill)" },
       { command: "invoices", description: "Unpaid invoices, or /invoices name or number" },
       { command: "help", description: "How to reply to chats and use the CRM" } ] });
@@ -237,6 +238,9 @@ On a contact card: tap a status button, or reply to the card with
 /form – pick the form type and form, then share the link with anyone
 /form name or phone – the same, tied to a person (CRM, or "not in CRM" for a new name); you get the client's link with a Share button (Telegram or WhatsApp) and a WhatsApp button for their number. A CRM card's 📝 Send intake form button does the same. Links made for CRM contacts are saved on their history.
 
+🗂 Temporary forms (no sign-up for the client)
+/tform Client Name (email and phone optional) – tick sections (their documents are added too), untick single documents under 📎 Documents, or use a ⚡ quick pick; then ✅ Create link for the Share / WhatsApp buttons. Reply to the picker with q: your own question · doc: your own document · email: · phone: · days: 30 · note:
+
 🧾 Invoices
 /invoice – the bot sends a form; fill it in (client, items, location for GST/HST) and send it back to make a draft
 /invoices – unpaid invoices and totals · /invoices name, email or GOE-1001 – find one
@@ -270,6 +274,7 @@ export async function tgHook(env, request) {
   if (cb) {   // a button on a CRM card, a lead card, or a /find or /leads list
     if (!cb.message || String(cb.message.chat.id) !== String(s.chat)) { await io.answer(cb.id, ""); return true; }
     if (/^l[sc]:/.test(cb.data || "")) { const ld = await import("./_tg_leads.js"); await ld.onLeadButton(env, cb.data, cb, io); return true; }
+    if (/^q[mbpdtcx]:/.test(cb.data || "")) { const tq = await import("./_tg_quick.js"); await tq.onTformButton(env, cb.data, cb, io); return true; }
     if (/^i[va]:/.test(cb.data || "")) { const iv = await import("./_tg_invoices.js"); await iv.onInvoiceButton(env, cb.data, cb, io); return true; }
     if (/^f[pgf]:/.test(cb.data || "")) { const fm = await import("./_tg_forms.js"); await fm.onFormButton(env, cb.data, cb, io); return true; }
     const crm = await import("./_tg_crm.js");
@@ -281,6 +286,7 @@ export async function tgHook(env, request) {
   const text = String(msg.text || "").trim();
   if (/^\/(start|help)\b/.test(text)) { await say(HELP); return true; }
   if (/^\/new\b/i.test(text)) { const crm = await import("./_tg_crm.js"); await crm.onNew(env, text, io); return true; }
+  if (/^\/(tform|temp|quick)\b/i.test(text)) { const tq = await import("./_tg_quick.js"); await tq.onTform(env, text.replace(/^\/(tform|temp|quick)(@\w+)?/i, ""), io); return true; }
   if (/^\/invoices\b/i.test(text)) { const iv = await import("./_tg_invoices.js"); await iv.onInvoices(env, text.replace(/^\/invoices(@\w+)?/i, ""), io); return true; }
   if (/^\/invoice\b/i.test(text)) { const iv = await import("./_tg_invoices.js"); await iv.onInvoice(env, text, io); return true; }
   if (/^\/forms?\b/i.test(text)) { const fm = await import("./_tg_forms.js"); await fm.onForm(env, text.replace(/^\/forms?(@\w+)?/i, ""), io); return true; }
@@ -289,6 +295,7 @@ export async function tgHook(env, request) {
   const to = msg.reply_to_message && await env.DB.prepare(`SELECT kind, ref FROM tg_map WHERE tg_id = ?1`).bind(msg.reply_to_message.message_id).first();
   if (!to) { await say("Who is this for? Reply to a client's message or a CRM card (swipe left on it, or long-press → Reply). /new adds a CRM query, /find looks one up, /form sends an intake form.", msg.message_id); return true; }
   if (!text) { await say("Only text goes through Telegram. Send files and voice notes from admin.", msg.message_id); return true; }
+  if (to.kind === "qd") { const tq = await import("./_tg_quick.js"); await tq.onTformReply(env, to.ref, text, io, msg.message_id); return true; }
   if (to.kind === "inv") { const iv = await import("./_tg_invoices.js"); await iv.onInvoiceReply(env, to.ref, text, io, msg.message_id); return true; }
   if (to.kind === "lead") { const ld = await import("./_tg_leads.js"); await ld.onLeadReply(env, to.ref, text, io, msg.message_id); return true; }
   if (to.kind === "crm") { const crm = await import("./_tg_crm.js"); await crm.onCardReply(env, to.ref, text, io, msg.message_id); return true; }
