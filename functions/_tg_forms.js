@@ -6,7 +6,8 @@
    and, when the contact has a phone or WhatsApp number, a direct WhatsApp button. Nothing about the client is sent
    to Telegram beyond the name the admin already typed or picked.
    Buttons (callback_data, max 64 bytes): fp:<ref> form types · fg:<ref>:<group> forms in a group · ff:<ref>:<form>
-   make the link. <ref> is a CRM contact id, or n<id> for a name kept in tg_form_names (not in the CRM). */
+   make the link. <ref> is a CRM contact id, n<id> for a name kept in tg_form_names (not in the CRM), or x for no name
+   (plain /form: pick the form straight away and share the link with anyone). */
 import { CATALOG, FORMS } from "../assets/intake-config.js";
 
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
@@ -45,6 +46,7 @@ async function keepName(env, name) {
 }
 // { name, contact } for a ref, or null
 async function who(env, ref) {
+  if (ref === "x") return { name: "", contact: null };
   if (/^n[0-9a-f]{12}$/.test(ref)) {
     await names(env);
     const r = await env.DB.prepare(`SELECT name FROM tg_form_names WHERE id = ?1`).bind(ref.slice(1)).first();
@@ -55,14 +57,15 @@ async function who(env, ref) {
 }
 
 /* ---------- screens ---------- */
+const forWho = (name) => name ? `📝 Intake form for ${name}` : "📝 Intake form (no name)";
 function typeScreen(ref, name) {
-  return { text: `📝 Intake form for ${name}\nPick the type of application:`,
+  return { text: `${forWho(name)}\nPick the type of application:`,
     reply_markup: { inline_keyboard: groups().map((g) => [{ text: `${g.label} (${g.forms.length})`, callback_data: `fg:${ref}:${g.id}` }]) } };
 }
 function formScreen(ref, name, gid) {
   const g = groups().find((x) => x.id === gid);
   if (!g) return typeScreen(ref, name);
-  return { text: `📝 Intake form for ${name}\n${g.label} – pick the form:`,
+  return { text: `${forWho(name)}\n${g.label} – pick the form:`,
     reply_markup: { inline_keyboard: [...g.forms.map((f) => [{ text: f.name.slice(0, 60), callback_data: `ff:${ref}:${f.key}` }]),
       [{ text: "⬅️ Back to types", callback_data: `fp:${ref}` }]] } };
 }
@@ -86,8 +89,9 @@ export function shareButtons(link, formName, name, phone) {
 // io: { say(text, extra) → message id, map(tgId, kind, ref), edit(messageId, text, extra), answer(callbackId, text) }
 export async function onForm(env, q, io) {
   q = String(q || "").trim();
-  if (!q) {
-    await io.say("Who is the form for? Send /form followed by their name or phone, e.g. /form Ekam or /form 604 555\n\nIf they're in the CRM, the link is saved on their history. If not, you can still send it using the name you typed.\nTip: a contact card's 📝 Send intake form button does the same.");
+  if (!q) {   // no name: straight to the forms; the link can be shared with anyone
+    const s = typeScreen("x", "");
+    await io.say(`${s.text}\n\nTip: /form name or phone ties the link to that person (saved on their CRM history).`, { reply_markup: s.reply_markup });
     return;
   }
   const j = await api(env, "crm", "list");
@@ -117,12 +121,12 @@ export async function onFormButton(env, data, cb, io) {
   if (t !== "ff" || !FORMS[arg]) { await io.answer(cb.id, ""); return; }
   const r = p.contact
     ? await api(env, "crm", "intake", { id: ref, form: arg, send: false })
-    : await api(env, "intake", "admin/invite", { f: arg, label: p.name, note: "Sent from Telegram" });
+    : await api(env, "intake", "admin/invite", { f: arg, label: p.name || "", note: p.name ? "Sent from Telegram" : "Sent from Telegram (no name)" });
   if (!r.ok) { await io.answer(cb.id, r.error || "Couldn't make the link."); return; }
   await io.answer(cb.id, "Link ready");
   const form = FORMS[arg].name, phone = p.contact ? p.contact.whatsapp || p.contact.phone : "";
   const { rows } = shareButtons(r.link, form, p.name, phone);
   if (p.contact) rows.push([{ text: "👤 Open CRM card", callback_data: `c:${ref}` }]);
-  const text = `✅ Intake form link for ${p.name}\n${form}\n\n${r.link}\n\nTap 📤 Share link to forward it on Telegram or WhatsApp (the message to the client is filled in for you), or long-press the link to copy it.${p.contact ? "\nSaved on their CRM history." : ""}\nYou'll get an alert when they start and submit.`;
+  const text = `✅ Intake form link${p.name ? ` for ${p.name}` : ""}\n${form}\n\n${r.link}\n\nTap 📤 Share link to forward it on Telegram or WhatsApp (the message to the client is filled in for you), or long-press the link to copy it.${p.contact ? "\nSaved on their CRM history." : ""}\nYou'll get an alert when they start and submit.`;
   if (mid) await io.edit(mid, text, { reply_markup: { inline_keyboard: rows } }); else await io.say(text, { reply_markup: { inline_keyboard: rows } });
 }

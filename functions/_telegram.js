@@ -25,7 +25,7 @@ export const DEFAULT_MAILBOXES = ["info@workerpool.ca", "hello@workerpool.ca", "
 const DEFAULT_OFF = new Set(["esign_all"]);
 const UPLOAD_GAP = 15 * 60 * 1000;
 export const LINK_HOURS = 24;
-const HOOK_V = "4";   // raise when the webhook settings change (2: buttons for the CRM, 4: /form in the menu), so it's set again
+const HOOK_V = "5";   // raise when the webhook settings change (2: buttons for the CRM, 4: /form in the menu, 5: /form wording), so it's set again
 
 /* Secure document links in alerts. The link names one document (k=d) or one form's documents (k=i), expires after
    LINK_HOURS, and is signed so it can't be changed to reach another file. Opening it still needs the admin key
@@ -163,7 +163,7 @@ export async function ensureHook(env, s) {
       { command: "new", description: "Add a CRM query (sends the form to fill)" },
       { command: "find", description: "Find a CRM contact: /find name or phone" },
       { command: "leads", description: "Lead Desk: /leads (open leads) or /leads name, phone, L-1001" },
-      { command: "form", description: "Send an intake form link: /form name or phone" },
+      { command: "form", description: "Send an intake form link (/form, or /form name or phone)" },
       { command: "help", description: "How to reply to chats and use the CRM" } ] });
     return true;
   } catch { return false; }
@@ -232,7 +232,8 @@ On a contact card: tap a status button, or reply to the card with
 • retained: $500 visitor record
 
 📝 Intake forms
-/form name or phone – pick the person (CRM, or "not in CRM" for a new name), then the form type and form; you get the client's link with a Share button (Telegram or WhatsApp) and a WhatsApp button for their number. A CRM card's 📝 Send intake form button does the same. Links made for CRM contacts are saved on their history.
+/form – pick the form type and form, then share the link with anyone
+/form name or phone – the same, tied to a person (CRM, or "not in CRM" for a new name); you get the client's link with a Share button (Telegram or WhatsApp) and a WhatsApp button for their number. A CRM card's 📝 Send intake form button does the same. Links made for CRM contacts are saved on their history.
 
 📇 Lead Desk
 /leads – open leads · /leads name, phone or L-1001 – find one
