@@ -25,7 +25,7 @@ export const DEFAULT_MAILBOXES = ["info@workerpool.ca", "hello@workerpool.ca", "
 const DEFAULT_OFF = new Set(["esign_all"]);
 const UPLOAD_GAP = 15 * 60 * 1000;
 export const LINK_HOURS = 24;
-const HOOK_V = "3";   // raise when the webhook settings change (2: buttons for the CRM), so it's set again
+const HOOK_V = "4";   // raise when the webhook settings change (2: buttons for the CRM, 4: /form in the menu), so it's set again
 
 /* Secure document links in alerts. The link names one document (k=d) or one form's documents (k=i), expires after
    LINK_HOURS, and is signed so it can't be changed to reach another file. Opening it still needs the admin key
@@ -163,6 +163,7 @@ export async function ensureHook(env, s) {
       { command: "new", description: "Add a CRM query (sends the form to fill)" },
       { command: "find", description: "Find a CRM contact: /find name or phone" },
       { command: "leads", description: "Lead Desk: /leads (open leads) or /leads name, phone, L-1001" },
+      { command: "form", description: "Send an intake form link: /form name or phone" },
       { command: "help", description: "How to reply to chats and use the CRM" } ] });
     return true;
   } catch { return false; }
@@ -230,6 +231,9 @@ On a contact card: tap a status button, or reply to the card with
 • task: Call back tomorrow | about passport (dates: 2026-12-15, today, tomorrow, in 3 days)
 • retained: $500 visitor record
 
+📝 Intake forms
+/form name or phone – pick the person (CRM, or "not in CRM" for a new name), then the form type and form; you get the client's link with a Share button (Telegram or WhatsApp) and a WhatsApp button for their number. A CRM card's 📝 Send intake form button does the same. Links made for CRM contacts are saved on their history.
+
 📇 Lead Desk
 /leads – open leads · /leads name, phone or L-1001 – find one
 On a lead card: tap a status button (the manager is emailed), or reply with
@@ -256,6 +260,7 @@ export async function tgHook(env, request) {
   if (cb) {   // a button on a CRM card, a lead card, or a /find or /leads list
     if (!cb.message || String(cb.message.chat.id) !== String(s.chat)) { await io.answer(cb.id, ""); return true; }
     if (/^l[sc]:/.test(cb.data || "")) { const ld = await import("./_tg_leads.js"); await ld.onLeadButton(env, cb.data, cb, io); return true; }
+    if (/^f[pgf]:/.test(cb.data || "")) { const fm = await import("./_tg_forms.js"); await fm.onFormButton(env, cb.data, cb, io); return true; }
     const crm = await import("./_tg_crm.js");
     await crm.onButton(env, cb.data, cb, io);
     return true;
@@ -265,10 +270,11 @@ export async function tgHook(env, request) {
   const text = String(msg.text || "").trim();
   if (/^\/(start|help)\b/.test(text)) { await say(HELP); return true; }
   if (/^\/new\b/i.test(text)) { const crm = await import("./_tg_crm.js"); await crm.onNew(env, text, io); return true; }
+  if (/^\/forms?\b/i.test(text)) { const fm = await import("./_tg_forms.js"); await fm.onForm(env, text.replace(/^\/forms?(@\w+)?/i, ""), io); return true; }
   if (/^\/leads?\b/i.test(text)) { const ld = await import("./_tg_leads.js"); await ld.onLeadFind(env, text.replace(/^\/leads?(@\w+)?/i, ""), io); return true; }
   if (/^\/(find|crm)\b/i.test(text)) { const crm = await import("./_tg_crm.js"); await crm.onFind(env, text.replace(/^\/(find|crm)(@\w+)?/i, ""), io); return true; }
   const to = msg.reply_to_message && await env.DB.prepare(`SELECT kind, ref FROM tg_map WHERE tg_id = ?1`).bind(msg.reply_to_message.message_id).first();
-  if (!to) { await say("Who is this for? Reply to a client's message or a CRM card (swipe left on it, or long-press → Reply). /new adds a CRM query, /find looks one up.", msg.message_id); return true; }
+  if (!to) { await say("Who is this for? Reply to a client's message or a CRM card (swipe left on it, or long-press → Reply). /new adds a CRM query, /find looks one up, /form sends an intake form.", msg.message_id); return true; }
   if (!text) { await say("Only text goes through Telegram. Send files and voice notes from admin.", msg.message_id); return true; }
   if (to.kind === "lead") { const ld = await import("./_tg_leads.js"); await ld.onLeadReply(env, to.ref, text, io, msg.message_id); return true; }
   if (to.kind === "crm") { const crm = await import("./_tg_crm.js"); await crm.onCardReply(env, to.ref, text, io, msg.message_id); return true; }

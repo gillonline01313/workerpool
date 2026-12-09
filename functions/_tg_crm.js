@@ -96,6 +96,7 @@ export async function card(env, id) {
   ].filter((x, i) => x !== "" || i === 8);
   const keys = Object.keys(STATUSES), rows = [];
   for (let i = 0; i < keys.length; i += 3) rows.push(keys.slice(i, i + 3).map((k) => ({ text: (k === c.status ? "● " : "") + STATUSES[k], callback_data: `s:${c.id}:${k}` })));
+  rows.push([{ text: "📝 Send intake form", callback_data: `fp:${c.id}` }]);
   return { text: lines.join("\n"), reply_markup: { inline_keyboard: rows }, contact: c };
 }
 
