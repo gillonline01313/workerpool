@@ -20,6 +20,7 @@ export const EVENTS = {
   leads: "Lead Desk: new lead, manager edits, comments, returned leads, files (CV), manager sign-ups (each with a lead card you can update)",
   invoice: "Invoices: email opened, invoice viewed, payment started, e-Transfer sent, payment received",
   mail: "New emails to the mailboxes listed below (sender, subject, short preview and a link to open the email)",
+  dwell: "Website visitors who spend more than 60 seconds on one section of a page (page, section, location, device, source; at most 30 an hour; not your own browsing)",
   scanner: "Profile Scanner: a pay link you sent from Telegram (/scan) is paid, or a free pass you sent is first used",
 };
 export const DEFAULT_MAILBOXES = ["info@workerpool.ca", "hello@workerpool.ca", "admin@workerpool.ca", "noreply@workerpool.ca"];

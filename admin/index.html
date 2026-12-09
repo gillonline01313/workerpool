@@ -348,7 +348,7 @@ async function load(){
   }
 }
 function lock(msg){ KEY=""; if(window.WPHistory) window.WPHistory.leave(); if(window.WPClientChat) window.WPClientChat.leave(); if(window.WPScan) window.WPScan.leave(); if(window.WPSmart) window.WPSmart.leave(); if(window.WPDocSum) window.WPDocSum.leave(); if(window.WPLinkSum) window.WPLinkSum.leave(); if(window.WPAiText) window.WPAiText.leave(); if(window.WPPdfTools) window.WPPdfTools.leave(); if(window.WPXfaEditor) window.WPXfaEditor.leave(); if(window.WPMarkets) window.WPMarkets.leave(); if(window.WPPayAttempts) window.WPPayAttempts.leave(); if(window.WPAlerts) window.WPAlerts.leave(); if(window.WPCrm) window.WPCrm.leave(); if(window.WPLeads) window.WPLeads.leave(); if(window.WPQuick) window.WPQuick.leave(); try{sessionStorage.removeItem("wp_admin");}catch(e){} $("#app").hidden=true; $("#gate").hidden=false; $("#gErr").textContent=msg||""; }
-$("#gate").onsubmit=e=>{ e.preventDefault(); KEY=$("#key").value.trim(); if(!KEY) return; try{sessionStorage.setItem("wp_admin",KEY);}catch(x){} start(); };
+$("#gate").onsubmit=e=>{ e.preventDefault(); KEY=$("#key").value.trim(); if(!KEY) return; try{sessionStorage.setItem("wp_admin",KEY);localStorage.setItem("wp_me","1");}catch(x){} start(); };   // wp_me: no "visitor reading" alerts for the admin's own browsing
 $("#out").onclick=()=>lock("");
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{ tab=b.dataset.t; newsEdit=null; drEdit=null; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x===b)); controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load(); });
 let iv=null;

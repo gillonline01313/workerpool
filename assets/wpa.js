@@ -14,9 +14,24 @@
   } catch (e) {}
   var dev = innerWidth <= 700 ? "Mobile" : (navigator.maxTouchPoints > 0 && innerWidth < 1100 ? "Tablet" : "Desktop");
   var visit = { id: rid(), vid: vid, page: PAGE, t: new Date().toISOString(), tz: tz,
-    lang: (navigator.language || "unknown").slice(0, 16), src: src, dev: dev, sec: [], clk: [], ev: [], dur: 0 };
+    lang: (navigator.language || "unknown").slice(0, 16), src: src, dev: dev, sec: [], clk: [], ev: [], dur: 0,
+    path: location.pathname.slice(0, 120), dw: [] };
   var activeMs = 0, visibleSince = document.hidden ? null : Date.now(), timer = null, curSec = "";
   function active() { return activeMs + (visibleSince ? Date.now() - visibleSince : 0); }
+
+  /* ---------- time on one section ----------
+     Counts the visible time spent on each section (the one in view, [data-sec]; the whole page when it has none).
+     When one passes 60 seconds the visit is sent with dw: [{ s: section, t: seconds }] and the admin gets a phone alert
+     (admin → Phone alerts → "Website visitors"). Not counted on admin pages, or in a browser where the admin signed in. */
+  var DWELL = 60000, secMs = {}, dwellDone = {}, lastAt = visibleSince, me = /^\/admin(\/|$)/.test(location.pathname);
+  try { me = me || !!sessionStorage.getItem("wp_admin") || localStorage.getItem("wp_me") === "1"; } catch (e) {}
+  function accrue() {   // add the time since lastAt to the section in view
+    if (me || !lastAt) return;
+    var now = Date.now(), k = curSec || "";
+    secMs[k] = (secMs[k] || 0) + (now - lastAt); lastAt = now;
+    if (secMs[k] >= DWELL && !dwellDone[k] && visit.dw.length < 20) { dwellDone[k] = 1; visit.dw.push({ s: String(k).slice(0, 60), t: Math.round(secMs[k] / 1000) }); schedule(300); }
+  }
+  if (!me) setInterval(function () { if (!document.hidden) accrue(); }, 5000);
   function send(beacon) {
     visit.dur = Math.round(active() / 1000);
     var body = JSON.stringify(visit);
@@ -29,6 +44,7 @@
 
   var queued = window.__wpaq || [];
   window.wpaSection = function (name) {
+    if (name !== curSec) accrue();
     curSec = name;
     if (visit.sec.indexOf(name) < 0 && visit.sec.length < 40) { visit.sec.push(String(name).slice(0, 60)); schedule(); }
   };
@@ -82,8 +98,8 @@
   }, true);
 
   document.addEventListener("visibilitychange", function () {
-    if (document.hidden) { if (visibleSince) { activeMs += Date.now() - visibleSince; visibleSince = null; } clearTimeout(timer); send(true); }
-    else visibleSince = Date.now();
+    if (document.hidden) { accrue(); lastAt = null; if (visibleSince) { activeMs += Date.now() - visibleSince; visibleSince = null; } clearTimeout(timer); send(true); }
+    else { visibleSince = Date.now(); lastAt = visibleSince; }
   });
   if ("IntersectionObserver" in window) {
     var io = new IntersectionObserver(function (es) { es.forEach(function (en) { if (en.isIntersecting) window.wpaSection(en.target.getAttribute("data-sec")); }); }, { threshold: 0.35 });
