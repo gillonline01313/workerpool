@@ -25,7 +25,7 @@ export const DEFAULT_MAILBOXES = ["info@workerpool.ca", "hello@workerpool.ca", "
 const DEFAULT_OFF = new Set(["esign_all"]);
 const UPLOAD_GAP = 15 * 60 * 1000;
 export const LINK_HOURS = 24;
-const HOOK_V = "5";   // raise when the webhook settings change (2: buttons for the CRM, 4: /form in the menu, 5: /form wording), so it's set again
+const HOOK_V = "6";   // raise when the webhook settings change (2: buttons for the CRM, 4: /form in the menu, 5: /form wording, 6: /invoice), so it's set again
 
 /* Secure document links in alerts. The link names one document (k=d) or one form's documents (k=i), expires after
    LINK_HOURS, and is signed so it can't be changed to reach another file. Opening it still needs the admin key
@@ -164,6 +164,8 @@ export async function ensureHook(env, s) {
       { command: "find", description: "Find a CRM contact: /find name or phone" },
       { command: "leads", description: "Lead Desk: /leads (open leads) or /leads name, phone, L-1001" },
       { command: "form", description: "Send an intake form link (/form, or /form name or phone)" },
+      { command: "invoice", description: "Make an invoice (sends the form to fill)" },
+      { command: "invoices", description: "Unpaid invoices, or /invoices name or number" },
       { command: "help", description: "How to reply to chats and use the CRM" } ] });
     return true;
   } catch { return false; }
@@ -235,6 +237,13 @@ On a contact card: tap a status button, or reply to the card with
 /form – pick the form type and form, then share the link with anyone
 /form name or phone – the same, tied to a person (CRM, or "not in CRM" for a new name); you get the client's link with a Share button (Telegram or WhatsApp) and a WhatsApp button for their number. A CRM card's 📝 Send intake form button does the same. Links made for CRM contacts are saved on their history.
 
+🧾 Invoices
+/invoice – the bot sends a form; fill it in (client, items, location for GST/HST) and send it back to make a draft
+/invoices – unpaid invoices and totals · /invoices name, email or GOE-1001 – find one
+On an invoice card: Email to client · Share link (Telegram / WhatsApp) · Reminder email · Paid in full (e-Transfer) · Void · Delete draft · Resend receipt (each asks Yes / Cancel first when it emails the client or records money). Reply to a card or an invoice alert with
+• paid: 300 etransfer 2026-12-08 | note (or paid: full; cash, cheque, bank, card)
+• email: name@mail.com · due: 2026-12-20 · remind
+
 📇 Lead Desk
 /leads – open leads · /leads name, phone or L-1001 – find one
 On a lead card: tap a status button (the manager is emailed), or reply with
@@ -261,6 +270,7 @@ export async function tgHook(env, request) {
   if (cb) {   // a button on a CRM card, a lead card, or a /find or /leads list
     if (!cb.message || String(cb.message.chat.id) !== String(s.chat)) { await io.answer(cb.id, ""); return true; }
     if (/^l[sc]:/.test(cb.data || "")) { const ld = await import("./_tg_leads.js"); await ld.onLeadButton(env, cb.data, cb, io); return true; }
+    if (/^i[va]:/.test(cb.data || "")) { const iv = await import("./_tg_invoices.js"); await iv.onInvoiceButton(env, cb.data, cb, io); return true; }
     if (/^f[pgf]:/.test(cb.data || "")) { const fm = await import("./_tg_forms.js"); await fm.onFormButton(env, cb.data, cb, io); return true; }
     const crm = await import("./_tg_crm.js");
     await crm.onButton(env, cb.data, cb, io);
@@ -271,12 +281,15 @@ export async function tgHook(env, request) {
   const text = String(msg.text || "").trim();
   if (/^\/(start|help)\b/.test(text)) { await say(HELP); return true; }
   if (/^\/new\b/i.test(text)) { const crm = await import("./_tg_crm.js"); await crm.onNew(env, text, io); return true; }
+  if (/^\/invoices\b/i.test(text)) { const iv = await import("./_tg_invoices.js"); await iv.onInvoices(env, text.replace(/^\/invoices(@\w+)?/i, ""), io); return true; }
+  if (/^\/invoice\b/i.test(text)) { const iv = await import("./_tg_invoices.js"); await iv.onInvoice(env, text, io); return true; }
   if (/^\/forms?\b/i.test(text)) { const fm = await import("./_tg_forms.js"); await fm.onForm(env, text.replace(/^\/forms?(@\w+)?/i, ""), io); return true; }
   if (/^\/leads?\b/i.test(text)) { const ld = await import("./_tg_leads.js"); await ld.onLeadFind(env, text.replace(/^\/leads?(@\w+)?/i, ""), io); return true; }
   if (/^\/(find|crm)\b/i.test(text)) { const crm = await import("./_tg_crm.js"); await crm.onFind(env, text.replace(/^\/(find|crm)(@\w+)?/i, ""), io); return true; }
   const to = msg.reply_to_message && await env.DB.prepare(`SELECT kind, ref FROM tg_map WHERE tg_id = ?1`).bind(msg.reply_to_message.message_id).first();
   if (!to) { await say("Who is this for? Reply to a client's message or a CRM card (swipe left on it, or long-press → Reply). /new adds a CRM query, /find looks one up, /form sends an intake form.", msg.message_id); return true; }
   if (!text) { await say("Only text goes through Telegram. Send files and voice notes from admin.", msg.message_id); return true; }
+  if (to.kind === "inv") { const iv = await import("./_tg_invoices.js"); await iv.onInvoiceReply(env, to.ref, text, io, msg.message_id); return true; }
   if (to.kind === "lead") { const ld = await import("./_tg_leads.js"); await ld.onLeadReply(env, to.ref, text, io, msg.message_id); return true; }
   if (to.kind === "crm") { const crm = await import("./_tg_crm.js"); await crm.onCardReply(env, to.ref, text, io, msg.message_id); return true; }
   const core = await import("./_chat_core.js");
@@ -300,7 +313,10 @@ export async function tgInvoice(env, inv, type, headline, where) {
       await env.DB.prepare(`INSERT INTO tg_log (k, at, n) VALUES (?1, ?2, 1) ON CONFLICT(k) DO UPDATE SET at = excluded.at, n = tg_log.n + 1`).bind(k, new Date().toISOString()).run();
     }
     const bal = (inv.total_cents || 0) - (inv.paid_cents || 0);
-    return !!(await tgSend(env, `🧾 ${headline}\nInvoice ${inv.number} · ${inv.client_name || "client"}\nTotal ${money(inv.total_cents, inv.currency)} · paid ${money(inv.paid_cents, inv.currency)}${bal > 0 ? ` · balance ${money(bal, inv.currency)}` : " · paid in full"}${where ? `\n📍 ${where}` : ""}\n\n🔗 Open the invoice (admin key):\n${site(env)}/admin/invoices/#${inv.id}`, s));
+    const id = await tgSend(env, `🧾 ${headline}\nInvoice ${inv.number} · ${inv.client_name || "client"}\nTotal ${money(inv.total_cents, inv.currency)} · paid ${money(inv.paid_cents, inv.currency)}${bal > 0 ? ` · balance ${money(bal, inv.currency)}` : " · paid in full"}${where ? `\n📍 ${where}` : ""}\n\n🔗 Open the invoice (admin key):\n${site(env)}/admin/invoices/#${inv.id}\n↩️ Reply paid: 300 etransfer, or remind`, s,
+      { reply_markup: { inline_keyboard: [[{ text: "🧾 Invoice card", callback_data: `iv:${inv.id}` }]] } });
+    await mapMsg(env, id, "inv", inv.id);   // replying to the alert works like replying to the card
+    return !!id;
   } catch { return false; }
 }
 // A new email in one of the chosen mailboxes (not spam or trash). Shows sender, subject and a short preview;
