@@ -61,6 +61,9 @@ export async function onRequestPost({ request, env }) {
   images.length = 0;
   if (!out) return reply({ ok: false, error: "We couldn't read this document automatically. You can enter the details by hand in the review step.", detail: lastErr }, 502);
   const after = pass ? await useDoc(env, pass.id) : null; // count the read only once it worked
+  if (after && after.docs_used === 1 && after.kind === "comp" && /^Telegram/.test(after.note || "")) {   // a free pass sent from Telegram (/scan): first use
+    try { const { alert } = await import("../../_telegram.js"); await alert(env, "scanner", `🔍 Free Profile Scanner pass is being used: ${String(after.note).replace(/^Telegram:?\s*/, "") || "someone"} scanned their first document.`); } catch (e) {}
+  }
   return reply({ ok: true, stored: false, result: clean(out), ...(after ? { pass: view(after) } : {}) });
 }
 

@@ -135,7 +135,7 @@ async function claimFromUrl() {
     clean();
     try {
       const r = await fetch("/api/scanner/pass?session_id=" + encodeURIComponent(q.get("paid"))); const j = await r.json();
-      if (j.ok) { savePass(j.token); PASSINFO = { valid: true, ...j }; msg = "Payment confirmed. Your scanner is unlocked."; track("pass claimed"); }
+      if (j.ok) { savePass(j.token); PASSINFO = { valid: true, ...j }; msg = "Payment confirmed. Your scanner is unlocked."; track("pass claimed"); try { sessionStorage.removeItem("wp_offer"); } catch (e) {} }
       else pmsg(j.error || "We couldn't confirm your payment.");
     } catch (e) { pmsg("We couldn't confirm your payment. Refresh this page to try again."); }
   } else if (q.get("pass")) {
@@ -144,6 +144,8 @@ async function claimFromUrl() {
   } else if (q.get("cancelled")) { clean(); pmsg("Checkout was cancelled. You haven't been charged."); payStep("cancelled", "", true); await checkPass(); }
   else await checkPass();
   if (q.get("coupon") && !IN_APP) { history.replaceState(null, "", location.pathname + "#unlock"); PENDING_COUPON = q.get("coupon"); }
+  if (q.get("offer") && !IN_APP) { PENDING_OFFER = q.get("offer"); try { sessionStorage.setItem("wp_offer", PENDING_OFFER); } catch (e) {} history.replaceState(null, "", location.pathname + "#unlock"); }
+  else if (!IN_APP) { try { PENDING_OFFER = sessionStorage.getItem("wp_offer"); } catch (e) {} }   // back from a cancelled checkout
   if (msg) toast(msg);
 }
 /* ---- Google Play Billing, used instead of Stripe inside the WorkerPool Android app ---- */
@@ -199,13 +201,27 @@ async function buyPlay(btn) {
   btn.disabled = false;
 }
 /* ---- Website price and coupons (set in the admin dashboard; not used inside the Android app) ---- */
-let PRICE = null, COUPON = null, PENDING_COUPON = null;
+let PRICE = null, COUPON = null, PENDING_COUPON = null, OFFER = null, PENDING_OFFER = null;
 function paintPrice() {
   if (IN_APP || !PRICE) return;
+  if (OFFER) {   // a personal price sent by WorkerPool: no coupons
+    setPrice(OFFER.label); $("wasPrice").hidden = !OFFER.was; $("wasPrice").textContent = OFFER.was || "";
+    $("cpOk").hidden = false; $("cpOk").innerHTML = `<span>Your personal price${OFFER.name ? ` for <b>${esc(OFFER.name)}</b>` : ""}</span>`;
+    $("showCoupon").hidden = true; $("couponForm").hidden = true; return;
+  }
   setPrice(COUPON ? COUPON.label : PRICE);
   $("wasPrice").hidden = !COUPON; $("wasPrice").textContent = COUPON ? COUPON.was : "";
   $("cpOk").hidden = !COUPON;
   if (COUPON) $("cpOk").innerHTML = `<span>Coupon <b>${esc(COUPON.code)}</b>: ${COUPON.percent}% off</span><button type="button" id="cpRemove">Remove</button>`, $("cpRemove").onclick = () => { COUPON = null; paintPrice(); };
+}
+async function applyOffer(code) {
+  try {
+    const j = await (await fetch("/api/scanner/offer", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) })).json();
+    if (j.ok) { OFFER = j; COUPON = null; paintPrice(); payStep("offer_ok", j.code + " " + j.label); return true; }
+    try { sessionStorage.removeItem("wp_offer"); } catch (e) {}
+    pmsg(j.error || "That offer link isn't valid any more."); payStep("offer_bad", String(code || "").slice(0, 32) + ": " + (j.error || "not valid"));
+  } catch (e) { pmsg("Couldn't check your offer. Please refresh the page."); }
+  return false;
 }
 async function applyCoupon(code, quiet) {
   try {
@@ -218,13 +234,14 @@ async function applyCoupon(code, quiet) {
 async function buy(btn) {
   if (IN_APP) return buyPlay(btn);
   btn.disabled = true; const t = btn.innerHTML; btn.textContent = COUPON && COUPON.cents === 0 ? "Unlocking…" : "Opening secure checkout…"; track("checkout");
-  payStep("buy", COUPON ? "Coupon " + COUPON.code : "");
+  payStep("buy", OFFER ? "Offer " + OFFER.code : COUPON ? "Coupon " + COUPON.code : "");
   try {
-    const j = await (await fetch("/api/scanner/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coupon: COUPON ? COUPON.code : "", vid: VID }) })).json();
+    const j = await (await fetch("/api/scanner/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coupon: !OFFER && COUPON ? COUPON.code : "", offer: OFFER ? OFFER.code : "", vid: VID }) })).json();
     if (j.ok && j.free) { savePass(j.token); PASSINFO = { valid: true, ...j }; COUPON = null; toast("Coupon accepted. Your scanner is unlocked."); show("p1"); btn.disabled = false; btn.innerHTML = t; return; }
     if (j.ok && j.url) { location.href = j.url; return; }
     pmsg(j.error || "Checkout isn't available right now."); if (!/coupon/i.test(j.error || "")) payStep("checkout_error", j.error || "No checkout link");
     if (COUPON && /coupon/i.test(j.error || "")) { COUPON = null; paintPrice(); }
+    if (OFFER && j.offer) { OFFER = null; try { sessionStorage.removeItem("wp_offer"); } catch (e) {} $("showCoupon").hidden = false; $("cpOk").hidden = true; paintPrice(); }
   } catch (e) { pmsg("Checkout isn't available right now. Please try again."); payStep("checkout_error", "Network error"); }
   btn.disabled = false; btn.innerHTML = t;
 }
@@ -1020,7 +1037,8 @@ $("restart").onclick = () => { if (!confirm("Clear everything and start over?"))
 Promise.all([fetch("/api/tools/scan").then((r) => r.json()).catch(() => ({})), claimFromUrl(), initPlay()]).then(([j]) => {
   CFG = { free: !!j.free, payments: j.payments !== false, ai: j.ai !== false };
   if (j.price) { PRICE = j.price; paintPrice(); }
-  if (PENDING_COUPON && !unlocked()) applyCoupon(PENDING_COUPON);
+  if (PENDING_OFFER && !unlocked()) applyOffer(PENDING_OFFER);
+  else if (PENDING_COUPON && !unlocked()) applyCoupon(PENDING_COUPON);
   AI = !!j.ai; $("aiOff").hidden = AI; updGo();
   if ($("p2").hidden && $("p3").hidden && $("pp").hidden) show("p1");
   if (/paid=|pass=/.test(document.referrer) || PASSINFO) renderPass();

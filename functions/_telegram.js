@@ -20,12 +20,13 @@ export const EVENTS = {
   leads: "Lead Desk: new lead, manager edits, comments, returned leads, files (CV), manager sign-ups (each with a lead card you can update)",
   invoice: "Invoices: email opened, invoice viewed, payment started, e-Transfer sent, payment received",
   mail: "New emails to the mailboxes listed below (sender, subject, short preview and a link to open the email)",
+  scanner: "Profile Scanner: a pay link you sent from Telegram (/scan) is paid, or a free pass you sent is first used",
 };
 export const DEFAULT_MAILBOXES = ["info@workerpool.ca", "hello@workerpool.ca", "admin@workerpool.ca", "noreply@workerpool.ca"];
 const DEFAULT_OFF = new Set(["esign_all"]);
 const UPLOAD_GAP = 15 * 60 * 1000;
 export const LINK_HOURS = 24;
-const HOOK_V = "7";   // raise when the webhook settings change (2: buttons for the CRM, 4: /form in the menu, 5: /form wording, 6: /invoice, 7: /tform), so it's set again
+const HOOK_V = "8";   // raise when the webhook settings change (2: buttons for the CRM, 4: /form in the menu, 5: /form wording, 6: /invoice, 7: /tform, 8: /scan), so it's set again
 
 /* Secure document links in alerts. The link names one document (k=d) or one form's documents (k=i), expires after
    LINK_HOURS, and is signed so it can't be changed to reach another file. Opening it still needs the admin key
@@ -165,6 +166,7 @@ export async function ensureHook(env, s) {
       { command: "leads", description: "Lead Desk: /leads (open leads) or /leads name, phone, L-1001" },
       { command: "form", description: "Send an intake form link (/form, or /form name or phone)" },
       { command: "tform", description: "Temporary form: /tform client name, then tick sections and documents" },
+      { command: "scan", description: "Profile Scanner link: /scan name free, or /scan name 4.99" },
       { command: "invoice", description: "Make an invoice (sends the form to fill)" },
       { command: "invoices", description: "Unpaid invoices, or /invoices name or number" },
       { command: "help", description: "How to reply to chats and use the CRM" } ] });
@@ -241,6 +243,11 @@ On a contact card: tap a status button, or reply to the card with
 🗂 Temporary forms (no sign-up for the client)
 /tform Client Name (email and phone optional) – tick sections (their documents are added too), untick single documents under 📎 Documents, or use a ⚡ quick pick; then ✅ Create link for the Share / WhatsApp buttons. Reply to the picker with q: your own question · doc: your own document · email: · phone: · days: 30 · note:
 
+🔍 Profile Scanner
+/scan name – buttons: 🎁 Free pass · $2.99 · $4.99 · $7.99 · ✏️ Other amount (reply with it)
+/scan name free · /scan name 4.99 – straight to the link
+Free = 30-day pass, no payment. A price = a one-use pay link at that price (card through Stripe, valid 30 days); you get an alert when it's paid. Share / WhatsApp buttons included.
+
 🧾 Invoices
 /invoice – the bot sends a form; fill it in (client, items, location for GST/HST) and send it back to make a draft
 /invoices – unpaid invoices and totals · /invoices name, email or GOE-1001 – find one
@@ -274,6 +281,7 @@ export async function tgHook(env, request) {
   if (cb) {   // a button on a CRM card, a lead card, or a /find or /leads list
     if (!cb.message || String(cb.message.chat.id) !== String(s.chat)) { await io.answer(cb.id, ""); return true; }
     if (/^l[sc]:/.test(cb.data || "")) { const ld = await import("./_tg_leads.js"); await ld.onLeadButton(env, cb.data, cb, io); return true; }
+    if (/^sc:/.test(cb.data || "")) { const sc = await import("./_tg_scan.js"); await sc.onScanButton(env, cb.data, cb, io); return true; }
     if (/^q[mbpdtcx]:/.test(cb.data || "")) { const tq = await import("./_tg_quick.js"); await tq.onTformButton(env, cb.data, cb, io); return true; }
     if (/^i[va]:/.test(cb.data || "")) { const iv = await import("./_tg_invoices.js"); await iv.onInvoiceButton(env, cb.data, cb, io); return true; }
     if (/^f[pgf]:/.test(cb.data || "")) { const fm = await import("./_tg_forms.js"); await fm.onFormButton(env, cb.data, cb, io); return true; }
@@ -286,6 +294,7 @@ export async function tgHook(env, request) {
   const text = String(msg.text || "").trim();
   if (/^\/(start|help)\b/.test(text)) { await say(HELP); return true; }
   if (/^\/new\b/i.test(text)) { const crm = await import("./_tg_crm.js"); await crm.onNew(env, text, io); return true; }
+  if (/^\/(scan|scanner)\b/i.test(text)) { const sc = await import("./_tg_scan.js"); await sc.onScan(env, text.replace(/^\/(scan|scanner)(@\w+)?/i, ""), io); return true; }
   if (/^\/(tform|temp|quick)\b/i.test(text)) { const tq = await import("./_tg_quick.js"); await tq.onTform(env, text.replace(/^\/(tform|temp|quick)(@\w+)?/i, ""), io); return true; }
   if (/^\/invoices\b/i.test(text)) { const iv = await import("./_tg_invoices.js"); await iv.onInvoices(env, text.replace(/^\/invoices(@\w+)?/i, ""), io); return true; }
   if (/^\/invoice\b/i.test(text)) { const iv = await import("./_tg_invoices.js"); await iv.onInvoice(env, text, io); return true; }
@@ -295,6 +304,7 @@ export async function tgHook(env, request) {
   const to = msg.reply_to_message && await env.DB.prepare(`SELECT kind, ref FROM tg_map WHERE tg_id = ?1`).bind(msg.reply_to_message.message_id).first();
   if (!to) { await say("Who is this for? Reply to a client's message or a CRM card (swipe left on it, or long-press → Reply). /new adds a CRM query, /find looks one up, /form sends an intake form.", msg.message_id); return true; }
   if (!text) { await say("Only text goes through Telegram. Send files and voice notes from admin.", msg.message_id); return true; }
+  if (to.kind === "scan") { const sc = await import("./_tg_scan.js"); await sc.onScanReply(env, to.ref, text, io, msg.message_id); return true; }
   if (to.kind === "qd") { const tq = await import("./_tg_quick.js"); await tq.onTformReply(env, to.ref, text, io, msg.message_id); return true; }
   if (to.kind === "inv") { const iv = await import("./_tg_invoices.js"); await iv.onInvoiceReply(env, to.ref, text, io, msg.message_id); return true; }
   if (to.kind === "lead") { const ld = await import("./_tg_leads.js"); await ld.onLeadReply(env, to.ref, text, io, msg.message_id); return true; }

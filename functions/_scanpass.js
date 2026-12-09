@@ -149,3 +149,37 @@ export function discounted(price, percent) {
 export async function countUse(env, code) {
   if (code) await env.DB.prepare(`UPDATE scan_coupons SET uses = uses + 1 WHERE code = ?1`).bind(normCode(code)).run();
 }
+
+/* ---------- personal offers (made from Telegram: /scan) ----------
+   A link to the scanner at a price the admin chose for one person (?offer=CODE). The price is charged through the
+   normal Stripe checkout when they press Pay, so the link doesn't expire the way a Stripe session would.
+   One use by default; the code is random and can't be guessed. Free passes don't use offers: they are comp passes. */
+export const OFFER_DAYS = 30;
+export async function ensureOffers(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS scan_offers (code TEXT PRIMARY KEY, cents INTEGER NOT NULL, name TEXT, note TEXT,
+    max_uses INTEGER NOT NULL DEFAULT 1, uses INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, created TEXT NOT NULL, expires TEXT NOT NULL, paid_at TEXT)`).run();
+}
+export async function createOffer(env, { cents, name, note, days = OFFER_DAYS }) {
+  await ensureOffers(env);
+  const code = "O" + [...crypto.getRandomValues(new Uint8Array(8))].map((b) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 32]).join("");
+  const now = new Date();
+  await env.DB.prepare(`INSERT INTO scan_offers (code, cents, name, note, created, expires) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`)
+    .bind(code, cents, name || null, note || null, now.toISOString(), new Date(now.getTime() + days * 864e5).toISOString()).run();
+  return env.DB.prepare(`SELECT * FROM scan_offers WHERE code = ?1`).bind(code).first();
+}
+// A live offer row, or { error }.
+export async function findOffer(env, code) {
+  code = normCode(code);
+  if (!code) return { error: "That offer link isn't valid." };
+  await ensureOffers(env);
+  const o = await env.DB.prepare(`SELECT * FROM scan_offers WHERE code = ?1`).bind(code).first();
+  if (!o || !o.active) return { error: "That offer link isn't valid any more." };
+  if (o.expires < new Date().toISOString()) return { error: "That offer link has expired." };
+  if (o.uses >= o.max_uses) return { error: "That offer link was already used." };
+  return { offer: o };
+}
+export async function useOffer(env, code) {
+  await ensureOffers(env);
+  await env.DB.prepare(`UPDATE scan_offers SET uses = uses + 1, paid_at = COALESCE(paid_at, ?2) WHERE code = ?1`).bind(normCode(code), new Date().toISOString()).run();
+  return env.DB.prepare(`SELECT * FROM scan_offers WHERE code = ?1`).bind(normCode(code)).first();
+}

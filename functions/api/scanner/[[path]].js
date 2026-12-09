@@ -1,6 +1,7 @@
 // Profile Scanner payments.
 //   GET  /api/scanner/price             → current website price (admin setting)
 //   POST /api/scanner/coupon            → { code }: checks a coupon, returns the discounted price
+//   POST /api/scanner/offer             → { code }: checks a personal offer (made from Telegram: /scan), returns its price
 //   POST /api/scanner/checkout          → { coupon? }: Stripe Checkout link at the current price, less any coupon
 //                                          (a 100% coupon issues the pass straight away, no Stripe)
 //   POST /api/scanner/admin             → { key, action, ... }: price and coupon management for the admin dashboard
@@ -13,7 +14,7 @@
 // No webhook is needed: the payment is confirmed directly with Stripe when the buyer comes back.
 import { json, readJson, isEmail, sendEmail } from "../../_lib.js";
 import { PASS, issue, readPass, view, tokenFor, stripe, isScannerPurchase, passIdFor, sha, claimPlay,
-  priceCents, money, normCode, findCoupon, discounted, countUse, ensureShopTables, ensureTable, MIN_CHARGE } from "../../_scanpass.js";
+  priceCents, money, normCode, findCoupon, discounted, countUse, ensureShopTables, ensureTable, MIN_CHARGE, findOffer, useOffer } from "../../_scanpass.js";
 import { logPay, CLIENT_STEPS, ensurePayTable, stripeAttempts } from "../../_payattempts.js";
 const vidOf = (b) => (b && typeof b.vid === "string" && /^[a-z0-9]{6,24}$/.test(b.vid) ? b.vid : null);
 
@@ -26,6 +27,7 @@ export async function onRequest({ request, env, params }) {
   try {
     if (action === "price" && request.method === "GET") { const p = await priceCents(env); return json({ ok: true, cents: p, label: money(p) }); }
     if (action === "coupon" && request.method === "POST") return await coupon(request, env);
+    if (action === "offer" && request.method === "POST") return await offer(request, env);
     if (action === "checkout" && request.method === "POST") return await checkout(request, env, origin);
     if (action === "admin" && request.method === "POST") return await admin(request, env, origin);
     if (action === "pass" && request.method === "GET") return await claim(env, new URL(request.url).searchParams.get("session_id") || "", request);
@@ -52,11 +54,25 @@ async function coupon(request, env) {
   return json({ ok: true, code: f.coupon.code, percent: f.coupon.percent, was: money(price), cents: now, label: now ? money(now) : "Free" });
 }
 
+async function offer(request, env) {
+  const b = await readJson(request, 1000);
+  if (await tooMany(env, request, "offer", 30)) return json({ ok: false, error: "Too many attempts. Please try again in an hour." }, 429);
+  const f = await findOffer(env, b && b.code);
+  if (f.error) return json({ ok: false, error: f.error }, 404);
+  const price = await priceCents(env);
+  return json({ ok: true, code: f.offer.code, cents: f.offer.cents, label: money(f.offer.cents), was: f.offer.cents < price ? money(price) : "", name: f.offer.name || "" });
+}
+
 async function checkout(request, env, origin) {
   const b = (await readJson(request, 1000)) || {};
   const price = await priceCents(env);
-  let amount = price, code = "";
-  if (b.coupon) {
+  let amount = price, code = "", offerCode = "";
+  if (b.offer) {   // a personal price sent from Telegram (/scan): replaces the website price and coupons
+    const f = await findOffer(env, b.offer);
+    if (f.error) { await logPay(env, request, { vid: vidOf(b), step: "checkout_error", detail: "Offer refused: " + f.error }); return json({ ok: false, error: f.error, offer: true }, 400); }
+    offerCode = f.offer.code; amount = f.offer.cents;
+    if (amount < MIN_CHARGE) return json({ ok: false, error: "That offer link isn't valid.", offer: true }, 400);
+  } else if (b.coupon) {
     const f = await findCoupon(env, b.coupon);
     if (f.error) { await logPay(env, request, { vid: vidOf(b), step: "checkout_error", detail: "Coupon refused: " + f.error }); return json({ ok: false, error: f.error }, 400); }
     code = f.coupon.code; amount = discounted(price, f.coupon.percent);
@@ -72,16 +88,16 @@ async function checkout(request, env, origin) {
   const s = await stripe(env, "POST", "checkout/sessions", {
     mode: "payment",
     line_items: { 0: { quantity: 1, price_data: { currency: PASS.currency, unit_amount: amount,
-      product_data: { name: "Profile Scanner Pass" + (code ? ` (coupon ${code})` : ""), description: `Express Entry score from your own documents · ${PASS.days} days · up to ${PASS.docs} documents · unlimited rescans` } } } },
+      product_data: { name: "Profile Scanner Pass" + (code ? ` (coupon ${code})` : offerCode ? " (personal offer)" : ""), description: `Express Entry score from your own documents · ${PASS.days} days · up to ${PASS.docs} documents · unlimited rescans` } } } },
     success_url: page(origin) + "?paid={CHECKOUT_SESSION_ID}#scanner",
     cancel_url: page(origin) + "?cancelled=1#unlock",
-    ...(code ? {} : { allow_promotion_codes: "true" }),
-    metadata: { product: "profile-scanner", coupon: code, list_price: String(price), ...(vidOf(b) ? { vid: vidOf(b) } : {}) },
+    ...(code || offerCode ? {} : { allow_promotion_codes: "true" }),
+    metadata: { product: "profile-scanner", coupon: code, ...(offerCode ? { offer: offerCode } : {}), list_price: String(price), ...(vidOf(b) ? { vid: vidOf(b) } : {}) },
     payment_intent_data: { description: "WorkerPool Profile Scanner Pass", metadata: { product: "profile-scanner" } },
     custom_text: { submit: { message: `One-time payment, no subscription. ${PASS.days} days of access. Your documents are never saved.` } },
     ...(env.STRIPE_TAX === "on" ? { automatic_tax: { enabled: "true" } } : {}),
   });
-  await logPay(env, request, { vid: vidOf(b), step: "checkout", sid: s.id, amount, detail: code ? "Coupon " + code : null });
+  await logPay(env, request, { vid: vidOf(b), step: "checkout", sid: s.id, amount, detail: code ? "Coupon " + code : offerCode ? "Offer " + offerCode : null });
   return json({ ok: true, url: s.url });
 }
 
@@ -96,7 +112,12 @@ async function claim(env, sessionId, request) {
   const code = (s.metadata && s.metadata.coupon) || "";
   const row = await issue(env, id, { kind: s.livemode ? "stripe" : "stripe-test", startsMs: s.created * 1000, amount: s.amount_total, note: code || null });
   if (!existed && code) await countUse(env, code); // count a coupon once, when its payment is first confirmed
-  if (!existed) await logPay(env, request, { vid: (s.metadata && s.metadata.vid) || null, step: "paid", sid: s.id, amount: s.amount_total, detail: code ? "Coupon " + code : null });
+  const offerCode = (s.metadata && s.metadata.offer) || "";
+  if (!existed && offerCode) {   // a personal offer is used up once paid, and the admin hears about it on Telegram
+    const o = await useOffer(env, offerCode);
+    try { const { alert } = await import("../../_telegram.js"); await alert(env, "scanner", `🔍 Profile Scanner offer paid: ${money(s.amount_total)}${o && o.name ? ` by ${o.name}` : ""}${s.customer_details && s.customer_details.email ? ` (${s.customer_details.email})` : ""}\nTheir pass is active for ${PASS.days} days.`); } catch (e) {}
+  }
+  if (!existed) await logPay(env, request, { vid: (s.metadata && s.metadata.vid) || null, step: "paid", sid: s.id, amount: s.amount_total, detail: code ? "Coupon " + code : offerCode ? "Offer " + offerCode : null });
   if (row.expires < new Date().toISOString()) return json({ ok: false, error: `This pass expired on ${row.expires.slice(0, 10)}.` }, 410);
   return json({ ok: true, token: await tokenFor(env, row.id), ...view(row) });
 }
