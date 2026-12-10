@@ -22,6 +22,7 @@ export const EVENTS = {
   mail: "New emails to the mailboxes listed below (sender, subject, short preview and a link to open the email)",
   dwell: "Website visitors who spend more than 60 seconds on one section of a page (page, section, location, device, source; at most 30 an hour; not your own browsing)",
   scanner: "Profile Scanner: a pay link you sent from Telegram (/scan) is paid, or a free pass you sent is first used",
+  review: "Final review: client opens the final file, certifies it as good to go, or asks for changes (with their notes)",
 };
 export const DEFAULT_MAILBOXES = ["info@workerpool.ca", "hello@workerpool.ca", "admin@workerpool.ca", "noreply@workerpool.ca"];
 const DEFAULT_OFF = new Set(["esign_all"]);
@@ -385,6 +386,25 @@ export async function tgQuick(env, q, kind, extra = {}) {
     if (!head) return false;
     const tail = kind === "submit" ? `\nFiles: ${extra.files}${extra.missing ? ` · ${extra.missing} item(s) still missing` : ""}\n\n${open}${extra.files ? "\n" + await all() : ""}` : `\n\n${open}`;
     return !!(await tgSend(env, `${head}\n${who}${tail}`, s));
+  } catch { return false; }
+}
+
+/* ---- Final review ---- */
+// kind: opened · approve · changes.  r = the fr_reviews row; resp = { name, comments, docComments, docs, files } for answers.
+export async function tgReview(env, r, kind, resp) {
+  try {
+    const s = await tgSettings(env);
+    if (!s.token || !s.chat || !s.events.review) return false;
+    const who = `${r.client_name || "Client"} – ${r.title || "Final file"}${r.round > 1 ? ` (version ${r.round})` : ""}`;
+    const open = `📋 Open in admin:\n${site(env)}/admin/#review=${r.id}`;
+    if (kind === "opened") return !!(await tgSend(env, `👀 Final review opened\n${who}\n\n${open}`, s));
+    if (kind === "approve") return !!(await tgSend(env, `✅ Final file certified: good to go\n${who}\nSigned: ${resp.name}\nDocuments viewed: ${resp.docs.length}\n\n${open}`, s));
+    if (kind === "changes") {
+      const notes = Object.entries(resp.docComments || {}).map(([id, c]) => `• ${(resp.docs.find((d) => d.id === id) || {}).name || "Document"}: ${c}`).join("\n");
+      const body = [notes, resp.comments ? `Comments: ${resp.comments}` : ""].filter(Boolean).join("\n").slice(0, 2500);
+      return !!(await tgSend(env, `✏️ Changes requested on the final file\n${who}\nSigned: ${resp.name}\n\n${body}${resp.files.length ? `\n📎 ${resp.files.length} file(s) attached (open in admin)` : ""}\n\n${open}`, s));
+    }
+    return false;
   } catch { return false; }
 }
 

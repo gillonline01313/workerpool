@@ -3,8 +3,9 @@
 //   POST /api/gdrive/start       (x-admin-key) → { url }: Google sign-in page
 //   GET  /api/gdrive/callback    ← Google sends the admin back here
 //   POST /api/gdrive/disconnect  (x-admin-key)
+//   POST /api/gdrive/picker      (x-admin-key) → { token, apiKey, appId, root }: for the Google Picker (Final review)
 import { json } from "../../_lib.js";
-import { driveReady, authUrl, checkState, finishAuth, driveStatus, disconnect } from "../../_gdrive.js";
+import { driveReady, authUrl, checkState, finishAuth, driveStatus, disconnect, pickerConfig } from "../../_gdrive.js";
 
 function same(a, b) {
   if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
@@ -33,6 +34,10 @@ export async function onRequest({ request, env, params }) {
       return json({ ok: true, url: await authUrl(env) });
     }
     if (route === "disconnect" && request.method === "POST") { await disconnect(env); return json({ ok: true }); }
+    if (route === "picker" && request.method === "POST") {
+      if (!driveReady(env)) return json({ ok: false, error: "Google Drive isn't set up yet: add GDRIVE_CLIENT_ID and GDRIVE_CLIENT_SECRET in Cloudflare." }, 503);
+      return json({ ok: true, ...(await pickerConfig(env)) });
+    }
   } catch (e) { return json({ ok: false, error: String(e.message || e) }, 502); }
   return json({ ok: false, error: "Not found" }, 404);
 }

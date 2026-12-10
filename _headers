@@ -45,6 +45,10 @@
   Cache-Control: no-cache
 /assets/history-rules.js
   Cache-Control: no-cache
+/review/*
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: no-cache
+  Referrer-Policy: no-referrer
 /team-crm/*
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store

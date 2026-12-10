@@ -93,6 +93,17 @@ async function api(env, method, path, body, extraHeaders) {
   return j;
 }
 const FOLDER = "application/vnd.google-apps.folder";
+// For Final review → "Add from Google Drive": a short-lived access token for the Google Picker in the admin's browser.
+// With the drive.file scope, WorkerPool can read only the files the admin picks (plus the folders it made itself).
+// GDRIVE_API_KEY: a browser API key with the Google Picker API enabled. GDRIVE_APP_ID: the Cloud project number
+// (taken from the start of GDRIVE_CLIENT_ID when not set).
+export async function pickerConfig(env) {
+  const appId = env.GDRIVE_APP_ID || (String(env.GDRIVE_CLIENT_ID || "").match(/^(\d+)-/) || [])[1] || "";
+  const token = await access(env);
+  let root = "";
+  try { const r = await env.DB.prepare(`SELECT root_id FROM gdrive_auth WHERE k = 'main'`).first(); root = (r && r.root_id) || ""; } catch (e) {}
+  return { token, apiKey: env.GDRIVE_API_KEY || "", appId, root, expires: cached ? cached.exp : Date.now() + 3000000 };
+}
 export async function rootFolder(env) {
   await ensureDriveTable(env);
   const r = await env.DB.prepare(`SELECT root_id FROM gdrive_auth WHERE k = 'main'`).first();
