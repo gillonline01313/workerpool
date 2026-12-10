@@ -1,6 +1,6 @@
 // Google Drive connection for the admin (see functions/_gdrive.js).
 //   GET  /api/gdrive/status      (x-admin-key) → { ready, connected, email }
-//   POST /api/gdrive/start       (x-admin-key) → { url }: Google sign-in page
+//   POST /api/gdrive/start       (x-admin-key) → { url }: Google sign-in page (?folders=1 adds read-only access for whole folders)
 //   GET  /api/gdrive/callback    ← Google sends the admin back here
 //   POST /api/gdrive/disconnect  (x-admin-key)
 //   POST /api/gdrive/picker      (x-admin-key) → { token, apiKey, appId, root }: for the Google Picker (Final review)
@@ -31,7 +31,7 @@ export async function onRequest({ request, env, params }) {
     if (route === "status" && request.method === "GET") return json({ ok: true, ...(await driveStatus(env)) });
     if (route === "start" && request.method === "POST") {
       if (!driveReady(env)) return json({ ok: false, error: "Google Drive isn't set up yet: add GDRIVE_CLIENT_ID and GDRIVE_CLIENT_SECRET in Cloudflare." }, 503);
-      return json({ ok: true, url: await authUrl(env) });
+      return json({ ok: true, url: await authUrl(env, { folders: url.searchParams.get("folders") === "1" }) });
     }
     if (route === "disconnect" && request.method === "POST") { await disconnect(env); return json({ ok: true }); }
     if (route === "picker" && request.method === "POST") {
