@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Final review of your application · WorkerPool</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Crect width='30' height='30' rx='9' fill='%2324514b'/%3E%3Ccircle cx='10' cy='12' r='2.4' fill='white'/%3E%3Ccircle cx='15' cy='12' r='2.4' fill='white' opacity='.75'/%3E%3Ccircle cx='20' cy='12' r='2.4' fill='white' opacity='.5'/%3E%3Cpath d='M7 19c2.6 2 5.4 2 8 0s5.4-2 8 0' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Figtree:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#f1f4f5;--surface:#fff;--fg:#1a2629;--muted:#59686c;--line:#d2dbdd;--field:#f7f9fa;
+  --accent:#24514b;--accent-2:#3f7a72;--accent-soft:#dbe9e5;--accent-fg:#fff;--warn:#9a5b1e;--warn-soft:#f6ebdc;--ok:#2f7a4f;--ok-soft:#dcefe3;
+  --display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;--body:"Figtree","Segoe UI",system-ui,sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#111718;--surface:#1b2426;--fg:#e3eaeb;--muted:#97a6a8;--line:#2c3a3d;--field:#162022;
+  --accent:#8cc4ba;--accent-2:#7fbcb2;--accent-soft:#203230;--accent-fg:#0f2220;--warn:#e3b27c;--warn-soft:#33281b;--ok:#7fcf9e;--ok-soft:#1f3b2b;color-scheme:dark}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.55;padding-top:env(safe-area-inset-top,0px)}
+.in{max-width:860px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header{border-bottom:1px solid var(--line);background:var(--surface)}
+.nav{display:flex;align-items:center;gap:14px;min-height:62px}
+.logo{display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit}
+.logo b{font-family:var(--display);font-weight:700;font-size:1.1rem}
+.logo small{display:block;font-size:.72rem;color:var(--muted);letter-spacing:.06em;text-transform:uppercase;font-weight:600}
+main{padding-block:26px 64px;display:flex;flex-direction:column;gap:16px}
+h1,h2,h3{font-family:var(--display);margin:0;letter-spacing:-.015em;text-wrap:balance}
+h1{font-size:clamp(1.6rem,4.6vw,2.3rem);line-height:1.12}
+h2{font-size:1.2rem}
+.eyebrow{font-size:.74rem;letter-spacing:.12em;text-transform:uppercase;font-weight:600;color:var(--accent-2)}
+.lede{color:var(--muted);margin:8px 0 0;max-width:64ch}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:12px}
+@media (max-width:640px){.card{padding:16px}}
+.rcic{display:flex;gap:14px;align-items:center}
+.rcic .av{width:46px;height:46px;border-radius:50%;background:var(--accent);color:var(--accent-fg);display:grid;place-items:center;font-weight:700;font-family:var(--display);flex:none}
+.rcic b{display:block;font-size:1.02rem}.rcic span{color:var(--muted);font-size:.86rem}
+.msg{background:var(--accent-soft);border-radius:12px;padding:12px 14px;white-space:pre-wrap;font-size:.92rem}
+.steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:.92rem}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 0;display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.meter{flex:1;min-width:140px;height:10px;border-radius:999px;background:var(--line);overflow:hidden}
+.meter i{display:block;height:100%;background:var(--ok);transition:width .3s}
+.pct{font-weight:600;font-variant-numeric:tabular-nums;font-size:.9rem}
+.docs{display:flex;flex-direction:column;gap:10px}
+.doc{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.doc.seen{border-color:color-mix(in srgb,var(--ok) 45%,var(--line))}
+.doc-h{display:flex;gap:12px;align-items:flex-start}
+.doc-h .num{width:30px;height:30px;border-radius:50%;background:var(--field);border:1px solid var(--line);display:grid;place-items:center;font-weight:700;font-size:.82rem;flex:none}
+.doc.seen .num{background:var(--ok);border-color:var(--ok);color:var(--accent-fg)}
+.doc-h .t{flex:1;min-width:0}
+.doc-h .t b{display:block;overflow-wrap:anywhere}
+.doc-h .t small{color:var(--muted);font-size:.8rem}
+.doc-a{display:flex;gap:8px;flex-wrap:wrap}
+.btn{font:inherit;font-weight:600;padding:10px 18px;border-radius:999px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn.ghost{background:transparent;color:var(--fg);border-color:var(--line)}
+.btn.sm{padding:7px 14px;font-size:.86rem}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.linkbtn{background:none;border:0;padding:0;font:inherit;font-size:.86rem;color:var(--accent-2);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+textarea,input[type=text],input:not([type]){font:inherit;color:var(--fg);background:var(--field);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
+textarea{min-height:80px;resize:vertical}
+textarea:focus,input:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--accent-2);outline-offset:1px}
+.note-in{display:flex;flex-direction:column;gap:6px}
+.note-in label{font-size:.84rem;font-weight:600}
+.has-note{font-size:.8rem;color:var(--warn);font-weight:600}
+.choice{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:620px){.choice{grid-template-columns:1fr}}
+.opt{border:2px solid var(--line);border-radius:14px;padding:14px 16px;cursor:pointer;display:flex;gap:12px;align-items:flex-start;background:var(--field)}
+.opt input{width:20px;height:20px;margin-top:3px;flex:none;accent-color:var(--accent)}
+.opt b{display:block;font-size:1.02rem}.opt span{font-size:.86rem;color:var(--muted)}
+.opt.go:has(input:checked){border-color:var(--ok);background:var(--ok-soft)}
+.opt.ch:has(input:checked){border-color:var(--warn);background:var(--warn-soft)}
+.cb{display:flex;gap:10px;align-items:flex-start;font-size:.92rem;cursor:pointer}
+.cb input{width:20px;height:20px;flex:none;margin-top:2px;accent-color:var(--accent)}
+.warnbox{background:var(--warn-soft);border-radius:12px;padding:12px 14px;font-size:.9rem}
+.warnbox ul{margin:6px 0 0;padding-left:18px}
+.okbox{background:var(--ok-soft);border-radius:12px;padding:12px 14px;font-size:.9rem}
+.err{color:var(--warn);font-size:.9rem;min-height:1.2em;font-weight:600}
+.files{display:flex;flex-direction:column;gap:6px}
+.file{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:.88rem;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+.up{position:relative;display:inline-flex;align-self:flex-start}
+.up input{position:absolute;inset:0;opacity:0;cursor:pointer}
+footer{border-top:1px solid var(--line);padding-block:22px 36px;color:var(--muted);font-size:.82rem}
+footer a{color:var(--muted)}
+.done-ic{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font-size:1.6rem;font-weight:700}
+/* viewer */
+.vw{position:fixed;inset:0;z-index:50;background:#20282a;display:flex;flex-direction:column}
+.vw-bar{display:flex;align-items:center;gap:10px;padding:10px max(12px,env(safe-area-inset-left,0px));background:#151c1e;color:#e8eeee;padding-top:max(10px,env(safe-area-inset-top,0px))}
+.vw-bar b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.95rem}
+.vw-bar button{font:inherit;font-weight:600;font-size:.86rem;background:#2c3739;color:#e8eeee;border:1px solid #3c4a4c;border-radius:999px;padding:7px 13px;cursor:pointer}
+.vw-bar .zoom{display:flex;gap:4px}
+.vw-body{flex:1;overflow:auto;padding:14px 10px 40px;display:flex;flex-direction:column;align-items:center;gap:12px;-webkit-overflow-scrolling:touch}
+.vw-body canvas,.vw-body img{background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.4);max-width:none;display:block}
+.vw-pg{background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.4);position:relative}
+.vw-msg{color:#cfd8d8;padding:40px 16px;text-align:center;max-width:440px}
+.vw-foot{background:#151c1e;color:#cfd8d8;font-size:.84rem;padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding-bottom:max(10px,env(safe-area-inset-bottom,0px))}
+</style>
+</head>
+<body>
+<header><div class="in nav">
+  <a class="logo" href="/"><svg width="34" height="34" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="var(--accent)"/><circle cx="10" cy="12" r="2.4" fill="var(--accent-fg)"/><circle cx="15" cy="12" r="2.4" fill="var(--accent-fg)" opacity=".75"/><circle cx="20" cy="12" r="2.4" fill="var(--accent-fg)" opacity=".5"/><path d="M7 19c2.6 2 5.4 2 8 0s5.4-2 8 0" fill="none" stroke="var(--accent-fg)" stroke-width="2" stroke-linecap="round"/></svg>
+    <span><b>WorkerPool</b><small>Final review</small></span></a>
+</div></header>
+<main class="in" id="view"><div class="card"><p style="margin:0;color:var(--muted)">Loading your file…</p></div></main>
+<footer><div class="in">This page was sent to you on behalf of the licensed consultant named above. WorkerPool is an Alberta-based data processing company that prepares and organizes application files; it is not an immigration representative and does not give immigration advice. This link is private to you: please don't forward it. · <a href="/privacy/">Privacy policy</a> · <a href="/terms/">Terms of use</a></div></footer>
+<script type="module">
+/* Final review: the client opens /r/TOKEN (→ /review/?t=TOKEN), views or downloads every document of their final
+   application file, then certifies it as good to go or says what needs to change. API: /api/review/c/... */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const kb = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round((n || 0) / 1024)) + " KB");
+const fw = (t) => new Date(t).toLocaleString("en-CA", { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+const fd = (t) => new Date(t).toLocaleDateString("en-CA", { month: "long", day: "numeric", year: "numeric" });
+const view = $("#view");
+const token = new URLSearchParams(location.search).get("t") || "";
+let CODE = ""; try { CODE = sessionStorage.getItem("fr_code_" + token) || ""; } catch (e) {}
+let D = null, decision = "", busy = false;
+const notesKey = "fr_notes_" + token;
+let NOTES = {}; try { NOTES = JSON.parse(localStorage.getItem(notesKey) || "{}") || {}; } catch (e) {}
+const saveNotes = () => { try { localStorage.setItem(notesKey, JSON.stringify(NOTES)); } catch (e) {} };
+const H = () => ({ "x-review-token": token, ...(CODE ? { "x-review-code": CODE } : {}) });
+const KIND = { xfa: "Application form", form: "Form", pdf: "PDF", image: "Image", word: "Word document", sheet: "Spreadsheet" };
+const viewable = (d) => /pdf|image\/(jpeg|png|webp)/.test(d.type);
+
+async function api(path, opts = {}) {
+  const r = await fetch("/api/review/c/" + path, { ...opts, headers: { ...H(), ...(opts.body && !(opts.body instanceof ArrayBuffer) ? { "content-type": "application/json" } : {}), ...(opts.headers || {}) } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) { const e = new Error(j.error || "Something went wrong. Try again."); e.code = j.code; e.locked = j.locked; throw e; }
+  return j;
+}
+function fail(msg) { view.innerHTML = `<div class="card"><h2>We can't open this file</h2><p style="margin:0">${esc(msg)}</p></div>`; }
+
+async function start() {
+  if (!token) return fail("This link isn't complete. Open it again from your email or message.");
+  try { D = await api("open"); draw(); }
+  catch (e) { if (e.code) return codeGate(e.message, e.locked); fail(e.message); }
+}
+function codeGate(err, locked) {
+  view.innerHTML = `<div class="card" style="max-width:460px"><div class="eyebrow">Private file</div><h2>Enter your access code</h2>
+    <p style="margin:0;color:var(--muted)">The person who sent you this link also sent you a 6-digit code (for example on WhatsApp or by text).</p>
+    <form id="cf" style="display:flex;flex-direction:column;gap:10px"><input id="ci" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code" style="font-size:1.3rem;letter-spacing:.3em;text-align:center" ${locked ? "disabled" : ""}>
+    <button class="btn" ${locked ? "disabled" : ""}>Open my file</button><div class="err">${esc(err || "")}</div></form></div>`;
+  $("#cf").onsubmit = async (e) => { e.preventDefault(); CODE = $("#ci").value.replace(/\D/g, ""); try { sessionStorage.setItem("fr_code_" + token, CODE); } catch (x) {} view.innerHTML = `<div class="card"><p style="margin:0">Opening…</p></div>`; start(); };
+  if (!locked) $("#ci").focus();
+}
+
+function draw() {
+  const { review: r, docs, response } = D, rc = r.rcic;
+  const seen = docs.filter((d) => d.viewed).length, pct = docs.length ? Math.round((seen / docs.length) * 100) : 0;
+  const initials = rc ? rc.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() : "";
+  const head = `<div><div class="eyebrow">Final review before submission${r.round > 1 ? ` · updated file (version ${r.round})` : ""}</div>
+    <h1>${esc(r.title)}</h1><p class="lede">Hello ${esc(r.first)}, this is your complete application file. Please check every document carefully before it is submitted to Immigration, Refugees and Citizenship Canada (IRCC).</p></div>
+    ${rc ? `<div class="card"><div class="rcic"><div class="av" aria-hidden="true">${esc(initials)}</div><div><b>Sent for your review by ${esc(rc.name)}</b>
+      <span>Regulated Canadian Immigration Consultant${rc.licence ? ` · CICC licence ${esc(rc.licence)}` : ""}${rc.firm ? ` · ${esc(rc.firm)}` : ""}</span></div></div>
+      ${r.message ? `<div class="msg">${esc(r.message)}</div>` : ""}</div>` : ""}`;
+  if (response) return drawDone(head);
+  view.innerHTML = `${head}
+    <div class="card"><h2>How to review</h2><ol class="steps">
+      <li>Open each document below (<b>View</b>). Check names, dates of birth, passport numbers, addresses, jobs, dates and travel history.</li>
+      <li>If something is wrong or missing, press <b>Something to fix?</b> on that document and write what needs to change.</li>
+      <li>At the end, confirm the file is <b>good to go</b>, or send your changes.</li></ol>
+      <p style="margin:0;font-size:.84rem;color:var(--muted)">You can download any document, or all of them at once. This link works until ${fd(r.expires)}.</p></div>
+    <div class="bar"><span class="pct" id="pct">${seen} of ${docs.length} opened</span><div class="meter"><i style="width:${pct}%"></i></div>
+      <button class="btn ghost sm" id="zipAll">Download all</button></div>
+    <div class="docs">${docs.map((d, i) => docHtml(d, i)).join("")}</div>
+    <div class="card" id="decide"><h2>Your decision</h2>
+      <div class="choice">
+        <label class="opt go"><input type="radio" name="dec" value="approve"${decision === "approve" ? " checked" : ""}><div><b>✅ Good to go</b><span>Everything is correct. The application can be submitted.</span></div></label>
+        <label class="opt ch"><input type="radio" name="dec" value="changes"${decision === "changes" ? " checked" : ""}><div><b>✏️ Changes needed</b><span>Something is wrong, missing or needs to be updated.</span></div></label></div>
+      <div id="decBody"></div></div>`;
+  view.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => openViewer(docs.find((d) => d.id === b.dataset.v))));
+  view.querySelectorAll("[data-dl]").forEach((b) => (b.onclick = () => download(docs.find((d) => d.id === b.dataset.dl), b)));
+  view.querySelectorAll("[data-nt]").forEach((b) => (b.onclick = () => { const box = $(`#n_${b.dataset.nt}`); box.hidden = !box.hidden; if (!box.hidden) box.querySelector("textarea").focus(); }));
+  view.querySelectorAll("textarea[data-note]").forEach((t) => (t.oninput = () => { const v = t.value; if (v.trim()) NOTES[t.dataset.note] = v; else delete NOTES[t.dataset.note]; saveNotes(); const h = $(`#h_${t.dataset.note}`); if (h) h.hidden = !v.trim(); if (decision === "changes") drawDecision(); }));
+  view.querySelectorAll('[name="dec"]').forEach((i) => (i.onchange = () => { decision = i.value; drawDecision(); }));
+  $("#zipAll").onclick = (e) => zipAll(e.target);
+  drawDecision();
+}
+function docHtml(d, i) {
+  const note = NOTES[d.id] || "";
+  return `<div class="doc${d.viewed ? " seen" : ""}" id="d_${d.id}"><div class="doc-h"><span class="num">${d.viewed ? "✓" : i + 1}</span>
+    <div class="t"><b>${esc(d.name)}</b><small>${esc(KIND[d.kind] || "Document")}${d.pages ? ` · ${d.pages} page${d.pages === 1 ? "" : "s"}` : ""} · ${kb(d.size)} · ${d.viewed ? '<span style="color:var(--ok);font-weight:600">Opened</span>' : "Not opened yet"}</small>
+    <div class="has-note" id="h_${d.id}"${note.trim() ? "" : " hidden"}>✏️ You added a note</div></div></div>
+    <div class="doc-a">${viewable(d) ? `<button class="btn sm" data-v="${d.id}">View</button>` : ""}<button class="btn ${viewable(d) ? "ghost " : ""}sm" data-dl="${d.id}">Download${viewable(d) ? "" : " to open"}</button>
+      <button class="linkbtn" data-nt="${d.id}">Something to fix?</button></div>
+    <div class="note-in" id="n_${d.id}"${note ? "" : " hidden"}><label for="t_${d.id}">What needs to change in “${esc(d.name)}”?</label>
+      <textarea id="t_${d.id}" data-note="${d.id}" maxlength="3000" placeholder="e.g. Page 2: my date of birth should be 1994-03-12. The address on page 4 is my old one.">${esc(note)}</textarea></div></div>`;
+}
+function markSeen(id) {
+  const d = D.docs.find((x) => x.id === id); if (!d || d.viewed) return;
+  d.viewed = true;
+  const el = $(`#d_${id}`); if (el && el.querySelector(".num")) { el.classList.add("seen"); el.querySelector(".num").textContent = "✓"; el.querySelector("small").innerHTML = el.querySelector("small").innerHTML.replace("Not opened yet", '<span style="color:var(--ok);font-weight:600">Opened</span>'); }
+  const seen = D.docs.filter((x) => x.viewed).length;
+  if ($("#pct")) { $("#pct").textContent = `${seen} of ${D.docs.length} opened`; $(".meter i").style.width = Math.round((seen / D.docs.length) * 100) + "%"; }
+  if (decision) drawDecision();
+}
+async function fetchDoc(d, zip) {
+  const r = await fetch(`/api/review/c/file?d=${encodeURIComponent(d.id)}${zip ? "&z=1" : ""}`, { headers: H() });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "We couldn't open this document. Try again.");
+  return new Uint8Array(await r.arrayBuffer());
+}
+function save(bytes, name, type) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type: type || "application/octet-stream" })); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+}
+async function download(d, btn) {
+  const t = btn.textContent; btn.disabled = true; btn.textContent = "Downloading…";
+  try { save(await fetchDoc(d), d.name, d.type); markSeen(d.id); } catch (e) { alert(e.message); }
+  btn.disabled = false; btn.textContent = t;
+}
+
+/* ---------- viewer (pdf.js, so it works the same on every phone) ---------- */
+let pdfjsP = null;
+const pdfjs = () => (pdfjsP ||= import("/assets/vendor/pdfjs/pdf.min.js").then((m) => { m.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdfjs/pdf.worker.min.js"; return m; }));
+let VW = null;
+async function openViewer(d) {
+  closeViewer();
+  const box = document.createElement("div"); box.className = "vw"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", d.name);
+  box.innerHTML = `<div class="vw-bar"><button id="vwX">✕ Close</button><b>${esc(d.name)}</b><span class="zoom"><button id="vwOut" aria-label="Zoom out">−</button><button id="vwIn" aria-label="Zoom in">+</button></span><button id="vwDl">Download</button></div>
+    <div class="vw-body" id="vwBody"><div class="vw-msg">Opening…</div></div>
+    <div class="vw-foot"><span id="vwPg"></span><button class="btn sm" id="vwFix" style="padding:6px 13px">Something to fix?</button></div>`;
+  document.body.appendChild(box); document.body.style.overflow = "hidden";
+  VW = { d, box, zoom: 1, bytes: null, doc: null, gen: 0 };
+  $("#vwX").onclick = closeViewer; $("#vwDl").onclick = () => VW.bytes && save(VW.bytes, d.name, d.type);
+  $("#vwIn").onclick = () => setZoom(VW.zoom * 1.25); $("#vwOut").onclick = () => setZoom(VW.zoom / 1.25);
+  $("#vwFix").onclick = () => { const id = d.id; closeViewer(); const b = $(`#n_${id}`); if (b) { b.hidden = false; b.querySelector("textarea").focus(); b.scrollIntoView({ block: "center" }); } };
+  document.addEventListener("keydown", vKey);
+  history.pushState({ vw: 1 }, ""); addEventListener("popstate", vPop);
+  try {
+    VW.bytes = await fetchDoc(d); markSeen(d.id);
+    if (/^image\//.test(d.type)) {
+      const img = new Image(); img.alt = d.name; img.src = URL.createObjectURL(new Blob([VW.bytes], { type: d.type })); VW.img = img;
+      const b = $("#vwBody"); b.innerHTML = ""; b.appendChild(img); await img.decode().catch(() => {}); fitImg(); $("#vwPg").textContent = "Image";
+    } else {
+      const P = await pdfjs();
+      VW.doc = await P.getDocument({ data: VW.bytes.slice(), isEvalSupported: false }).promise;
+      await renderPdf();
+    }
+  } catch (e) { const b = $("#vwBody"); if (b) b.innerHTML = `<div class="vw-msg">We couldn't show this document here (${esc(e.message)}). Press <b>Download</b> to open it on your device.</div>`; }
+}
+function vKey(e) { if (e.key === "Escape") closeViewer(); }
+function vPop() { if (VW) closeViewer(true); }
+function closeViewer(fromPop) {
+  if (!VW) return; const v = VW; VW = null;
+  try { v.doc && v.doc.destroy(); } catch (e) {}
+  if (v.img) URL.revokeObjectURL(v.img.src);
+  v.box.remove(); document.body.style.overflow = ""; document.removeEventListener("keydown", vKey); removeEventListener("popstate", vPop);
+  if (fromPop !== true && history.state && history.state.vw) history.back();
+}
+function setZoom(z) { if (!VW) return; VW.zoom = Math.min(4, Math.max(0.5, z)); if (VW.img) fitImg(); else renderPdf(); }
+function fitImg() { const b = $("#vwBody"), w = Math.min(b.clientWidth - 20, 1000) * VW.zoom; VW.img.style.width = w + "px"; }
+async function renderPdf() {
+  const gen = ++VW.gen, doc = VW.doc, b = $("#vwBody"), dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+  b.innerHTML = ""; $("#vwPg").textContent = `${doc.numPages} page${doc.numPages === 1 ? "" : "s"}`;
+  const avail = Math.min(b.clientWidth - 20, 1000);
+  const slots = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const pg = await doc.getPage(i); if (!VW || gen !== VW.gen) return;
+    const base = pg.getViewport({ scale: 1 }), scale = (avail / base.width) * VW.zoom, vp = pg.getViewport({ scale });
+    const slot = document.createElement("div"); slot.className = "vw-pg"; slot.style.width = vp.width + "px"; slot.style.height = vp.height + "px"; slot.dataset.p = i;
+    b.appendChild(slot); slots.push({ slot, pg, vp, done: false });
+  }
+  const draw = async (s) => {
+    if (s.done) return; s.done = true;
+    const c = document.createElement("canvas"), v = s.pg.getViewport({ scale: s.vp.scale * dpr });
+    c.width = v.width; c.height = v.height; c.style.width = s.vp.width + "px"; c.style.height = s.vp.height + "px";
+    await s.pg.render({ canvasContext: c.getContext("2d"), viewport: v }).promise.catch(() => {});
+    if (VW && gen === VW.gen) s.slot.appendChild(c);
+  };
+  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { const s = slots.find((x) => x.slot === e.target); if (s) draw(s); const n = e.target.dataset.p; $("#vwPg").textContent = `Page ${n} of ${doc.numPages}`; } }), { root: b, rootMargin: "600px 0px" });
+  slots.forEach((s) => io.observe(s.slot));
+}
+addEventListener("resize", () => { if (VW && VW.doc) { clearTimeout(window.__vwR); window.__vwR = setTimeout(renderPdf, 200); } else if (VW && VW.img) fitImg(); });
+
+/* ---------- download all as one ZIP ---------- */
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (u) => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipStore(files) {
+  const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name), crc = crc32(f.data), n = f.data.length;
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint32(14, crc, true); h.setUint32(18, n, true); h.setUint32(22, n, true); h.setUint16(26, name.length, true);
+    parts.push(new Uint8Array(h.buffer), name, f.data);
+    const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint32(16, crc, true); c.setUint32(20, n, true); c.setUint32(24, n, true); c.setUint16(28, name.length, true); c.setUint32(42, off, true);
+    cen.push(new Uint8Array(c.buffer), name); off += 30 + name.length + n;
+  }
+  const size = cen.reduce((a, x) => a + x.length, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...cen, new Uint8Array(e.buffer)], { type: "application/zip" });
+}
+async function zipAll(btn) {
+  const t = btn.textContent; btn.disabled = true; const files = [], used = new Set();
+  try {
+    for (let i = 0; i < D.docs.length; i++) {
+      const d = D.docs[i]; btn.textContent = `Downloading ${i + 1} of ${D.docs.length}…`;
+      let name = `${String(i + 1).padStart(2, "0")} ${d.name}`; while (used.has(name)) name = name.replace(/(\.[a-z0-9]+)?$/i, " (2)$1"); used.add(name);
+      files.push({ name, data: await fetchDoc(d, true) });
+    }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(zipStore(files)); a.download = `${D.review.title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "Application"} - final file.zip`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+  } catch (e) { alert(e.message); }
+  btn.disabled = false; btn.textContent = t;
+}
+
+/* ---------- decision ---------- */
+function drawDecision() {
+  const box = $("#decBody"); if (!box) return;
+  const left = D.docs.filter((d) => !d.viewed), notes = D.docs.filter((d) => (NOTES[d.id] || "").trim());
+  const keep = { name: ($("#signName") || {}).value || "", comments: ($("#comments") || {}).value || "", agree: ($("#agree") || {}).checked || false };
+  if (!decision) { box.innerHTML = ""; return; }
+  if (decision === "approve") {
+    box.innerHTML = `${left.length ? `<div class="warnbox"><b>Open every document before you confirm.</b> Not opened yet:<ul>${left.map((d) => `<li><button class="linkbtn" data-go="${d.id}">${esc(d.name)}</button></li>`).join("")}</ul></div>` : `<div class="okbox">✓ You've opened all ${D.docs.length} documents.</div>`}
+      ${notes.length ? `<div class="warnbox">You wrote notes on ${notes.length} document${notes.length === 1 ? "" : "s"}. If something needs to change, choose <b>Changes needed</b> instead.</div>` : ""}
+      <label class="cb"><input type="checkbox" id="agree"${keep.agree ? " checked" : ""}><span>${esc(D.approveText)}</span></label>
+      <label style="display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:.9rem">Type your full name to sign<input id="signName" autocomplete="name" value="${esc(keep.name || D.review.name || "")}" maxlength="120"></label>
+      <div class="err" id="decErr"></div><button class="btn" id="submit" ${left.length ? "disabled" : ""}>Confirm: the application is good to go</button>`;
+  } else {
+    box.innerHTML = `${notes.length ? `<div class="okbox"><b>Your notes on documents (${notes.length})</b><ul style="margin:6px 0 0;padding-left:18px">${notes.map((d) => `<li><b>${esc(d.name)}:</b> ${esc(NOTES[d.id])}</li>`).join("")}</ul></div>`
+      : `<p style="margin:0;font-size:.9rem;color:var(--muted)">Tip: press <b>Something to fix?</b> on a document to add a note about it, or describe everything in the box below.</p>`}
+      <label style="display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:.9rem">Anything else to change, add or correct?<textarea id="comments" maxlength="8000" placeholder="e.g. I changed jobs in October. My new address is …">${esc(keep.comments)}</textarea></label>
+      <div class="files" id="ups">${D.uploads.map((u) => `<div class="file"><span>📎 ${esc(u.name)} · ${kb(u.size)}</span><button class="linkbtn" data-rm="${u.id}">Remove</button></div>`).join("")}</div>
+      <label class="btn ghost sm up">📎 Attach a corrected document (optional)<input type="file" id="upIn" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,application/pdf,image/jpeg,image/png"></label>
+      <label class="cb"><input type="checkbox" id="agree"${keep.agree ? " checked" : ""}><span>${esc(D.changesText)}</span></label>
+      <label style="display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:.9rem">Type your full name<input id="signName" autocomplete="name" value="${esc(keep.name || D.review.name || "")}" maxlength="120"></label>
+      <div class="err" id="decErr"></div><button class="btn" id="submit">Send my changes</button>`;
+    $("#upIn").onchange = (e) => upload(e.target);
+    box.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = async () => { try { await api("upload-del", { method: "POST", body: JSON.stringify({ id: b.dataset.rm }) }); D.uploads = D.uploads.filter((u) => u.id !== b.dataset.rm); drawDecision(); } catch (e) { alert(e.message); } }));
+  }
+  box.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => { const el = $(`#d_${b.dataset.go}`); el.scrollIntoView({ block: "center" }); }));
+  $("#submit").onclick = submit;
+}
+async function upload(input) {
+  const f = input.files[0]; input.value = ""; if (!f) return;
+  if (f.size > 10 * 1048576) return alert("That file is over 10 MB.");
+  const lab = input.parentElement, t = lab.firstChild.textContent; lab.firstChild.textContent = "Uploading… ";
+  try {
+    const r = await fetch("/api/review/c/upload", { method: "POST", body: await f.arrayBuffer(), headers: { ...H(), "x-file-name": encodeURIComponent(f.name) } });
+    const j = await r.json().catch(() => ({})); if (!r.ok || !j.ok) throw new Error(j.error || "Upload failed.");
+    D.uploads.push(j.file);
+  } catch (e) { alert(e.message); }
+  lab.firstChild.textContent = t; drawDecision();
+}
+async function submit() {
+  if (busy) return;
+  const err = $("#decErr"), name = $("#signName").value.trim();
+  if (!$("#agree").checked) return (err.textContent = "Tick the box to confirm.");
+  if (name.length < 2) return (err.textContent = "Type your full name.");
+  const doc_comments = {}; for (const d of D.docs) if ((NOTES[d.id] || "").trim()) doc_comments[d.id] = NOTES[d.id].trim();
+  const comments = decision === "changes" ? $("#comments").value.trim() : "";
+  if (decision === "changes" && !comments && !Object.keys(doc_comments).length) return (err.textContent = "Tell us what needs to change: add a note on a document or write it in the box.");
+  busy = true; const b = $("#submit"); b.disabled = true; b.textContent = "Sending…"; err.textContent = "";
+  try {
+    D = await api("respond", { method: "POST", body: JSON.stringify({ decision, name, agree: true, comments, doc_comments: decision === "changes" ? doc_comments : {} }) });
+    try { localStorage.removeItem(notesKey); } catch (e) {}
+    NOTES = {}; scrollTo(0, 0); draw();
+  } catch (e) { err.textContent = e.message; b.disabled = false; b.textContent = decision === "approve" ? "Confirm: the application is good to go" : "Send my changes"; }
+  busy = false;
+}
+function drawDone(head) {
+  const x = D.response, ok = x.decision === "approve", rc = D.review.rcic, notes = Object.entries(x.doc_comments || {});
+  const nm = (id) => (D.docs.find((d) => d.id === id) || {}).name || "Document";
+  view.innerHTML = `${head}<div class="card"><div class="done-ic" style="background:${ok ? "var(--ok-soft);color:var(--ok)" : "var(--warn-soft);color:var(--warn)"}">${ok ? "✓" : "✎"}</div>
+    <h2>${ok ? "Thank you. You confirmed your application is good to go." : "Thank you. Your changes have been sent."}</h2>
+    <p style="margin:0">${ok ? `${esc(rc ? rc.name : "Your consultant")} has been told that you reviewed every document and certified the file for submission.` : `${esc(rc ? rc.name : "Your consultant")} has your notes. You'll get an updated file to review once the changes are made.`}</p>
+    <p style="margin:0;font-size:.86rem;color:var(--muted)">Signed “${esc(x.name)}” on ${fw(x.at)}.</p>
+    ${notes.length || x.comments ? `<div class="okbox" style="background:var(--field)"><b>What you asked to change</b><ul style="margin:6px 0 0;padding-left:18px">${notes.map(([id, c]) => `<li><b>${esc(nm(id))}:</b> ${esc(c)}</li>`).join("")}${x.comments ? `<li>${esc(x.comments)}</li>` : ""}</ul>${x.files && x.files.length ? `<p style="margin:6px 0 0">Files attached: ${x.files.map((f) => esc(f.name)).join(", ")}</p>` : ""}</div>` : ""}
+    <p style="margin:0;font-size:.86rem;color:var(--muted)">Need to change your answer? Reply to the email you received, or contact ${esc(rc ? rc.name : "your consultant")}.</p></div>
+    <div class="card"><h2>Your documents</h2><p style="margin:0;font-size:.88rem;color:var(--muted)">You can still view or download them until ${fd(D.review.expires)}.</p>
+    <div class="docs">${D.docs.map((d, i) => `<div class="doc"><div class="doc-h"><span class="num">${i + 1}</span><div class="t"><b>${esc(d.name)}</b><small>${esc(KIND[d.kind] || "Document")}${d.pages ? ` · ${d.pages} page${d.pages === 1 ? "" : "s"}` : ""} · ${kb(d.size)}</small></div></div>
+      <div class="doc-a">${viewable(d) ? `<button class="btn sm" data-v="${d.id}">View</button>` : ""}<button class="btn ghost sm" data-dl="${d.id}">Download</button></div></div>`).join("")}</div>
+    <button class="btn ghost sm" id="zipAll" style="align-self:flex-start">Download all</button></div>`;
+  view.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => openViewer(D.docs.find((d) => d.id === b.dataset.v))));
+  view.querySelectorAll("[data-dl]").forEach((b) => (b.onclick = () => download(D.docs.find((d) => d.id === b.dataset.dl), b)));
+  $("#zipAll").onclick = (e) => zipAll(e.target);
+}
+start();
+</script>
+</body>
+</html>
