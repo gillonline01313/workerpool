@@ -362,33 +362,63 @@ textarea.fr-in{min-height:70px;resize:vertical}
     }
     if (ext !== "pdf") throw new Error("this file type can't be shown to the client. Add PDF, JPG or PNG files");
     if (!T) throw new Error("the PDF tools didn't load. Refresh the page");
-    const info = await T.inspectForm(u.slice());
     const title = displayName(orig, "pdf");
-    if (info.kind === "pure") {
-      log(`   Dynamic XFA form (${info.pages || "?"} page${info.pages === 1 ? "" : "s"}): laying it out with its answers…`);
+    // pdf.js decides first: it opens IRCC's encrypted forms, which pdf-lib can't read.
+    const pr = await probe(u);
+    if (pr.pure) {
+      log(`   IMM / XFA form (${pr.pages} page${pr.pages === 1 ? "" : "s"}): laying it out with its answers…`);
       if (!document.getElementById("ptXfaCss")) { const st = document.createElement("style"); st.id = "ptXfaCss"; st.textContent = T.XFA_CSS; document.head.appendChild(st); }
       let host = document.getElementById("frHost"); if (!host) { host = document.createElement("div"); host.id = "frHost"; document.body.appendChild(host); }
       host.innerHTML = "";
       try {
-        const rr = await T.xfaRender(u.slice(), host);
+        let rr;
+        try { rr = await T.xfaRender(u.slice(), host); }
+        catch (e) { throw new Error("this IMM form couldn't be laid out for viewing (" + (e.message || e) + "). Open it in Adobe, Print → Microsoft Print to PDF, and add that PDF instead"); }
         if (!rr.pages.length) throw new Error("the form has no pages to show");
-        const flat = await T.xfaImagePdf(rr, 170, (m) => {});
+        const flat = await T.xfaImagePdf(rr, 170, () => {});
         const c = await cleanPdf(flat, title, r);
         return { bytes: c.bytes, ext: "pdf", kind: "xfa", pages: c.pages, note: `IMM form flattened: ${c.pages} page${c.pages === 1 ? "" : "s"}` };
       } finally { host.innerHTML = ""; }
     }
+    if (pr.placeholder) throw new Error("this IMM form couldn't be laid out for viewing (only Adobe's “Please wait” page shows). Open it in Adobe, Print → Microsoft Print to PDF, and add that PDF instead");
+    let info = null;
+    try { info = await T.inspectForm(u.slice()); } catch (e) { info = null; }
+    const image = async (why) => {
+      log(`   ${why}: making an exact copy with the answers…`);
+      const img = await T.rasterPdf(u.slice(), { dpi: 170, q: 0.88, forms: true }); const c = await cleanPdf(img, title, r);
+      return { bytes: c.bytes, ext: "pdf", kind: "form", pages: c.pages };
+    };
+    if (!info || info.encrypted) {
+      if (pr.fields) return image("Protected form");
+      return { bytes: u, ext: "pdf", kind: "pdf", pages: pr.pages, note: "Protected PDF: kept exactly as it is" };
+    }
     if (info.kind === "hybrid" || info.kind === "acro") {
       log(`   Fillable form (${info.fields} fields): flattening so it can't be edited…`);
       try { const f = await T.flattenAcro(u.slice()); const c = await cleanPdf(f.bytes, title, r); return { bytes: c.bytes, ext: "pdf", kind: "form", pages: c.pages }; }
-      catch (e) {
-        log("   Couldn't flatten the fields directly, making an exact image copy instead…");
-        const img = await T.rasterPdf(u.slice(), { dpi: 170, q: 0.88, forms: true }); const c = await cleanPdf(img, title, r);
-        return { bytes: c.bytes, ext: "pdf", kind: "form", pages: c.pages };
-      }
+      catch (e) { return image("Couldn't flatten the fields directly"); }
     }
-    if (info.encrypted) return { bytes: u, ext: "pdf", kind: "pdf", pages: await pageCount(u), note: "Protected PDF: kept exactly as it is" };
     try { const c = await cleanPdf(u, title, r); return { bytes: c.bytes, ext: "pdf", kind: "pdf", pages: c.pages }; }
-    catch (e) { return { bytes: u, ext: "pdf", kind: "pdf", pages: await pageCount(u) }; }
+    catch (e) { return { bytes: u, ext: "pdf", kind: "pdf", pages: pr.pages }; }
+  }
+  let pjsP = null;
+  const pjs = () => (pjsP ||= import("/assets/vendor/pdfjs/pdf.min.js").then((m) => { if (!m.GlobalWorkerOptions.workerSrc) m.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdfjs/pdf.worker.min.js"; return m; }));
+  // { pure, pages, fields, placeholder }: placeholder = page 1 is Adobe's "Please wait…" text (an XFA form pdf.js can't lay out).
+  async function probe(u, xfa = true) {
+    const P = await pjs(), task = P.getDocument({ data: u.slice(), isEvalSupported: false, enableXfa: xfa });
+    let d;
+    try { d = await task.promise; }
+    catch (e) { try { await task.destroy(); } catch (x) {} if (xfa) return probe(u, false); throw new Error("this PDF can't be opened (" + (e.message || e) + ")"); }
+    try {
+      let pure = false; try { pure = xfa && !!d.isPureXfa && (await d.getPage(1)) && true; } catch (e) { pure = false; }
+      const out = { pure, pages: d.numPages, fields: 0, placeholder: false };
+      try { const f = await d.getFieldObjects(); out.fields = f ? Object.keys(f).length : 0; } catch (e) {}
+      if (!out.pure) {
+        try { const t = (await (await d.getPage(1)).getTextContent()).items.map((i) => i.str).join(" ");
+          let hasXfa = false; try { hasXfa = !!(await d.getMetadata()).info.IsXFAPresent; } catch (e) {}
+          out.placeholder = /please wait/i.test(t) && (hasXfa || /(eventually replaced|adobe reader|pdf viewer may not)/i.test(t)); } catch (e) {}
+      }
+      return out;
+    } finally { try { await task.destroy(); } catch (e) {} }
   }
   async function addOne(r, u, orig, extra = {}) {
     const p = await prepare(u, orig, r);
