@@ -27,7 +27,7 @@ export const DEFAULT_MAILBOXES = ["info@workerpool.ca", "hello@workerpool.ca", "
 const DEFAULT_OFF = new Set(["esign_all"]);
 const UPLOAD_GAP = 15 * 60 * 1000;
 export const LINK_HOURS = 24;
-const HOOK_V = "8";   // raise when the webhook settings change (2: buttons for the CRM, 4: /form in the menu, 5: /form wording, 6: /invoice, 7: /tform, 8: /scan), so it's set again
+const HOOK_V = "9";   // raise when the webhook settings change (2: buttons for the CRM, 4: /form in the menu, 5: /form wording, 6: /invoice, 7: /tform, 8: /scan, 9: /flight), so it's set again
 
 /* Secure document links in alerts. The link names one document (k=d) or one form's documents (k=i), expires after
    LINK_HOURS, and is signed so it can't be changed to reach another file. Opening it still needs the admin key
@@ -170,6 +170,7 @@ export async function ensureHook(env, s) {
       { command: "scan", description: "Profile Scanner link: /scan name free, or /scan name 4.99" },
       { command: "invoice", description: "Make an invoice (sends the form to fill)" },
       { command: "invoices", description: "Unpaid invoices, or /invoices name or number" },
+      { command: "flight", description: "Flight search: /flight YEG DEL 15 Jan (add a return date for a return)" },
       { command: "help", description: "How to reply to chats and use the CRM" } ] });
     return true;
   } catch { return false; }
@@ -256,6 +257,10 @@ On an invoice card: Email to client · Share link (Telegram / WhatsApp) · Remin
 • paid: 300 etransfer 2026-12-08 | note (or paid: full; cash, cheque, bank, card)
 • email: name@mail.com · due: 2026-12-20 · remind
 
+✈️ Flights
+/flight YEG DEL 15 Jan – one way · /flight YEG DEL 15 Jan 10 Feb – return · city names work too (/flight Edmonton to Delhi 15 Jan)
+You get every option with its price and full booking link: tickets on the day, self-transfer routes, two one-ways, cheaper days and nearby airports. Every link carries your Travelpayouts partner code (sub ID tgadmin), so bookings through them are credited.
+
 📇 Lead Desk
 /leads – open leads · /leads name, phone or L-1001 – find one
 On a lead card: tap a status button (the manager is emailed), or reply with
@@ -302,6 +307,11 @@ export async function tgHook(env, request) {
   if (/^\/forms?\b/i.test(text)) { const fm = await import("./_tg_forms.js"); await fm.onForm(env, text.replace(/^\/forms?(@\w+)?/i, ""), io); return true; }
   if (/^\/leads?\b/i.test(text)) { const ld = await import("./_tg_leads.js"); await ld.onLeadFind(env, text.replace(/^\/leads?(@\w+)?/i, ""), io); return true; }
   if (/^\/(find|crm)\b/i.test(text)) { const crm = await import("./_tg_crm.js"); await crm.onFind(env, text.replace(/^\/(find|crm)(@\w+)?/i, ""), io); return true; }
+  if (/^\/(flights?|fly)\b/i.test(text)) {
+    const fl = await import("./_tg_flights.js");
+    await fl.runFlight(env, text.replace(/^\/(flights?|fly)(@\w+)?/i, ""), { send: (t) => say(t), edit: (id, t) => io.edit(id, t), sub: "tgadmin", admin: true });
+    return true;
+  }
   const to = msg.reply_to_message && await env.DB.prepare(`SELECT kind, ref FROM tg_map WHERE tg_id = ?1`).bind(msg.reply_to_message.message_id).first();
   if (!to) { await say("Who is this for? Reply to a client's message or a CRM card (swipe left on it, or long-press → Reply). /new adds a CRM query, /find looks one up, /form sends an intake form.", msg.message_id); return true; }
   if (!text) { await say("Only text goes through Telegram. Send files and voice notes from admin.", msg.message_id); return true; }

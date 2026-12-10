@@ -145,8 +145,24 @@ export async function onRequest({ request, env, params }) {
       } else if (cmd === "/stop") {
         const r = await env.DB.prepare(`UPDATE flight_alerts SET active = 0 WHERE tg_chat = ?1 AND active = 1`).bind(chat).run();
         await telegram(env, "sendMessage", { chat_id: chat, text: `Stopped ${r.meta && r.meta.changes ? r.meta.changes : 0} alert(s). Set new ones any time at https://workerpool.ca/tools/flights/` });
+      } else if (/^\/(flights?|fly|search)(@\w+)?$/i.test(cmd)) {
+        // Flight search for anyone using the bot (links carry the partner marker, sub ID tgbot). At most 15 searches an hour per chat.
+        const hour = new Date().toISOString().slice(0, 13);
+        await env.DB.prepare(`CREATE TABLE IF NOT EXISTS flight_tg_rate (chat TEXT NOT NULL, hour TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (chat, hour))`).run();
+        const rl = await env.DB.prepare(`INSERT INTO flight_tg_rate (chat, hour, n) VALUES (?1, ?2, 1) ON CONFLICT(chat, hour) DO UPDATE SET n = n + 1 RETURNING n`).bind(chat, hour).first();
+        if (rl && rl.n === 1) await env.DB.prepare(`DELETE FROM flight_tg_rate WHERE hour < ?1`).bind(hour).run();
+        if (rl && rl.n > 15) {
+          await telegram(env, "sendMessage", { chat_id: chat, text: "That's a lot of searches this hour. Try again later, or use https://workerpool.ca/tools/flights/" });
+        } else {
+          const { runFlight } = await import("../../_tg_flights.js");
+          await runFlight(env, msg.text.trim().replace(/^\S+/, ""), {
+            send: async (text) => { const r = await telegram(env, "sendMessage", { chat_id: chat, text, disable_web_page_preview: true }); return r.ok ? r.result.message_id : false; },
+            edit: (id, text) => telegram(env, "editMessageText", { chat_id: chat, message_id: id, text, disable_web_page_preview: true }),
+            sub: "tgbot", admin: false,
+          });
+        }
       } else {
-        await telegram(env, "sendMessage", { chat_id: chat, text: "I send flight deal alerts from WorkerPool. Set one at https://workerpool.ca/tools/flights/ and tap “Telegram”. Send /stop to stop alerts." });
+        await telegram(env, "sendMessage", { chat_id: chat, text: "WorkerPool flights ✈️\n\nSearch: /flight YEG DEL 15 Jan (add a second date for a return, e.g. /flight YEG DEL 15 Jan 10 Feb)\n\nDeal alerts: set one at https://workerpool.ca/tools/flights/ and tap “Telegram”. Send /stop to stop alerts." });
       }
       return json({ ok: true });
     }
