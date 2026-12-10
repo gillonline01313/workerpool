@@ -7,6 +7,9 @@
 //   https://workerpool.ca/api/gdrive/callback
 // and the Cloudflare secrets GDRIVE_CLIENT_ID and GDRIVE_CLIENT_SECRET.
 const SCOPE = "https://www.googleapis.com/auth/drive.file openid email";
+// Optional, asked only when the admin first adds a whole folder in Final review: read-only access so WorkerPool can
+// list and read the files inside a folder picked in the Google Picker (drive.file alone gives the folder, not its files).
+const READ_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
 export const ROOT_NAME = "WorkerPool Client Files";
 const enc = new TextEncoder();
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -19,10 +22,11 @@ async function sign(env, s) {
 }
 export async function ensureDriveTable(env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS gdrive_auth (k TEXT PRIMARY KEY, refresh TEXT, email TEXT, root_id TEXT, connected TEXT)`).run();
+  try { await env.DB.prepare(`ALTER TABLE gdrive_auth ADD COLUMN scopes TEXT`).run(); } catch (e) { /* already there */ }
 }
-export async function authUrl(env) {
+export async function authUrl(env, opts = {}) {
   const exp = Date.now() + 15 * 60000, state = `${exp}.${await sign(env, "state|" + exp)}`;
-  const q = new URLSearchParams({ client_id: env.GDRIVE_CLIENT_ID, redirect_uri: redirect(env), response_type: "code", scope: SCOPE,
+  const q = new URLSearchParams({ client_id: env.GDRIVE_CLIENT_ID, redirect_uri: redirect(env), response_type: "code", scope: opts.folders ? SCOPE + " " + READ_SCOPE : SCOPE,
     access_type: "offline", prompt: "consent", include_granted_scopes: "true", state });
   return "https://accounts.google.com/o/oauth2/v2/auth?" + q;
 }
@@ -56,8 +60,10 @@ export async function finishAuth(env, code) {
   let email = "";
   try { email = JSON.parse(atob(j.id_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email || ""; } catch (e) {}
   await ensureDriveTable(env);
-  await env.DB.prepare(`INSERT INTO gdrive_auth (k, refresh, email, root_id, connected) VALUES ('main', ?1, ?2, NULL, ?3)
-    ON CONFLICT(k) DO UPDATE SET refresh = excluded.refresh, email = excluded.email, root_id = NULL, connected = excluded.connected`).bind(j.refresh_token, email, new Date().toISOString()).run();
+  // Same Google account connecting again (e.g. adding folder access): keep the existing "WorkerPool Client Files" folder.
+  await env.DB.prepare(`INSERT INTO gdrive_auth (k, refresh, email, root_id, connected, scopes) VALUES ('main', ?1, ?2, NULL, ?3, ?4)
+    ON CONFLICT(k) DO UPDATE SET refresh = excluded.refresh, root_id = CASE WHEN gdrive_auth.email = excluded.email THEN gdrive_auth.root_id ELSE NULL END,
+    email = excluded.email, connected = excluded.connected, scopes = excluded.scopes`).bind(j.refresh_token, email, new Date().toISOString(), j.scope || "").run();
   cached = null;
   return email;
 }
@@ -82,7 +88,7 @@ async function access(env) {
   let j;
   try { j = await token(env, { refresh_token: r.refresh, grant_type: "refresh_token" }); }
   catch (e) { throw new Error(/invalid_grant/i.test(e.message) ? "The Google Drive sign-in expired or was removed. Connect Google Drive again." : e.message); }
-  cached = { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 };
+  cached = { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000, scope: j.scope || "" };
   return cached.t;
 }
 async function api(env, method, path, body, extraHeaders) {
@@ -102,7 +108,8 @@ export async function pickerConfig(env) {
   const token = await access(env);
   let root = "";
   try { const r = await env.DB.prepare(`SELECT root_id FROM gdrive_auth WHERE k = 'main'`).first(); root = (r && r.root_id) || ""; } catch (e) {}
-  return { token, apiKey: env.GDRIVE_API_KEY || "", appId, root, expires: cached ? cached.exp : Date.now() + 3000000 };
+  const folders = !!(cached && cached.scope.split(/\s+/).some((x) => x === READ_SCOPE || x === "https://www.googleapis.com/auth/drive"));
+  return { token, apiKey: env.GDRIVE_API_KEY || "", appId, root, folders, expires: cached ? cached.exp : Date.now() + 3000000 };
 }
 export async function rootFolder(env) {
   await ensureDriveTable(env);

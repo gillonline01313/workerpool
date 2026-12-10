@@ -227,7 +227,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
           <button class="fr-ic" data-view="${d.id}">View</button><button class="fr-ic" data-del="${d.id}" title="Remove">✕</button></div></div>`; }).join("")}</div>` : `<div class="fr-note">No documents yet. Add the final file's documents from Google Drive or from this computer.</div>`}
         <div class="fr-row"><button class="fr-btn" id="frDrive" ${files_on ? "" : "disabled"}>Add from Google Drive</button>
           <label class="fr-btn g" style="position:relative">Upload from this computer<input type="file" id="frFiles" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx,application/pdf,image/*" style="position:absolute;inset:0;opacity:0;cursor:pointer" ${files_on ? "" : "disabled"}></label></div>
-        <div class="fr-drop" id="frDrop">…or drop files here</div>
+        <div class="fr-drop" id="frDrop">…or drop files here. In Google Drive you can pick several files (Ctrl/⌘-click or Shift-click) or a whole folder.</div>
         ${S.prog.length ? `<div class="fr-prog" id="frProg">${S.prog.map((p) => `<div class="${p.c || ""}">${esc(p.t)}</div>`).join("")}</div>` : ""}</div>
 
       <div class="fr-card"><h3>${sent ? "Link and sending" : "Send to the client"}</h3>
@@ -443,33 +443,118 @@ textarea.fr-in{min-height:70px;resize:vertical}
     }
     return { u: new Uint8Array(await (await gfetch(cfg, `files/${f.id}?alt=media&supportsAllDrives=true`)).arrayBuffer()), name: f.name };
   }
+  const FOLDER_MIME = "application/vnd.google-apps.folder";
+  const SUPPORTED = (f) => GDOC[f.mimeType] || OFFICE[f.mimeType] || /^(application\/pdf|image\/(jpeg|png|webp))$/.test(f.mimeType);
+  async function pickerCfg() {
+    const x = await fetch("/api/gdrive/picker", { method: "POST", headers: { "x-admin-key": KEY } }); const cfg = await x.json().catch(() => ({}));
+    if (!cfg.ok) throw new Error(cfg.error || "Google Drive isn't available.");
+    return cfg;
+  }
+  // Whole folders need read-only Drive access (drive.file only covers the folder itself, not the files in it).
+  // Asked once: Google shows its consent screen; when this tab gets focus back, the config is checked again.
+  async function askFolderAccess() {
+    if (!confirm("To add a whole folder, WorkerPool needs permission to read the files inside folders you pick (read-only).\n\nGoogle will ask once. Because WorkerPool isn't a Google-verified app, Google may show “Google hasn't verified this app”: press Advanced → Go to WorkerPool, then Continue.\n\nOpen Google now?")) return null;
+    const x = await fetch("/api/gdrive/start?folders=1", { method: "POST", headers: { "x-admin-key": KEY } }); const j = await x.json().catch(() => ({}));
+    if (!j.ok) throw new Error(j.error || "Couldn't start the Google sign-in.");
+    window.open(j.url, "_blank", "noopener");
+    return new Promise((resolve) => {
+      let done = false;
+      const check = async () => {
+        if (done || document.hidden) return;
+        try { const c = await pickerCfg(); if (c.folders) { done = true; cleanup(); resolve(c); } } catch (e) {}
+      };
+      const onMsg = (e) => { if (e.origin === location.origin && e.data === "gdrive-connected") check(); };
+      const iv = setInterval(check, 4000), stop = setTimeout(() => { if (!done) { done = true; cleanup(); resolve(null); } }, 10 * 60000);
+      function cleanup() { clearInterval(iv); clearTimeout(stop); document.removeEventListener("visibilitychange", check); window.removeEventListener("message", onMsg); }
+      document.addEventListener("visibilitychange", check); window.addEventListener("message", onMsg);
+    });
+  }
+  // Every file inside the picked folders (and their subfolders, up to 4 levels), with its path for the checklist.
+  async function folderFiles(cfg, folder) {
+    const out = [];
+    async function walk(id, path, depth) {
+      let page = "";
+      do {
+        const q = encodeURIComponent(`'${id}' in parents and trashed = false`);
+        const j = await (await gfetch(cfg, `files?q=${q}&fields=nextPageToken,files(id,name,mimeType,size)&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true&orderBy=name${page ? "&pageToken=" + page : ""}`)).json();
+        for (const f of j.files || []) {
+          if (f.mimeType === FOLDER_MIME) { if (depth < 4) await walk(f.id, path + f.name + " / ", depth + 1); }
+          else if (f.mimeType !== "application/vnd.google-apps.shortcut") out.push({ ...f, path });
+        }
+        page = j.nextPageToken || "";
+      } while (page);
+    }
+    await walk(folder.id, folder.name + " / ", 0);
+    return out;
+  }
+  // Checklist before anything is added: every file ticked (unsupported ones unticked), path shown, Add N files.
+  function chooseFiles(files) {
+    return new Promise((resolve) => {
+      const ov = document.createElement("div");
+      ov.style.cssText = "position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px";
+      const ok = files.map((f) => !!SUPPORTED(f));
+      ov.innerHTML = `<div class="fr-card" style="width:min(720px,100%);max-height:86vh;overflow:hidden">
+        <h3>Add these ${files.length} file${files.length === 1 ? "" : "s"}?</h3>
+        <p class="sub">Untick anything that isn't part of the final file. They're added in this order; you can rename and reorder them after.</p>
+        <div class="fr-row"><button class="fr-btn g s" data-all="1">Tick all</button><button class="fr-btn g s" data-all="0">Untick all</button></div>
+        <div style="overflow:auto;max-height:52vh;border:1px solid var(--line);border-radius:10px">${files.map((f, i) => `<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 12px;border-top:1px solid var(--line);font-size:.86rem;cursor:pointer">
+          <input type="checkbox" data-i="${i}"${ok[i] ? " checked" : ""}${ok[i] ? "" : " disabled"} style="margin-top:3px">
+          <span style="min-width:0"><b style="font-weight:600;overflow-wrap:anywhere">${esc(f.name)}</b><br><small style="color:var(--muted)">${esc(f.path || "")}${f.size ? kb(+f.size) : ""}${ok[i] ? "" : " · this file type can't be shown to the client"}</small></span></label>`).join("")}</div>
+        <div class="fr-row"><button class="fr-btn" id="frChAdd">Add</button><button class="fr-btn g" id="frChNo">Cancel</button></div></div>`;
+      document.body.appendChild(ov);
+      const boxes = [...ov.querySelectorAll("[data-i]")], btn = ov.querySelector("#frChAdd");
+      const count = () => { const n = boxes.filter((b) => b.checked).length; btn.textContent = `Add ${n} file${n === 1 ? "" : "s"}`; btn.disabled = !n; };
+      boxes.forEach((b) => (b.onchange = count)); count();
+      ov.querySelectorAll("[data-all]").forEach((b) => (b.onclick = () => { boxes.forEach((x) => { if (!x.disabled) x.checked = b.dataset.all === "1"; }); count(); }));
+      const close = (v) => { ov.remove(); resolve(v); };
+      ov.querySelector("#frChNo").onclick = () => close([]);
+      btn.onclick = () => close(boxes.filter((b) => b.checked).map((b) => files[+b.dataset.i]));
+    });
+  }
   async function fromDrive(r) {
     if (S.busy) return;
     let cfg;
-    try {
-      const x = await fetch("/api/gdrive/picker", { method: "POST", headers: { "x-admin-key": KEY } }); cfg = await x.json();
-      if (!cfg.ok) throw new Error(cfg.error || "Google Drive isn't available.");
-    } catch (e) { alert(/isn't connected|expired/i.test(e.message) ? e.message + "\n\nConnect Google Drive at the top of Intake forms → open any form → Connect Google Drive." : e.message); return; }
+    try { cfg = await pickerCfg(); }
+    catch (e) { alert(/isn't connected|expired/i.test(e.message) ? e.message + "\n\nConnect Google Drive at the top of Intake forms → open any form → Connect Google Drive." : e.message); return; }
     await loadGapi();
     const G = window.google.picker;
-    const mine = new G.DocsView(G.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(false).setParent("root").setMode(G.DocsViewMode.LIST);
+    const view = (v) => v.setIncludeFolders(true).setSelectFolderEnabled(true).setMode(G.DocsViewMode.LIST);
+    const mine = view(new G.DocsView(G.ViewId.DOCS).setParent("root"));
     const all = new G.DocsView(G.ViewId.DOCS).setIncludeFolders(false).setMode(G.DocsViewMode.LIST);
-    const shared = new G.DocsView(G.ViewId.DOCS).setEnableDrives(true).setIncludeFolders(true).setSelectFolderEnabled(false).setMode(G.DocsViewMode.LIST);
+    const shared = view(new G.DocsView(G.ViewId.DOCS).setEnableDrives(true));
     const picked = await new Promise((resolve) => {
       let b = new G.PickerBuilder().addView(mine).addView(all).addView(shared).enableFeature(G.Feature.MULTISELECT_ENABLED).enableFeature(G.Feature.SUPPORT_DRIVES)
-        .setOAuthToken(cfg.token).setOrigin(location.origin).setTitle(`Pick the final documents for ${r.client_name}`).setMaxItems(60)
+        .setOAuthToken(cfg.token).setOrigin(location.origin).setTitle("Pick files or a whole folder – Ctrl/⌘-click or Shift-click to pick several").setMaxItems(200)
         .setCallback((d) => { if (d[G.Response.ACTION] === G.Action.PICKED) resolve(d[G.Response.DOCUMENTS]); else if (d[G.Response.ACTION] === G.Action.CANCEL) resolve([]); });
       if (cfg.apiKey) b = b.setDeveloperKey(cfg.apiKey);
       if (cfg.appId) b = b.setAppId(cfg.appId);
       b.build().setVisible(true);
     });
     if (!picked.length) return;
+    const items = picked.map((d) => ({ id: d[G.Document.ID], name: d[G.Document.NAME] || "Document", mimeType: d[G.Document.MIME_TYPE] || "", size: d[G.Document.SIZE_BYTES] || 0 }));
+    const folders = items.filter((f) => f.mimeType === FOLDER_MIME);
+    let files = items.filter((f) => f.mimeType !== FOLDER_MIME).map((f) => ({ ...f, path: "" }));
+    if (folders.length) {
+      if (!cfg.folders) {
+        try { const c = await askFolderAccess(); if (!c) { if (!files.length) return; alert("Folder access wasn't given, so only the files you picked one by one will be added."); } else cfg = c; }
+        catch (e) { alert(e.message); if (!files.length) return; }
+      }
+      if (cfg.folders) {
+        S.busy = true; S.prog = []; drawItem(); log(`Reading ${folders.length === 1 ? `the folder “${folders[0].name}”` : folders.length + " folders"}…`);
+        try { for (const f of folders) files = files.concat(await folderFiles(cfg, f)); }
+        catch (e) { log("✕ " + e.message, "e"); }
+        S.busy = false;
+      }
+    }
+    const seenId = new Set(); files = files.filter((f) => !seenId.has(f.id) && seenId.add(f.id));
+    files.sort((a, b) => natural(a.path + a.name, b.path + b.name));
+    if (!files.length) { log("Nothing to add: the folder is empty or has only subfolders deeper than 4 levels.", "e"); return; }
+    const chosen = (files.length > 1 || folders.length) ? await chooseFiles(files) : files;
+    if (!chosen.length) { S.prog = []; drawItem(); return; }
     S.busy = true; S.prog = []; drawItem();
-    const files = picked.map((d) => ({ id: d[G.Document.ID], name: d[G.Document.NAME] || "Document", mimeType: d[G.Document.MIME_TYPE] || "" }))
-      .filter((f) => f.mimeType !== "application/vnd.google-apps.folder").sort((a, b) => natural(a.name, b.name));
-    log(`${files.length} file${files.length === 1 ? "" : "s"} picked from Google Drive (added in name order; reorder below).`);
-    for (const f of files) {
-      log(`${f.name}…`);
+    log(`${chosen.length} file${chosen.length === 1 ? "" : "s"} from Google Drive (reorder below if needed).`);
+    for (const f of chosen) {
+      log(`${f.path || ""}${f.name}…`);
       try { const { u, name } = await driveBytes(cfg, f); await addOne(r, u, name, { drive: f.id }); }
       catch (e) { log(`✕ ${f.name}: ${e.message}`, "e"); }
       await tick();
