@@ -63,6 +63,22 @@ function nocDocTitle(code, name) {
   return prefix + short;
 }
 
+function nocOffer(code, title) {
+  const name = esc(cap(title));
+  return `<aside class="upg" aria-labelledby="noc-offer-${code}">
+  <div>
+    <p class="upg-kicker">${name}</p>
+    <h2 id="noc-offer-${code}">See every Canadian PR &amp; PNP program that accepts NOC ${code}</h2>
+    <p>The report covers federal Express Entry categories, provincial PNP streams, and eligibility signals for NOC ${code}, including RCIP and FCIP communities and the latest cut-off and date when a program has published one.</p>
+  </div>
+  <div class="upg-acts">
+    <a class="btn" href="/tools/noc-scanner/?noc=${code}">Scan NOC ${code} · $4.99</a>
+    <a class="upg-sec" href="/tools/profile-scanner/">Full Profile Scanner · $9.99</a>
+    <p class="upg-note">Matches age, language and work history to a CRS estimate, then scores Express Entry, BC PNP and Alberta AAIP.</p>
+  </div>
+</aside>`;
+}
+
 function nocPage(n) {
   const c = n.c, teer = +c[1], broad = +c[0];
   const W = exists(`tools/wages/data/noc/${c}.json`) ? rd(`tools/wages/data/noc/${c}.json`) : null;
@@ -82,7 +98,9 @@ ${ca && ca[1] != null ? `<div class="kpi"><small>Median wage, Canada</small><b>$
 <div class="kpi"><small>Job titles in this NOC</small><b>${titles.length}</b></div>
 </div>
 <p class="muted" style="margin-top:8px">Broad category ${broad}: ${esc(BROAD[broad])}. TEER ${teer}: ${esc(TEER[teer])}.${W && W.fr ? ` French title: ${esc(W.fr)}.` : ""}</p>`;
-  const body = `${kpis}
+  const body = `<link rel="stylesheet" href="/assets/cta.css?v=1">
+${kpis}
+${nocOffer(c, n.t)}
 <section><h2>Job titles under NOC ${c}</h2><p class="muted">Example titles from the official NOC 2021 classification. Employers may use other titles for the same work.</p>
 <ul class="chips">${titles.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></section>
 ${n.req && n.req.length ? `<section class="prose"><h2>Employment requirements for NOC ${c}</h2><ul>${n.req.map((r) => `<li>${esc(r.x)}</li>`).join("")}</ul>

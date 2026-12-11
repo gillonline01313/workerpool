@@ -88,7 +88,7 @@ DISCLAIMER = ("WorkerPool is a data processing company. We are not immigration r
 def ld_script(obj):
     return '<script type="application/ld+json">' + json.dumps(obj, ensure_ascii=False) + "</script>"
 
-def head(title, desc, url, ld, faqs=None, crumbs=None):
+def head(title, desc, url, ld, faqs=None, crumbs=None, extra=""):
     e = html.escape
     blocks = [ld_script(ld)]
     if crumbs:
@@ -119,7 +119,7 @@ def head(title, desc, url, ld, faqs=None, crumbs=None):
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,650;12..96,750&family=Figtree:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="/tools/calculators/calc.css?v={V}">
-</head>
+{extra}</head>
 <body>
 <header class="site">
   <div class="in nav">
@@ -179,6 +179,83 @@ def write(path, s):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     open(path, "w").write(s)
 
+# Heading and subcopy for the paid Profile Scanner card. Scope stays inside what that
+# scanner actually returns: CRS from age, language and work history, plus BC PNP and Alberta AAIP.
+UPGRADES = {
+    "express-entry": (
+        "Turn this CRS score into a federal and provincial roadmap",
+        "This page estimates CRS from the answers you type. The Profile Scanner reads age, language and work history from your documents, scores CRS under the current rules and the November 2026 rules, and sets that number beside recent Express Entry draws, BC PNP and Alberta AAIP.",
+    ),
+    "bc": (
+        "Compare this BC PNP score with the other streams your profile can be scored for",
+        "You have a Skills Immigration score for British Columbia. The Profile Scanner uses age, language and work history to estimate CRS and an Alberta AAIP score, so you can see BC next to the federal pool and Alberta.",
+    ),
+    "alberta": (
+        "Compare this Alberta AAIP score with Express Entry and BC PNP",
+        "This page is Alberta's Worker expression-of-interest grid. The Profile Scanner reads age, language and work history, estimates CRS, and scores BC PNP on the same profile.",
+    ),
+    "saskatchewan": (
+        "Set this SINP result beside the other streams your profile can be scored for",
+        "Saskatchewan's points assessment is one grid, with a published pass mark of 60. The Profile Scanner estimates CRS from age, language and work history and scores BC PNP and Alberta AAIP so SINP isn't the only number you compare.",
+    ),
+    "manitoba": (
+        "Compare this Manitoba EOI score with Express Entry, BC and Alberta",
+        "This page ranks a Skilled Worker expression of interest out of 1,000. The Profile Scanner turns age, language and work history into a CRS estimate and BC PNP and Alberta AAIP scores on the same facts.",
+    ),
+    "ontario": (
+        "See this Ontario score next to the other streams your profile can be scored for",
+        "This calculator covers the OINP Workforce Priority stream. The Profile Scanner estimates CRS from age, language and work history and scores BC PNP and Alberta AAIP, so you can compare Ontario with the federal pool and those provinces.",
+    ),
+    "nova-scotia": (
+        "Nova Scotia is a checklist. See the other streams your profile can be scored for",
+        "NSNP on this page has no published points grid. The Profile Scanner estimates CRS from age, language and work history and scores BC PNP and Alberta AAIP from those same facts.",
+    ),
+    "new-brunswick": (
+        "New Brunswick is one checklist. Compare it with the other streams your profile can be scored for",
+        "This page checks NB Skilled Worker and NB Express Entry basics, including the 2026 sector limits. The Profile Scanner estimates CRS from age, language and work history and scores BC PNP and Alberta AAIP.",
+    ),
+    "pei": (
+        "PEI doesn't publish a score. See the other streams your profile can be scored for",
+        "This checker covers PEI's workforce streams and PEI Express Entry. The Profile Scanner estimates CRS from age, language and work history and scores BC PNP and Alberta AAIP on the same profile.",
+    ),
+    "newfoundland": (
+        "Compare this Newfoundland and Labrador result with the other streams your profile can be scored for",
+        "NLPNP here is a checklist of published basics, not a points grid. The Profile Scanner estimates CRS from age, language and work history and scores BC PNP and Alberta AAIP.",
+    ),
+    "yukon": (
+        "See this Yukon EOI score next to Express Entry, BC and Alberta",
+        "This page scores a Yukon employer expression of interest. The Profile Scanner reads age, language and work history, estimates CRS, and scores BC PNP and Alberta AAIP so the territory isn't the only route you compare.",
+    ),
+    "northwest-territories": (
+        "Compare this NWT score with the other streams your profile can be scored for",
+        "This page is the Employer Driven expression of interest out of 845. The Profile Scanner estimates CRS from age, language and work history and scores BC PNP and Alberta AAIP on the same facts.",
+    ),
+    "rcip": (
+        "See this RCIP ranking next to Express Entry and the provinces the scanner scores",
+        "RCIP here is a community score out of 125 plus federal requirements. The Profile Scanner estimates CRS from age, language and work history and scores BC PNP and Alberta AAIP, so a rural ranking isn't the only route you can compare.",
+    ),
+    "fcip": (
+        "See this FCIP ranking next to Express Entry and the provinces the scanner scores",
+        "FCIP needs French at NCLC 5 and a community score out of 125. The Profile Scanner estimates CRS from age, language and work history, including French, and scores BC PNP and Alberta AAIP beside this result.",
+    ),
+}
+
+def upgrade_html(slug):
+    heading, copy = UPGRADES[slug]
+    e = html.escape
+    return f"""<aside class="upg" aria-labelledby="upgrade-h">
+  <div>
+    <p class="upg-kicker">From this free result</p>
+    <h2 id="upgrade-h">{e(heading)}</h2>
+    <p>{e(copy)}</p>
+  </div>
+  <div class="upg-acts">
+    <a class="btn" href="/tools/profile-scanner/">Get full PR roadmap · $9.99</a>
+    <a class="upg-sec" href="/tools/noc-scanner/">Check one NOC · $4.99</a>
+    <p class="upg-note">One occupation: every Express Entry category, PNP, RCIP and FCIP list that names it, with the latest cut-off and date.</p>
+  </div>
+</aside>"""
+
 def guide_html(slug):
     g = GUIDES[slug]
     e = html.escape
@@ -223,12 +300,13 @@ for c in C:
   <div class="banner"><span>⚠️</span><span><b>Estimate only, not immigration advice.</b> Official scores and decisions are made by the government after it checks your documents.</span></div>
   <div id="calc"><p class="note">Loading the calculator…</p></div>
   <noscript><p>This calculator needs JavaScript. The guide under this note explains what the calculator measures.</p></noscript>
+  {upgrade_html(slug)}
   {guide_html(slug)}
 </main>
 {setv}{scripts}<script src="/tools/calculators/calc.js?v={V}"></script>
 <script src="/tools/calculators/specs/{spec}.js?v={V}"></script>
 """
-    write(f"{CALC}/{slug}/index.html", head(title, intro, url, ld, GUIDES[slug]["faqs"], crumbs) + body + FOOT)
+    write(f"{CALC}/{slug}/index.html", head(title, intro, url, ld, GUIDES[slug]["faqs"], crumbs, '<link rel="stylesheet" href="/assets/cta.css?v=1">\n') + body + FOOT)
 
 # ---- calculators hub
 ld = {"@context": "https://schema.org", "@type": "CollectionPage", "name": "Canadian immigration calculators", "url": "https://workerpool.ca/tools/calculators/"}
