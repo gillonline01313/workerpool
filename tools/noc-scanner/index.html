@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NOC Scanner – Every PR Program, Latest Cut-off and Job Outlook for a NOC | WorkerPool</title>
+<meta name="description" content="Free NOC Scanner: enter a NOC code and, if you like, a province or city. See every Express Entry, PNP, RCIP and FCIP program that takes it, the latest cut-off with its date, the Job Bank outlook for that region and recent shortage news.">
+<meta name="theme-color" content="#3f7a72">
+<link rel="canonical" href="https://workerpool.ca/tools/noc-scanner/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="WorkerPool">
+<meta property="og:locale" content="en_CA">
+<meta property="og:title" content="NOC Scanner">
+<meta property="og:description" content="Every PR program that takes your NOC, the latest cut-off, and the Job Bank outlook where you want to live.">
+<meta property="og:url" content="https://workerpool.ca/tools/noc-scanner/">
+<meta property="og:image" content="https://workerpool.ca/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Crect width='30' height='30' rx='9' fill='%233f7a72'/%3E%3Ccircle cx='10' cy='12' r='2.4' fill='white'/%3E%3Ccircle cx='15' cy='12' r='2.4' fill='white' opacity='.75'/%3E%3Ccircle cx='20' cy='12' r='2.4' fill='white' opacity='.5'/%3E%3C/svg%3E">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"NOC Scanner","url":"https://workerpool.ca/tools/noc-scanner/","applicationCategory":"ReferenceApplication","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"CAD"}}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,650;12..96,750;12..96,800&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+:root{
+  --bg:#f3f6f5; --band:#e9efed; --surface:#ffffff; --fg:#1b2628; --muted:#5a696b; --line:#d3dcda;
+  --accent:#3f7a72; --accent-deep:#2c5a54; --accent-soft:#dcebe7; --accent-fg:#ffffff;
+  --low:#8a5a00; --low-bg:#fbf0d9; --high:#2c5f9e; --high-bg:#e3edfa;
+  --display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif; --body:"Figtree","Segoe UI",system-ui,sans-serif; color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#121819; --band:#172021; --surface:#1d2729; --fg:#e3ebe9; --muted:#97a7a5; --line:#2c3a3c;
+  --accent:#7fbcb2; --accent-deep:#a4d3cb; --accent-soft:#213431; --accent-fg:#0f2220;
+  --low:#f2c06b; --low-bg:#33281a; --high:#9cc2f5; --high-bg:#1b2738; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#121819; --band:#172021; --surface:#1d2729; --fg:#e3ebe9; --muted:#97a7a5; --line:#2c3a3c;
+  --accent:#7fbcb2; --accent-deep:#a4d3cb; --accent-soft:#213431; --accent-fg:#0f2220;
+  --low:#f2c06b; --low-bg:#33281a; --high:#9cc2f5; --high-bg:#1b2738; color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-size:16px;line-height:1.55}
+.in{max-width:1080px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+a{color:inherit}
+h1,h2,h3{font-family:var(--display);margin:0;letter-spacing:-.01em;text-wrap:balance}
+p{margin:0}
+header.site{position:sticky;top:0;z-index:9;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.nav{display:flex;align-items:center;gap:20px;height:60px}
+.logo{display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:750;font-size:1.15rem;text-decoration:none;letter-spacing:-.02em}
+.navl{margin-left:auto;display:flex;gap:18px;font-size:.9rem}
+.navl a{text-decoration:none;color:var(--muted)}.navl a:hover{color:var(--fg)}
+@media (max-width:860px){.navl{display:none}.nav .btn{margin-left:auto}}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:inherit;font-weight:650;font-size:.95rem;padding:11px 20px;border-radius:999px;text-decoration:none;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);cursor:pointer}
+.btn:hover{background:var(--accent-deep);border-color:var(--accent-deep)}
+.btn.sm{padding:8px 15px;font-size:.86rem}
+.btn.ghost{background:transparent;color:var(--fg);border-color:var(--line)}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hero{padding-block:clamp(32px,6vw,60px) 22px}
+.eyebrow{font-size:.75rem;letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:var(--accent)}
+.hero h1{font-size:clamp(2rem,5vw,3.1rem);font-weight:800;line-height:1.05;letter-spacing:-.03em;margin:12px 0}
+.hero h1 em{font-style:normal;color:var(--accent)}
+.lede{color:var(--muted);font-size:1.05rem;max-width:62ch}
+.src{display:inline-flex;align-items:center;gap:8px;margin-top:14px;font-size:.84rem;color:var(--muted)}
+.src i{width:8px;height:8px;border-radius:50%;background:#1f9d63;display:inline-block}
+/* form */
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:clamp(16px,3vw,26px);box-shadow:0 30px 60px -46px rgba(30,60,55,.45)}
+.form{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.3fr) auto;gap:12px;align-items:end}
+@media (max-width:720px){.form{grid-template-columns:1fr}}
+.f{display:flex;flex-direction:column;gap:6px;min-width:0;position:relative}
+.f>label{font-size:.8rem;font-weight:700;color:var(--muted)}
+.f>label small{font-weight:500}
+.f input{font:inherit;color:var(--fg);background:var(--bg);border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;width:100%;min-width:0}
+.f input:focus{border-color:var(--accent);outline:none}
+.sug{position:absolute;top:100%;left:0;right:0;z-index:20;margin-top:4px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 20px 40px -20px rgba(0,0,0,.35);max-height:300px;overflow:auto;padding:4px}
+.sug button{display:flex;gap:10px;align-items:baseline;width:100%;text-align:left;background:none;border:0;font:inherit;color:var(--fg);padding:8px 10px;border-radius:8px;cursor:pointer}
+.sug button:hover,.sug button[aria-selected=true]{background:var(--accent-soft)}
+.sug code{flex:none;font-family:var(--display);font-weight:750;font-size:.9rem;color:var(--accent)}
+.sug small{display:block;color:var(--muted);font-size:.78rem}
+.hint{font-size:.8rem;color:var(--muted);margin-top:10px}
+.hint button{font:inherit;color:var(--accent);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline}
+/* results */
+.res{margin-top:18px;display:flex;flex-direction:column;gap:14px}
+.sum{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:clamp(16px,3vw,24px)}
+.sum h2{font-size:clamp(1.25rem,2.6vw,1.6rem);font-weight:750;line-height:1.15}
+.sum h2 code{font-family:var(--display);color:var(--accent)}
+.sum p.m{color:var(--muted);font-size:.9rem;margin-top:4px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+@media (max-width:640px){.kpis{grid-template-columns:repeat(2,1fr)}}
+.kpi{background:var(--bg);border-radius:14px;padding:10px 12px}
+.kpi b{display:block;font-family:var(--display);font-size:1.3rem;font-weight:800;line-height:1.15}
+.kpi span{font-size:.76rem;color:var(--muted)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chips button{font:inherit;font-size:.84rem;padding:6px 13px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--fg);cursor:pointer}
+.chips button.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.grp{font-size:.74rem;letter-spacing:.1em;text-transform:uppercase;font-weight:800;color:var(--muted);margin-top:8px}
+.pc{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.pc .t{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.pc h3{font-size:1.02rem;font-weight:700;font-family:var(--body)}
+.pc .why{font-size:.86rem;color:var(--muted);margin-top:3px}
+.pill{font-size:.72rem;font-weight:800;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.pill.ok{background:#dff3e8;color:#1c6b43}.pill.maybe{background:#fbf0d9;color:#8a5a00}.pill.no{background:#f9e1e1;color:#9b2c2c}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pill.ok{background:#173326;color:#8fdcb2}:root:not([data-theme="light"]) .pill.maybe{background:#33281a;color:#f2c06b}:root:not([data-theme="light"]) .pill.no{background:#3a1c1c;color:#f3a3a3}}
+.cut{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);font-size:.88rem}
+.cut b{font-family:var(--display);font-size:1.1rem}
+.cut small{display:block;color:var(--muted);font-size:.74rem}
+.st{font-size:.84rem;margin-top:8px;color:var(--fg)}
+.lmo{margin-top:10px;background:var(--high-bg);border-radius:12px;padding:9px 12px;font-size:.85rem}
+.lmo b.h{color:var(--high)}.stars{color:var(--high);letter-spacing:1px}
+.lmo details summary{cursor:pointer;color:var(--high);font-size:.8rem;margin-top:4px}
+.news{margin-top:10px;font-size:.85rem}.news b{font-size:.8rem}
+.news a{color:var(--accent)}.news small{color:var(--muted)}
+.links{font-size:.78rem;color:var(--muted);margin-top:8px}.links a{color:var(--accent)}
+.empty{padding:22px;border:1px dashed var(--line);border-radius:16px;color:var(--muted);text-align:center}
+.foot{font-size:.82rem;color:var(--muted)}
+section.info{padding-block:clamp(32px,5vw,56px)}
+.how{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:16px}
+@media (max-width:760px){.how{grid-template-columns:1fr}}
+.hc{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px}.hc h3{font-size:1rem;margin-bottom:6px}.hc p{font-size:.9rem;color:var(--muted)}
+footer.site{padding-block:32px 44px;border-top:1px solid var(--line);font-size:.84rem;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="site">
+  <div class="in nav">
+    <a class="logo" href="/" aria-label="WorkerPool home">
+      <svg width="28" height="28" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="var(--accent)"/><circle cx="10" cy="12" r="2.4" fill="var(--accent-fg)"/><circle cx="15" cy="12" r="2.4" fill="var(--accent-fg)" opacity=".75"/><circle cx="20" cy="12" r="2.4" fill="var(--accent-fg)" opacity=".5"/><path d="M7 19c2.6 2 5.4 2 8 0s5.4-2 8 0" fill="none" stroke="var(--accent-fg)" stroke-width="2" stroke-linecap="round"/></svg>
+      WorkerPool</a>
+    <nav class="navl" aria-label="Tools"><a href="/tools/wages/">Wage Checker</a><a href="/tools/profile-scanner/">Profile Scanner</a><a href="/express-entry-2026/">Express Entry 2026</a><a href="/#draws">Latest draws</a></nav>
+    <a class="btn sm" href="/apply/">Create free profile</a>
+  </div>
+</header>
+<div id="hn"></div>
+<div id="hn"></div>
+
+<main>
+<section class="hero">
+  <div class="in">
+    <span class="eyebrow">Free tool · official sources</span>
+    <h1>NOC Scanner: <em>every program that wants your job.</em></h1>
+    <p class="lede">Enter a NOC code. Add a province or city if you like. You'll see every Express Entry, provincial, RCIP and FCIP program that takes that occupation, the latest cut-off with its date, the Job Bank outlook for that region and recent news about shortages there.</p>
+  </div>
+</section>
+<section>
+  <div class="in">
+    <div class="panel">
+      <form class="form" id="frm" autocomplete="off">
+        <div class="f"><label for="noc">NOC code or job title</label><input id="noc" placeholder="e.g. 33102 or health care aide" required><div class="sug" id="sug" hidden role="listbox"></div></div>
+        <div class="f"><label for="geo">Province, region or city <small>(optional)</small></label><input id="geo" list="geoList" placeholder="Leave empty for all of Canada"><datalist id="geoList"></datalist></div>
+        <button class="btn" type="submit">Scan</button>
+      </form>
+      <p class="hint">Try <button type="button" data-try="33102|">33102 everywhere</button> · <button type="button" data-try="33102|Timmins">33102 in Timmins</button> · <button type="button" data-try="72410|British Columbia">72410 in BC</button></p>
+    </div>
+    <div class="res" id="res" aria-live="polite"></div>
+  </div>
+</section>
+<section class="info">
+  <div class="in">
+    <span class="eyebrow">How it works</span>
+    <h2 style="margin-top:8px;font-size:clamp(1.4rem,3vw,2rem)">Where the answers come from</h2>
+    <div class="how">
+      <div class="hc"><h3>Programs and cut-offs</h3><p>Occupation lists come from each program's official page (IRCC, provinces, RCIP and FCIP communities). Cut-offs come from WorkerPool's Latest draws feed, which reads official draw pages at 8 am, 2 pm and 8 pm Mountain time.</p></div>
+      <div class="hc"><h3>Job outlook</h3><p>Ratings and trends are ESDC's 3-year employment outlooks, the same ones Job Bank shows, for the economic region of each program or the place you typed.</p></div>
+      <div class="hc"><h3>News</h3><p>Headlines from the last 6 months about hiring or shortages for the occupation in that area, found with a news search. We show the headline, source and date and link to the article.</p></div>
+    </div>
+    <p class="foot" style="margin-top:16px">"Eligible" means the NOC is on the program's list; you still need to meet every other requirement (language, education, job offer, work experience). "Conditions apply" means the program can take this NOC with a condition we name. This tool is general information, not legal advice. Check the official page before you apply.</p>
+  </div>
+</section>
+</main>
+
+<footer class="site">
+  <div class="in">
+    <p>Data: <a href="https://open.canada.ca/data/en/dataset/b0e112e9-cf53-4e79-8838-23cd98debe5b" target="_blank" rel="noopener">3-Year Employment Outlooks, Employment and Social Development Canada (Open Government Licence – Canada)</a>, IRCC and provincial program pages, and WorkerPool's Latest draws.</p>
+  </div>
+</footer>
+
+<script src="/tools/wages/places.js?v=1"></script>
+<script src="/tools/noc-scanner/programs.js?v=1"></script>
+<script src="/tools/noc-scanner/scanner.js?v=1" defer></script>
+<script>window.WPA_PAGE="noc-scanner";</script>
+<script src="/assets/wpa.js" defer></script>
+<script src="/assets/ticker.js?v=3" defer></script>
+<script src="/assets/chat.js?v=7" defer></script>
+</body>
+</html>

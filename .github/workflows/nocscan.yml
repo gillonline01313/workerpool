@@ -1,0 +1,38 @@
+# NOC Scanner data: rebuilds tools/noc-scanner/data/outlook/ from ESDC's 3-Year Employment Outlooks open data
+# (the star ratings Job Bank shows, by NOC, province and economic region). Runs every Monday and on demand:
+# GitHub → Actions → NOC Scanner outlooks → Run workflow. Cloudflare redeploys the site when the data changes.
+name: NOC Scanner outlooks
+on:
+  schedule:
+    - cron: "41 14 * * 1" # Mondays, about 8 am Edmonton time
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["scripts/nocscan/**", ".github/workflows/nocscan.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: nocscan
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install spreadsheet reader
+        run: npm i --no-save --no-package-lock xlsx@0.18.5
+      - name: Build outlook data from official sources
+        run: node scripts/nocscan/outlooks.mjs
+      - name: Publish
+        run: |
+          git config user.name "WorkerPool NOC Scanner"
+          git config user.email "nocscan-bot@users.noreply.github.com"
+          git add tools/noc-scanner/data
+          git diff --cached --quiet && { echo "No change"; exit 0; }
+          git commit -q -m "NOC Scanner outlooks: update $(TZ=America/Edmonton date '+%Y-%m-%d')"
+          for i in 1 2 3 4; do git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep $((i * 5)); done
+          exit 1
