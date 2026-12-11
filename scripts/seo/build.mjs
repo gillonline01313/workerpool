@@ -157,6 +157,7 @@ const STATIC = [
   ["/partners/", "2026-12-11", "monthly", "0.6"], ["/esign/", "2026-12-11", "monthly", "0.5"], ["/esign/verify/", "2026-12-11", "yearly", "0.3"],
   ["/b2b/", "2026-10-25", "monthly", "0.5"], ["/privacy/", "2026-10-25", "yearly", "0.3"], ["/terms/", "2026-10-25", "yearly", "0.3"],
   ["/about/", "2026-12-11", "yearly", "0.5"],
+  ["/pr-by-job/", "2026-12-11", "monthly", "0.8"], ["/pnp-by-noc/", "2026-12-11", "monthly", "0.8"], ["/low-crs-options/", "2026-12-11", "monthly", "0.8"],
 ];
 
 function sitemap() {
