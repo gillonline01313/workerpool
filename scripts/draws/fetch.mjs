@@ -50,6 +50,9 @@ if (!LOCAL) {
       for (let i = 1; i <= 3; i++) {
         res = await p.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 }).catch((e) => (i === 3 ? Promise.reject(e) : null));
         await p.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+        // a bot check on another address (e.g. validate.perfdrive.com) often sends the browser back by itself after a few seconds
+        if (!isOfficial(p.url())) await p.waitForURL((u) => isOfficial(String(u)), { timeout: 30000 }).then(() => p.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {})).catch(() => {});
+        if (!isOfficial(p.url())) { await p.waitForTimeout(3000 * i); continue; }
         const html = await p.content();
         // bot checks ("Just a moment…", "Checking your browser") usually clear by themselves after a few seconds
         if (res && res.status() < 400 && !/just a moment|checking your browser|verify you are human/i.test(html.slice(0, 5000))) break;
@@ -66,7 +69,7 @@ if (!LOCAL) {
     try { return await plain(url); }
     catch (e) {
       const why = String(e.message) + " " + String(e.cause && (e.cause.code || e.cause.message) || "");
-      if (!/HTTP 40[13]|HTTP 429|CERT|SIGNATURE|certificate|fetch failed/i.test(why) || !(await chrome())) throw e;
+      if (!/HTTP 40[13]|HTTP 429|HTTP 5\d\d|CERT|SIGNATURE|certificate|fetch failed|timeout|aborted/i.test(why) || !(await chrome())) throw e;
       console.log(`     plain read refused (${why.trim()}), trying Chrome: ${url}`);
       return IO.browserPage(url);
     }

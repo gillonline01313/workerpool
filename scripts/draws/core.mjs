@@ -396,6 +396,10 @@ export async function runDraws(old, { only = [], log = () => {} } = {}) {
       // Node's fetch says only "fetch failed"; the real reason (timeout, connection reset, DNS…) is in e.cause
       const why = e.cause && (e.cause.code || e.cause.message);
       st.error = (String(e.message || e) + (why && !String(e.message).includes(why) ? ` (${why})` : "")).slice(0, 200);
+      // Problems on the government site's side (bot checks, the site being down) aren't reader errors: the last draws
+      // stay on the site and the reader tries again next run. The admin shows these as "waiting", not in red.
+      if (/HTTP 40[13]|HTTP 429|Redirected away|perfdrive|captcha|just a moment/i.test(st.error)) { st.waiting = "blocked"; st.error = "The site showed a bot check to our reader this time."; }
+      else if (/HTTP 5\d\d|timeout|aborted|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed/i.test(st.error)) { st.waiting = "down"; st.error = "The government site didn't respond properly (" + (st.error.match(/HTTP \d+|timeout|ETIMEDOUT|ECONNRESET/i) || ["no answer"])[0] + ")."; }
     }
     if (!st.ok) st.lastOk = prev.ok ? prev.checked : prev.lastOk || null;
     sources.push(st);
