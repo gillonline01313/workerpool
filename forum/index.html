@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Canadian Immigration Forum: Work Permits, PR, PNP and Jobs | WorkerPool</title>
+<title>Canadian Immigration Forum | WorkerPool</title>
 <meta name="description" content="Free discussion forum for temporary residents and foreign workers: visitor visas, work and study permits, Express Entry, sponsorship, every provincial nominee program, RCIP, FCIP, and jobs by city.">
 <meta name="theme-color" content="#3f7a72">
 <link rel="canonical" href="https://workerpool.ca/forum/">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","name":"Canadian immigration forum","url":"https://workerpool.ca/forum/","description":"Discussion for temporary residents and foreign workers: work permits, permanent residence, provincial nominee programs, RCIP, FCIP and jobs.","isPartOf":{"@type":"WebSite","name":"WorkerPool","url":"https://workerpool.ca/"}}</script>
 <meta property="og:title" content="WorkerPool Forum: Canadian immigration and jobs">
 <meta property="og:description" content="Ask questions and share experience on work permits, PR, PNPs, rural pilots and jobs across Canada.">
 <meta property="og:url" content="https://workerpool.ca/forum/">
@@ -111,6 +112,13 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
 .dlg h2{margin-bottom:4px}
 .dlg .tabs{margin:10px 0 4px}
 .x{float:right;background:none;border:0;font-size:1.4rem;line-height:1;color:var(--muted);cursor:pointer}
+.crawl h1{margin-top:22px}
+.crawl-secs{display:flex;flex-direction:column;gap:16px;margin:0 0 8px}
+.crawl-secs section{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.crawl-secs h2{font-size:1.05rem;margin:0 0 4px}
+.crawl-secs p{margin:0 0 8px;color:var(--muted);font-size:.9rem}
+.crawl-secs ul{margin:0;padding-left:18px;columns:2 220px}
+.crawl-secs li{break-inside:avoid;margin:2px 0}
 footer{border-top:1px solid var(--line);padding-block:26px 40px;font-size:.84rem;color:var(--muted);margin-top:20px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (max-width:640px){
@@ -127,8 +135,30 @@ footer{border-top:1px solid var(--line);padding-block:26px 40px;font-size:.84rem
   <a class="logo" href="/"><svg width="28" height="28" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="var(--accent)"/><circle cx="10" cy="12" r="2.4" fill="var(--accent-fg)"/><circle cx="15" cy="12" r="2.4" fill="var(--accent-fg)" opacity=".75"/><circle cx="20" cy="12" r="2.4" fill="var(--accent-fg)" opacity=".5"/><path d="M7 19c2.6 2 5.4 2 8 0s5.4-2 8 0" fill="none" stroke="var(--accent-fg)" stroke-width="2" stroke-linecap="round"/></svg>WorkerPool <small>Forum</small></a>
   <div class="acct" id="acct"></div>
 </div></header>
-<main class="in" id="app" aria-live="polite"><p class="empty">Loading the forum…</p></main>
-<footer><div class="in">Posts are the personal views of forum members, not advice from WorkerPool. WorkerPool is a data processing company, not an immigration representative. For advice on your case, speak with a licensed consultant (CICC) or lawyer. Never post your UCI, application number, passport number or other ID numbers. <a href="/">Home</a> · <a href="/news/">Hot &amp; New</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></div></footer>
+<main class="in">
+  <header class="crawl" id="forum-intro">
+    <h1>Canadian immigration forum</h1>
+    <p class="sub">Ask questions and compare experience on visitor visas, work and study permits, Express Entry, family sponsorship, every provincial nominee program, RCIP, FCIP, and jobs by city. Topics and replies show the date and time they were posted. This is a discussion among members, not immigration advice from WorkerPool.</p>
+    <p class="note"><strong>Forum rules:</strong> be respectful, stay on topic, and never post ID numbers (UCI, application, passport). Do not sell job offers or LMIAs. Paying for a job offer is illegal in Canada.</p>
+  </header>
+  <nav class="crawl-secs" id="crawl-index" aria-label="Forum categories">
+    <!-- Categories match functions/_forum.js. Real links so a crawler can see the forums without running the script. -->
+    <section><h2>Temporary residence</h2><p>Visitor visas, work permits, study permits and changing status inside Canada.</p><ul>
+      <li><a href="?c=tr-visitor">Visitor visa (TRV) and eTA</a></li><li><a href="?c=tr-supervisa">Super Visa</a></li><li><a href="?c=tr-visitor-extend">Extending a visit</a></li><li><a href="?c=tr-wp-outside">Work permit from outside Canada</a></li><li><a href="?c=tr-wp-inside">Work permit from inside Canada</a></li><li><a href="?c=tr-lmia-wp">LMIA-based work permits</a></li><li><a href="?c=tr-lmia-exempt">LMIA-exempt work permits</a></li><li><a href="?c=tr-iec">IEC</a></li><li><a href="?c=tr-sowp">Spousal open work permit</a></li><li><a href="?c=tr-pgwp">Post-graduation work permit</a></li><li><a href="?c=tr-bowp">Bridging open work permit</a></li><li><a href="?c=tr-sp-outside">Study permit from outside Canada</a></li><li><a href="?c=tr-sp-inside">Study permit from inside Canada</a></li><li><a href="?c=tr-status">Maintained status and restoration</a></li>
+    </ul></section>
+    <section><h2>Permanent residence</h2><p>Express Entry, family sponsorship, pilots and life after permanent residence.</p><ul>
+      <li><a href="?c=pr-ee">Express Entry</a></li><li><a href="?c=pr-cec">Canadian Experience Class</a></li><li><a href="?c=pr-fsw">Federal Skilled Worker</a></li><li><a href="?c=pr-fst">Federal Skilled Trades</a></li><li><a href="?c=pr-ee-cat">Category-based draws</a></li><li><a href="?c=pr-spouse-inland">Spouse sponsorship, inland</a></li><li><a href="?c=pr-spouse-outland">Spouse sponsorship, outland</a></li><li><a href="?c=pr-pgp">Parents and grandparents</a></li><li><a href="?c=pr-aip">Atlantic Immigration Program</a></li><li><a href="?c=pr-quebec">Quebec immigration</a></li><li><a href="?c=pr-citizenship">Citizenship</a></li>
+    </ul></section>
+    <section><h2>Provincial nominee programs</h2><p>One forum for each province and territory with a nominee program.</p><ul>
+      <li><a href="?c=pnp-bc">BC PNP</a></li><li><a href="?c=pnp-ab">Alberta AAIP</a></li><li><a href="?c=pnp-sk">Saskatchewan SINP</a></li><li><a href="?c=pnp-mb">Manitoba MPNP</a></li><li><a href="?c=pnp-on">Ontario OINP</a></li><li><a href="?c=pnp-nb">New Brunswick</a></li><li><a href="?c=pnp-ns">Nova Scotia</a></li><li><a href="?c=pnp-pe">Prince Edward Island</a></li><li><a href="?c=pnp-nl">Newfoundland and Labrador</a></li><li><a href="?c=pnp-yt">Yukon</a></li><li><a href="?c=pnp-nt">Northwest Territories</a></li>
+    </ul></section>
+    <section><h2>Rural and francophone community pilots</h2><p>RCIP and FCIP communities, plus job search by province.</p><ul>
+      <li><a href="?c=rcip-timmins">RCIP Timmins</a></li><li><a href="?c=rcip-sudbury">RCIP Sudbury</a></li><li><a href="?c=rcip-brandon">RCIP Brandon</a></li><li><a href="?c=rcip-west-kootenay">RCIP West Kootenay</a></li><li><a href="?c=fcip-sudbury">FCIP Sudbury</a></li><li><a href="?c=fcip-kelowna">FCIP Kelowna</a></li><li><a href="?c=jobs-seekers">Jobs for seekers</a></li><li><a href="?c=jobs-employers">Employers hiring</a></li>
+    </ul></section>
+  </nav>
+  <div id="app" aria-live="polite"><p class="empty">Loading topics…</p></div>
+</main>
+<footer><div class="in">Posts are the personal views of forum members, not advice from WorkerPool. WorkerPool is a data processing company, not an immigration representative. For advice on your case, speak with a licensed consultant (CICC) or lawyer. Never post your UCI, application number, passport number or other ID numbers. <a href="/">Home</a> · <a href="/about/">About</a> · <a href="/tools/noc/">NOC lookup</a> · <a href="/tools/calculators/">Calculators</a> · <a href="/news/">Hot &amp; New</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></div></footer>
 
 <dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
 
@@ -170,7 +200,16 @@ function route(){
 }
 const href=qs=>`href="?${esc(qs)}" data-go="${esc(qs)}"`;
 const catQs=(c,loc)=>"c="+encodeURIComponent(c)+(loc?"&loc="+encodeURIComponent(loc):"");
-function setTitle(t){ document.title=(t?t+" | ":"")+"WorkerPool Forum"; }
+function crawl(home){
+  const h=document.getElementById("forum-intro"), c=document.getElementById("crawl-index");
+  if(h) h.hidden=!home;
+  if(c) c.hidden=true;
+}
+function setTitle(t){
+  const brand=" | WorkerPool";
+  const core=t||"Canadian Immigration Forum";
+  document.title=(core+brand).length<=60?core+brand:core.slice(0,60-brand.length).replace(/\s+\S*$/,"")+brand;
+}
 
 /* ---- header account area ---- */
 function renderAcct(){
@@ -276,9 +315,8 @@ async function viewHome(){
     return `<section class="sec" id="s-${s.id}"><header><h2>${esc(s.name)}</h2><p>${esc(s.desc)}</p></header><div class="${compact?"grid":""}">${s.cats.map(c=>
       `<a class="cat" ${href(catQs(c.id))}><b>${esc(c.name)}</b>${c.desc?`<span class="d">${esc(c.desc)}</span>`:""}<span class="n">${n(c.id)}</span></a>`).join("")}</div></section>`;
   }).join("");
-  app.innerHTML=`<h1>Canadian immigration forum</h1>
-  <p class="sub">Ask questions and share what worked for you: visitor visas, work and study permits, PR, every provincial nominee program, the rural and francophone pilots, and jobs by city. Every topic and reply shows the exact date and time it was posted.</p>
-  <div class="bar">${searchBar()}${startBtn()}</div>
+  crawl(true);
+  app.innerHTML=`<div class="bar">${searchBar()}${startBtn()}</div>
   <p class="note"><strong>Forum rules:</strong> be respectful, stay on topic, and never post ID numbers (UCI, application, passport). No selling of job offers or LMIAs: paying for a job offer is illegal in Canada. Members share experience, not legal advice.</p>
   ${!j.ok?`<p class="note">${esc(j.error)}</p>`:""}
   <h2 style="margin:6px 0 10px">Latest activity</h2>
@@ -289,6 +327,7 @@ async function viewHome(){
 }
 
 async function viewCat(cid,loc,page,sort){
+  crawl(false);
   const c=CAT[cid]; if(!c) return fail("That forum doesn't exist.");
   const s=SEC[c.section];
   const qs=catQs(cid,loc)+(sort==="new"?"&sort=new":"");
@@ -317,6 +356,7 @@ async function viewCat(cid,loc,page,sort){
 }
 
 async function viewTopic(tid,page){
+  crawl(false);
   let vx=""; if(page===1){ try{ let v=localStorage.getItem("wp_vid"); if(!v){ v=Date.now().toString(36)+Math.random().toString(36).slice(2,9); localStorage.setItem("wp_vid",v); } vx="&vid="+v; }catch(e){} try{ vx+="&tz="+encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone||"")+"&scr="+screen.width+"x"+screen.height; }catch(e){} }
   const j=await get("topic="+encodeURIComponent(tid)+"&page="+page+vx);
   if(!j.ok) return fail(j.error);
@@ -374,6 +414,7 @@ function reportDlg(pid){
 }
 
 function viewNew(cid,loc){
+  crawl(false);
   if(!ME.signedIn||!ME.username){ app.innerHTML=`<div class="crumbs"><a ${href("")}>Forum</a></div><h1>Start a topic</h1><p class="sub">Sign in or create a free account to start a topic.</p><div class="row"><button class="btn" id="nj">Join the forum</button><button class="btn ghost" id="ni">Sign in</button></div>`;
     const again=()=>viewNew(cid,loc); $("#nj").onclick=()=>authDlg("signup",again); $("#ni").onclick=()=>authDlg("login",again); return; }
   setTitle("Start a topic");
@@ -404,6 +445,7 @@ function viewNew(cid,loc){
 }
 
 async function viewSearch(q){
+  crawl(false);
   setTitle("Search: "+q);
   const j=await get("q="+encodeURIComponent(q));
   if(!j.ok) return fail(j.error);

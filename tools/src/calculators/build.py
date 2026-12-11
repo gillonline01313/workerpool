@@ -4,11 +4,13 @@
 #   tools/calculators/data/rcip-bc.js West Kootenay and North Okanagan Shuswap NOC lists (from tools/src/prov_bc.js)
 # Run:  python3 tools/src/calculators/build.py
 # Scoring logic lives in tools/calculators/specs/*.js; the shared engine is tools/calculators/calc.js.
-import os, re, json, html
+import os, re, json, html, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from guides import GUIDES
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 CALC = f"{ROOT}/tools/calculators"
-V = "1"  # bump to refresh cached JS/CSS
+V = "2"  # bump to refresh cached JS/CSS
 
 # ---------------------------------------------------------------- data files
 scanner = open(f"{ROOT}/tools/profile-scanner/scanner.js").read()
@@ -31,47 +33,47 @@ open(f"{CALC}/data/rcip-bc.js", "w").write(
 # ---------------------------------------------------------------- calculators
 # slug, group, short name, title, h1, intro, spec file, extra scripts before the spec, tag (points|eligibility)
 C = [
-    ("express-entry", "federal", "Express Entry (CRS)", "Express Entry CRS Calculator 2026 – Full CRS, FSW 67 Points & Eligibility",
+    ("express-entry", "federal", "Express Entry (CRS)", "Express Entry CRS Calculator 2026",
      "Express Entry CRS calculator",
      "Your full Comprehensive Ranking System score under the current rules and the November 3, 2026 rules (high-wage occupation and job offer points), plus the Federal Skilled Worker 67-point grid, program eligibility and proof of funds.",
      "express-entry", ["data/hw-noc.js"], "points", "Full CRS out of 1,200, FSW 67 points, CEC / FSW / FST eligibility and proof of funds"),
-    ("bc", "provinces", "British Columbia: BC PNP (SIRS)", "BC PNP Calculator 2026 – SIRS Points (Skills Immigration)",
+    ("bc", "provinces", "British Columbia: BC PNP (SIRS)", "BC PNP SIRS Calculator 2026",
      "BC PNP SIRS calculator", "Your Skills Immigration Registration System score out of 200: directly related experience, education, language, wage and area of employment.",
      "bc", [], "points", "SIRS score out of 200 for BC PNP Skills Immigration"),
-    ("alberta", "provinces", "Alberta: AAIP", "Alberta PNP Calculator 2026 – AAIP Worker EOI Points",
+    ("alberta", "provinces", "Alberta: AAIP", "Alberta AAIP Calculator 2026",
      "Alberta AAIP EOI calculator", "Your Alberta Advantage Immigration Program Worker Expression of Interest score out of 100, using Alberta's current points grid.",
      "ab", [], "points", "AAIP Worker EOI score out of 100"),
-    ("saskatchewan", "provinces", "Saskatchewan: SINP", "SINP Points Calculator 2026 – Saskatchewan International Skilled Worker",
+    ("saskatchewan", "provinces", "Saskatchewan: SINP", "SINP Points Calculator 2026",
      "Saskatchewan SINP points calculator", "Your SINP International Skilled Worker points assessment (pass mark 60) for the Employment Offer, Occupation In-Demand and Saskatchewan Express Entry subcategories.",
      "sk", [], "points", "SINP points assessment, pass mark 60"),
-    ("manitoba", "provinces", "Manitoba: MPNP", "MPNP Points Calculator 2026 – Manitoba EOI Score",
+    ("manitoba", "provinces", "Manitoba: MPNP", "MPNP Points Calculator 2026",
      "Manitoba MPNP EOI calculator", "Your Manitoba Provincial Nominee Program Skilled Worker Expression of Interest ranking score out of 1,000.",
      "mb", [], "points", "MPNP EOI ranking out of 1,000"),
-    ("ontario", "provinces", "Ontario: OINP", "OINP Points Calculator 2026 – Ontario Workforce Priority Stream",
+    ("ontario", "provinces", "Ontario: OINP", "OINP Points Calculator 2026",
      "Ontario OINP calculator", "Your Expression of Interest score for the Ontario Workforce Priority stream, the OINP stream open in 2026, including the October 2026 earnings update.",
      "on", [], "points", "Ontario Workforce Priority stream EOI score"),
-    ("nova-scotia", "provinces", "Nova Scotia: NSNP", "Nova Scotia PNP Eligibility Checker 2026 – NSNP Streams",
+    ("nova-scotia", "provinces", "Nova Scotia: NSNP", "Nova Scotia PNP Eligibility",
      "Nova Scotia NSNP eligibility checker", "Nova Scotia doesn't publish an EOI points grid. Check whether you meet the basics of each stream after the February 2026 consolidation.",
      "atlantic", [], "eligibility", "Skilled Worker, Nova Scotia Express Entry and Nova Scotia Graduate", "ns"),
-    ("new-brunswick", "provinces", "New Brunswick: NBPNP", "New Brunswick PNP Eligibility Checker 2026 – NB Streams",
+    ("new-brunswick", "provinces", "New Brunswick: NBPNP", "New Brunswick PNP Eligibility",
      "New Brunswick NBPNP eligibility checker", "New Brunswick doesn't publish an EOI points grid. Check the basics of the NB Skilled Worker pathways and NB Express Entry, including the 2026 sector limits.",
      "atlantic", [], "eligibility", "NB Skilled Worker pathways and NB Express Entry", "nb"),
-    ("pei", "provinces", "Prince Edward Island: PEI PNP", "PEI PNP Eligibility Checker 2026 – Workforce & Express Entry",
+    ("pei", "provinces", "Prince Edward Island: PEI PNP", "PEI PNP Eligibility Checker",
      "PEI PNP eligibility checker", "PEI doesn't publish an EOI points grid or minimum score. Check the basics of each Workforce stream and PEI Express Entry.",
      "atlantic", [], "eligibility", "Critical Worker, Occupations in Demand, Skilled Workers and PEI Express Entry", "pe"),
-    ("newfoundland", "provinces", "Newfoundland and Labrador: NLPNP", "Newfoundland PNP Eligibility Checker 2026 – NLPNP Streams",
+    ("newfoundland", "provinces", "Newfoundland and Labrador: NLPNP", "Newfoundland PNP Eligibility",
      "Newfoundland and Labrador NLPNP eligibility checker", "Newfoundland and Labrador publishes priorities instead of a points grid. Check the basics of the Skilled Worker, International Graduate and Express Entry streams.",
      "atlantic", [], "eligibility", "Skilled Worker, International Graduate and Express Entry Skilled Worker", "nl"),
-    ("yukon", "provinces", "Yukon: YNP", "Yukon Nominee Program Calculator 2026 – YNP EOI Score",
+    ("yukon", "provinces", "Yukon: YNP", "Yukon Nominee Calculator 2026",
      "Yukon Nominee Program calculator", "Yukon's 2026 Expression of Interest scoring for employer EOIs, plus the basics of the Skilled Worker, Critical Impact Worker and Express Entry streams.",
      "yt", [], "points", "2026 EOI score and stream basics"),
-    ("northwest-territories", "provinces", "Northwest Territories: NTNP", "NWT Nominee Program Calculator 2026 – Employer Driven EOI Points",
+    ("northwest-territories", "provinces", "Northwest Territories: NTNP", "NWT Nominee Calculator 2026",
      "NWT Nominee Program calculator", "Your Northwest Territories Employer Driven stream Expression of Interest score out of 845 (EOI model since March 2026).",
      "nt", [], "points", "Employer Driven EOI score out of 845"),
-    ("rcip", "pilots", "Rural Community Immigration Pilot (RCIP)", "RCIP Calculator 2026 – Community Points & Eligibility (All 14 Communities)",
+    ("rcip", "pilots", "Rural Community Immigration Pilot (RCIP)", "RCIP Calculator: 14 Communities",
      "RCIP calculator", "Your community ranking score (out of 125) and IRCC's federal requirements for all 14 Rural Community Immigration Pilot communities.",
      "pilots", ["data/rcip-bc.js"], "points", "All 14 communities: ranking score and federal eligibility", None, "rcip"),
-    ("fcip", "pilots", "Francophone Community Immigration Pilot (FCIP)", "FCIP Calculator 2026 – Francophone Community Points & Eligibility",
+    ("fcip", "pilots", "Francophone Community Immigration Pilot (FCIP)", "FCIP Calculator: 6 Communities",
      "FCIP calculator", "Your community ranking score (out of 125) and IRCC's federal requirements for the six Francophone Community Immigration Pilot communities. Needs French at NCLC 5.",
      "pilots", [], "points", "Six francophone communities: ranking score and federal eligibility", None, "fcip"),
 ]
@@ -83,8 +85,17 @@ DISCLAIMER = ("WorkerPool is a data processing company. We are not immigration r
               "Governments can change their programs at any time, and scores depend on documents the government verifies. "
               "A score doesn't guarantee an invitation, nomination or visa. For advice on a specific case, consult a licensed immigration consultant (CICC) or lawyer.")
 
-def head(title, desc, url, ld):
+def ld_script(obj):
+    return '<script type="application/ld+json">' + json.dumps(obj, ensure_ascii=False) + "</script>"
+
+def head(title, desc, url, ld, faqs=None, crumbs=None):
     e = html.escape
+    blocks = [ld_script(ld)]
+    if crumbs:
+        blocks.append(ld_script({"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": crumbs}))
+    if faqs:
+        blocks.append(ld_script({"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
+            {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in faqs]}))
     return f"""<!doctype html>
 <html lang="en-CA">
 <head>
@@ -104,7 +115,7 @@ def head(title, desc, url, ld):
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="{FAV}">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
-<script type="application/ld+json">{json.dumps(ld, ensure_ascii=False)}</script>
+{chr(10).join(blocks)}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,650;12..96,750&family=Figtree:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="/tools/calculators/calc.css?v={V}">
@@ -123,12 +134,12 @@ def head(title, desc, url, ld):
 FOOT = f"""<footer class="site">
   <div class="in">
     <p>{DISCLAIMER}</p>
-    <p><a href="/">Home</a> · <a href="/tools/">Tools</a> · <a href="/tools/calculators/">Calculators</a> · <a href="/news/">Hot &amp; New</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></p>
+    <p><a href="/">Home</a> · <a href="/about/">About</a> · <a href="/tools/">Tools</a> · <a href="/tools/calculators/">Calculators</a> · <a href="/tools/noc/">NOC lookup</a> · <a href="/news/">Hot &amp; New</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></p>
   </div>
 </footer>
 <script src="/assets/wpa.js" defer></script>
 <script src="/assets/ticker.js?v=3" defer></script>
-<script src="/assets/chat.js?v=4" defer></script>
+<script src="/assets/chat.js?v=7" defer></script>
 </body>
 </html>
 """
@@ -159,6 +170,7 @@ OTHER = [("/draws/", "Latest draws", "Express Entry, every PNP, Québec and RCIP
          ("/tools/ab/", "Alberta Pathway Check", "Express Entry, AAIP and RCIP in one assessment"),
          ("/tools/mb/", "Manitoba Pathway Check", "Express Entry, MPNP and RCIP in one assessment"),
          ("/tools/noc/", "NOC Requirements Checker", "Education, experience and licensing for all 516 NOCs"),
+         ("/tools/noc-scanner/", "NOC Scanner", "Every PR program for a NOC, the latest cut-off and the Job Bank outlook, checked live (paid)"),
          ("/tools/wages/", "Median Wage Checker", "Job Bank wages by job title, province and city"),
          ("/express-entry-2026/", "Express Entry 2026 guide", "High-wage NOC list and the new job offer points"),
          ("/tools/flights/", "Flight Deal Finder", "Cheaper flights to Canada")]
@@ -166,6 +178,21 @@ OTHER = [("/draws/", "Latest draws", "Express Entry, every PNP, Québec and RCIP
 def write(path, s):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     open(path, "w").write(s)
+
+def guide_html(slug):
+    g = GUIDES[slug]
+    e = html.escape
+    faqs = "".join(f'<details class="more"><summary>{e(q)}</summary><p>{e(a)}</p></details>\n' for q, a in g["faqs"])
+    nocs = ", ".join(f'<a href="/noc/{c}/">NOC {c} {e(n)}</a>' for c, n in g["nocs"])
+    return f"""<section class="guide" id="guide">
+  <h2>What this calculator measures</h2>
+  <p>{e(g["measure"])}</p>
+  <h2>How to read the result</h2>
+  <p>{e(g["read"])}</p>
+  <h2>Questions</h2>
+  {faqs}  <h2>Related NOC pages and scans</h2>
+  <p>Free occupation pages for jobs people often check with this tool: {nocs}. The <a href="/tools/noc/">NOC Requirements Checker</a> lists education and licensing for all 516 codes. <a href="/draws/">Latest draws</a> shows the official rounds. The <a href="/tools/noc-scanner/">NOC Scanner ($4.99)</a> lists every program that takes a code, with the cut-off. The <a href="/tools/profile-scanner/">Profile Scanner ($9.99)</a> estimates a score from documents you upload. <a href="/about/">About WorkerPool</a> names the official sources.</p>
+</section>"""
 
 # ---- calculator pages
 for c in C:
@@ -175,8 +202,13 @@ for c in C:
     url = f"/tools/calculators/{slug}/"
     ld = {"@context": "https://schema.org", "@type": "WebApplication", "name": h1, "url": "https://workerpool.ca" + url,
           "applicationCategory": "UtilitiesApplication", "operatingSystem": "Any", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "CAD"},
-          "description": intro, "dateModified": "2026-11-02"}
+          "description": intro, "dateModified": "2026-11-02", "isAccessibleForFree": True}
     grp = {"federal": "Federal", "provinces": "Provinces and territories", "pilots": "Community pilots"}[group]
+    crumbs = [
+        {"@type": "ListItem", "position": 1, "name": "Tools", "item": "https://workerpool.ca/tools/"},
+        {"@type": "ListItem", "position": 2, "name": "Calculators", "item": "https://workerpool.ca/tools/calculators/"},
+        {"@type": "ListItem", "position": 3, "name": h1, "item": "https://workerpool.ca" + url},
+    ]
     setv = ""
     if prov: setv += f'<script>window.WP_PROV="{prov}";</script>\n'
     if pilot: setv += f'<script>window.WP_PILOT="{pilot}";</script>\n'
@@ -190,16 +222,17 @@ for c in C:
   </div>
   <div class="banner"><span>⚠️</span><span><b>Estimate only, not immigration advice.</b> Official scores and decisions are made by the government after it checks your documents.</span></div>
   <div id="calc"><p class="note">Loading the calculator…</p></div>
-  <noscript><p>This calculator needs JavaScript.</p></noscript>
+  <noscript><p>This calculator needs JavaScript. The guide under this note explains what the calculator measures.</p></noscript>
+  {guide_html(slug)}
 </main>
 {setv}{scripts}<script src="/tools/calculators/calc.js?v={V}"></script>
 <script src="/tools/calculators/specs/{spec}.js?v={V}"></script>
 """
-    write(f"{CALC}/{slug}/index.html", head(title, intro, url, ld) + body + FOOT)
+    write(f"{CALC}/{slug}/index.html", head(title, intro, url, ld, GUIDES[slug]["faqs"], crumbs) + body + FOOT)
 
 # ---- calculators hub
 ld = {"@context": "https://schema.org", "@type": "CollectionPage", "name": "Canadian immigration calculators", "url": "https://workerpool.ca/tools/calculators/"}
-write(f"{CALC}/index.html", head("Canadian Immigration Calculators 2026 – CRS, PNP, RCIP & FCIP",
+write(f"{CALC}/index.html", head("Immigration Calculators 2026",
       "Free Express Entry CRS calculator and points or eligibility calculators for every Provincial Nominee Program, RCIP and FCIP, built from the official 2026 rules.",
       "/tools/calculators/", ld) + f"""<main class="wrap">
   <nav class="crumbs" aria-label="Breadcrumb"><a href="/tools/">Tools</a> › Calculators</nav>
@@ -212,10 +245,10 @@ write(f"{CALC}/index.html", head("Canadian Immigration Calculators 2026 – CRS,
 # ---- tools hub
 ld = {"@context": "https://schema.org", "@type": "CollectionPage", "name": "WorkerPool tools", "url": "https://workerpool.ca/tools/"}
 other = '<div class="tiles">' + "".join(f'<a class="tile" href="{u}"><b>{html.escape(t)}</b><span>{html.escape(d)}</span></a>' for u, t, d in OTHER) + "</div>"
-write(f"{ROOT}/tools/index.html", head("Free Canadian Immigration Tools – Calculators, NOC & Wages",
-      "Free WorkerPool tools: Express Entry CRS and PNP calculators, RCIP and FCIP calculators, Profile Scanner, NOC requirements and median wages.",
+write(f"{ROOT}/tools/index.html", head("Canadian Immigration Tools",
+      "WorkerPool tools: free Express Entry CRS and PNP calculators, RCIP and FCIP calculators, NOC requirements, median wages and the latest draws, plus the paid Profile Scanner and NOC Scanner.",
       "/tools/", ld) + f"""<main class="wrap">
-  <div class="intro"><span class="eyebrow">Free tools</span><h1>Tools</h1>
+  <div class="intro"><span class="eyebrow">Most tools free · no sign-up</span><h1>Tools</h1>
   <p>Calculators and checkers for temporary residents and workers planning permanent residence in Canada.</p></div>
   {CALC_SECTION}
   <section class="hub" aria-labelledby="more-h"><h2 class="big" id="more-h">More tools</h2>{other}</section>

@@ -121,5 +121,12 @@ table.bd tfoot td{font-weight:750;border-bottom:0;padding-top:9px}
 .tile .tag.elig{background:var(--warn-bg);color:var(--warn)}
 footer.site{padding-block:28px 48px;border-top:1px solid var(--line);font-size:.84rem;color:var(--muted)}
 footer.site p{max-width:92ch;margin:0 0 10px}
+footer.site a{color:var(--accent)}
+.guide{margin-top:36px;max-width:75ch}
+.guide h2{font-family:var(--f-display);font-size:1.35rem;margin:28px 0 8px;letter-spacing:-.01em}
+.guide p{color:var(--muted);margin:0 0 12px}
+.guide a{color:var(--accent)}
+.guide details{border-bottom:1px solid var(--line);padding:12px 0}
+.guide details p{margin-top:8px}
 @media print{header.site,.mini,.factions,#hn{display:none}.cols{grid-template-columns:1fr}.res{position:static;max-height:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
