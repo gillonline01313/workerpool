@@ -245,6 +245,13 @@ const D = {
   prev_refusal: ["prev_refusal", "Previous refusal letters, if any", 0],
 };
 const X = (k, l, r = 1) => [k, l, r];
+/* Work permits only. Foreign study from 12th / Grade 12, an ECA, and Canadian credentials are separate slots.
+   Key "edu" is kept where that slot already existed, so files already uploaded stay attached. ECA and Canadian
+   study are optional. D.edu itself is unchanged: study permits and permanent residence still use that label. */
+const EDU_12 = ["edu", "Education documents (12th / Grade 12 onwards): mark sheets and certificates, diplomas, degrees and transcripts", 1];
+const EDU_12_OPT = ["edu", "Education documents (12th / Grade 12 onwards): mark sheets and certificates, diplomas, degrees and transcripts", 0];
+const EDU_ECA = ["eca", "ECA (Educational Credential Assessment) report, if available", 0];
+const EDU_CA = ["edu_canada", "Canadian education documents, if applicable", 0];
 
 const COMMON_IN = ["personal", "passport", "contact", "canada_status", "education", "work", "travel", "family", "background"];
 const COMMON_OUT = ["personal", "passport", "contact", "residence", "education", "work", "travel", "family", "background"];
@@ -253,17 +260,17 @@ export const TYPES = {
   temporary: {
     inland: [
       { key: "wp_ext_lmia", name: "Work permit – employer-specific, LMIA-based (extension or change)", sections: [...COMMON_IN, "job_offer"],
-        docs: [D.passport, D.photo, D.cur_permit, X("lmia", "LMIA approval letter"), X("offer", "Signed job offer or employment contract"), D.cv, D.paystubs, D.marriage] },
+        docs: [D.passport, D.photo, D.cur_permit, X("lmia", "LMIA approval letter"), X("offer", "Signed job offer or employment contract"), D.cv, D.paystubs, EDU_12_OPT, EDU_ECA, EDU_CA, D.marriage] },
       { key: "wp_ext_exempt", name: "Work permit – employer-specific, LMIA-exempt (inland)", sections: [...COMMON_IN, "job_offer"],
-        docs: [D.passport, D.photo, D.cur_permit, X("offer", "Signed job offer or employment contract"), X("oe_no", "Employer portal offer of employment confirmation"), D.cv, D.marriage] },
+        docs: [D.passport, D.photo, D.cur_permit, X("offer", "Signed job offer or employment contract"), X("oe_no", "Employer portal offer of employment confirmation"), D.cv, EDU_12_OPT, EDU_ECA, EDU_CA, D.marriage] },
       { key: "pgwp", name: "Post-graduation work permit (PGWP)", sections: [...COMMON_IN, "pgwp"],
-        docs: [D.passport, D.photo, D.cur_permit, X("completion", "Program completion letter"), X("transcript", "Final transcript"), X("field_study", "Proof of field of study eligibility, if required", 0), D.lang] },
+        docs: [D.passport, D.photo, D.cur_permit, X("completion", "Program completion letter"), X("transcript", "Final transcript"), X("field_study", "Proof of field of study eligibility, if required", 0), EDU_12_OPT, EDU_ECA, EDU_CA, D.lang] },
       { key: "sowp_in", name: "Spousal open work permit (inland)", sections: [...COMMON_IN, "sowp"],
-        docs: [D.passport, D.photo, D.cur_permit, X("marriage_req", "Marriage certificate or common-law proof"), X("spouse_permit", "Spouse's work or study permit"), X("spouse_proof", "Spouse's employment letter and pay stubs, or proof of enrolment"), X("relationship", "Proof of genuine relationship (photos, joint documents)")] },
+        docs: [D.passport, D.photo, D.cur_permit, X("marriage_req", "Marriage certificate or common-law proof"), X("spouse_permit", "Spouse's work or study permit"), X("spouse_proof", "Spouse's employment letter and pay stubs, or proof of enrolment"), X("relationship", "Proof of genuine relationship (photos, joint documents)"), EDU_12_OPT, EDU_ECA, EDU_CA] },
       { key: "bowp", name: "Bridging open work permit (BOWP)", sections: [...COMMON_IN, "bowp"],
-        docs: [D.passport, D.photo, D.cur_permit, X("aor", "Acknowledgement of receipt (AOR) letter"), D.paystubs] },
+        docs: [D.passport, D.photo, D.cur_permit, X("aor", "Acknowledgement of receipt (AOR) letter"), D.paystubs, EDU_12_OPT, EDU_ECA, EDU_CA] },
       { key: "vowp", name: "Open work permit for vulnerable workers", sections: [...COMMON_IN, "vulnerable"],
-        docs: [D.passport, D.photo, D.cur_permit, X("evidence", "Evidence supporting your situation (messages, statements, records)")] },
+        docs: [D.passport, D.photo, D.cur_permit, X("evidence", "Evidence supporting your situation (messages, statements, records)"), EDU_12_OPT, EDU_ECA, EDU_CA] },
       { key: "sp_ext", name: "Study permit extension", sections: [...COMMON_IN, "study"],
         docs: [D.passport, D.photo, D.cur_permit, X("enrolment", "Letter of enrolment or acceptance"), X("transcript", "Latest transcript"), D.funds, X("pal", "PAL/TAL, if required", 0)] },
       { key: "vr", name: "Visitor record (extend your stay as a visitor)", sections: [...COMMON_IN, "visit"],
@@ -281,13 +288,13 @@ export const TYPES = {
       { key: "sp_out", name: "Study permit (outside Canada)", sections: [...COMMON_OUT, "study"],
         docs: [D.passport, D.photo, X("loa", "Letter of acceptance"), X("pal", "PAL/TAL, if required", 0), D.funds, X("tuition_paid", "Tuition payment receipt", 0), D.edu, X("sop", "Study plan / statement of purpose"), D.lang] },
       { key: "wp_lmia_out", name: "Work permit – LMIA-based (outside Canada)", sections: [...COMMON_OUT, "job_offer"],
-        docs: [D.passport, D.photo, X("lmia", "LMIA approval letter"), X("offer", "Signed job offer or employment contract"), D.cv, D.emp_letters, D.edu, X("lang_opt", "Language test results, if required", 0)] },
+        docs: [D.passport, D.photo, X("lmia", "LMIA approval letter"), X("offer", "Signed job offer or employment contract"), D.cv, D.emp_letters, EDU_12, EDU_ECA, EDU_CA, X("lang_opt", "Language test results, if required", 0)] },
       { key: "wp_exempt_out", name: "Work permit – LMIA-exempt (outside Canada)", sections: [...COMMON_OUT, "job_offer"],
-        docs: [D.passport, D.photo, X("offer", "Signed job offer or employment contract"), X("oe_no", "Employer portal offer of employment confirmation"), D.cv, D.emp_letters, D.edu] },
+        docs: [D.passport, D.photo, X("offer", "Signed job offer or employment contract"), X("oe_no", "Employer portal offer of employment confirmation"), D.cv, D.emp_letters, EDU_12, EDU_ECA, EDU_CA] },
       { key: "iec", name: "International Experience Canada (IEC)", sections: [...COMMON_OUT, "iec"],
-        docs: [D.passport, D.photo, X("ita", "Invitation to apply (ITA)"), D.police, D.cv, X("insurance", "Health insurance for the full stay"), X("offer_opt", "Job offer, if Young Professionals or Co-op", 0)] },
+        docs: [D.passport, D.photo, X("ita", "Invitation to apply (ITA)"), D.police, D.cv, X("insurance", "Health insurance for the full stay"), X("offer_opt", "Job offer, if Young Professionals or Co-op", 0), EDU_12_OPT, EDU_ECA, EDU_CA] },
       { key: "sowp_out", name: "Spousal open work permit (outside Canada)", sections: [...COMMON_OUT, "sowp"],
-        docs: [D.passport, D.photo, X("marriage_req", "Marriage certificate or common-law proof"), X("spouse_permit", "Spouse's work or study permit"), X("spouse_proof", "Spouse's employment letter and pay stubs, or proof of enrolment"), X("relationship", "Proof of genuine relationship")] },
+        docs: [D.passport, D.photo, X("marriage_req", "Marriage certificate or common-law proof"), X("spouse_permit", "Spouse's work or study permit"), X("spouse_proof", "Spouse's employment letter and pay stubs, or proof of enrolment"), X("relationship", "Proof of genuine relationship"), EDU_12_OPT, EDU_ECA, EDU_CA] },
       { key: "trp_out", name: "Temporary resident permit (outside Canada)", sections: [...COMMON_OUT, "trp"],
         docs: [D.passport, D.photo, X("trp_letter", "Letter explaining inadmissibility and need to enter"), X("court", "Court or police records, if applicable", 0), D.funds] },
     ],

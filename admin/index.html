@@ -342,7 +342,7 @@ async function load(){
       if(r.status===401) throw new Error("auth");
       const j=await r.json(); if(!j.ok) throw new Error(j.error||"Request failed");
       data.b2b=j.rows; data.b2bDocs=j.docs;
-      if(!window.B2B){ try{ window.B2B=await import("/assets/b2b-config.js"); }catch(e){ window.B2B=null; } }
+      if(!window.B2B){ try{ window.B2B=await import("/assets/b2b-config.js?v=2"); }catch(e){ window.B2B=null; } }
     }
     else data[tab]=await api(tab);
     render();

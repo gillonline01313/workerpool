@@ -17,7 +17,7 @@ const SHORT = { personal: "Personal details", passport: "Passport & ID", photo: 
 export const PRESETS = [
   ["Passport + personal", ["personal", "passport"], ["passport", "photo"]],
   ["Family information", ["personal", "marital", "family"], ["marriage", "common_law", "divorce"]],
-  ["Education + work", ["education", "jobs", "language"], ["education", "resume", "job_letter", "payslips", "language"]],
+  ["Education + work", ["education", "jobs", "language"], ["education", "eca", "edu_canada", "resume", "job_letter", "payslips", "language"]],
   ["Inside Canada status", ["personal", "passport", "entry", "status"], ["passport", "status_doc", "first_stamp", "prev_permits"]],
 ];
 

@@ -24,6 +24,8 @@
   Referrer-Policy: no-referrer
 /assets/quick-config.js
   Cache-Control: no-cache
+/assets/b2b-config.js
+  Cache-Control: no-cache
 /assets/intake-forms-v*
   Cache-Control: no-cache
 /student-pool/*

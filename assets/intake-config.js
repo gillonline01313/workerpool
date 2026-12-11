@@ -12,12 +12,14 @@
    To add a form: add it to FORMS below and set ready: 1 on its catalog entry. Never change a form key that has intakes.
 
    Versions: every intake stores the form version it was started on (form_v). Intakes from before versions existed
-   (form_v empty) use the frozen copy in intake-forms-v1.js, so a client part-way through, or a submitted file, never
-   changes under them. This file is the current version (FORM_V). Edit questions freely here for new intakes; when an
-   edit would change what earlier intakes on this version see, copy this file to intake-forms-v<N>.js, raise FORM_V and
-   add it to formOf(). Always look a form up with formOf(intake), never FORMS[key] directly. */
+   (form_v empty) use the frozen copy in intake-forms-v1.js. Intakes started on form_v 2 use intake-forms-v2.js.
+   A client part-way through, or a submitted file, never changes under them. This file is the current version (FORM_V).
+   Edit questions freely here for new intakes; when an edit would change what earlier intakes on this version see,
+   copy this file to intake-forms-v<N>.js, raise FORM_V and add it to formOf(). Always look a form up with formOf(intake),
+   never FORMS[key] directly. */
 
 import { FORMS as FORMS_V1 } from "./intake-forms-v1.js";
+import { FORMS as FORMS_V2 } from "./intake-forms-v2.js";
 
 const YN = ["Yes", "No"];
 export const COUNTRIES = ["Afghanistan","Albania","Algeria","Andorra","Angola","Antigua and Barbuda","Argentina","Armenia","Australia","Austria","Azerbaijan","Bahamas","Bahrain","Bangladesh","Barbados","Belarus","Belgium","Belize","Benin","Bhutan","Bolivia","Bosnia and Herzegovina","Botswana","Brazil","Brunei","Bulgaria","Burkina Faso","Burundi","Cabo Verde","Cambodia","Cameroon","Canada","Central African Republic","Chad","Chile","China","Colombia","Comoros","Congo (Democratic Republic)","Congo (Republic)","Costa Rica","Côte d'Ivoire","Croatia","Cuba","Cyprus","Czechia","Denmark","Djibouti","Dominica","Dominican Republic","Ecuador","Egypt","El Salvador","Equatorial Guinea","Eritrea","Estonia","Eswatini","Ethiopia","Fiji","Finland","France","Gabon","Gambia","Georgia","Germany","Ghana","Greece","Grenada","Guatemala","Guinea","Guinea-Bissau","Guyana","Haiti","Honduras","Hong Kong SAR","Hungary","Iceland","India","Indonesia","Iran","Iraq","Ireland","Israel","Italy","Jamaica","Japan","Jordan","Kazakhstan","Kenya","Kiribati","Korea (North)","Korea (South)","Kosovo","Kuwait","Kyrgyzstan","Laos","Latvia","Lebanon","Lesotho","Liberia","Libya","Liechtenstein","Lithuania","Luxembourg","Macao SAR","Madagascar","Malawi","Malaysia","Maldives","Mali","Malta","Marshall Islands","Mauritania","Mauritius","Mexico","Micronesia","Moldova","Monaco","Mongolia","Montenegro","Morocco","Mozambique","Myanmar","Namibia","Nauru","Nepal","Netherlands","New Zealand","Nicaragua","Niger","Nigeria","North Macedonia","Norway","Oman","Pakistan","Palau","Palestinian Authority","Panama","Papua New Guinea","Paraguay","Peru","Philippines","Poland","Portugal","Qatar","Romania","Russia","Rwanda","Saint Kitts and Nevis","Saint Lucia","Saint Vincent and the Grenadines","Samoa","San Marino","Sao Tome and Principe","Saudi Arabia","Senegal","Serbia","Seychelles","Sierra Leone","Singapore","Slovakia","Slovenia","Solomon Islands","Somalia","South Africa","South Sudan","Spain","Sri Lanka","Sudan","Suriname","Sweden","Switzerland","Syria","Taiwan","Tajikistan","Tanzania","Thailand","Timor-Leste","Togo","Tonga","Trinidad and Tobago","Tunisia","Türkiye","Turkmenistan","Tuvalu","Uganda","Ukraine","United Arab Emirates","United Kingdom","United States","Uruguay","Uzbekistan","Vanuatu","Vatican City","Venezuela","Vietnam","Yemen","Zambia","Zimbabwe","Stateless"];
@@ -546,6 +548,15 @@ const D_MONEY = [
 ];
 const D_OTHER = [D_TRANSLATE, { k: "other", l: "Any other supporting documents (letters, previous cover letters, anything you think helps)" }];
 const docsOf = (...lists) => lists.flat();
+/* Education uploads on every work permit. Foreign study from 12th / Grade 12, an ECA, and Canadian credentials
+   are three separate slots. The first keeps the key "education" so files already saved on that slot stay attached.
+   ECA and Canadian study are optional ("if available" / "if applicable"). */
+const EDU_12_L = "Education documents (12th / Grade 12 onwards): mark sheets and certificates, diplomas, degrees and transcripts";
+const EDU_12_H = "From higher secondary (12th / Grade 12) onward. Include mark sheets, passing certificates, diplomas, degrees and transcripts.";
+const EDU_ECA = { k: "eca", l: "ECA (Educational Credential Assessment) report, if available", h: "Optional. Upload it if you have one (WES, IQAS, ICAS, CES or another designated organization)." };
+const EDU_CA = { k: "edu_canada", l: "Canadian education documents, if applicable", h: "Separate from education outside Canada. Canadian diploma or degree, official transcripts and completion letter, if you studied in Canada." };
+const eduSlot = (education) => [{ ...education, l: EDU_12_L, h: education.h || EDU_12_H }, { ...EDU_ECA }, { ...EDU_CA }];
+const EDU_ASK = eduSlot({ k: "education" });
 
 const HOSTS_IN = { id: "hosts", title: "People you live with or are visiting in Canada", if: "visit.host_yn=Yes", rep: { min: 1, max: 4, add: "Add another person" }, fields: [
   { k: "name", l: "Full name", t: "t", r: 1 },
@@ -744,7 +755,7 @@ const WP_EXT = {
     { k: "nomination", l: "Provincial nomination letter and work permit support letter", r: 1, if: "job.basis=Provincial nomination (employer-specific)" },
     { k: "caq", l: "Quebec acceptance certificate (CAQ)", r: 1, if: "job.province=Quebec" },
     { k: "resume", l: "Resume (CV)", r: 1 },
-    { k: "education", l: "Education certificates and transcripts", r: 1 },
+    ...eduSlot({ k: "education", r: 1 }),
     { k: "experience", l: "Experience letters for the kind of work in the new job", h: "On letterhead with job title, dates, hours, duties and salary." },
     { k: "licence", l: "Licence or certificate for the job", r: 1, if: "job.licence=Yes" },
     { k: "language", l: "English or French test results", if: "language.test_yn=Yes" },
@@ -792,6 +803,7 @@ const PGWP = {
   docs: docsOf(D_ID, D_STATUS, [
     { k: "completion", l: "Official completion letter from the school", r: 1 },
     { k: "transcript", l: "Final official transcript", r: 1 },
+    ...EDU_ASK,
     { k: "lang_test", l: "English or French test result (IELTS, CELPIP, PTE Core, TEF, TCF)", r: 1, if: "program.lang_test=Yes" },
     { k: "online_letter", l: "School letter showing terms studied online", if: "program.online=Yes" },
     { k: "gap_letter", l: "School letter about any leave or part-time term", if: "program.fulltime=No" },
@@ -853,6 +865,7 @@ const SOWP_IN = {
     { k: "partner_pr", l: "Partner's PR or nomination acknowledgment letter", r: 1, if: "partner.status=Permanent residence applicant with a work permit" },
     { k: "together_proof", l: "Proof you live together (lease, joint bills or bank account, ID with the same address)", r: 1 },
     { k: "photos", l: "Photos of you together (wedding and everyday life)" },
+    ...EDU_ASK,
   ], D_FAMILY.filter((d) => d.k === "divorce"), D_BACK, D_OTHER),
 };
 
@@ -887,6 +900,7 @@ const BOWP = {
     { k: "nom_employer", l: "Employment letter from the nominating employer", r: 1, if: "pr.nom_employer=Yes" },
     { k: "csq", l: "Quebec selection certificate (CSQ)", r: 1, if: "pr.program=Quebec skilled worker" },
     { k: "pay", l: "Recent pay stubs", r: 1 },
+    ...EDU_ASK,
   ], D_FAMILY, D_BACK, D_OTHER),
 };
 
@@ -935,6 +949,7 @@ const VOWP = {
     { k: "support_letter", l: "Letter from a support organization, social worker, doctor or counsellor", if: "situation.reported=Yes" },
     { k: "reports", l: "Police report or employment standards complaint", if: "situation.reported=Yes" },
     { k: "pay", l: "Pay stubs, contract or job offer from the employer" },
+    ...EDU_ASK,
   ], D_FAMILY, D_BACK, D_OTHER),
 };
 
@@ -1038,6 +1053,7 @@ const WP_RENEW = {
     { k: "emp_letter", l: "Current employment letter (job title, start date, wage, hours, duties)", r: 1, if: "now.working=Yes", h: "On company letterhead, signed, dated in the last 30 days." },
     { k: "pay", l: "Recent pay stubs (last 3 months) and T4s for every year on this permit", r: 1, if: "now.working=Yes" },
     { k: "resume", l: "Resume (CV)", r: 1 },
+    ...EDU_ASK,
     { k: "licence", l: "Licence or certificate for the job", r: 1, if: "ext.licence=Yes" },
     { k: "language", l: "English or French test results", if: "language.test_yn=Yes" },
     { k: "pr_proof", l: "PR or nomination acknowledgment letter", if: "now.pr_yn=Yes" },
@@ -1091,7 +1107,7 @@ const RESTORE_WP = {
     { k: "owp_basis", l: "Documents for the open work permit (spouse's permit and job letter, PR AOR, or graduation letter)", r: 1, if: "job.basis=Open work permit" },
     { k: "caq", l: "Quebec acceptance certificate (CAQ)", r: 1, if: "job.province=Quebec" },
     { k: "resume", l: "Resume (CV)", r: 1 },
-    { k: "education", l: "Education certificates and transcripts", if: "job.basis!=Open work permit" },
+    ...EDU_ASK,
     { k: "experience", l: "Experience letters for the kind of work in the new job", if: "job.basis!=Open work permit", h: "On letterhead with job title, dates, hours, duties and salary." },
     { k: "licence", l: "Licence or certificate for the job", r: 1, if: "job.licence=Yes" },
     { k: "pay", l: "Pay stubs and T4s from your Canadian jobs (shows you worked within your permit)", r: 1 },
@@ -1609,7 +1625,7 @@ const WP_DOCS = (exempt) => docsOf(D_OUT, exempt ? [
 ], [
   { k: "caq", l: "Quebec acceptance certificate (CAQ)", r: 1, if: "job.province=Quebec" },
   { k: "resume", l: "Resume (CV)", r: 1 },
-  { k: "education", l: "Education certificates and transcripts", r: 1 },
+  ...eduSlot({ k: "education", r: 1 }),
   { k: "experience", l: "Experience letters: job title, dates, hours, duties and salary, on letterhead", r: 1 },
   { k: "pay_proof", l: "Proof of past pay (salary slips, bank credits or tax returns)" },
   { k: "licence", l: "Licence or certificate for the job", r: 1, if: "qual.licence=Yes" },
@@ -1668,6 +1684,7 @@ const SOWP_OUT = {
     { k: "contact_proof", l: "Proof of ongoing contact (call logs, chats, money transfers, visits)" },
     { k: "partner_funds", l: "Partner's bank statements and lease in Canada" },
     { k: "bank", l: "Your bank statements for the last 4 months" },
+    ...EDU_ASK,
   ], D_WORK.filter((d) => d.k !== "student"), D_TRAVEL, D_FAMILY.filter((d) => d.k === "divorce"), D_BACK, D_OTHER),
 };
 
@@ -1705,7 +1722,7 @@ const IEC_OUT = {
     { k: "offer", l: "Job offer or contract", r: 1, if: "iec.category=Young Professionals|International Co-op (internship)" },
     { k: "offer_confirm", l: "Offer of employment confirmation from the Employer Portal", r: 1, if: "iec.category=Young Professionals|International Co-op (internship)" },
     { k: "school_letter", l: "Letter from your school confirming the internship is part of your program", r: 1, if: "iec.category=International Co-op (internship)" },
-    { k: "education", l: "Education certificates (diploma or degree)", if: "iec.category=Young Professionals" },
+    ...EDU_ASK,
     { k: "ro_letter", l: "Recognized organization letter", r: 1, if: "iec.rco=Yes" },
     { k: "ita", l: "Invitation (ITA) or IEC profile printout", if: "iec.stage!=No profile yet" },
   ], D_TRAVEL, D_FAMILY, D_BACK, D_OTHER),
@@ -2138,7 +2155,7 @@ const D_C11 = [
   { k: "own_biz", l: "Your business abroad: registration, tax or GST/VAT returns and financial statements for the last 3 years, and business bank statements", r: 1, if: "bizbg.own_yn=Yes" },
   { k: "itr", l: "Your personal income tax returns for the last 3 years", r: 1 },
   { k: "resume", l: "Resume (CV) showing your business and industry experience", r: 1 },
-  { k: "education", l: "Education certificates and transcripts", r: 1 },
+  ...eduSlot({ k: "education", r: 1 }),
   { k: "experience", l: "Experience letters for work in the same industry (title, dates, duties, salary, on letterhead)" },
   { k: "training", l: "Training and trade certificates, driving licence or other qualifications for the work" },
   { k: "language", l: "English or French test results", if: "language.test_yn=Yes" },
@@ -2305,7 +2322,7 @@ const D_C16 = [
   { k: "fr_extra", l: "Any other proof of French (diplomas, work in French, earlier French tests)", h: "Helpful extra proof. It doesn't replace the test result or education documents." },
   { k: "emp_docs", l: "Employer documents, if the employer shares them: business licence, registration, CRA business number letter, recent T4 summary or financial statements", h: "Helps show the offer is genuine. Optional." },
   { k: "resume", l: "Resume (CV) showing experience for this job", r: 1 },
-  { k: "education", l: "Education certificates and transcripts", r: 1 },
+  ...eduSlot({ k: "education", r: 1 }),
   { k: "experience", l: "Experience letters for similar work: job title, dates, hours, duties and salary, on letterhead", r: 1, h: "IRCC must be satisfied you can do the job (R200(3)(a))." },
   { k: "pay_proof", l: "Proof of past pay for that experience (salary slips, bank credits or tax returns)" },
   { k: "licence", l: "Licence or certificate needed for the job in Canada (Red Seal, nursing, driving class, food safe, etc.)", r: 1, if: "qual.licence=Yes" },
@@ -2597,12 +2614,15 @@ export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OU
 /* ---------- consent shown before every submission (stored word for word with the submission) ----------
    Bump CONSENT_V when the wording changes. KEEP_DAYS must match functions/_intake_file.js. */
 /* ---------- versions and document requests ---------- */
-export const FORM_V = 2;
+export const FORM_V = 3;
 // The form an intake uses: its own version, plus any documents the team requested for it. extra = custom documents,
 // asked = keys still being requested: those always show (whatever the answers) and are required until uploaded.
+// form_v 1 (or empty) → intake-forms-v1.js. form_v 2 → intake-forms-v2.js. form_v >= 3 → this file.
 export function formOf(row, extra, asked) {
   if (!row) return null;
-  const k = row.form_key, f = (Number(row.form_v) || 1) >= 2 ? FORMS[k] : FORMS_V1[k] || FORMS[k];
+  const k = row.form_key, v = Number(row.form_v) || 1;
+  const frozen = v >= 3 ? null : v >= 2 ? FORMS_V2 : FORMS_V1;
+  const f = (frozen && frozen[k]) || FORMS[k];
   if (!f) return null;
   const qs = (extra || []).filter((x) => x.q);   // questions the team added when sending parts of the form back
   const add = (extra || []).filter((x) => !x.q && !f.docs.some((d) => d.k === x.k));
