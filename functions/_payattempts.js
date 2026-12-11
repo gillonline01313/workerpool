@@ -41,7 +41,7 @@ export async function logPay(env, request, { vid, product = "profile-scanner", s
   } catch (e) { console.warn("pay_events log failed", e.message); }
 }
 
-const PRODUCT_LABEL = { "profile-scanner": "Profile Scanner", esign: "eSign subscription", "partner-credits": "Partner form credits", gill_invoice: "Invoice" };
+const PRODUCT_LABEL = { "profile-scanner": "Profile Scanner", "noc-scanner": "NOC Scanner", esign: "eSign subscription", "partner-credits": "Partner form credits", gill_invoice: "Invoice" };
 const productOf = (s) => (s.metadata && (s.metadata.product || s.metadata.kind)) || (s.client_reference_id ? "gill_invoice" : "other");
 
 async function stripeAll(stripe, env, path, params, pages = 6) {

@@ -130,6 +130,16 @@ export async function priceCents(env) {
   } catch (e) { return PASS.amount; }
 }
 export const money = (cents) => "$" + (cents / 100).toFixed(2);
+// NOC Scanner: price per scan (admin setting "noc_price_cents"; 0 = free). Default $4.99.
+export const NOC_DEFAULT = 499;
+export async function nocPriceCents(env) {
+  try {
+    await ensureShopTables(env);
+    const r = await env.DB.prepare(`SELECT v FROM scan_settings WHERE k = 'noc_price_cents'`).first();
+    const n = r ? parseInt(r.v) : NaN;
+    return n === 0 || (n >= MIN_CHARGE && n <= 100000) ? n : NOC_DEFAULT;
+  } catch (e) { return NOC_DEFAULT; }
+}
 export const normCode = (c) => String(c || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 32);
 // A live coupon row, or { error } explaining why it can't be used.
 export async function findCoupon(env, code) {

@@ -5,6 +5,7 @@
 //   (er narrows the communities to that economic region). At most 6 pages per scan (Cloudflare's per-request limit).
 import { refreshDraws, AUTO_SOURCE_IDS, BATCH } from "../_drawstore.js";
 import { autoDraws, edits, merge } from "../_draws.js";
+import { nocAccess, payRequired } from "../_nocpass.js";
 
 const FRESH_MS = 30 * 60e3;
 // RCIP/FCIP source id → economic region (same as tools/noc-scanner/programs.js)
@@ -14,6 +15,7 @@ const COMMUNITY_ER = { "rcip-pictou": "ER1220", "fcip-acadian": "ER1310", "rcip-
 
 export async function onRequestGet({ request, env }) {
   const u = new URL(request.url);
+  { const n = new URL(request.url).searchParams.get("noc") || ""; if (!/^\d{5}$/.test(n) || !(await nocAccess(env, request, n))) return payRequired(); }
   const prov = (u.searchParams.get("prov") || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2);
   const er = (u.searchParams.get("er") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
   let auto = await autoDraws(request, env);

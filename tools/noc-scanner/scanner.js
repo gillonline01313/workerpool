@@ -10,13 +10,24 @@
   const W = window.WP_NOCSCAN, PLACES = window.WP_PLACES || {};
   const D = "/tools/wages/data/";
   let IDX = [], META = null, TITLES = null, titlesLoading = null, filter = "all", showNo = false, last = null;
+  // ---------- paying for a scan ----------
+  // Admin: the dashboard opens this page with #ak=<admin key> (kept in this tab only). Paid scans keep a token per NOC (24 hours).
+  let ADMIN = ""; try { const m = location.hash.match(/#ak=([^&]+)/); if (m) { sessionStorage.setItem("wp_noc_admin", decodeURIComponent(m[1])); history.replaceState(null, "", location.pathname + location.search); } ADMIN = sessionStorage.getItem("wp_noc_admin") || ""; } catch (e) {}
+  let PRICE = null;
+  const priceP = fetch("/api/noc-pay/price").then((r) => r.json()).then((j) => (PRICE = j)).catch(() => (PRICE = { cents: 499, label: "$4.99", free: false, hours: 24 }));
+  const tokKey = (noc) => "wp_noc_pass_" + noc;
+  const getTok = (noc) => { try { const t = localStorage.getItem(tokKey(noc)) || ""; const ts = +(t.split(".")[2] || 0); return ts && Date.now() / 1000 - ts < 24 * 3600 ? t : ""; } catch (e) { return ""; } };
+  const setTok = (noc, t) => { try { localStorage.setItem(tokKey(noc), t); } catch (e) {} };
+  const hdrs = (noc) => ({ ...(ADMIN ? { "x-admin-key": ADMIN } : {}), ...(getTok(noc) ? { "x-noc-pass": getTok(noc) } : {}) });
+  priceP.then(() => { const el = $("priceLine"); if (!el || !PRICE) return; el.hidden = false; el.querySelector("span").textContent = PRICE.free ? "Free for now · every source checked live" : `${PRICE.label} per scan · every source checked live · rescan the same NOC free for ${PRICE.hours || 24} hours`; });
+  let VID = ""; try { VID = localStorage.getItem("wp_noc_vid") || Math.random().toString(36).slice(2, 12); localStorage.setItem("wp_noc_vid", VID); } catch (e) {}
 
   const PROVS = [["NL", "Newfoundland and Labrador", "ER10"], ["PE", "Prince Edward Island", "ER1110"], ["NS", "Nova Scotia", "ER12"], ["NB", "New Brunswick", "ER13"], ["QC", "Quebec", "ER24"],
     ["ON", "Ontario", "ER35"], ["MB", "Manitoba", "ER46"], ["SK", "Saskatchewan", "ER47"], ["AB", "Alberta", "ER48"], ["BC", "British Columbia", "ER59"], ["YT", "Yukon", "ER6010"],
     ["NT", "Northwest Territories", "ER6110"], ["NU", "Nunavut", "ER6210"]];
   const PROV_ALIAS = { "pei": "PE", "nfld": "NL", "newfoundland": "NL", "labrador": "NL", "québec": "QC", "nwt": "NT", "bc": "BC", "b.c.": "BC", "ab": "AB", "on": "ON", "sk": "SK", "mb": "MB", "ns": "NS", "nb": "NB", "qc": "QC", "pe": "PE", "nl": "NL", "yt": "YT", "nt": "NT", "nu": "NU" };
   // Everyday words people use for an occupation, so the news search finds articles (the NOC title is often not how news describes it)
-  const ALIAS = { "33102": ["personal support worker", "health care aide", "care aide"], "44101": ["caregiver", "home support worker"], "31301": ["registered nurse", "nurses"],
+  const ALIAS = { "33102": ["personal support worker", "PSW", "health care aide", "care aide"], "44101": ["caregiver", "home support worker"], "31301": ["registered nurse", "nurses"],
     "32101": ["licensed practical nurse", "LPN"], "63200": ["cooks", "chef"], "62020": ["food service supervisor"], "73300": ["truck driver"], "72410": ["automotive technician", "mechanic"],
     "42202": ["early childhood educator", "ECE"], "72310": ["carpenter"], "72200": ["electrician"], "72106": ["welder"], "65201": ["food counter attendant"], "21232": ["software developer"],
     "11100": ["accountant"], "64100": ["retail salesperson"], "62010": ["retail supervisor"], "72400": ["heavy duty mechanic"], "75110": ["construction labourer"], "31102": ["family doctor", "physician"],
@@ -34,7 +45,14 @@
       ...W.programs.filter((p) => p.community).map((p) => p.community)];
     $("geoList").innerHTML = [...new Set(opts)].map((o) => `<option value="${esc(o)}">`).join("");
     const q = new URLSearchParams(location.search);
-    if (q.get("noc")) { $("noc").value = q.get("noc"); $("geo").value = q.get("geo") || ""; scan(); }
+    if (q.get("noc")) { $("noc").value = q.get("noc"); $("geo").value = q.get("geo") || ""; }
+    if (q.get("paid")) {
+      $("res").innerHTML = `<div class="sum"><h2>Confirming your payment…</h2></div>`;
+      fetch("/api/noc-pay/claim?session_id=" + encodeURIComponent(q.get("paid"))).then((r) => r.json()).then((j) => {
+        history.replaceState(null, "", `?noc=${q.get("noc") || ""}${q.get("geo") ? "&geo=" + encodeURIComponent(q.get("geo")) : ""}`);
+        if (j.ok) { setTok(j.noc, j.token); scan(); } else $("res").innerHTML = `<div class="empty">${esc(j.error || "We couldn't confirm the payment.")}</div>`;
+      }).catch(() => { $("res").innerHTML = `<div class="empty">We couldn't confirm the payment. Refresh this page to try again.</div>`; });
+    } else if (q.get("noc")) scan();
   });
   const loadTitles = () => titlesLoading || (titlesLoading = fetch(D + "titles.json").then((r) => r.json()).then((t) => (TITLES = t.map(([title, c]) => ({ t: title, l: title.toLowerCase(), c })))));
 
@@ -111,8 +129,10 @@
       rows.filter((r) => r.p.level === "pnp" && r.st === "ok").forEach((r) => newsRegions.push(PROVS.find((x) => x[0] === r.p.prov)[1]));
     }
     const regions = [...new Set(newsRegions)].slice(0, 5);
-    const occ = [...(ALIAS[noc] || []), info.t.split(/,| and /)[0].trim()].slice(0, 3);
+    const occ = [...(ALIAS[noc] || []).slice(0, 3), info.t.split(/,| and /)[0].trim()];
 
+    await priceP;
+    if (!(PRICE && PRICE.free) && !ADMIN && !getTok(noc)) return paywall(noc, info, geo, rows);
     // live checks, shown as they finish
     const steps = [
       ["draws", geo ? `Official draw pages for Express Entry and ${geo.prov === "QC" ? "Québec" : (PROVS.find((x) => x[0] === geo.prov) || [])[1]}` : "Official Express Entry draws (IRCC)"],
@@ -123,12 +143,38 @@
     const done = (k, ok, note) => { const li = document.querySelector(`#chk [data-k="${k}"]`); if (li) li.innerHTML = (ok ? "✅ " : "⚠️ ") + li.innerHTML.slice(2) + (note ? ` <small style="color:var(--muted)">· ${esc(note)}</small>` : ""); };
     const er = geo ? geo.er : "";
     const [dr, ol, ...news] = await Promise.all([
-      fetch(`/api/noc-draws?prov=${geo ? geo.prov : ""}&er=${er}`).then((r) => r.json()).then((j) => { done("draws", true, j.reread && j.reread.length ? `re-read ${j.reread.length} page${j.reread.length > 1 ? "s" : ""} just now` : "read in the last 30 min"); return j; }).catch(() => { done("draws", false, "couldn't check"); return null; }),
-      fetch(`/api/noc-outlook?noc=${noc}&id=${info.id || ""}&er=${er}`).then((r) => r.json()).then((j) => { done("outlook", j.ok, j.live ? "read live from Job Bank" : j.fallback ? "Job Bank didn't answer; used ESDC open data" : "no outlook found"); return j; }).catch(() => { done("outlook", false, "couldn't check"); return null; }),
-      ...regions.map((r, i) => fetch(`/api/noc-news?occ=${encodeURIComponent(occ.join("|"))}&place=${encodeURIComponent(r)}`).then((x) => x.json()).then((j) => { done("news" + i, j.ok, j.ok ? (j.items.length ? j.items.length + " found" : "none found") : "search didn't answer"); return { region: r, ...j }; }).catch(() => { done("news" + i, false, "couldn't search"); return { region: r, ok: false, items: [] }; })),
+      fetch(`/api/noc-draws?noc=${noc}&prov=${geo ? geo.prov : ""}&er=${er}`, { headers: hdrs(noc) }).then(paidOr).then((r) => r.json()).then((j) => { done("draws", true, j.reread && j.reread.length ? `re-read ${j.reread.length} page${j.reread.length > 1 ? "s" : ""} just now` : "read in the last 30 min"); return j; }).catch(() => { done("draws", false, "couldn't check"); return null; }),
+      fetch(`/api/noc-outlook?noc=${noc}&id=${info.id || ""}&er=${er}`, { headers: hdrs(noc) }).then(paidOr).then((r) => r.json()).then((j) => { done("outlook", j.ok, j.live ? "read live from Job Bank" : j.fallback ? "Job Bank didn't answer; used ESDC open data" : "no outlook found"); return j; }).catch(() => { done("outlook", false, "couldn't check"); return null; }),
+      ...regions.map((r, i) => fetch(`/api/noc-news?noc=${noc}&occ=${encodeURIComponent(occ.join("|"))}&place=${encodeURIComponent(r)}`, { headers: hdrs(noc) }).then(paidOr).then((x) => x.json()).then((j) => { done("news" + i, j.ok, j.ok ? (j.items.length ? j.items.length + " found" : "none found") : "search didn't answer"); return { region: r, ...j }; }).catch(() => { done("news" + i, false, "couldn't search"); return { region: r, ok: false, items: [] }; })),
     ]);
+    if (expired) { try { localStorage.removeItem(tokKey(noc)); } catch (e) {} expired = false; return paywall(noc, info, geo, rows); }
     last = { noc, info, geo, rows, dr, ol, news, at: new Date() };
     render();
+  }
+
+  let expired = false;
+  function paidOr(r) { if (r.status === 402) { expired = true; throw new Error("pay"); } return r; }
+  function paywall(noc, info, geo, rows) {
+    const ok = rows.filter((r) => r.st === "ok").length, maybe = rows.filter((r) => r.st === "maybe").length;
+    const fed = rows.filter((r) => r.st === "ok" && r.p.level === "fed").length, com = rows.filter((r) => r.st === "ok" && r.p.level === "rcip").length;
+    $("res").innerHTML = `<div class="sum"><h2><code>${noc}</code> · ${esc(info.t)}</h2>
+      <p class="m">TEER ${W.teer(noc)}${geo ? " · " + esc(geo.label) + ", " + esc(geo.prov) : " · all of Canada"}</p>
+      <div class="kpis"><div class="kpi"><b>${ok}</b><span>programs take this NOC</span></div><div class="kpi"><b>${maybe}</b><span>more with conditions</span></div>
+      <div class="kpi"><b>${fed}</b><span>federal programs</span></div><div class="kpi"><b>${com}</b><span>RCIP / FCIP communities</span></div></div>
+      <div style="margin-top:16px;padding:16px;border-radius:14px;background:var(--accent-soft)">
+        <b style="font-size:1.05rem">Unlock the full scan for ${esc(PRICE.label)}</b>
+        <p style="margin-top:6px;font-size:.92rem">Every program with its latest cut-off and date, the live Job Bank outlook${geo ? " for " + esc(geo.label) : " for each region"}, and news from the last 6 months. All sources are checked live when you scan. You can rescan NOC ${noc} with any place for ${PRICE.hours || 24} hours at no extra cost.</p>
+        <button class="btn" type="button" id="payBtn" style="margin-top:12px">Pay ${esc(PRICE.label)} and scan</button>
+        <p class="m" id="payErr" style="margin-top:8px"></p>
+        <p class="m" style="font-size:.78rem;margin-top:6px">Secure payment by Stripe. One-time charge in CAD, no subscription.</p></div></div>`;
+    $("payBtn").onclick = async () => {
+      $("payBtn").disabled = true; $("payErr").textContent = "Opening secure checkout…";
+      try {
+        const j = await (await fetch("/api/noc-pay/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ noc, geo: $("geo").value.trim(), vid: VID }) })).json();
+        if (j.free) { PRICE = { ...PRICE, free: true }; return scan(); }
+        if (j.ok && j.url) location.href = j.url; else throw new Error(j.error || "Checkout didn't open.");
+      } catch (e) { $("payErr").textContent = e.message; $("payBtn").disabled = false; }
+    };
   }
 
   // ---------- render ----------

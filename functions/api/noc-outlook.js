@@ -2,6 +2,7 @@
 // and economic region on one page) and, for the region being looked at, that region's page for the recent labour
 // market trend (shortage / balanced / surplus). Falls back to ESDC's open-data copy (tools/noc-scanner/data/outlook/)
 // if Job Bank doesn't answer.  GET /api/noc-outlook?noc=33102&id=<Job Bank title id>&er=ER5940
+import { nocAccess, payRequired } from "../_nocpass.js";
 const JB = "https://www.jobbank.gc.ca";
 const UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 WorkerPoolNOCScanner/1.0 (+https://workerpool.ca)";
 const STARS = { "very good": 5, good: 4, moderate: 3, limited: 2, "very limited": 1, undetermined: 0 };
@@ -23,6 +24,7 @@ export async function onRequestGet({ request, env }) {
   const id = (u.searchParams.get("id") || "").replace(/\D/g, "").slice(0, 8);
   const er = (u.searchParams.get("er") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
   if (noc.length !== 5) return json({ ok: false, error: "Need a 5-digit NOC." }, 400);
+  { const n = new URL(request.url).searchParams.get("noc") || ""; if (!/^\d{5}$/.test(n) || !(await nocAccess(env, request, n))) return payRequired(); }
   // region names → codes, from the wage data shipped with the site
   let meta = null;
   try { meta = await (await env.ASSETS.fetch(new URL("/tools/wages/data/meta.json", request.url))).json(); } catch {}
@@ -82,4 +84,4 @@ export async function onRequestGet({ request, env }) {
   if (!Object.keys(out.regions).length) out.ok = false;
   return json(out);
 }
-const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", "cache-control": "public, max-age=900" } });
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", "cache-control": "private, max-age=900" } });

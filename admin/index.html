@@ -1224,7 +1224,7 @@ function drawForm(body){
     catch(x){ if(x.message==="auth") return lock("That admin key isn't right."); $("#drErr").textContent=x.message; btn.disabled=false; } };
 }
 /* ---------- Profile Scanner passes ---------- */
-let spForm=false, spLink="", cpForm=null, prEdit=false;
+let spForm=false, spLink="", cpForm=null, prEdit=false, npEdit=false;
 async function shopPost(body){
   const r=await fetch("/api/scanner/admin",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({key:KEY,...body})});
   if(r.status===401) throw new Error("auth");
@@ -1245,6 +1245,12 @@ function renderShop(){
         <p style="margin:0;color:var(--muted);font-size:.8rem">Minimum ${esc(sh.minimum)}. Takes effect straight away on the website. The Android app's price is set in Google Play Console.</p>`
       :`<div style="display:flex;align-items:baseline;gap:10px"><b style="font-size:2rem;font-weight:800">${esc(sh.price.label)}</b><span style="color:var(--muted)">CAD${sh.price.isDefault?" · default":""}</span></div>
         <div><button class="dl" type="button" id="prE">Change price</button></div>`}
+      ${sh.nocPrice?`<hr style="border:0;border-top:1px solid var(--line);margin:6px 0">
+      <b style="font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)">NOC Scanner · per scan</b>
+      ${npEdit?`<form id="npF" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><label style="${lab}">Price (CAD, 0 = free)<input id="npV" inputmode="decimal" value="${(sh.nocPrice.cents/100).toFixed(2)}" style="${inp};width:110px"></label>
+        <button class="dl" type="submit" style="background:var(--accent);color:var(--surface);border-color:var(--accent)">Save</button><button class="dl" type="button" id="npX">Cancel</button></form>`
+      :`<div style="display:flex;align-items:baseline;gap:10px"><b style="font-size:2rem;font-weight:800">${esc(sh.nocPrice.label)}</b><span style="color:var(--muted)">CAD${sh.nocPrice.isDefault?" · default":""}</span></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="dl" type="button" id="npE">Change price</button><a class="dl" href="/tools/noc-scanner/#ak=${encodeURIComponent(KEY)}" target="_blank" rel="noopener" style="text-decoration:none" title="Opens the scanner in a new tab without paying (admin only)">Open free (admin) ↗</a></div>`}`:""}
     </div>
     <div style="background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><b style="font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)">Coupons</b><button class="dl" type="button" id="cpAdd">${cpForm?"Close":"+ New coupon"}</button></div>
@@ -1273,6 +1279,9 @@ function bindShop(){
   const act=async(body,msg)=>{ if(msg&&!confirm(msg)) return; try{ data.shop=await shopPost(body); render(); }catch(x){ if(x.message==="auth") return lock("That admin key isn't right."); alert(x.message); } };
   if($("#prE")) $("#prE").onclick=()=>{ prEdit=true; render(); };
   if($("#prX")) $("#prX").onclick=()=>{ prEdit=false; render(); };
+  if($("#npE")) $("#npE").onclick=()=>{ npEdit=true; render(); };
+  if($("#npX")) $("#npX").onclick=()=>{ npEdit=false; render(); };
+  if($("#npF")) $("#npF").onsubmit=async e=>{ e.preventDefault(); const v=+$("#npV").value; if(!confirm(v?"Change the NOC Scanner price to $"+v.toFixed(2)+" CAD per scan? It takes effect straight away.":"Make the NOC Scanner free? It takes effect straight away.")) return; npEdit=false; await act({action:"noc-price",price:$("#npV").value}); };
   if($("#prF")) $("#prF").onsubmit=async e=>{ e.preventDefault(); const v=$("#prV").value; if(!confirm("Change the website price to $"+(+v).toFixed(2)+" CAD? It takes effect straight away.")) return; prEdit=false; await act({action:"price",price:v}); };
   $("#cpAdd").onclick=()=>{ cpForm=cpForm?null:{}; render(); };
   const prev=()=>{ const el=$("#cpPrev"); if(!el) return; const p=Math.min(100,Math.max(0,+$("#cpP").value||0)), c=data.shop.price.cents; el.textContent=p>=100?"Pays: free":"Pays: $"+(Math.max(50,Math.round(c*(100-p)/100))/100).toFixed(2); };

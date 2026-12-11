@@ -14,7 +14,7 @@
 // No webhook is needed: the payment is confirmed directly with Stripe when the buyer comes back.
 import { json, readJson, isEmail, sendEmail } from "../../_lib.js";
 import { PASS, issue, readPass, view, tokenFor, stripe, isScannerPurchase, passIdFor, sha, claimPlay,
-  priceCents, money, normCode, findCoupon, discounted, countUse, ensureShopTables, ensureTable, MIN_CHARGE, findOffer, useOffer } from "../../_scanpass.js";
+  priceCents, nocPriceCents, NOC_DEFAULT, money, normCode, findCoupon, discounted, countUse, ensureShopTables, ensureTable, MIN_CHARGE, findOffer, useOffer } from "../../_scanpass.js";
 import { logPay, CLIENT_STEPS, ensurePayTable, stripeAttempts } from "../../_payattempts.js";
 const vidOf = (b) => (b && typeof b.vid === "string" && /^[a-z0-9]{6,24}$/.test(b.vid) ? b.vid : null);
 
@@ -163,6 +163,10 @@ async function admin(request, env, origin) {
     const cents = Math.round(parseFloat(String(b.price).replace(/[$,\s]/g, "")) * 100);
     if (!(cents >= MIN_CHARGE && cents <= 100000)) return json({ ok: false, error: "Enter a price between $0.50 and $1,000." }, 400);
     await env.DB.prepare(`INSERT INTO scan_settings (k, v, updated) VALUES ('price_cents', ?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated = excluded.updated`).bind(String(cents), now).run();
+  } else if (b.action === "noc-price") {
+    const cents = Math.round(parseFloat(String(b.price).replace(/[$,\s]/g, "")) * 100);
+    if (!(cents === 0 || (cents >= MIN_CHARGE && cents <= 100000))) return json({ ok: false, error: "Enter 0 (free) or a price between $0.50 and $1,000." }, 400);
+    await env.DB.prepare(`INSERT INTO scan_settings (k, v, updated) VALUES ('noc_price_cents', ?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated = excluded.updated`).bind(String(cents), now).run();
   } else if (b.action === "coupon-save") {
     const code = normCode(b.code) || "WP" + Math.random().toString(36).slice(2, 8).toUpperCase();
     const pct = Math.round(+b.percent);
@@ -183,7 +187,8 @@ async function admin(request, env, origin) {
   } else if (b.action !== "list") return json({ ok: false, error: "Unknown action." }, 400);
   const price = await priceCents(env);
   const rows = (await env.DB.prepare(`SELECT * FROM scan_coupons ORDER BY active DESC, created DESC LIMIT 500`).all()).results || [];
-  return json({ ok: true, price: { cents: price, label: money(price), isDefault: price === PASS.amount }, minimum: money(MIN_CHARGE),
+  const noc = await nocPriceCents(env);
+  return json({ ok: true, price: { cents: price, label: money(price), isDefault: price === PASS.amount }, nocPrice: { cents: noc, label: noc ? money(noc) : "Free", isDefault: noc === NOC_DEFAULT }, minimum: money(MIN_CHARGE),
     coupons: rows.map((c) => ({ ...c, active: !!c.active, link: link(c.code), pays: money(discounted(price, c.percent)) })) });
 }
 
