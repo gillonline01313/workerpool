@@ -440,6 +440,42 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
 @media (max-width:560px){.comp{display:flex!important;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;margin-inline:-20px;padding:0 20px 8px;scrollbar-width:none}.comp::-webkit-scrollbar{display:none}.citem{flex:0 0 78%;scroll-snap-align:start}}
 .fgrid{grid-template-columns:1.3fr 1fr 1fr 1fr 1fr!important}
 @media (max-width:900px){.fgrid{grid-template-columns:1fr 1fr!important}.fgrid>div:first-child{grid-column:1/-1}}
+
+/* NOC Scanner feature */
+.ns-pill{display:inline-flex;align-items:center;gap:8px;margin-bottom:14px;padding:6px 14px 6px 6px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:.86rem;text-decoration:none;color:var(--fg);box-shadow:0 8px 24px -18px rgba(30,60,55,.5);transition:transform .15s}
+.ns-pill:hover{transform:translateY(-1px)}
+.ns-pill b{background:var(--accent);color:var(--accent-fg);border-radius:999px;padding:3px 9px;font-size:.72rem;letter-spacing:.06em;text-transform:uppercase}
+.ns-sec{padding-block:8px 34px}
+.ns-card{position:relative;overflow:hidden;border-radius:28px;padding:clamp(22px,4vw,44px);background:linear-gradient(135deg,var(--accent-deep),var(--accent));color:var(--accent-fg);display:grid;grid-template-columns:1.15fr .85fr;gap:clamp(20px,4vw,48px);align-items:center}
+@media (max-width:900px){.ns-card{grid-template-columns:1fr}}
+.ns-card:before{content:"";position:absolute;inset:auto -80px -120px auto;width:340px;height:340px;border-radius:50%;background:rgba(255,255,255,.08)}
+.ns-card .eyebrow{color:var(--accent-fg);opacity:.85}
+.ns-card h2{font-size:clamp(1.8rem,4.2vw,2.9rem);font-weight:800;line-height:1.04;letter-spacing:-.03em;margin:10px 0 12px}
+.ns-card h2 em{font-style:normal;color:#ffd666}
+.ns-card p.l{font-size:1.04rem;opacity:.94;max-width:58ch}
+.ns-form{display:grid;grid-template-columns:1.3fr 1fr auto;gap:8px;margin-top:20px;background:var(--surface);padding:8px;border-radius:18px;position:relative;z-index:1}
+@media (max-width:640px){.ns-form{grid-template-columns:1fr}}
+.ns-form input{font:inherit;color:var(--fg);background:var(--bg);border:1.5px solid transparent;border-radius:12px;padding:12px 14px;min-width:0}
+.ns-form input:focus{outline:none;border-color:var(--accent)}
+.ns-form button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:12px 20px;background:#ffd666;color:#2a2100;cursor:pointer;white-space:nowrap}
+.ns-form button:hover{background:#ffcb3d}
+.ns-live{min-height:1.6em;margin-top:10px;font-size:.95rem;position:relative;z-index:1}
+.ns-live b{font-family:var(--display);font-size:1.15rem}
+.ns-live a{color:inherit;font-weight:700}
+.ns-sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;position:relative;z-index:1}
+.ns-sugg button{font:inherit;font-size:.82rem;border:1px solid rgba(255,255,255,.45);background:rgba(255,255,255,.1);color:inherit;border-radius:999px;padding:5px 12px;cursor:pointer}
+.ns-sugg button:hover{background:rgba(255,255,255,.2)}
+.ns-proof{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:16px;font-size:.84rem;opacity:.92;position:relative;z-index:1}
+.ns-proof span:before{content:"✓ ";font-weight:800}
+.ns-demo{position:relative;z-index:1;background:var(--surface);color:var(--fg);border-radius:20px;padding:18px;box-shadow:0 30px 60px -30px rgba(0,0,0,.45);transform:rotate(1.2deg)}
+.ns-demo .tag{font-size:.7rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.ns-demo h3{font-size:1.05rem;margin:6px 0 10px}
+.ns-demo .r{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:.88rem}
+.ns-demo .r b{font-family:var(--display)}
+.ns-demo .ok{color:#1c6b43;font-weight:700}
+.ns-demo .st{color:#2c5f9e;letter-spacing:1px}
+.ns-demo .nw{margin-top:8px;font-size:.8rem;color:var(--muted)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .ns-demo .ok{color:#8fdcb2}:root:not([data-theme="light"]) .ns-demo .st{color:#9cc2f5}}
 </style>
 </head>
 <body>
@@ -479,6 +515,7 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
   <section class="hero" data-sec="Hero">
     <div class="in">
       <div>
+        <a class="ns-pill" href="#noc-scanner" data-track="Home: NOC Scanner pill"><b>New</b>Planning a move? See which provinces want your job →</a><br>
         <span class="eyebrow">For temporary residents in Canada and workers abroad</span>
         <h1>Get your skills <em>seen</em> by Canadian employers.</h1>
         <p class="lede">One free profile for work permit holders, visitors and skilled workers abroad. You choose who sees it: employers who are hiring, a licensed immigration consultant, or both. Then a real person calls you back.</p>
@@ -514,6 +551,37 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
           <span class="chip off">Marketing emails off</span>
         </div>
       </aside>
+    </div>
+  </section>
+  <section class="ns-sec" id="noc-scanner" data-sec="NOC Scanner">
+    <div class="in">
+      <div class="ns-card">
+        <div>
+          <span class="eyebrow">New · NOC Scanner · for anyone planning to relocate</span>
+          <h2>Canada isn't hiring everywhere. <em>Find where it wants you.</em></h2>
+          <p class="l">Type your job. We check every Express Entry draw, provincial program and rural community pilot, then read Job Bank and the latest local news live, so you know which province or town is calling for your skills <b>before you pack a single box</b>.</p>
+          <form class="ns-form" id="nsForm" autocomplete="off">
+            <input id="nsJob" placeholder="Your job or NOC, e.g. cook, truck driver, 33102" aria-label="Your job or NOC code" list="nsJobs">
+            <datalist id="nsJobs"></datalist>
+            <input id="nsGeo" placeholder="Where? (optional)" aria-label="Province or city (optional)">
+            <button type="submit" data-track="Home: NOC Scanner scan">Scan my job →</button>
+          </form>
+          <div class="ns-live" id="nsLive" aria-live="polite">Free instant check: start typing and see how many PR programs take your job.</div>
+          <div class="ns-sugg"><span style="font-size:.82rem;opacity:.85;align-self:center">Popular:</span>
+            <button type="button" data-ns="33102|">Care aide / PSW</button><button type="button" data-ns="63200|">Cook</button><button type="button" data-ns="73300|">Truck driver</button><button type="button" data-ns="72410|">Mechanic</button><button type="button" data-ns="42202|">ECE</button><button type="button" data-ns="31301|">Nurse</button></div>
+          <div class="ns-proof"><span>55+ programs in one scan</span><span>Live Job Bank outlook</span><span>Local news from the last 6 months</span><span>Every source re-checked when you scan</span></div>
+        </div>
+        <aside class="ns-demo" aria-label="Sample scan">
+          <span class="tag">Sample scan · Dec 2026</span>
+          <h3>Health care aide (NOC 33102) → Timmins, ON</h3>
+          <div class="r"><span>Programs that take this job</span><b class="ok">6 + 8 with conditions</b></div>
+          <div class="r"><span>Express Entry healthcare draw</span><b>CRS 475</b></div>
+          <div class="r"><span>RCIP Timmins, latest draw</span><b>85 pts · Oct 6</b></div>
+          <div class="r"><span>Job Bank outlook, Northeast ON</span><b><span class="st">★★★★☆</span> Good</b></div>
+          <div class="r"><span>Last 3 years</span><b>Labour shortage</b></div>
+          <div class="nw">Plus: the Ontario healthcare draw, the Timmins FCIP and local hiring news, each with dates and official links.</div>
+        </aside>
+      </div>
     </div>
   </section>
   <section class="draws-sec" id="draws" data-sec="Latest draws">
@@ -871,5 +939,26 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
 <script src="/assets/ticker.js?v=3" defer></script>
 <script src="/assets/draws.js?v=5" defer></script>
 <script src="/assets/chat.js?v=7" defer></script>
+
+<script>
+/* Home: NOC Scanner teaser. Free instant count of programs (rules from /tools/noc-scanner/programs.js); the full live scan is on the tool page. */
+(function(){
+  const $=(i)=>document.getElementById(i), job=$("nsJob"), live=$("nsLive"); if(!job) return;
+  let IDX=null, loading=null, timer=0;
+  const KW={"psw":"33102","personal support worker":"33102","care aide":"33102","health care aide":"33102","caregiver":"44101","cook":"63200","chef":"62200","truck driver":"73300","driver":"73300","mechanic":"72410","welder":"72106","electrician":"72200","carpenter":"72310","plumber":"72300","nurse":"31301","lpn":"32101","ece":"42202","early childhood educator":"42202","accountant":"11100","software developer":"21232","developer":"21232","cashier":"65100","retail supervisor":"62010","food service supervisor":"62020","food counter attendant":"65201","cleaner":"65310","labourer":"75110","teacher":"41220","social worker":"41300","butcher":"94141"};
+  function load(){ return loading||(loading=Promise.all([fetch("/tools/wages/data/index.json").then(r=>r.json()),new Promise((ok)=>{ if(window.WP_NOCSCAN) return ok(); const sc=document.createElement("script"); sc.src="/tools/noc-scanner/programs.js?v=1"; sc.onload=ok; document.head.appendChild(sc); })]).then(([idx])=>{ IDX=idx.map(([c,t])=>({c,t,l:t.toLowerCase()})); $("nsJobs").innerHTML=IDX.map(x=>`<option value="${x.c} · ${x.t.replace(/"/g,"&quot;")}">`).join(""); })); }
+  function find(v){ v=v.trim().toLowerCase(); if(!v||!IDX) return null; const code=(v.match(/\b\d{5}\b/)||[])[0]; if(code) return IDX.find(x=>x.c===code)||null;
+    const k=Object.keys(KW).sort((a,b)=>b.length-a.length).find(w=>v===w||v.startsWith(w)); if(k) return IDX.find(x=>x.c===KW[k]);
+    return v.length>=3 ? IDX.find(x=>x.l.includes(v)) || null : null; }
+  function update(){ const n=find(job.value); if(!n){ live.textContent=job.value.trim().length>=3&&IDX?"Keep typing, or pick from the list…":"Free instant check: start typing and see how many PR programs take your job."; return; }
+    const P=window.WP_NOCSCAN.programs, res=P.map(p=>p.test(n.c)).filter(Boolean), ok=res.filter(r=>r[0]==="ok").length, may=res.filter(r=>r[0]==="maybe").length;
+    const com=[...new Set(P.filter(p=>p.level==="rcip"&&(p.test(n.c)||[])[0]==="ok").map(p=>p.community))];
+    live.innerHTML=`<b>${ok} PR program${ok===1?"":"s"}</b> take <b>${n.t.split(",")[0]}</b> (NOC ${n.c}), plus ${may} more with conditions${com.length?`, including ${com.slice(0,3).join(", ")}`:""}. <a href="/tools/noc-scanner/?noc=${n.c}${$("nsGeo").value.trim()?"&geo="+encodeURIComponent($("nsGeo").value.trim()):""}" data-track="Home: NOC Scanner teaser">See cut-offs and where it's in demand →</a>`; }
+  job.addEventListener("focus",load,{once:true});
+  job.addEventListener("input",()=>{ clearTimeout(timer); timer=setTimeout(()=>load().then(update),150); });
+  document.querySelectorAll("[data-ns]").forEach(b=>b.onclick=()=>{ const [c,g]=b.dataset.ns.split("|"); load().then(()=>{ job.value=c; if(g) $("nsGeo").value=g; update(); }); });
+  $("nsForm").addEventListener("submit",e=>{ e.preventDefault(); load().then(()=>{ const n=find(job.value); const g=$("nsGeo").value.trim(); location.href="/tools/noc-scanner/"+(n?`?noc=${n.c}${g?"&geo="+encodeURIComponent(g):""}`:""); }); });
+})();
+</script>
 </body>
 </html>
