@@ -1,7 +1,33 @@
 {
- "updated": "2026-12-10T08:45:00.816Z",
- "checked": "2026-12-10T08:45:00.816Z",
+ "updated": "2026-12-11T04:07:43.647Z",
+ "checked": "2026-12-11T04:07:43.647Z",
  "draws": [
+  {
+   "id": "bc-2026-12-10-8ed5df72c2e5",
+   "jur": "BC",
+   "program": "BC PNP",
+   "date": "2026-12-10",
+   "stream": "Skills – Innovate: High Economic Impact",
+   "invites": "395",
+   "score": 123,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.welcomebc.ca/immigrate-to-b-c/about-the-bc-provincial-nominee-program/invitations-to-apply",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "bc-2026-12-10-248cf0af86bb",
+   "jur": "BC",
+   "program": "BC PNP",
+   "date": "2026-12-10",
+   "stream": "Skills – Innovate: High Economic Impact – Minimum wage of $47/hour and $92,000/year, and NOC 0, 1, 2, or 3",
+   "invites": "332",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.welcomebc.ca/immigrate-to-b-c/about-the-bc-provincial-nominee-program/invitations-to-apply",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
   {
    "id": "ee-458",
    "jur": "CA",
@@ -16,6 +42,19 @@
    "first": "2026-12-10T08:45:00.816Z"
   },
   {
+   "id": "nl-2026-12-07-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-12-07",
+   "stream": "AIP invitations to apply",
+   "invites": "8",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "ee-457",
    "jur": "CA",
    "program": "Express Entry",
@@ -27,6 +66,19 @@
    "note": "Round #457",
    "source": "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions-agreements/ministerial-instructions/express-entry-rounds/invitations.html?q=457",
    "first": "2026-12-08T03:22:52.917Z"
+  },
+  {
+   "id": "nl-2026-12-07-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-12-07",
+   "stream": "NLPNP invitations to apply",
+   "invites": "26",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "sudbury-f-2026-9",
@@ -147,6 +199,32 @@
    "first": "2026-12-04T21:50:20.064Z"
   },
   {
+   "id": "nl-2026-12-01-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-12-01",
+   "stream": "AIP invitations to apply",
+   "invites": "10",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2026-12-01-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-12-01",
+   "stream": "NLPNP invitations to apply",
+   "invites": "28",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "on-2026-12-01-b0f5a6704434",
    "jur": "ON",
    "program": "OINP",
@@ -212,6 +290,19 @@
    "first": "2026-12-03T16:21:23.058Z"
   },
   {
+   "id": "nl-2026-11-26-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-11-26",
+   "stream": "AIP invitations to apply",
+   "invites": "21",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "bc-2026-11-26-8ed5df72c2e5",
    "jur": "BC",
    "program": "BC PNP",
@@ -251,6 +342,19 @@
    "first": "2026-11-26T22:50:31.740Z"
   },
   {
+   "id": "nl-2026-11-26-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-11-26",
+   "stream": "NLPNP invitations to apply",
+   "invites": "36",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "ee-455",
    "jur": "CA",
    "program": "Express Entry",
@@ -288,6 +392,19 @@
    "note": "Round #454",
    "source": "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions-agreements/ministerial-instructions/express-entry-rounds/invitations.html?q=454",
    "first": "2026-11-23T20:45:14.168Z"
+  },
+  {
+   "id": "nl-2026-11-19-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-11-19",
+   "stream": "AIP invitations to apply",
+   "invites": "66",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "mb-284-0",
@@ -342,6 +459,19 @@
    "first": "2026-12-04T10:07:39.103Z"
   },
   {
+   "id": "nl-2026-11-19-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-11-19",
+   "stream": "NLPNP invitations to apply",
+   "invites": "32",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "bc-2026-11-17-2be0ddd1db95",
    "jur": "BC",
    "program": "BC PNP",
@@ -366,6 +496,32 @@
    "note": "",
    "source": "https://www.welcomebc.ca/immigrate-to-b-c/about-the-bc-provincial-nominee-program/invitations-to-apply",
    "first": "2026-11-18T02:45:33.063Z"
+  },
+  {
+   "id": "nl-2026-11-16-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-11-16",
+   "stream": "AIP invitations to apply",
+   "invites": "42",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2026-11-16-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-11-16",
+   "stream": "NLPNP invitations to apply",
+   "invites": "12",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ab-2026-11-13-6c580c2f88a6",
@@ -459,6 +615,19 @@
    "first": "2026-11-17T20:46:54.572Z"
   },
   {
+   "id": "nl-2026-11-13-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-11-13",
+   "stream": "NLPNP invitations to apply",
+   "invites": "38",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "ab-2026-11-09-12cb4c1f3e29",
    "jur": "AB",
    "program": "AAIP",
@@ -470,6 +639,32 @@
    "note": "",
    "source": "https://www.alberta.ca/aaip-processing-information",
    "first": "2026-11-19T20:47:26.294Z"
+  },
+  {
+   "id": "nl-2026-11-09-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-11-09",
+   "stream": "AIP invitations to apply",
+   "invites": "22",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2026-11-09-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-11-09",
+   "stream": "NLPNP invitations to apply",
+   "invites": "35",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ab-2026-11-06-a84f23bf3e7d",
@@ -604,6 +799,32 @@
    "first": "2026-12-04T10:07:39.103Z"
   },
   {
+   "id": "nl-2026-11-04-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-11-04",
+   "stream": "AIP invitations to apply",
+   "invites": "1",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2026-11-04-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-11-04",
+   "stream": "NLPNP invitations to apply",
+   "invites": "24",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "ab-2026-11-02-a84f23bf3e7d",
    "jur": "AB",
    "program": "AAIP",
@@ -628,6 +849,19 @@
    "note": "",
    "source": "https://www.gnb.ca/en/topic/family-home-community/immigration/invitation-selection-rounds.html",
    "first": "2026-11-17T20:46:54.572Z"
+  },
+  {
+   "id": "nl-2026-11-02-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-11-02",
+   "stream": "NLPNP invitations to apply",
+   "invites": "50",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ab-2026-10-30-6c580c2f88a6",
@@ -656,6 +890,19 @@
    "first": "2026-11-06T20:37:57.838Z"
   },
   {
+   "id": "nl-2026-10-29-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-10-29",
+   "stream": "AIP invitations to apply",
+   "invites": "10",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "bc-2026-10-29-8ed5df72c2e5",
    "jur": "BC",
    "program": "BC PNP",
@@ -680,6 +927,19 @@
    "note": "",
    "source": "https://www.welcomebc.ca/immigrate-to-b-c/about-the-bc-provincial-nominee-program/invitations-to-apply",
    "first": "2026-10-30T02:36:56.926Z"
+  },
+  {
+   "id": "nl-2026-10-29-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-10-29",
+   "stream": "NLPNP invitations to apply",
+   "invites": "75",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ee-453",
@@ -759,6 +1019,19 @@
    "note": "",
    "source": "https://www.alberta.ca/aaip-processing-information",
    "first": "2026-11-06T20:37:57.838Z"
+  },
+  {
+   "id": "nl-2026-10-23-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-10-23",
+   "stream": "NLPNP invitations to apply",
+   "invites": "120",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ab-2026-10-22-6c580c2f88a6",
@@ -943,6 +1216,19 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
+   "id": "nl-2026-10-16-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-10-16",
+   "stream": "AIP invitations to apply",
+   "invites": "1",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "ee-450",
    "jur": "CA",
    "program": "Express Entry",
@@ -954,6 +1240,19 @@
    "note": "Round #450",
    "source": "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions-agreements/ministerial-instructions/express-entry-rounds/invitations.html?q=450",
    "first": "2026-10-27T00:19:29.910Z"
+  },
+  {
+   "id": "nl-2026-10-16-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-10-16",
+   "stream": "NLPNP invitations to apply",
+   "invites": "125",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "bc-2026-10-15-f86b684e8148",
@@ -1032,6 +1331,32 @@
    "note": "",
    "source": "https://www.alberta.ca/aaip-processing-information",
    "first": "2026-10-27T00:19:29.910Z"
+  },
+  {
+   "id": "nl-2026-10-09-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-10-09",
+   "stream": "AIP invitations to apply",
+   "invites": "1",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2026-10-09-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-10-09",
+   "stream": "NLPNP invitations to apply",
+   "invites": "130",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "bc-2026-10-08-eff24f92c6c4",
@@ -1362,6 +1687,19 @@
    "first": "2026-10-30T20:27:32.304Z"
   },
   {
+   "id": "nl-2026-09-25-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-09-25",
+   "stream": "NLPNP invitations to apply",
+   "invites": "41",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "ab-2026-09-24-a84f23bf3e7d",
    "jur": "AB",
    "program": "AAIP",
@@ -1659,6 +1997,32 @@
    "note": "",
    "source": "https://www.alberta.ca/aaip-processing-information",
    "first": "2026-10-27T00:19:29.910Z"
+  },
+  {
+   "id": "nl-2026-09-18-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-09-18",
+   "stream": "AIP invitations to apply",
+   "invites": "1",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2026-09-18-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-09-18",
+   "stream": "NLPNP invitations to apply",
+   "invites": "61",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "bc-2026-09-17-f86b684e8148",
@@ -1999,6 +2363,19 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
+   "id": "nl-2026-09-10-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-09-10",
+   "stream": "NLPNP invitations to apply",
+   "invites": "36",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "ab-2026-09-09-01d9a36daa64",
    "jur": "AB",
    "program": "AAIP",
@@ -2037,6 +2414,19 @@
    "note": "Round #441",
    "source": "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions-agreements/ministerial-instructions/express-entry-rounds/invitations.html?q=441",
    "first": "2026-10-27T00:19:29.910Z"
+  },
+  {
+   "id": "nl-2026-09-04-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-09-04",
+   "stream": "NLPNP invitations to apply",
+   "invites": "97",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ab-2026-09-03-6f18d40fb6e4",
@@ -2314,6 +2704,32 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
+   "id": "nl-2026-08-26-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-08-26",
+   "stream": "AIP invitations to apply",
+   "invites": "46",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2026-08-26-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-08-26",
+   "stream": "NLPNP invitations to apply",
+   "invites": "94",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "bc-2026-08-25-2be0ddd1db95",
    "jur": "BC",
    "program": "BC PNP",
@@ -2403,6 +2819,19 @@
    "note": "Round #436",
    "source": "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions-agreements/ministerial-instructions/express-entry-rounds/invitations.html?q=436",
    "first": "2026-10-27T00:19:29.910Z"
+  },
+  {
+   "id": "nl-2026-08-18-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-08-18",
+   "stream": "NLPNP invitations to apply",
+   "invites": "122",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ee-435",
@@ -2509,6 +2938,19 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
+   "id": "nl-2026-08-10-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-08-10",
+   "stream": "AIP invitations to apply",
+   "invites": "22",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "nb-2026-08-10-ac1ae659d842",
    "jur": "NB",
    "program": "NBPNP / AIP",
@@ -2533,6 +2975,19 @@
    "note": "Draw dates: August 10 and 20, 2026",
    "source": "https://www.gnb.ca/en/topic/family-home-community/immigration/invitation-selection-rounds.html",
    "first": "2026-10-27T00:19:29.910Z"
+  },
+  {
+   "id": "nl-2026-08-10-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-08-10",
+   "stream": "NLPNP invitations to apply",
+   "invites": "186",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ab-2026-08-07-b4d5ada1f8e9",
@@ -2886,6 +3341,19 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
+   "id": "nl-2026-07-28-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-07-28",
+   "stream": "AIP invitations to apply",
+   "invites": "45",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "bc-2026-07-28-2be0ddd1db95",
    "jur": "BC",
    "program": "BC PNP",
@@ -2897,6 +3365,19 @@
    "note": "",
    "source": "https://www.welcomebc.ca/immigrate-to-b-c/about-the-bc-provincial-nominee-program/invitations-to-apply",
    "first": "2026-10-27T00:19:29.910Z"
+  },
+  {
+   "id": "nl-2026-07-28-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-07-28",
+   "stream": "NLPNP invitations to apply",
+   "invites": "400",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "bc-2026-07-23-f86b684e8148",
@@ -3319,6 +3800,19 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
+   "id": "nl-2026-07-10-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-07-10",
+   "stream": "AIP invitations to apply",
+   "invites": "40",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "ee-426",
    "jur": "CA",
    "program": "Express Entry",
@@ -3344,6 +3838,19 @@
    "source": "https://investsudbury.ca/why-sudbury/newcomers/rcip-and-fcip-candidates/",
    "prov": "ON",
    "first": "2026-10-27T21:00:36.001Z"
+  },
+  {
+   "id": "nl-2026-07-10-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-07-10",
+   "stream": "NLPNP invitations to apply",
+   "invites": "17",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "sudbury-r-2026-5",
@@ -3856,6 +4363,32 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
+   "id": "nl-2026-06-10-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-06-10",
+   "stream": "AIP invitations to apply",
+   "invites": "19",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2026-06-10-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-06-10",
+   "stream": "NLPNP invitations to apply",
+   "invites": "89",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "ab-2026-06-09-e82adfae6fe7",
    "jur": "AB",
    "program": "AAIP",
@@ -4170,6 +4703,19 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
+   "id": "nl-2026-05-28-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-05-28",
+   "stream": "AIP invitations to apply",
+   "invites": "19",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "ee-418",
    "jur": "CA",
    "program": "Express Entry",
@@ -4181,6 +4727,19 @@
    "note": "Round #418",
    "source": "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions-agreements/ministerial-instructions/express-entry-rounds/invitations.html?q=418",
    "first": "2026-10-27T00:19:29.910Z"
+  },
+  {
+   "id": "nl-2026-05-28-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-05-28",
+   "stream": "NLPNP invitations to apply",
+   "invites": "84",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ab-2026-05-27-6c580c2f88a6",
@@ -4354,6 +4913,19 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
+   "id": "nl-2026-05-11-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-05-11",
+   "stream": "AIP invitations to apply",
+   "invites": "18",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "ee-415",
    "jur": "CA",
    "program": "Express Entry",
@@ -4365,6 +4937,19 @@
    "note": "Round #415",
    "source": "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions-agreements/ministerial-instructions/express-entry-rounds/invitations.html?q=415",
    "first": "2026-10-27T00:19:29.910Z"
+  },
+  {
+   "id": "nl-2026-05-11-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-05-11",
+   "stream": "NLPNP invitations to apply",
+   "invites": "168",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ab-2026-05-07-6f18d40fb6e4",
@@ -4524,6 +5109,19 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
+   "id": "nl-2026-05-01-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-05-01",
+   "stream": "AIP invitations to apply",
+   "invites": "33",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "sudbury-f-2026-3",
    "jur": "RCIP",
    "program": "FCIP – Sudbury",
@@ -4562,6 +5160,19 @@
    "note": "",
    "source": "https://www.gnb.ca/en/topic/family-home-community/immigration/invitation-selection-rounds.html",
    "first": "2026-10-27T00:19:29.910Z"
+  },
+  {
+   "id": "nl-2026-05-01-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-05-01",
+   "stream": "NLPNP invitations to apply",
+   "invites": "157",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "sudbury-r-2026-3",
@@ -5061,6 +5672,19 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
+   "id": "nl-2026-04-13-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-04-13",
+   "stream": "AIP invitations to apply",
+   "invites": "33",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "ee-409",
    "jur": "CA",
    "program": "Express Entry",
@@ -5072,6 +5696,19 @@
    "note": "Round #409",
    "source": "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions-agreements/ministerial-instructions/express-entry-rounds/invitations.html?q=409",
    "first": "2026-10-27T00:19:29.910Z"
+  },
+  {
+   "id": "nl-2026-04-13-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-04-13",
+   "stream": "NLPNP invitations to apply",
+   "invites": "177",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ab-2026-04-10-6c580c2f88a6",
@@ -5308,6 +5945,19 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
+   "id": "nl-2026-03-30-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-03-30",
+   "stream": "AIP invitations to apply",
+   "invites": "36",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "ee-406",
    "jur": "CA",
    "program": "Express Entry",
@@ -5332,6 +5982,19 @@
    "note": "",
    "source": "https://www.gnb.ca/en/topic/family-home-community/immigration/invitation-selection-rounds.html",
    "first": "2026-10-27T00:19:29.910Z"
+  },
+  {
+   "id": "nl-2026-03-30-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-03-30",
+   "stream": "NLPNP invitations to apply",
+   "invites": "209",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ab-2026-03-27-da982d6402fe",
@@ -5817,6 +6480,32 @@
    "note": "",
    "source": "https://www.alberta.ca/aaip-processing-information",
    "first": "2026-10-27T00:19:29.910Z"
+  },
+  {
+   "id": "nl-2026-03-06-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2026-03-06",
+   "stream": "AIP invitations to apply",
+   "invites": "83",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2026-03-06-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2026-03-06",
+   "stream": "NLPNP invitations to apply",
+   "invites": "362",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ab-2026-03-05-6c580c2f88a6",
@@ -6916,6 +7605,19 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
+   "id": "nl-2025-11-12-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2025-11-12",
+   "stream": "AIP invitations to apply",
+   "invites": "110",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "ee-378",
    "jur": "CA",
    "program": "Express Entry",
@@ -6927,6 +7629,19 @@
    "note": "Round #378",
    "source": "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions-agreements/ministerial-instructions/express-entry-rounds/invitations.html?q=378",
    "first": "2026-10-27T00:19:29.910Z"
+  },
+  {
+   "id": "nl-2025-11-12-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2025-11-12",
+   "stream": "NLPNP invitations to apply",
+   "invites": "220",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ee-377",
@@ -7009,6 +7724,32 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
+   "id": "nl-2025-10-22-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2025-10-22",
+   "stream": "AIP invitations to apply",
+   "invites": "45",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2025-10-22-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2025-10-22",
+   "stream": "NLPNP invitations to apply",
+   "invites": "55",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "ee-373",
    "jur": "CA",
    "program": "Express Entry",
@@ -7033,6 +7774,32 @@
    "note": "Round #372",
    "source": "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions-agreements/ministerial-instructions/express-entry-rounds/invitations.html?q=372",
    "first": "2026-10-27T00:19:29.910Z"
+  },
+  {
+   "id": "nl-2025-10-09-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2025-10-09",
+   "stream": "AIP invitations to apply",
+   "invites": "52",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2025-10-09-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2025-10-09",
+   "stream": "NLPNP invitations to apply",
+   "invites": "73",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "on-2025-10-09-41f5fa4d9bc4",
@@ -7152,6 +7919,19 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
+   "id": "nl-2025-09-26-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2025-09-26",
+   "stream": "AIP invitations to apply",
+   "invites": "110",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "sudbury-f-2025-5",
    "jur": "RCIP",
    "program": "FCIP – Sudbury",
@@ -7164,6 +7944,19 @@
    "source": "https://investsudbury.ca/why-sudbury/newcomers/rcip-and-fcip-candidates/",
    "prov": "ON",
    "first": "2026-10-27T21:00:36.001Z"
+  },
+  {
+   "id": "nl-2025-09-26-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2025-09-26",
+   "stream": "NLPNP invitations to apply",
+   "invites": "107",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "sudbury-r-2025-5",
@@ -7217,6 +8010,32 @@
    "note": "Round #366",
    "source": "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions-agreements/ministerial-instructions/express-entry-rounds/invitations.html?q=366",
    "first": "2026-10-27T00:19:29.910Z"
+  },
+  {
+   "id": "nl-2025-09-12-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2025-09-12",
+   "stream": "AIP invitations to apply",
+   "invites": "135",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2025-09-12-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2025-09-12",
+   "stream": "NLPNP invitations to apply",
+   "invites": "218",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "sudbury-f-2025-4",
@@ -7351,6 +8170,32 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
+   "id": "nl-2025-08-29-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2025-08-29",
+   "stream": "AIP invitations to apply",
+   "invites": "77",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2025-08-29-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2025-08-29",
+   "stream": "NLPNP invitations to apply",
+   "invites": "125",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "on-2025-08-28-98e2a7472db7",
    "jur": "ON",
    "program": "OINP",
@@ -7470,6 +8315,32 @@
    "first": "2026-11-02T14:40:10.963Z"
   },
   {
+   "id": "nl-2025-08-13-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2025-08-13",
+   "stream": "AIP invitations to apply",
+   "invites": "51",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2025-08-13-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2025-08-13",
+   "stream": "NLPNP invitations to apply",
+   "invites": "180",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "ee-360",
    "jur": "CA",
    "program": "Express Entry",
@@ -7507,6 +8378,32 @@
    "note": "Round #358",
    "source": "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions-agreements/ministerial-instructions/express-entry-rounds/invitations.html?q=358",
    "first": "2026-11-02T14:40:10.963Z"
+  },
+  {
+   "id": "nl-2025-07-29-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2025-07-29",
+   "stream": "AIP invitations to apply",
+   "invites": "50",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2025-07-29-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2025-07-29",
+   "stream": "NLPNP invitations to apply",
+   "invites": "100",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ee-357",
@@ -7561,6 +8458,32 @@
    "source": "https://investsudbury.ca/why-sudbury/newcomers/rcip-and-fcip-candidates/",
    "prov": "ON",
    "first": "2026-11-02T14:40:10.963Z"
+  },
+  {
+   "id": "nl-2025-07-10-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2025-07-10",
+   "stream": "AIP invitations to apply",
+   "invites": "59",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2025-07-10-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2025-07-10",
+   "stream": "NLPNP invitations to apply",
+   "invites": "300",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ee-355",
@@ -7628,6 +8551,32 @@
    "note": "Round #353",
    "source": "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions-agreements/ministerial-instructions/express-entry-rounds/invitations.html?q=353",
    "first": "2026-11-02T14:40:10.963Z"
+  },
+  {
+   "id": "nl-2025-06-24-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2025-06-24",
+   "stream": "AIP invitations to apply",
+   "invites": "63",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2025-06-24-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2025-06-24",
+   "stream": "NLPNP invitations to apply",
+   "invites": "257",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ee-352",
@@ -7916,6 +8865,32 @@
    "first": "2026-11-02T14:40:10.963Z"
   },
   {
+   "id": "nl-2025-05-29-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2025-05-29",
+   "stream": "AIP invitations to apply",
+   "invites": "54",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2025-05-29-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2025-05-29",
+   "stream": "NLPNP invitations to apply",
+   "invites": "351",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
    "id": "ee-347",
    "jur": "CA",
    "program": "Express Entry",
@@ -7940,6 +8915,32 @@
    "note": "Round #346",
    "source": "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions-agreements/ministerial-instructions/express-entry-rounds/invitations.html?q=346",
    "first": "2026-11-02T14:40:10.963Z"
+  },
+  {
+   "id": "nl-2025-05-08-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2025-05-08",
+   "stream": "AIP invitations to apply",
+   "invites": "47",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2025-05-08-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2025-05-08",
+   "stream": "NLPNP invitations to apply",
+   "invites": "281",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "nb-2025-05-05-7b383fbd2eca",
@@ -8031,6 +9032,32 @@
    "note": "Draw dates: April 7 and April 8, 2025",
    "source": "https://www.gnb.ca/en/topic/family-home-community/immigration/invitation-selection-rounds.html",
    "first": "2026-11-02T14:40:10.963Z"
+  },
+  {
+   "id": "nl-2025-04-03-aip",
+   "jur": "NL",
+   "program": "Atlantic Immigration Program (NL)",
+   "date": "2025-04-03",
+   "stream": "AIP invitations to apply",
+   "invites": "50",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
+  },
+  {
+   "id": "nl-2025-04-03-nlpnp",
+   "jur": "NL",
+   "program": "NLPNP",
+   "date": "2025-04-03",
+   "stream": "NLPNP invitations to apply",
+   "invites": "206",
+   "score": null,
+   "scoreLabel": "",
+   "note": "",
+   "source": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
+   "first": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "ee-341",
@@ -8248,7 +9275,7 @@
    "program": "Express Entry",
    "name": "IRCC – Express Entry rounds of invitations",
    "url": "https://www.canada.ca/en/immigration-refugees-citizenship/services/immigrate-canada/express-entry/rounds-invitations.html",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 459,
    "manual": false,
@@ -8261,12 +9288,12 @@
    "program": "BC PNP",
    "name": "Welcome BC – BC PNP invitations to apply",
    "url": "https://www.welcomebc.ca/immigrate-to-b-c/about-the-bc-provincial-nominee-program/invitations-to-apply",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
-   "found": 79,
+   "found": 81,
    "manual": false,
    "watch": false,
-   "latest": "2026-12-03"
+   "latest": "2026-12-10"
   },
   {
    "id": "ab",
@@ -8274,7 +9301,7 @@
    "program": "AAIP",
    "name": "Alberta.ca – AAIP processing information (draw table)",
    "url": "https://www.alberta.ca/aaip-processing-information",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 101,
    "manual": false,
@@ -8287,7 +9314,7 @@
    "program": "MPNP",
    "name": "Immigrate Manitoba – Expression of Interest draws",
    "url": "https://immigratemanitoba.com/draws/",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 29,
    "manual": false,
@@ -8300,7 +9327,7 @@
    "program": "OINP",
    "name": "Ontario.ca – OINP invitations to apply",
    "url": "https://www.ontario.ca/page/invitations-apply-oinp",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 262,
    "manual": false,
@@ -8313,7 +9340,7 @@
    "program": "NBPNP / AIP",
    "name": "GNB – New Brunswick invitation and selection rounds",
    "url": "https://www.gnb.ca/en/topic/family-home-community/immigration/invitation-selection-rounds.html",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 44,
    "manual": false,
@@ -8326,7 +9353,7 @@
    "program": "Québec PSTQ (Arrima)",
    "name": "Québec.ca – PSTQ invitations in Arrima",
    "url": "https://www.quebec.ca/en/immigration/permanent/skilled-workers/skilled-worker-selection-program/invitation/2026",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 32,
    "manual": false,
@@ -8339,52 +9366,58 @@
    "program": "SINP",
    "name": "Saskatchewan.ca – SINP International Skilled Worker EOI selection results (PDF)",
    "url": "https://www.saskatchewan.ca/residents/moving-to-saskatchewan/live-in-saskatchewan/by-immigrating/saskatchewan-immigrant-nominee-program/browse-sinp-programs/applicants-international-skilled-workers/international-skilled-worker-eoi-system",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": false,
    "found": 0,
    "manual": false,
    "watch": false,
-   "error": "fetch failed (UNABLE_TO_VERIFY_LEAF_SIGNATURE)",
+   "reader": "github",
+   "error": "HTTP 526",
    "lastOk": "2026-10-30T20:27:32.304Z"
   },
   {
    "id": "pe",
    "jur": "PE",
    "program": "PEI PNP",
-   "name": "PrinceEdwardIsland.ca – EOI draws (blocks automated readers)",
+   "name": "PrinceEdwardIsland.ca – EOI draws",
    "url": "https://www.princeedwardisland.ca/en/information/office-of-immigration/expression-of-interest-draws",
-   "checked": "2026-12-10T08:45:00.816Z",
-   "ok": true,
+   "checked": "2026-12-11T04:07:43.647Z",
+   "ok": false,
    "found": 0,
-   "manual": true,
+   "manual": false,
    "watch": false,
-   "note": "This site blocks automated readers. Add its draws by hand in the admin dashboard."
+   "reader": "github",
+   "error": "Redirected away from an approved government source: https://validate.perfdrive.com/?ssa=ed319d52-9265-49e0-9d3f-9660ee7a7be5&ssb=69736250071&ssc=https%3A%2F%2Fwww.princeedwardisland.ca%2Fen%2Finformat",
+   "lastOk": "2026-12-10T08:45:00.816Z"
   },
   {
    "id": "nl",
    "jur": "NL",
    "program": "NLPNP",
-   "name": "Gov.nl.ca – Invitations to apply updates (blocks automated readers)",
+   "name": "Gov.nl.ca – Invitations to apply updates",
    "url": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
-   "found": 0,
-   "manual": true,
+   "found": 77,
+   "manual": false,
    "watch": false,
-   "note": "This site blocks automated readers. Add its draws by hand in the admin dashboard."
+   "reader": "github",
+   "latest": "2026-12-07"
   },
   {
    "id": "yt",
    "jur": "YT",
    "program": "Yukon Nominee Program",
-   "name": "Yukon.ca – Yukon Nominee Program intakes (blocks automated readers; no invitation numbers published)",
+   "name": "Yukon.ca – Yukon Nominee Program intakes (no invitation numbers published)",
    "url": "https://yukon.ca/en/yukon-nominee-program",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
-   "found": 2,
-   "manual": true,
-   "watch": false,
-   "note": "This site blocks automated readers. Add its draws by hand in the admin dashboard."
+   "found": 0,
+   "manual": false,
+   "watch": true,
+   "reader": "github",
+   "hash": "0ca0cb5df26c",
+   "changed": null
   },
   {
    "id": "ns",
@@ -8392,7 +9425,7 @@
    "program": "NSNP",
    "name": "Live in Nova Scotia – Nova Scotia Nominee Program",
    "url": "https://liveinnovascotia.com/nova-scotia-nominee-program",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -8406,7 +9439,7 @@
    "program": "RCIP – Pictou County",
    "name": "Pictou County Partnership – RCIP",
    "url": "https://pictoucountypartnership.com/program/rural-community-immigration-pilot-rcip/",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -8424,7 +9457,7 @@
    "program": "FCIP – Acadian Peninsula",
    "name": "Inspire Péninsule acadienne – FCIP (French)",
    "url": "https://inspirepeninsuleacadienne.ca/programme-pilote-immigration-communautes-francophones/",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -8442,16 +9475,18 @@
    "program": "RCIP – North Bay and Area",
    "name": "North Bay and Area RCIP",
    "url": "https://nbrcip.ca/",
-   "checked": "2026-12-10T08:45:00.816Z",
-   "ok": true,
+   "checked": "2026-12-11T04:07:43.647Z",
+   "ok": false,
    "found": 0,
-   "manual": true,
-   "watch": false,
+   "manual": false,
+   "watch": true,
    "prov": "ON",
    "pilot": "RCIP",
-   "status": "This site blocks automated readers. Check the official page for draw results.",
+   "status": "Doesn't publish draw results as a table. Check the official page for updates.",
    "statusChecked": "2026-10-27",
-   "note": "This site blocks automated readers. Add its draws by hand in the admin dashboard."
+   "reader": "github",
+   "error": "HTTP 403 (in Chrome)",
+   "lastOk": "2026-12-10T08:45:00.816Z"
   },
   {
    "id": "rcip-sudbury",
@@ -8459,7 +9494,7 @@
    "program": "RCIP / FCIP – Sudbury",
    "name": "Invest Sudbury – RCIP and FCIP draws",
    "url": "https://investsudbury.ca/why-sudbury/newcomers/rcip-and-fcip-candidates/",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 30,
    "manual": false,
@@ -8474,7 +9509,7 @@
    "program": "RCIP / FCIP – Timmins",
    "name": "Timmins EDC – RCIP and FCIP draw statistics (published as an image PDF)",
    "url": "https://timminsedc.com/immigration/",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -8492,7 +9527,7 @@
    "program": "RCIP – Sault Ste. Marie",
    "name": "Welcome to Sault Ste. Marie – RCIP",
    "url": "https://welcometossm.com/rcip/",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -8508,19 +9543,19 @@
    "id": "rcip-thunderbay",
    "jur": "RCIP",
    "program": "RCIP – Thunder Bay",
-   "name": "Thunder Bay CEDC – RCIP",
-   "url": "https://gotothunderbay.ca/rural-community-immigration-pilot-rcip/",
-   "checked": "2026-12-10T08:45:00.816Z",
-   "ok": false,
+   "name": "Thunder Bay CEDC – Immigration (RCIP)",
+   "url": "https://gotothunderbay.ca/immigration/",
+   "checked": "2026-12-11T04:07:43.647Z",
+   "ok": true,
    "found": 0,
    "manual": false,
    "watch": true,
    "prov": "ON",
    "pilot": "RCIP",
-   "status": "338 recommendation certificates issued in 2026 as of August (highest score 116, average 89.34). Final 2026 intake closed October 15; remaining certificates are issued in November.",
-   "statusChecked": "2026-10-27",
-   "error": "HTTP 404",
-   "lastOk": "2026-11-19T14:46:07.146Z"
+   "status": "2026 pilot closed: 487 recommendation certificates issued, meeting the 2026 allocation (highest score 116, average 90.72). Employer onboarding resumes in early 2027.",
+   "statusChecked": "2026-12-10",
+   "hash": "347cf4b97c0f",
+   "changed": null
   },
   {
    "id": "fcip-superioreast",
@@ -8528,7 +9563,7 @@
    "program": "FCIP – Superior East",
    "name": "Superior East CFDC – FCIP",
    "url": "https://superioreastcfdc.ca/superioreastcfdc.ca/index.php/en-ca/fcip",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -8544,19 +9579,19 @@
    "id": "rcip-steinbach",
    "jur": "RCIP",
    "program": "RCIP – Steinbach",
-   "name": "Steinbach Economic Development – RCIP",
-   "url": "https://steinbachedc.com/rcip/",
-   "checked": "2026-12-10T08:45:00.816Z",
-   "ok": false,
+   "name": "Southeast Economic Development (Steinbach) – RCIP",
+   "url": "https://southeastmanitoba.com/rcip/",
+   "checked": "2026-12-11T04:07:43.647Z",
+   "ok": true,
    "found": 0,
    "manual": false,
    "watch": true,
    "prov": "MB",
    "pilot": "RCIP",
    "status": "Monthly intake (1st business day to the 15th, or 7 applications); up to 5 recommendations a month, first come, first served.",
-   "statusChecked": "2026-10-27",
-   "error": "HTTP 404",
-   "lastOk": "2026-11-23T14:55:42.682Z"
+   "statusChecked": "2026-12-10",
+   "hash": "85f9fb7cb241",
+   "changed": null
   },
   {
    "id": "rcip-altona",
@@ -8564,7 +9599,7 @@
    "program": "RCIP – Altona / Rhineland",
    "name": "Altona-Rhineland Economic Development – RCIP",
    "url": "https://ared-rpga.com/immigration/rcip/",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -8582,16 +9617,18 @@
    "program": "RCIP – Brandon",
    "name": "Economic Development Brandon – RCIP",
    "url": "https://economicdevelopmentbrandon.com/rcip/",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 0,
-   "manual": true,
-   "watch": false,
+   "manual": false,
+   "watch": true,
    "prov": "MB",
    "pilot": "RCIP",
-   "status": "Our reader can't reach this site. Check the official page for updates.",
+   "status": "Doesn't publish draw results. Check the official page for updates.",
    "statusChecked": "2026-10-27",
-   "note": "This site blocks automated readers. Add its draws by hand in the admin dashboard."
+   "reader": "github",
+   "hash": "0787ed7929ff",
+   "changed": null
   },
   {
    "id": "fcip-stpierre",
@@ -8599,7 +9636,7 @@
    "program": "FCIP – St-Pierre-Jolys",
    "name": "Village of St-Pierre-Jolys – FCIP",
    "url": "https://villagestpierrejolys.ca/p/francophone-communities-immigration-pilot-program",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -8617,7 +9654,7 @@
    "program": "RCIP – Moose Jaw",
    "name": "Moose Jaw & District Chamber – RCIP",
    "url": "https://rcip.mjchamber.com/",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -8635,7 +9672,7 @@
    "program": "RCIP – Claresholm",
    "name": "Town of Claresholm – RCIP",
    "url": "https://claresholm-rcip.ca/",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -8653,7 +9690,7 @@
    "program": "RCIP – West Kootenay",
    "name": "West Kootenay RCIP – updates",
    "url": "https://westkootenayimmigration.ca/updates/",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 1,
    "manual": false,
@@ -8670,7 +9707,7 @@
    "program": "RCIP – North Okanagan Shuswap",
    "name": "Community Futures North Okanagan – RCIP intakes",
    "url": "https://rcipnorthokanaganshuswap.com/",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 4,
    "manual": false,
@@ -8685,7 +9722,7 @@
    "program": "RCIP – Peace Liard (Northeast BC)",
    "name": "Northeast BC – RCIP",
    "url": "https://www.nebcimmigration.ca/",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -8694,8 +9731,8 @@
    "pilot": "RCIP",
    "status": "Second 2026 intake ran October 13–20 for 25 extra allocations (employers without a 2026 recommendation).",
    "statusChecked": "2026-10-27",
-   "hash": "d86b836372dd",
-   "changed": "2026-12-10T08:45:00.816Z"
+   "hash": "67020f76265d",
+   "changed": "2026-12-11T04:07:43.647Z"
   },
   {
    "id": "fcip-kelowna",
@@ -8703,8 +9740,8 @@
    "program": "FCIP – Kelowna",
    "name": "SDÉCB – Francophone Community Immigration Pilot",
    "url": "https://www.sdecb.com/en/pilot-program/",
-   "checked": "2026-12-10T08:45:00.816Z",
-   "ok": false,
+   "checked": "2026-12-11T04:07:43.647Z",
+   "ok": true,
    "found": 0,
    "manual": false,
    "watch": true,
@@ -8712,8 +9749,8 @@
    "pilot": "FCIP",
    "status": "Doesn't publish draw results.",
    "statusChecked": "2026-10-27",
-   "error": "HTTP 403",
-   "lastOk": "2026-11-30T11:11:48.208Z"
+   "hash": "b7d9163d81a1",
+   "changed": null
   },
   {
    "id": "nt",
@@ -8721,7 +9758,7 @@
    "program": "NWT Nominee Program",
    "name": "ImmigrateNWT.ca – Employer-Driven Stream EOI draws (news releases)",
    "url": "https://www.immigratenwt.ca/newsroom",
-   "checked": "2026-12-10T08:45:00.816Z",
+   "checked": "2026-12-11T04:07:43.647Z",
    "ok": true,
    "found": 0,
    "manual": false,
