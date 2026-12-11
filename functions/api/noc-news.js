@@ -18,20 +18,30 @@ export async function onRequestGet({ request }) {
   const cache = caches.default, key = new Request("https://workerpool.ca/__noc-news?" + new URLSearchParams({ q }).toString());
   const hit = await cache.match(key);
   if (hit) return hit;
-  let items = [], error = null;
-  try {
-    const r = await fetch(feed, { headers: { "user-agent": "Mozilla/5.0 (compatible; WorkerPool NOC Scanner; +https://workerpool.ca)", accept: "application/rss+xml,text/xml" }, signal: AbortSignal.timeout(12000) });
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    const xml = await r.text(), since = Date.now() - MAX_DAYS * 864e5;
-    items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map((m) => {
-      const it = m[1], src = clean(tag(it, "source"));
-      let title = clean(tag(it, "title"));
-      if (src && title.endsWith(" - " + src)) title = title.slice(0, -(src.length + 3));
-      return { title, url: clean(tag(it, "link")), source: src, date: new Date(clean(tag(it, "pubDate"))).toISOString().slice(0, 10) };
-    }).filter((x) => x.title && /^https?:\/\//.test(x.url) && Date.parse(x.date) >= since)
-      .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
-  } catch (e) { error = "News search didn't answer this time."; }
-  const res = json({ ok: !error, items, search, error });
+  let items = [], error = null, via = null;
+  const since = Date.now() - MAX_DAYS * 864e5, tried = [];
+  const parse = (xml, bing) => [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map((m) => {
+    const it = m[1], src = clean(tag(it, "source") || tag(it, "News:Source"));
+    let title = clean(tag(it, "title")), url = clean(tag(it, "link"));
+    if (src && title.endsWith(" - " + src)) title = title.slice(0, -(src.length + 3));
+    if (bing) { try { const real = new URL(url).searchParams.get("url"); if (real) url = real; } catch {} }
+    const d = new Date(clean(tag(it, "pubDate")));
+    return { title, url, source: src || (() => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; } })(), date: isNaN(d) ? "" : d.toISOString().slice(0, 10) };
+  }).filter((x) => x.title && /^https?:\/\//.test(x.url) && x.date && Date.parse(x.date) >= since);
+  // 1) Google News  2) Bing News (Google often refuses requests from cloud servers)
+  const bq = `(${occ.map((o) => `"${o.slice(0, 50)}"`).join(" OR ")}) (shortage OR hiring OR "in demand") "${place}"`;
+  const feeds = [["Google News", feed, false], ["Bing News", `https://www.bing.com/news/search?q=${encodeURIComponent(bq)}&format=rss&setlang=en-CA&cc=CA&qft=interval%3d%228%22`, true]];
+  for (const [name, url, bing] of feeds) {
+    try {
+      const r = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", accept: "application/rss+xml,text/xml,*/*" }, signal: AbortSignal.timeout(10000) });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const got = parse(await r.text(), bing);
+      tried.push(name + ": " + got.length);
+      if (got.length || name === "Bing News") { items = got.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5); via = name; break; }
+    } catch (e) { tried.push(name + ": " + String(e.message).slice(0, 40)); }
+  }
+  if (!via) error = "News search didn't answer this time.";
+  const res = json({ ok: !error, items, search, error, via, tried });
   if (!error) { res.headers.set("cache-control", "public, max-age=21600"); await cache.put(key, res.clone()); }
   return res;
 }
