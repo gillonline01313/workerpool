@@ -1,0 +1,42 @@
+/* Shared upgrade card for NOC pages and calculators.
+   Palette matches the rest of the site: accent, deep accent, soft accent, sand. */
+:root{--sand:#efe7da;--sand-fg:#6b5333}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--sand:#2d271d;--sand-fg:#dcc39c}}
+:root[data-theme="dark"]{--sand:#2d271d;--sand-fg:#dcc39c}
+
+.upg{
+  margin:28px 0 0;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(220px,280px);
+  gap:16px 28px;
+  align-items:center;
+  position:relative;
+  overflow:hidden;
+  padding:20px 22px 20px 26px;
+  border-radius:18px;
+  border:1px solid var(--line);
+  border-color:color-mix(in srgb, var(--accent) 32%, var(--line));
+  background:linear-gradient(120deg, var(--accent-soft), var(--sand));
+}
+.upg::before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--accent)}
+.upg-kicker{display:block;margin:0 0 6px;font-size:.84rem;font-weight:700;line-height:1.35;color:var(--accent-deep);text-wrap:balance}
+.wrap .upg h2,.upg h2{
+  font-family:var(--f-display), "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  font-size:clamp(1.15rem, 2.2vw, 1.45rem);
+  font-weight:750;
+  letter-spacing:-.015em;
+  line-height:1.2;
+  margin:0 0 8px;
+  text-wrap:balance;
+}
+.upg p{margin:0;color:var(--fg);font-size:.95rem;line-height:1.5;max-width:68ch}
+.upg-acts{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-width:0}
+.upg .btn{width:100%;white-space:normal;text-align:center;line-height:1.3}
+.upg-sec{font-weight:650;font-size:.95rem;color:var(--accent-deep);text-decoration:underline;text-underline-offset:3px}
+.upg-sec:hover{color:var(--accent)}
+.upg-note{font-size:.8rem;color:var(--muted);line-height:1.45}
+@media (max-width:720px){
+  .upg{grid-template-columns:1fr;padding:18px 16px 18px 20px;gap:14px}
+  .upg-acts{align-items:stretch}
+}
+@media print{.upg{display:none!important}}
