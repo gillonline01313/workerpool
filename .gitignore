@@ -3,3 +3,4 @@ dist/
 dist.zip
 deploy/.entry.mjs
 .wrangler/
+node_modules/

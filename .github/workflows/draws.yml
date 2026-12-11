@@ -49,11 +49,18 @@ jobs:
       - name: Install PDF reader (Saskatchewan publishes results as a PDF)
         if: steps.gate.outputs.run == 'yes'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+      - name: Install Chrome (for official sites that block plain automated readers)
+        if: steps.gate.outputs.run == 'yes'
+        run: npm i --no-save --no-package-lock playwright@1 && npx playwright install --with-deps chromium
+      - name: Fill in missing intermediate certificates (saskatchewan.ca sends an incomplete chain)
+        if: steps.gate.outputs.run == 'yes'
+        run: node scripts/draws/aia.mjs "$RUNNER_TEMP/extra-ca.pem" www.saskatchewan.ca publications.saskatchewan.ca
       - name: Read official draw pages
         if: steps.gate.outputs.run == 'yes'
         run: node scripts/draws/fetch.mjs
         env:
           DRAWS_ONLY: ${{ github.event.inputs.sources || '' }}
+          NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/extra-ca.pem
       - name: Publish
         if: steps.gate.outputs.run == 'yes'
         env:

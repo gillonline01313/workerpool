@@ -9,7 +9,7 @@ export const OFFICIAL_HOSTS = [
   // RCIP / FCIP community partners designated by IRCC
   "investsudbury.ca", "gotothunderbay.ca", "claresholm.ca", "claresholm-rcip.ca", "pictoucountypartnership.com",
   "inspirepeninsuleacadienne.ca", "timminsedc.com", "welcometossm.com", "superioreastcfdc.ca", "steinbachedc.com", "ared-rpga.com",
-  "villagestpierrejolys.ca", "mjchamber.com", "westkootenayimmigration.ca", "rcipnorthokanaganshuswap.com", "nebcimmigration.ca", "sdecb.com",
+  "villagestpierrejolys.ca", "mjchamber.com", "southeastmanitoba.com", "nbrcip.ca", "economicdevelopmentbrandon.com", "westkootenayimmigration.ca", "rcipnorthokanaganshuswap.com", "nebcimmigration.ca", "sdecb.com",
 ];
 export function isOfficial(url) {
   try {

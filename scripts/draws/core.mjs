@@ -4,10 +4,15 @@
 // Only pages on approved government domains are read (lib.mjs → OFFICIAL_HOSTS). Nothing already collected is ever
 // removed automatically: if a page drops an old row, the draw stays. Admin edits live in D1 and are applied on top.
 import { get, getBuffer, tables, clean, stripScripts, isoDate, invites, score, col, sha1 } from "./lib.mjs";
+// Where a source can be read:
+//   default          everywhere (Cloudflare and the GitHub reader)
+//   browser: true    only by the GitHub reader, which opens the page in a real Chrome (these sites block plain readers)
+//   pdf: true        only by the GitHub reader, which has pdftotext
+// Cloudflare skips the GitHub-only sources and keeps their last result; _draws.js merges the two copies source by source.
 
 export const KEEP_DAYS = 745; // a little over 2 years of history
 // How pages and the Saskatchewan PDF are read. The command line swaps these for local test files and pdftotext.
-export const IO = { fetchPage: (url) => get(url), pdfText: null, getBuffer };
+export const IO = { fetchPage: (url) => get(url), pdfText: null, getBuffer, browserPage: null };
 const fetchPage = (url) => IO.fetchPage(url);
 
 const d = (o) => o; // readability
@@ -95,14 +100,14 @@ const SOURCES = [
   // Saskatchewan publishes International Skilled Worker EOI selections in a PDF linked from the EOI page.
   { id: "sk", jur: "SK", program: "SINP", name: "Saskatchewan.ca – SINP International Skilled Worker EOI selection results (PDF)",
     url: "https://www.saskatchewan.ca/residents/moving-to-saskatchewan/live-in-saskatchewan/by-immigrating/saskatchewan-immigrant-nominee-program/browse-sinp-programs/applicants-international-skilled-workers/international-skilled-worker-eoi-system",
-    load: loadSaskatchewanPdf, parse: parseSaskatchewan },
+    pdf: true, load: loadSaskatchewanPdf, parse: parseSaskatchewan },
 
-  // Pages that block automated readers or publish results only as PDFs. Watched for changes; admin adds the draws by hand.
-  { id: "pe", jur: "PE", program: "PEI PNP", name: "PrinceEdwardIsland.ca – EOI draws (blocks automated readers)", manual: true,
-    url: "https://www.princeedwardisland.ca/en/information/office-of-immigration/expression-of-interest-draws" },
-  { id: "nl", jur: "NL", program: "NLPNP", name: "Gov.nl.ca – Invitations to apply updates (blocks automated readers)", manual: true,
-    url: "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/" },
-  { id: "yt", jur: "YT", program: "Yukon Nominee Program", name: "Yukon.ca – Yukon Nominee Program intakes (blocks automated readers; no invitation numbers published)", manual: true,
+  // These sites block plain automated readers: the GitHub reader opens them in a real Chrome (browser: true).
+  { id: "pe", jur: "PE", program: "PEI PNP", name: "PrinceEdwardIsland.ca – EOI draws", browser: true,
+    url: "https://www.princeedwardisland.ca/en/information/office-of-immigration/expression-of-interest-draws", parse: parsePEI },
+  { id: "nl", jur: "NL", program: "NLPNP", name: "Gov.nl.ca – Invitations to apply updates", browser: true,
+    url: "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/", parse: parseNL },
+  { id: "yt", jur: "YT", program: "Yukon Nominee Program", name: "Yukon.ca – Yukon Nominee Program intakes (no invitation numbers published)", browser: true, watch: true,
     url: "https://yukon.ca/en/yukon-nominee-program",
     // Official 2026 rounds from Government of Yukon news releases. Yukon doesn't publish how many employers were invited.
     seed: [
@@ -121,8 +126,8 @@ const SOURCES = [
       status: "Doesn't publish draw results." },
     { id: "fcip-acadian", prov: "NB", pilot: "FCIP", program: "FCIP – Acadian Peninsula", name: "Inspire Péninsule acadienne – FCIP (French)", url: "https://inspirepeninsuleacadienne.ca/programme-pilote-immigration-communautes-francophones/", watch: true,
       status: "Monthly draws from a points-based pool; results aren't published." },
-    { id: "rcip-northbay", prov: "ON", pilot: "RCIP", program: "RCIP – North Bay and Area", name: "North Bay and Area RCIP", url: "https://nbrcip.ca/", manual: true,
-      status: "This site blocks automated readers. Check the official page for draw results." },
+    { id: "rcip-northbay", prov: "ON", pilot: "RCIP", program: "RCIP – North Bay and Area", name: "North Bay and Area RCIP", url: "https://nbrcip.ca/", browser: true, watch: true,
+      status: "Doesn't publish draw results as a table. Check the official page for updates." },
     { id: "rcip-sudbury", prov: "ON", pilot: "RCIP / FCIP", program: "RCIP / FCIP – Sudbury", name: "Invest Sudbury – RCIP and FCIP draws", url: "https://investsudbury.ca/why-sudbury/newcomers/rcip-and-fcip-candidates/", parse: parseSudbury },
     { id: "rcip-timmins", prov: "ON", pilot: "RCIP / FCIP", program: "RCIP / FCIP – Timmins", name: "Timmins EDC – RCIP and FCIP draw statistics (published as an image PDF)", url: "https://timminsedc.com/immigration/", watch: true,
       seed: [["2026-03-24", 86, 78], ["2026-04-20", 85, 73], ["2026-05-20", 84, 67], ["2026-06-17", 83, 68], ["2026-07-16", 82, 70], ["2026-09-08", null, 80], ["2026-10-06", 85, null]].flatMap(([date, r, f]) => [
@@ -131,16 +136,16 @@ const SOURCES = [
       status: "Draw statistics are posted as a PDF (last updated October 6, 2026)." },
     { id: "rcip-ssm", prov: "ON", pilot: "RCIP", program: "RCIP – Sault Ste. Marie", name: "Welcome to Sault Ste. Marie – RCIP", url: "https://welcometossm.com/rcip/", watch: true,
       status: "August 17–23, 2026 was the last intake for 2026. Results aren't published." },
-    { id: "rcip-thunderbay", prov: "ON", pilot: "RCIP", program: "RCIP – Thunder Bay", name: "Thunder Bay CEDC – RCIP", url: "https://gotothunderbay.ca/rural-community-immigration-pilot-rcip/", watch: true,
-      status: "338 recommendation certificates issued in 2026 as of August (highest score 116, average 89.34). Final 2026 intake closed October 15; remaining certificates are issued in November." },
+    { id: "rcip-thunderbay", prov: "ON", pilot: "RCIP", program: "RCIP – Thunder Bay", name: "Thunder Bay CEDC – Immigration (RCIP)", url: "https://gotothunderbay.ca/immigration/", watch: true, checkedStatus: "2026-12-10",
+      status: "2026 pilot closed: 487 recommendation certificates issued, meeting the 2026 allocation (highest score 116, average 90.72). Employer onboarding resumes in early 2027." },
     { id: "fcip-superioreast", prov: "ON", pilot: "FCIP", program: "FCIP – Superior East", name: "Superior East CFDC – FCIP", url: "https://superioreastcfdc.ca/superioreastcfdc.ca/index.php/en-ca/fcip", watch: true,
       status: "Doesn't publish draw results." },
-    { id: "rcip-steinbach", prov: "MB", pilot: "RCIP", program: "RCIP – Steinbach", name: "Steinbach Economic Development – RCIP", url: "https://steinbachedc.com/rcip/", watch: true,
+    { id: "rcip-steinbach", prov: "MB", pilot: "RCIP", program: "RCIP – Steinbach", name: "Southeast Economic Development (Steinbach) – RCIP", url: "https://southeastmanitoba.com/rcip/", watch: true, checkedStatus: "2026-12-10",
       status: "Monthly intake (1st business day to the 15th, or 7 applications); up to 5 recommendations a month, first come, first served." },
     { id: "rcip-altona", prov: "MB", pilot: "RCIP", program: "RCIP – Altona / Rhineland", name: "Altona-Rhineland Economic Development – RCIP", url: "https://ared-rpga.com/immigration/rcip/", watch: true,
       status: "Doesn't publish draw results." },
-    { id: "rcip-brandon", prov: "MB", pilot: "RCIP", program: "RCIP – Brandon", name: "Economic Development Brandon – RCIP", url: "https://economicdevelopmentbrandon.com/rcip/", manual: true,
-      status: "Our reader can't reach this site. Check the official page for updates." },
+    { id: "rcip-brandon", prov: "MB", pilot: "RCIP", program: "RCIP – Brandon", name: "Economic Development Brandon – RCIP", url: "https://economicdevelopmentbrandon.com/rcip/", browser: true, watch: true,
+      status: "Doesn't publish draw results. Check the official page for updates." },
     { id: "fcip-stpierre", prov: "MB", pilot: "FCIP", program: "FCIP – St-Pierre-Jolys", name: "Village of St-Pierre-Jolys – FCIP", url: "https://villagestpierrejolys.ca/p/francophone-communities-immigration-pilot-program", watch: true,
       status: "Doesn't publish draw results." },
     { id: "rcip-moosejaw", prov: "SK", pilot: "RCIP", program: "RCIP – Moose Jaw", name: "Moose Jaw & District Chamber – RCIP", url: "https://rcip.mjchamber.com/", watch: true,
@@ -164,6 +169,37 @@ const SOURCES = [
 ];
 
 // ---------- page-specific parsers ----------
+// PEI: | Invitation Date (11/20/2026) | Business Work Permit Entrepreneur Invitations | Minimum Point Threshold for Business Invitations | Labour & Express Entry Invitations | ...
+const mdy = (s) => { const m = String(s || "").match(/\b(\d{1,2})\/(\d{1,2})\/(20\d\d)\b/); return m ? `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}` : isoDate(s); };
+function parsePEI(html) {
+  const out = [];
+  for (const t of tables(html)) {
+    const iD = col(t.head, "invitation date", "date"), iB = col(t.head, "business"), iS = col(t.head, "minimum point", "threshold"), iL = col(t.head, "labour");
+    if (iD < 0 || (iB < 0 && iL < 0)) continue;
+    for (const r of t.rows) {
+      const date = mdy(r[iD]); if (!date) continue;
+      const attrs = r[col(t.head, "selection attribute")] || "";
+      if (iL >= 0 && invites(r[iL]) && invites(r[iL]) !== "0") out.push({ date, stream: "Labour Impact and Express Entry", invites: invites(r[iL]), note: attrs, key: `pe-${date}-labour` });
+      if (iB >= 0 && invites(r[iB]) && invites(r[iB]) !== "0") out.push({ date, stream: "Business Work Permit Entrepreneur", invites: invites(r[iB]), score: score(r[iS]), scoreLabel: "minimum points", key: `pe-${date}-business` });
+    }
+  }
+  return out;
+}
+// Newfoundland and Labrador: | Date Issued | Number of ITAs Issued | Notes ("NLPNP – 26, AIP – 8") |
+function parseNL(html) {
+  const out = [];
+  for (const t of tables(html)) {
+    const iD = col(t.head, "date"), iN = col(t.head, "number of itas", "itas issued", "number"), iNote = col(t.head, "note");
+    if (iD < 0 || iN < 0) continue;
+    for (const r of t.rows) {
+      const date = isoDate(r[iD]); if (!date) continue;
+      const note = r[iNote] || "", parts = [...note.matchAll(/\b(NLPNP|AIP)\s*[–—:-]\s*([\d,]+)/gi)];
+      if (parts.length) for (const [, prog, n] of parts) out.push({ date, program: /aip/i.test(prog) ? "Atlantic Immigration Program (NL)" : "NLPNP", stream: /aip/i.test(prog) ? "AIP invitations to apply" : "NLPNP invitations to apply", invites: invites(n), key: `nl-${date}-${prog.toLowerCase()}` });
+      else out.push({ date, stream: "Invitations to apply", invites: invites(r[iN]), note, key: `nl-${date}` });
+    }
+  }
+  return out;
+}
 const flat = (html) => clean(stripScripts(html).replace(/<[^>]+>/g, " | ")).replace(/(\s*\|\s*)+/g, " | ");
 const MON = "January|February|March|April|May|June|July|August|September|October|November|December";
 // "February 17-20" → Feb 20; "September 28-October 2" → Oct 2; "June 23-27 2025" → June 27 2025 (the intake's last day)
@@ -228,7 +264,7 @@ async function loadSaskatchewanPdf(url) {
   const html = await fetchPage(url);
   const m = html.match(/href="(https:\/\/publications\.saskatchewan\.ca[^"]*?\/download)"[^>]*>[^<]*Selection Results/i);
   if (!m) throw new Error("Couldn't find the EOI Selection Results PDF link on the page");
-  if (!IO.pdfText) throw new Error("The Saskatchewan results are a PDF, which can't be read here. Add Saskatchewan draws by hand with “+ Add draw”.");
+  if (!IO.pdfText) throw new Error("The Saskatchewan results are a PDF; the GitHub reader (8 am, 2 pm, 8 pm) reads it.");
   return IO.pdfText(m[1]);
 }
 // Rows look like (a date and a category can wrap onto the next line):
@@ -297,7 +333,9 @@ function parseQuebec(html) {
 const sha = (s) => sha1(s).slice(0, 12);
 const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 export const SOURCE_IDS = SOURCES.map((s) => s.id);
-export const AUTO_SOURCE_IDS = SOURCES.filter((s) => !s.manual).map((s) => s.id);
+// Sources Cloudflare can read itself (no real browser, no PDF reader there). The rest come from the GitHub reader.
+export const AUTO_SOURCE_IDS = SOURCES.filter((s) => !s.manual && !s.browser && !s.pdf).map((s) => s.id);
+export const GITHUB_SOURCE_IDS = SOURCES.filter((s) => s.browser || s.pdf).map((s) => s.id);
 
 // old: the previous result ({ draws, sources, ... }). only: source ids to re-read (others keep their last result).
 // Returns { out, added, changed, sources }.
@@ -313,8 +351,11 @@ export async function runDraws(old, { only = [], log = () => {} } = {}) {
     const url = typeof s.url === "function" ? s.url() : s.url;
     const prev = (old.sources || []).find((x) => x.id === s.id) || {};
     if (ONLY.length && !ONLY.includes(s.id) && prev.id) { sources.push(prev); continue; }
+    // A GitHub-only source where this reader can't open it (Cloudflare): keep its last result untouched.
+    if (((s.browser && !IO.browserPage) || (s.pdf && !IO.pdfText)) && prev.id) { sources.push(prev); continue; }
     const st = { id: s.id, jur: s.jur, program: s.program, name: s.name, url: s.page || url, checked: now, ok: false, found: 0, manual: !!s.manual, watch: !!s.watch,
-      ...(s.prov ? { prov: s.prov, pilot: s.pilot } : {}), ...(s.status ? { status: s.status, statusChecked: s.checkedStatus } : {}) };
+      ...(s.prov ? { prov: s.prov, pilot: s.pilot } : {}), ...(s.status ? { status: s.status, statusChecked: s.checkedStatus } : {}),
+      ...(s.browser || s.pdf ? { reader: "github" } : {}) };
     const addRow = (r) => { // one draw from a parser or a seed
       let key = r.key || `${s.id}-${r.date}-${sha(norm((r.program || "") + r.stream))}`;
       const draw = { id: key, jur: s.jur, program: r.program || s.program, date: r.date, stream: String(r.stream).slice(0, 160), invites: r.invites || null,
@@ -329,7 +370,7 @@ export async function runDraws(old, { only = [], log = () => {} } = {}) {
       st.found = (s.seed || []).length; sources.push(st); log(`man  ${s.id}`); continue;
     }
     try {
-      const body = s.load ? await s.load(url) : await fetchPage(url);
+      const body = s.load ? await s.load(url) : s.browser && IO.browserPage ? await IO.browserPage(url) : await fetchPage(url);
       if (s.watch) {
         const h = sha(clean(stripScripts(body)).replace(/\d{1,2}:\d\d|©.*$/g, ""));
         st.hash = h; st.changed = prev.hash && prev.hash !== h ? now : prev.changed || null;
