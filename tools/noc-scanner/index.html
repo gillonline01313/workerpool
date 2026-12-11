@@ -108,6 +108,22 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
 .empty{padding:22px;border:1px dashed var(--line);border-radius:16px;color:var(--muted);text-align:center}
 .foot{font-size:.82rem;color:var(--muted)}
 section.info{padding-block:clamp(32px,5vw,56px)}
+/* Static sample report. Not wired to the scan form, price API, or checkout. */
+.sample{margin-top:28px}
+.sample-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sbadge{display:inline-flex;align-items:center;font-size:.72rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:4px 10px;border-radius:999px;background:var(--low-bg);color:var(--low)}
+.sample h2{font-size:clamp(1.35rem,3vw,1.85rem);font-weight:750;margin-top:8px}
+.sample .note{color:var(--muted);font-size:.92rem;max-width:75ch;margin-top:8px}
+.sample .sum{margin-top:16px}
+.sample .pc h3,.sample .why{overflow-wrap:anywhere}
+.sample .chips span{font:inherit;font-size:.84rem;padding:6px 13px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--fg)}
+.sample .chips span.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.gaplist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+@media (max-width:720px){.gaplist{grid-template-columns:1fr}}
+.gaplist article{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px 16px;min-width:0}
+.gaplist h3{font-size:1rem;font-family:var(--body);font-weight:700;margin-bottom:6px}
+.gaplist p{font-size:.9rem;color:var(--muted)}
+.sample .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
 .how{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:16px}
 @media (max-width:760px){.how{grid-template-columns:1fr}}
 .hc{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px}.hc h3{font-size:1rem;margin-bottom:6px}.hc p{font-size:.9rem;color:var(--muted)}
@@ -146,8 +162,51 @@ footer.site{padding-block:32px 44px;border-top:1px solid var(--line);font-size:.
         <button class="btn" type="submit">Scan</button>
       </form>
       <p class="hint">Try <button type="button" data-try="33102|">33102 everywhere</button> · <button type="button" data-try="33102|Timmins">33102 in Timmins</button> · <button type="button" data-try="72410|British Columbia">72410 in BC</button></p>
+      <p class="hint"><a href="#sample">See a sample report</a> for NOC 21232. It sits below the form and does not start a scan or checkout.</p>
     </div>
     <div class="res" id="res" aria-live="polite"></div>
+    <section class="sample" id="sample" aria-labelledby="sample-h">
+      <div class="sample-h"><span class="sbadge">Sample</span><span class="eyebrow">Sample report · not your scan</span></div>
+      <h2 id="sample-h">Sample output (NOC 21232 — Software developers and programmers)</h2>
+      <p class="note">This is the report layout for one real occupation, using the same program rules as the scanner (lists checked December 10, 2026). A paid scan re-reads official draw pages, Job Bank and recent news, then fills in the latest cut-off, date and outlook. This preview does not invent those live figures. “Eligible” means the NOC is on that program’s list. You still have to meet language, education, work and job-offer rules.</p>
+      <div class="sum">
+        <h2 style="font-size:clamp(1.25rem,2.6vw,1.6rem)"><code>21232</code> · Software developers and programmers</h2>
+        <p class="m">TEER 1 · all of Canada · university degree usually required</p>
+        <div class="kpis">
+          <div class="kpi"><b>3</b><span>programs take this NOC outright</span></div>
+          <div class="kpi"><b>33</b><span>more with conditions</span></div>
+          <div class="kpi"><b>2</b><span>federal programs (CEC and FSW)</span></div>
+          <div class="kpi"><b>Live</b><span>cut-off and Job Bank outlook, filled when you scan</span></div>
+        </div>
+        <p class="m" style="margin-top:10px">Broad category 2, natural and applied sciences. The free <a href="/noc/21232/">NOC 21232 page</a> lists 23 example titles and a Job Bank median wage in Canada of $50.00 an hour. The scan itself does not replace that wage page.</p>
+      </div>
+      <div class="chips" aria-hidden="true" style="margin-top:14px"><span class="on">All</span><span>Federal</span><span>Provincial</span><span>RCIP / FCIP</span><span>Eligible only</span></div>
+      <p class="grp">Federal – Express Entry and pilots</p>
+      <div class="pc"><div class="t"><div><h3>Canadian Experience Class (CEC)</h3><div class="why">TEER 1 counts: needs 1 year of skilled work in Canada in the last 3 years.</div></div><span class="pill ok">Eligible</span></div>
+        <div class="cut"><div><small>Latest draw</small><b>Filled in live</b> <small style="display:inline">score, invitations and date from the official Express Entry page</small></div></div>
+        <div class="links"><a href="https://www.canada.ca/en/immigration-refugees-citizenship/services/immigrate-canada/express-entry/who-can-apply/canadian-experience-class.html" target="_blank" rel="noopener">Official program page ↗</a></div></div>
+      <div class="pc"><div class="t"><div><h3>Federal Skilled Worker (FSW)</h3><div class="why">TEER 1 counts. Needs 1 year of continuous work and 67 points on the FSW grid. FSW has no draws of its own: candidates are invited in category or general rounds.</div></div><span class="pill ok">Eligible</span></div></div>
+      <div class="pc"><div class="t"><div><h3>Express Entry category: STEM</h3><div class="why">Not on this category’s 2026 list. TEER 1 does not put a software developer into the STEM round.</div></div><span class="pill no">Not eligible</span></div></div>
+      <div class="pc"><div class="t"><div><h3>Express Entry category: French-language proficiency</h3><div class="why">Any occupation qualifies with French at CLB 7 or higher in all four skills.</div></div><span class="pill maybe">Conditions apply</span></div></div>
+      <p class="grp">Provincial nominee programs</p>
+      <div class="pc"><div class="t"><div><h3>BC PNP Skills – Innovate: High Economic Impact</h3><div class="why">Open to any sector, but these draws set a high minimum wage (around $47–49/hour lately).</div></div><span class="pill maybe">Conditions apply</span></div>
+        <div class="lmo"><b class="h">Wage context the scan prints for this program.</b> It is a minimum wage on the draw, not an LMIA. For an LMIA, compare the Job Bank median for the NOC and the work location in the <a href="/tools/wages/#noc=21232">Median Wage Checker</a>, then confirm on Job Bank. This scan does not produce an LMIA.</div></div>
+      <div class="pc"><div class="t"><div><h3>OINP Workforce Priority – francophone draw</h3><div class="why">On the francophone draw list (December 1, 2026). Needs French at CLB 6 or higher and an Ontario job offer.</div></div><span class="pill maybe">Conditions apply</span></div></div>
+      <div class="pc"><div class="t"><div><h3>AAIP Alberta Opportunity Stream</h3><div class="why">For people already working in Alberta in most occupations. Check Alberta’s ineligible occupations list for this stream.</div></div><span class="pill maybe">Conditions apply</span></div></div>
+      <p class="grp">RCIP and FCIP communities</p>
+      <div class="pc"><div class="t"><div><h3>RCIP – Pictou County</h3><div class="why">On the community’s priority occupation grid (+20 points).</div></div><span class="pill ok">Eligible</span></div>
+        <div class="lmo"><b class="h">Job Bank outlook</b> is attached on the paid report for the community’s region, with the star rating, the wording (for example Moderate or Good) and a link to Job Bank. The free NOC page currently shows a Moderate 2025–2027 outlook for this occupation in most provinces.</div></div>
+      <div class="gaplist">
+        <article><h3>Gap: not a STEM category occupation</h3><p>Healthcare, trades, education, transport, physicians, senior managers and researchers are also “not eligible” for 21232. CEC and FSW can still apply if the person meets their other rules. <a href="/pr-by-job/">Which programs accept a job</a></p></article>
+        <article><h3>Gap: French, wage, or a listed community</h3><p>French at CLB 7 opens the French-language category for any NOC. BC Innovate needs the draw’s wage. Pictou County is the one community whose list we hold that names 21232. <a href="/pnp-by-noc/">PNP by NOC</a> · <a href="/low-crs-options/">If the CRS is short</a></p></article>
+      </div>
+      <div class="row">
+        <a class="btn" href="#frm">Scan this NOC · $4.99</a>
+        <a class="btn ghost" href="/tools/profile-scanner/">Profile Scanner · $9.99</a>
+        <a class="btn ghost" href="/noc/21232/">Full NOC 21232 page</a>
+      </div>
+      <p class="foot" style="margin-top:12px">The price is confirmed on this page before checkout. Counts above are occupation-list results, not a prediction that an application will succeed.</p>
+    </section>
   </div>
 </section>
 <section class="info">
@@ -167,6 +226,7 @@ footer.site{padding-block:32px 44px;border-top:1px solid var(--line);font-size:.
 <footer class="site">
   <div class="in">
     <p>Data: <a href="https://open.canada.ca/data/en/dataset/b0e112e9-cf53-4e79-8838-23cd98debe5b" target="_blank" rel="noopener">3-Year Employment Outlooks, Employment and Social Development Canada (Open Government Licence – Canada)</a>, IRCC and provincial program pages, and WorkerPool's Latest draws.</p>
+    <p style="margin-top:8px"><a href="/pr-by-job/">PR programs by job</a> · <a href="/pnp-by-noc/">PNP by NOC</a> · <a href="/low-crs-options/">Low CRS options</a> · <a href="/tools/calculators/">Calculators</a></p>
   </div>
 </footer>
 

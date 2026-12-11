@@ -256,6 +256,11 @@ textarea{min-height:104px;resize:vertical;line-height:1.5}
 .cta{margin-top:22px;border-radius:18px;padding:22px;background:linear-gradient(120deg,var(--accent-soft),var(--sand));display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .cta p{color:var(--muted);max-width:60ch}
 .disc{font-size:.82rem;color:var(--muted);margin-top:18px}
+/* Static sample report. Not wired to upload, pass, Stripe, or Play checkout. */
+.sample .note{color:var(--muted);max-width:75ch;margin-top:8px}
+.sbadge{display:inline-flex;align-items:center;font-size:.72rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:4px 10px;border-radius:999px;background:var(--sand);color:var(--sand-fg)}
+.sample .panel{margin-top:16px}
+.sample .bd td:first-child{overflow-wrap:anywhere}
 
 /* paywall */
 .unlock{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,.9fr);gap:clamp(18px,3vw,32px);align-items:start}
@@ -339,6 +344,7 @@ footer p{max-width:92ch}
       <span class="badge"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg><span data-price>$9.99</span>&nbsp;one-time · Documents never saved</span>
       <h1>Upload your documents. <em>Get your Express Entry score.</em></h1>
       <p class="lede">Passport, language test, work letters, pay stubs, education. The scanner reads them, works out your CRS points and tells you plainly what's strong in your profile and what's holding it back.</p>
+      <p class="lede" style="margin-top:12px"><a href="#sample">See a sample report</a> of the free example profile. It does not start checkout.</p>
       <div class="trio">
         <span><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Scores the November 2026 rules</span>
         <span><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Checks against this week's draws</span>
@@ -461,6 +467,87 @@ footer p{max-width:92ch}
   </div>
 </section>
 
+<section class="info" id="sample">
+  <div class="in">
+    <span class="sbadge">Sample</span>
+    <h2 style="margin-top:8px">Sample output · the free example profile</h2>
+    <p class="note">Same person as “See a free example first”: age 29, IELTS General Training (listening 8, reading 6.5, writing 6.5, speaking 7), a bachelor’s degree with an ECA, software developer work in India and British Columbia (NOC 21232), a spouse with a bachelor’s and CLB 6 who is coming along, and a BC job offer at $46 an hour in NOC 21232. Figures below are that profile scored with the same rules as the scanner (November 3, 2026 factor, with a spouse). A real scan reads your documents. Draw cut-offs are loaded live, so this preview does not print a cut-off.</p>
+    <div class="panel">
+      <div class="res-top">
+        <div class="ring" aria-hidden="true">
+          <svg viewBox="0 0 220 220"><circle cx="110" cy="110" r="92" fill="none" stroke="var(--band)" stroke-width="16"/><circle cx="110" cy="110" r="92" fill="none" stroke="var(--good)" stroke-width="16" stroke-linecap="round" stroke-dasharray="578" stroke-dashoffset="337" transform="rotate(-90 110 110)"/></svg>
+          <div class="num"><b>500</b><small>CRS points</small></div>
+        </div>
+        <div class="verdict">
+          <span class="eyebrow">Rules from November 3, 2026 · Sample</span>
+          <h2>Estimated CRS from the sample documents</h2>
+          <p>500 with the partner coming along. Under the rules in force until November 2, 2026 the same facts are 460, because that grid has no high-wage layer on Canadian experience. The paid report lets you switch between the two.</p>
+        </div>
+      </div>
+      <div class="cut">
+        <div class="cutc yes"><small>Canadian Experience Class</small><b>Meets the rules</b><span class="gap">2 years of skilled work in Canada · CLB 8</span></div>
+        <div class="cutc yes"><small>Federal Skilled Worker</small><b>90 of 100</b><span class="gap">67 needed on the selection grid</span></div>
+        <div class="cutc"><small>Federal Skilled Trades</small><b>Not a trade</b><span class="gap">The report hides FST when there is no trade work</span></div>
+        <div class="cutc no"><small>Category flag</small><b>Check the list</b><span class="gap">Prefix 21 is flagged “STEM”. NOC 21232 is not on the 2026 STEM list.</span></div>
+      </div>
+      <div class="cols">
+        <div class="box"><h3>Score breakdown</h3>
+          <table class="bd">
+            <tr><td>Age <small>· 29 years</small><span class="meter"><i style="width:100%"></i></span></td><td>100<small>/100</small></td></tr>
+            <tr><td>Education <small>· bachelor’s, ECA on file</small><span class="meter"><i style="width:80%"></i></span></td><td>112<small>/140</small></td></tr>
+            <tr><td>First official language <small>· CLB 8 lowest (reading, writing)</small><span class="meter"><i style="width:80%"></i></span></td><td>102<small>/128</small></td></tr>
+            <tr><td>Second official language<span class="meter"><i style="width:0%"></i></span></td><td>0<small>/22</small></td></tr>
+            <tr><td>Canadian experience or job offer <small>· 2 years · work length + 1.5× high-wage</small><span class="meter"><i style="width:61%"></i></span></td><td>86<small>/140</small></td></tr>
+            <tr><td>Partner factors <small>· bachelor’s and CLB 6</small><span class="meter"><i style="width:30%"></i></span></td><td>12<small>/40</small></td></tr>
+            <tr><td>Skill transferability<span class="meter"><i style="width:88%"></i></span></td><td>88<small>/100</small></td></tr>
+            <tr class="tot"><td>Total</td><td>500</td></tr>
+          </table>
+          <p class="hint" style="margin-top:8px">The 1.5× high-wage tier is NOC 21232 on the scanner’s list. Work-length points plus the high-wage bonus (86) are higher than the job-offer points (70), so experience is the line that counts. No LMIA is required for that factor from November 3, 2026. <a href="/express-entry-2026/">How the 2026 points work</a></p>
+        </div>
+        <div class="box l"><h3><i>↗</i>Ways to raise this score</h3>
+          <ul>
+            <li><b>A provincial nomination</b><span class="plus">+600</span><p>The largest single change in the CRS grid. Many provinces select from the Express Entry pool. <a href="/pnp-by-noc/">PNP by NOC</a></p></li>
+            <li><b>Learn French to NCLC 7</b><span class="plus">+62</span><p>With English already at CLB 5 or higher, NCLC 7 is 50 additional points plus second-language points. It also opens French-language draws. <a href="/low-crs-options/">Low CRS options</a></p></li>
+            <li><b>Reach CLB 9 in every ability</b><span class="plus">+26</span><p>IELTS General Training targets for this sample: listening 8, reading 7, writing 7, speaking 7.</p></li>
+            <li><b>Add a second post-secondary credential</b><span class="plus">+19</span><p>One of the two credentials needs to be 3 or more years. An ECA is required if it was earned outside Canada.</p></li>
+            <li><b>Your partner reaches CLB 9</b><span class="plus">+16</span><p>Partner language is worth up to 20 of the 40 partner points.</p></li>
+            <li><b>Reach 3 years of skilled Canadian work</b><span class="plus">+10</span><p>This sample already has about 2 years and 4 months in British Columbia.</p></li>
+          </ul>
+        </div>
+      </div>
+      <div class="pnp">
+        <div class="pnp-h"><span class="eyebrow">Provincial pathways · Sample</span><h2>British Columbia and Alberta</h2><p>The report scores BC PNP (SIRS, out of 200) and Alberta AAIP (Worker EOI, out of 100), then checks each stream’s basic rules. Latest provincial cut-offs are compared when draw data loads. They are not printed here.</p></div>
+        <div class="cols">
+          <div class="box pv">
+            <div class="pv-h"><div><span class="pill good">BC job offer</span><h3>BC PNP Skills Immigration</h3><p class="hint">SIRS registration score · group: Innovate</p></div><div class="pv-sc"><b>101</b><small>of 200</small><span class="meter"><i style="width:51%"></i></span></div></div>
+            <h4><span class="ic s">✓</span> Skills Immigration: Skilled Worker</h4>
+            <p class="hint">TEER 1 offer and more than 2 years of skilled work. The basic stream rules in the scanner are met.</p>
+            <h4><span class="ic s">✓</span> Express Entry BC</h4>
+            <p class="hint">CEC and FSW are both met, so this option is open. A nomination would move CRS from 500 to 1,100.</p>
+            <h4><span class="ic w">!</span> Wage on this offer</h4>
+            <p class="hint">$46 an hour is 31 of 55 SIRS wage points (one point per dollar above $15). Innovate wage rounds invite by a minimum wage instead of the SIRS score. The NOC Scanner’s note for this occupation says those rounds have been around $47–$49 an hour. Confirm the latest round before relying on $46.</p>
+          </div>
+          <div class="box pv">
+            <div class="pv-h"><div><span class="pill warn">No Alberta offer</span><h3>Alberta AAIP</h3><p class="hint">Worker EOI score · NOC mapped to tech</p></div><div class="pv-sc"><b>39</b><small>of 100</small><span class="meter"><i style="width:39%"></i></span></div></div>
+            <h4><span class="ic w">!</span> Alberta Opportunity Stream</h4>
+            <p class="hint">Not met. It needs a full-time Alberta job offer and current work in Alberta on a valid work permit.</p>
+            <h4><span class="ic l">?</span> Alberta Express Entry</h4>
+            <p class="hint">CRS 500 is over the 300 minimum and CEC/FSW are met. Sector draws still need an Alberta job or current Alberta work in the sector. Without that, the scanner notes that Alberta mostly invites people with an Alberta connection.</p>
+            <h4><span class="ic l">↗</span> What would add EOI points</h4>
+            <p class="hint">An Alberta job offer outside Calgary and Edmonton is +15 on this grid. Six months of Alberta work moves the Canadian-experience line from 6 points to 10.</p>
+          </div>
+        </div>
+      </div>
+      <div class="row acts" style="margin-top:18px">
+        <a class="btn" href="#scanner">Scan my documents · <span data-price>$9.99</span></a>
+        <a class="btn ghost" href="/tools/calculators/express-entry/">Free CRS calculator</a>
+        <a class="btn ghost" href="/tools/noc-scanner/?noc=21232">NOC Scanner · $4.99</a>
+      </div>
+      <p class="disc">Sample only. It is not this visitor’s score, not an invitation, and not immigration advice. Settlement funds, a valid language test and an ECA still have to match what IRCC accepts. <a href="/pr-by-job/">PR programs by job</a> · <a href="/pnp-by-noc/">PNP by NOC</a> · <a href="/low-crs-options/">Low CRS options</a></p>
+    </div>
+  </div>
+</section>
+
 <section class="info band" id="how">
   <div class="in">
     <span class="eyebrow">How it works</span>
@@ -503,7 +590,7 @@ footer p{max-width:92ch}
 
 <footer>
   <div class="in">
-    <p>WorkerPool is a data processing company. We are not immigration representatives and do not provide immigration advice or representation. The Profile Scanner gives a general estimate based on IRCC's published Comprehensive Ranking System and isn't a substitute for advice from a licensed immigration consultant (CICC) or lawyer. <a href="/">Home</a> · <a href="/express-entry-2026/">Express Entry 2026</a> · <a href="/tools/noc/">NOC checker</a> · <a href="/tools/wages/">Median wages</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></p>
+    <p>WorkerPool is a data processing company. We are not immigration representatives and do not provide immigration advice or representation. The Profile Scanner gives a general estimate based on IRCC's published Comprehensive Ranking System and isn't a substitute for advice from a licensed immigration consultant (CICC) or lawyer. <a href="/">Home</a> · <a href="/express-entry-2026/">Express Entry 2026</a> · <a href="/pr-by-job/">PR by job</a> · <a href="/pnp-by-noc/">PNP by NOC</a> · <a href="/low-crs-options/">Low CRS options</a> · <a href="/tools/noc/">NOC checker</a> · <a href="/tools/wages/">Median wages</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></p>
   </div>
 </footer>
 
