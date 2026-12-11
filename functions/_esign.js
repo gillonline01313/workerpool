@@ -521,9 +521,15 @@ export async function sendCompleted(env, e, recipients, finalBytes) {
     const email = (p.r ? p.r.email : p.email || "").toLowerCase();
     if (!email || seen.has(email)) continue; seen.add(email);
     const link = p.owner ? `${SITE(env)}${e.owner === "admin" ? "/admin/" : "/esign/"}` : await signLink(env, p.r);
-    const lines = [`All parties have signed <b>${escH(e.title)}</b>.`, attach.length ? "The completed document, with its Certificate of Completion, is attached." : "The completed document is too large to attach; open it with the button below.", `Envelope ID: ${e.id}`];
-    await mail(env, { to: email, subject: `Completed: ${e.title}`, fromName: `${from} via ${BRAND}`, replyTo: e.owner_email, attachments: attach,
-      text: `All parties have signed "${e.title}".\n\n${attach.length ? "The completed document with its Certificate of Completion is attached." : "Open the completed document:"}\n${link}\n\nEnvelope ID: ${e.id}\nCheck that a copy is genuine: ${SITE(env)}/esign/verify/`,
+    // The admin's own copy carries a link, not the PDF: it is small, forwards to Gmail reliably, and the signed
+    // document is always in admin → eSign. Signers, CC'd people and subscribers still get the PDF attached.
+    const att = p.owner && e.owner === "admin" ? [] : attach;
+    const how = att.length ? "The completed document, with its Certificate of Completion, is attached."
+      : attach.length ? "Open the completed document and its Certificate of Completion in WorkerPool eSign with the button below."
+      : "The completed document is too large to attach; open it with the button below.";
+    const lines = [`All parties have signed <b>${escH(e.title)}</b>.`, how, `Envelope ID: ${e.id}`];
+    await mail(env, { to: email, subject: `Completed: ${e.title}`, fromName: `${from} via ${BRAND}`, replyTo: e.owner_email, attachments: att,
+      text: `All parties have signed "${e.title}".\n\n${att.length ? "The completed document with its Certificate of Completion is attached." : "Open the completed document:"}\n${link}\n\nEnvelope ID: ${e.id}\nCheck that a copy is genuine: ${SITE(env)}/esign/verify/`,
       html: emailHtml({ heading: "Your document has been completed", lines, button: "VIEW COMPLETED DOCUMENT", link, foot: [`Check that a copy is genuine and unchanged at ${SITE(env)}/esign/verify/`, ...(p.owner ? [] : [DO_NOT_SHARE])] }) });
     if (p.r && p.r.role === "cc") await env.DB.prepare(`UPDATE esign_recipients SET sent_at = ?1, status = 'completed' WHERE id = ?2`).bind(now(), p.r.id).run();
   }
