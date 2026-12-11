@@ -25,6 +25,9 @@ import { json, readJson, str, isEmail, sendEmail, randomToken } from "../../_lib
 import { getShareUser, hasTag, likeOf, logShare } from "../../_crmshare.js";
 import { ensureIntake } from "../../_partners.js";
 import { FORMS, applicantName, upgradeIntake } from "../../../assets/intake-config.js";
+import { ensureCrmBridge, phoneKey, waKey, tgKey, findContact, upsertContact as upsert, addContactEvent as addEvent, ensureChatLink, chatLinkUrl } from "../../_crm_bridge.js";
+import { deskThread, deskSend, deskCall, deskPing, deskIce } from "../cchat/[[path]].js";
+export { phoneKey, waKey, tgKey };
 
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
 const nowIso = () => new Date().toISOString();
@@ -32,12 +35,9 @@ const uid = () => crypto.randomUUID();
 function same(a, b) { if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
 const isAdmin = (request, env) => !!env.ADMIN_KEY && same(request.headers.get("x-admin-key") || "", env.ADMIN_KEY);
 // Phone numbers are matched on their last 10 digits, so +1 780…, (780) … and 780… are the same person.
-export const phoneKey = (p) => { const d = String(p || "").replace(/\D/g, ""); return d.length >= 7 ? d.slice(-10) : ""; };
+// WorkerPool admin CRM only sees contacts with no partner (partner_id '' or NULL). RCIC firms are a separate tenant.
 const emailKey = (e) => String(e || "").trim().toLowerCase();
-// WhatsApp: a number (matched like a phone, so a WhatsApp number finds the same person as their phone) or a username.
-export const waKey = (w) => { const v = String(w || "").trim(); if (!v) return ""; const p = phoneKey(v); if (p && !/[a-z]/i.test(v)) return p; const u = v.toLowerCase().replace(/^@/, "").replace(/\s+/g, ""); return u.length >= 2 ? "u:" + u : ""; };
-// Telegram: username without @ or t.me/, lower case.
-export const tgKey = (t) => { const u = String(t || "").trim().toLowerCase().replace(/^(https?:\/\/)?(t\.me|telegram\.me)\//, "").replace(/^@/, "").replace(/[^a-z0-9_]/g, ""); return u.length >= 3 ? u : ""; };
+const ADMIN = `COALESCE(partner_id,'') = ''`;
 const parse = (s) => { try { return upgradeIntake(JSON.parse(s || "{}")); } catch { return {}; } };
 
 export const STATUSES = { new: "New query", "follow-up": "Following up", retained: "Retained", "in-progress": "File in progress", submitted: "Application submitted", done: "Completed", lost: "Not proceeding", cancelled: "Cancelled", refunded: "Refunded" };
@@ -70,51 +70,14 @@ async function ensure(env) {
   for (const col of ["whatsapp TEXT", "wa_key TEXT", "telegram TEXT", "tg_key TEXT", "referred_by TEXT"]) { try { await env.DB.prepare(`ALTER TABLE crm_contacts ADD COLUMN ${col}`).run(); } catch {} }
   await env.DB.prepare(`CREATE INDEX IF NOT EXISTS crm_contacts_wa ON crm_contacts (wa_key)`).run();
   await env.DB.prepare(`CREATE INDEX IF NOT EXISTS crm_contacts_tg ON crm_contacts (tg_key)`).run();
+  await ensureCrmBridge(env);
   ready = true;
 }
 // A date/time typed in the admin (datetime-local, browser's local time) arrives as ISO already; anything else → now.
 const atOf = (v) => { const t = Date.parse(v || ""); return isNaN(t) ? nowIso() : new Date(Math.min(t, Date.now() + 864e5)).toISOString(); };
 
-// Same person if any of phone, WhatsApp, Telegram or email matches (a phone number also matches a WhatsApp number).
-async function findContact(env, { phone, email, whatsapp, telegram } = {}, exceptId = "") {
-  const first = (sql, v) => env.DB.prepare(`SELECT * FROM crm_contacts WHERE (${sql}) AND id != ?2 ORDER BY created LIMIT 1`).bind(v, exceptId).first();
-  const pk = phoneKey(phone), wk = waKey(whatsapp), tk = tgKey(telegram), ek = emailKey(email);
-  for (const k of [pk, wk && !wk.startsWith("u:") ? wk : ""]) if (k) { const c = await first("phone_key = ?1 OR wa_key = ?1", k); if (c) return c; }
-  if (wk.startsWith("u:")) { const c = await first("wa_key = ?1", wk); if (c) return c; }
-  if (tk) { const c = await first("tg_key = ?1", tk); if (c) return c; }
-  if (ek) { const c = await first("email = ?1", ek); if (c) return c; }
-  return null;
-}
-async function addEvent(env, contactId, { type, channel, at, detail, meta, ref }) {
-  if (env._by) meta = { ...(meta || {}), by: env._by };   // made by a shared login
-  const e = { id: uid(), contact_id: contactId, type, channel: channel || null, at: at || nowIso(), detail: detail || null, meta: meta ? JSON.stringify(meta) : null, ref: ref || null, created: nowIso() };
-  await env.DB.prepare(`INSERT OR IGNORE INTO crm_events (id, contact_id, type, channel, at, detail, meta, ref, created) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)`)
-    .bind(e.id, e.contact_id, e.type, e.channel, e.at, e.detail, e.meta, e.ref, e.created).run();
-  // "Last contact" counts only real contact with the person, not notes, status changes or forms
-  const talk = ["query", "call", "email", "whatsapp", "telegram", "meeting"].includes(type) ? 1 : 0;
-  await env.DB.prepare(`UPDATE crm_contacts SET updated = ?1, last_at = CASE WHEN ?3 = 1 AND (last_at IS NULL OR last_at < ?2) THEN ?2 ELSE last_at END WHERE id = ?4`)
-    .bind(nowIso(), e.at, talk, contactId).run();
-  return e;
-}
-// New person or the same person again: fills in anything we didn't have (name, email, phone) without overwriting.
-async function upsert(env, { phone, name, email, whatsapp, telegram, referred_by, location, service, source }) {
-  let c = await findContact(env, { phone, email, whatsapp, telegram });
-  const now = nowIso();
-  if (c) {
-    const fill = { name: c.name || name || null, email: c.email || emailKey(email) || null, phone: c.phone || phone || null, phone_key: c.phone_key || phoneKey(phone) || null,
-      whatsapp: c.whatsapp || whatsapp || null, wa_key: c.wa_key || waKey(whatsapp) || null, telegram: c.telegram || (tgKey(telegram) ? "@" + tgKey(telegram) : null), tg_key: c.tg_key || tgKey(telegram) || null,
-      referred_by: c.referred_by || referred_by || null, location: c.location || location || null, service: c.service || service || null };
-    await env.DB.prepare(`UPDATE crm_contacts SET name = ?1, email = ?2, phone = ?3, phone_key = ?4, location = ?5, service = ?6, updated = ?7, whatsapp = ?9, wa_key = ?10, telegram = ?11, tg_key = ?12, referred_by = ?13 WHERE id = ?8`)
-      .bind(fill.name, fill.email, fill.phone, fill.phone_key, fill.location, fill.service, now, c.id, fill.whatsapp, fill.wa_key, fill.telegram, fill.tg_key, fill.referred_by).run();
-    return { contact: { ...c, ...fill }, created: false };
-  }
-  c = { id: uid(), name: name || null, phone: phone || null, phone_key: phoneKey(phone) || null, email: emailKey(email) || null, whatsapp: whatsapp || null, wa_key: waKey(whatsapp) || null,
-    telegram: tgKey(telegram) ? "@" + tgKey(telegram) : null, tg_key: tgKey(telegram) || null, referred_by: referred_by || null, location: location || null, service: service || null, source: source || null };
-  await env.DB.prepare(`INSERT INTO crm_contacts (id, name, phone, phone_key, email, location, status, service, source, created, updated, whatsapp, wa_key, telegram, tg_key, referred_by)
-      VALUES (?1,?2,?3,?4,?5,?6,'new',?7,?8,?9,?9,?10,?11,?12,?13,?14)`)
-    .bind(c.id, c.name, c.phone, c.phone_key, c.email, c.location, c.service, c.source, now, c.whatsapp, c.wa_key, c.telegram, c.tg_key, c.referred_by).run();
-  return { contact: c, created: true };
-}
+// Same person if any of phone, WhatsApp, Telegram or email matches, and only inside WorkerPool admin (partner_id '').
+// findContact / upsert / addEvent live in functions/_crm_bridge.js so chats and phone webhooks use the same match.
 
 // Website candidates who asked for a consultant call become CRM queries automatically (once each).
 async function syncWebsite(env) {
@@ -136,8 +99,8 @@ async function syncWebsite(env) {
 // Ids of the people a tag covers: the tag in their pinned notes or in any internal note (whole word, any case).
 async function scopeIds(env, tag, id) {
   const one = id ? " AND id = ?2" : "", oneE = id ? " AND contact_id = ?2" : "", like = likeOf(tag), args = id ? [like, id] : [like];
-  const a = (await env.DB.prepare(`SELECT id, pinned AS t FROM crm_contacts WHERE pinned LIKE ?1 ESCAPE '\\'${one}`).bind(...args).all()).results;
-  const b = (await env.DB.prepare(`SELECT contact_id AS id, detail AS t FROM crm_events WHERE type = 'note' AND detail LIKE ?1 ESCAPE '\\'${oneE}`).bind(...args).all()).results;
+  const a = (await env.DB.prepare(`SELECT id, pinned AS t FROM crm_contacts WHERE ${ADMIN} AND pinned LIKE ?1 ESCAPE '\\'${one}`).bind(...args).all()).results;
+  const b = (await env.DB.prepare(`SELECT contact_id AS id, detail AS t FROM crm_events WHERE ${ADMIN} AND type = 'note' AND detail LIKE ?1 ESCAPE '\\'${oneE}`).bind(...args).all()).results;
   return new Set([...a, ...b].filter((r) => hasTag(r.t, tag)).map((r) => r.id));
 }
 const inScope = async (env, tag, id) => !!id && (await scopeIds(env, tag, id)).has(id);
@@ -171,7 +134,7 @@ async function main(env, route, m, q, request) {
   if (route === "list" && m === "GET") return await list(env, q);
   if (route === "count" && m === "GET") {   // for the CRM tab button: tasks overdue or due today (by the admin's own date)
     const d = /^\d{4}-\d{2}-\d{2}$/.test(q("today")) ? q("today") : nowIso().slice(0, 10);
-    const r = await env.DB.prepare(`SELECT SUM(CASE WHEN due < ?1 THEN 1 ELSE 0 END) AS over, SUM(CASE WHEN due = ?1 THEN 1 ELSE 0 END) AS today FROM crm_tasks WHERE status = 'open'`).bind(d).first();
+    const r = await env.DB.prepare(`SELECT SUM(CASE WHEN t.due < ?1 THEN 1 ELSE 0 END) AS over, SUM(CASE WHEN t.due = ?1 THEN 1 ELSE 0 END) AS today FROM crm_tasks t JOIN crm_contacts c ON c.id = t.contact_id WHERE t.status = 'open' AND COALESCE(c.partner_id,'') = ''`).bind(d).first();
     return json({ ok: true, over: (r && r.over) || 0, today: (r && r.today) || 0 });
   }
   if (route === "lookup" && m === "GET") {
@@ -181,11 +144,17 @@ async function main(env, route, m, q, request) {
     return json({ ok: true, contact: { id: c.id, name: c.name, phone: c.phone, email: c.email, status: c.status, service: c.service, last_at: c.last_at, contacts: n ? n.n : 0, rcic_name: c.rcic_name, whatsapp: c.whatsapp, telegram: c.telegram } });
   }
   if (route === "item" && m === "GET") return await item(env, q("id"));
+  if (route === "thread" && m === "GET") return await crmThread(env, q("id"), q("after"));
+  if (route === "ice" && m === "GET") return await crmIce(env, q("id"));
+  if (route === "call" && m === "GET") return await crmPing(env, q("id"), q("cid"));
   if (m !== "POST") return json({ ok: false, error: "Not found." }, 404);
   const b = await readJson(request, 40000) || {};
   if (route === "capture") return await capture(env, b);
-  const c = await env.DB.prepare(`SELECT * FROM crm_contacts WHERE id = ?1`).bind(str(b.id, 60)).first();
+  const c = await env.DB.prepare(`SELECT * FROM crm_contacts WHERE id = ?1 AND ${ADMIN}`).bind(str(b.id, 60)).first();
   if (!c) return json({ ok: false, error: "Contact not found." }, 404);
+  if (route === "chat-link") return await crmChatLink(env, c);
+  if (route === "send") return await crmSend(env, c, b);
+  if (route === "call") return deskCall(env, await ensureChatLink(env, c), "admin", { action: b.action, sdp: b.sdp, id: b.call || b.cid || "" });
   if (route === "update") return await update(env, c, b);
   if (route === "event") {
     const type = TYPES.includes(b.type) ? b.type : "query", detail = str(b.detail, 8000);
@@ -233,7 +202,7 @@ async function main(env, route, m, q, request) {
       return json({ ok: true, id: t.id });
     }
     const id = uid();
-    await env.DB.prepare(`INSERT INTO crm_tasks (id, contact_id, kind, title, note, due, status, created, updated) VALUES (?1,?2,?3,?4,?5,?6,'open',?7,?7)`).bind(id, c.id, kind, title || null, note, due, now).run();
+    await env.DB.prepare(`INSERT INTO crm_tasks (id, contact_id, kind, title, note, due, status, created, updated, partner_id) VALUES (?1,?2,?3,?4,?5,?6,'open',?7,?7,?8)`).bind(id, c.id, kind, title || null, note, due, now, c.partner_id || "").run();
     await addEvent(env, c.id, { type: "task", at: now, detail: `Task added: ${kind}${title ? ` – ${title}` : ""} · due ${due}${note ? `\n${note}` : ""}` });
     return json({ ok: true, id });
   }
@@ -249,6 +218,8 @@ async function main(env, route, m, q, request) {
   }
   if (route === "delete") {
     await env.DB.batch([env.DB.prepare(`DELETE FROM crm_tasks WHERE contact_id = ?1`).bind(c.id), env.DB.prepare(`DELETE FROM crm_events WHERE contact_id = ?1`).bind(c.id), env.DB.prepare(`DELETE FROM crm_contacts WHERE id = ?1`).bind(c.id)]);
+    try { await env.DB.prepare(`UPDATE cc_links SET crm_id = NULL WHERE crm_id = ?1`).bind(c.id).run(); } catch {}
+    try { await env.DB.prepare(`UPDATE chat_threads SET crm_id = NULL WHERE crm_id = ?1`).bind(c.id).run(); } catch {}
     return json({ ok: true });
   }
   return json({ ok: false, error: "Not found." }, 404);
@@ -272,7 +243,7 @@ async function shared(env, u, route, m, q, request) {
     if (c && !(await inScope(env, tag, c.id))) return json({ ok: true, contact: null, elsewhere: true });
     return null;
   }
-  if (route === "item" && m === "GET") return (await inScope(env, tag, q("id"))) ? null : no(q("id") ? `Tried to open a person outside "${tag}"` : "", q("id"));
+  if ((route === "item" || route === "thread" || route === "ice" || route === "call") && m === "GET") return (await inScope(env, tag, q("id"))) ? null : no(q("id") ? `Tried to open a person outside "${tag}"` : "", q("id"));
   if (route === "me" && m === "GET") {   // the page opened while still signed in (cookie): counts as a visit, once per 30 minutes
     await logShare(env, request, u.id, { action: "visit", detail: "Opened the shared CRM (still signed in)", dedupeMin: 30, dedupeActions: ["visit", "login"] });
     return json({ ok: true, me: { name: u.name, username: u.username, tag } });
@@ -321,13 +292,13 @@ async function list(env, q, tag) {
       (SELECT COUNT(*) FROM crm_tasks t WHERE t.contact_id = c.id AND t.status = 'open') AS tasks_open,
       (SELECT MIN(t.due) FROM crm_tasks t WHERE t.contact_id = c.id AND t.status = 'open') AS next_due,
       ${CONTACT_DATES}
-    FROM crm_contacts c ORDER BY COALESCE(c.last_at, c.created) DESC LIMIT 5000`).all();
-  const used = await env.DB.prepare(`SELECT DISTINCT service FROM crm_contacts WHERE service IS NOT NULL AND service != ''`).all();
-  const refs = await env.DB.prepare(`SELECT referred_by AS r, COUNT(*) AS n FROM crm_contacts WHERE referred_by IS NOT NULL AND referred_by != '' GROUP BY LOWER(referred_by) ORDER BY n DESC LIMIT 200`).all();
-  const rc = await env.DB.prepare(`SELECT rcic_name AS name, rcic_firm AS firm, rcic_licence AS licence, MAX(rcic_at) AS at FROM crm_contacts WHERE rcic_name IS NOT NULL OR rcic_firm IS NOT NULL GROUP BY LOWER(COALESCE(rcic_name,'')), LOWER(COALESCE(rcic_firm,'')) ORDER BY at DESC LIMIT 100`).all();
+    FROM crm_contacts c WHERE COALESCE(c.partner_id,'') = '' ORDER BY COALESCE(c.last_at, c.created) DESC LIMIT 5000`).all();
+  const used = await env.DB.prepare(`SELECT DISTINCT service FROM crm_contacts WHERE ${ADMIN} AND service IS NOT NULL AND service != ''`).all();
+  const refs = await env.DB.prepare(`SELECT referred_by AS r, COUNT(*) AS n FROM crm_contacts WHERE ${ADMIN} AND referred_by IS NOT NULL AND referred_by != '' GROUP BY LOWER(referred_by) ORDER BY n DESC LIMIT 200`).all();
+  const rc = await env.DB.prepare(`SELECT rcic_name AS name, rcic_firm AS firm, rcic_licence AS licence, MAX(rcic_at) AS at FROM crm_contacts WHERE ${ADMIN} AND (rcic_name IS NOT NULL OR rcic_firm IS NOT NULL) GROUP BY LOWER(COALESCE(rcic_name,'')), LOWER(COALESCE(rcic_firm,'')) ORDER BY at DESC LIMIT 100`).all();
   let firms = []; try { firms = (await env.DB.prepare(`SELECT contact AS name, firm, licence FROM partners WHERE status = 'active' ORDER BY firm LIMIT 200`).all()).results; } catch {}
   const tasks = (await env.DB.prepare(`SELECT t.*, c.name, c.phone, c.service, c.status AS c_status FROM crm_tasks t JOIN crm_contacts c ON c.id = t.contact_id
-    WHERE t.status = 'open' ORDER BY t.due, t.created LIMIT 2000`).all()).results;
+    WHERE t.status = 'open' AND COALESCE(c.partner_id,'') = '' ORDER BY t.due, t.created LIMIT 2000`).all()).results;
   return json({ ok: true, synced, rows: r.results, tasks, task_kinds: TASK_KINDS, statuses: STATUSES, channels: CHANNELS,
     services: [...new Set([...SERVICES, ...used.results.map((x) => x.service)])], rcics: [...rc.results, ...firms], referrers: refs.results.map((x) => x.r) });
 }
@@ -341,9 +312,9 @@ async function listShared(env, tag) {
       (SELECT COUNT(*) FROM crm_tasks t WHERE t.contact_id = c.id AND t.status = 'open') AS tasks_open,
       (SELECT MIN(t.due) FROM crm_tasks t WHERE t.contact_id = c.id AND t.status = 'open') AS next_due,
       ${CONTACT_DATES}
-    FROM crm_contacts c ORDER BY COALESCE(c.last_at, c.created) DESC LIMIT 5000`).all()).results.filter((r) => ids.has(r.id));
+    FROM crm_contacts c WHERE COALESCE(c.partner_id,'') = '' ORDER BY COALESCE(c.last_at, c.created) DESC LIMIT 5000`).all()).results.filter((r) => ids.has(r.id));
   const tasks = (await env.DB.prepare(`SELECT t.*, c.name, c.phone, c.service, c.status AS c_status FROM crm_tasks t JOIN crm_contacts c ON c.id = t.contact_id
-    WHERE t.status = 'open' ORDER BY t.due, t.created LIMIT 5000`).all()).results.filter((t) => ids.has(t.contact_id));
+    WHERE t.status = 'open' AND COALESCE(c.partner_id,'') = '' ORDER BY t.due, t.created LIMIT 5000`).all()).results.filter((t) => ids.has(t.contact_id));
   const uniq = (a) => [...new Set(a.filter(Boolean))];
   const rcics = []; const seen = new Set();
   for (const r of rows) { if (!r.rcic_name && !r.rcic_firm) continue; const k = (r.rcic_name || "").toLowerCase() + "|" + (r.rcic_firm || "").toLowerCase(); if (seen.has(k)) continue; seen.add(k); rcics.push({ name: r.rcic_name, firm: r.rcic_firm, licence: r.rcic_licence, at: r.rcic_at }); }
@@ -384,7 +355,7 @@ async function update(env, c, b) {
   if (b.telegram && !f.telegram) return json({ ok: false, error: "That Telegram username doesn't look right." }, 400);
   const pk = phoneKey(f.phone), wk = waKey(f.whatsapp), tk = tgKey(f.telegram);
   if (f.phone && !pk) return json({ ok: false, error: "That phone number looks too short." }, 400);
-  const other = await findContact(env, { phone: f.phone, whatsapp: f.whatsapp, telegram: f.telegram, email: f.email }, c.id);
+  const other = await findContact(env, { phone: f.phone, whatsapp: f.whatsapp, telegram: f.telegram, email: f.email, partner_id: c.partner_id || "" }, c.id);
   if (other) return json({ ok: false, error: `That phone, WhatsApp, Telegram or email already belongs to ${other.name || "another contact"}.` }, 409);
   await env.DB.prepare(`UPDATE crm_contacts SET name = ?1, phone = ?2, phone_key = ?3, email = ?4, location = ?5, status = ?6, service = ?7, pinned = ?8, updated = ?9,
       whatsapp = ?11, wa_key = ?12, telegram = ?13, tg_key = ?14, referred_by = ?15 WHERE id = ?10`)
@@ -394,8 +365,45 @@ async function update(env, c, b) {
   return json({ ok: true });
 }
 
+async function adminContact(env, id) {
+  if (!id) return null;
+  return env.DB.prepare(`SELECT * FROM crm_contacts WHERE id = ?1 AND ${ADMIN}`).bind(id).first();
+}
+async function crmChatLink(env, c) {
+  const link = await ensureChatLink(env, c);
+  return json({ ok: true, chat: link && { id: link.id, token: link.token, state: link.state, link: chatLinkUrl(env, link.token) } });
+}
+async function crmThread(env, id, after) {
+  const c = await adminContact(env, id);
+  if (!c) return json({ ok: false, error: "Contact not found." }, 404);
+  const link = await env.DB.prepare(`SELECT * FROM cc_links WHERE crm_id = ?1 AND COALESCE(partner_id,'') = '' ORDER BY updated DESC LIMIT 1`).bind(c.id).first();
+  if (!link) return json({ ok: true, chat: null, messages: [], call: null });
+  const t = await deskThread(env, link, "admin", Math.max(0, parseInt(after) || 0));
+  return json({ ok: true, chat: { id: link.id, token: link.token, state: link.state, link: chatLinkUrl(env, link.token) }, ...t });
+}
+async function crmSend(env, c, b) {
+  const text = str(b.body, 4000);
+  if (!text) return json({ ok: false, error: "Type a message first." }, 400);
+  const link = await ensureChatLink(env, c);
+  if (!link || link.state !== "active") return json({ ok: false, error: "This chat link is turned off." }, 400);
+  const out = await deskSend(env, link, "admin", text);
+  if (out.error) return json({ ok: false, error: out.error }, 400);
+  return json({ ok: true, ...out });
+}
+async function crmIce(env, id) {
+  const c = await adminContact(env, id);
+  if (!c) return json({ ok: false, error: "Contact not found." }, 404);
+  return json({ ok: true, iceServers: await deskIce(env) });
+}
+async function crmPing(env, id, cid) {
+  const c = await adminContact(env, id);
+  if (!c) return json({ ok: false, error: "Contact not found." }, 404);
+  const link = await env.DB.prepare(`SELECT * FROM cc_links WHERE crm_id = ?1 AND COALESCE(partner_id,'') = '' ORDER BY updated DESC LIMIT 1`).bind(c.id).first();
+  if (!link) return json({ ok: true, call: null });
+  return json({ ok: true, call: await deskPing(env, link, "admin", cid || "") });
+}
 async function item(env, id) {
-  const c = await env.DB.prepare(`SELECT * FROM crm_contacts WHERE id = ?1`).bind(id).first();
+  const c = await adminContact(env, id);
   if (!c) return json({ ok: false, error: "Contact not found." }, 404);
   const ev = (await env.DB.prepare(`SELECT * FROM crm_events WHERE contact_id = ?1 ORDER BY at DESC, created DESC LIMIT 1000`).bind(c.id).all()).results
     .map((e) => ({ ...e, meta: e.meta ? JSON.parse(e.meta) : null }));
@@ -406,7 +414,12 @@ async function item(env, id) {
       FROM intakes i JOIN users u ON u.id = i.user_id WHERE (?1 != '' AND LOWER(u.email) = ?1)${codes.length ? ` OR i.invite_code IN (${ph})` : ""} ORDER BY i.created DESC LIMIT 50`)
     .bind(c.email || "", ...codes).all()).results.map((x) => { const d = parse(x.data); delete x.data; return { ...x, name: applicantName(d), form: (FORMS[x.form_key] || {}).name || x.form_key }; });
   const tasks = (await env.DB.prepare(`SELECT * FROM crm_tasks WHERE contact_id = ?1 ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, due, created`).bind(c.id).all()).results;
-  return json({ ok: true, contact: c, events: ev, invites, forms, tasks, task_kinds: TASK_KINDS, link: site(env) });
+  let chat = null;
+  try {
+    const link = await env.DB.prepare(`SELECT id, token, state FROM cc_links WHERE crm_id = ?1 AND COALESCE(partner_id,'') = '' ORDER BY updated DESC LIMIT 1`).bind(c.id).first();
+    if (link) chat = { id: link.id, token: link.token, state: link.state, link: chatLinkUrl(env, link.token) };
+  } catch {}
+  return json({ ok: true, contact: c, events: ev, invites, forms, tasks, task_kinds: TASK_KINDS, link: site(env), chat });
 }
 
 async function sendIntake(env, c, b) {

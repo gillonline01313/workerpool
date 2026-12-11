@@ -1,6 +1,7 @@
 // Live chat for visitors: read your conversation, or send a message to the admin.
 // Live hours are 8:00 to 23:00 Edmonton time; outside them messages are still taken (email required) and answered later.
 import { json, readJson, str, isEmail, chatOpen, chatThread, chatNotify, chatStartThread, chatSchema, CHAT_MSG_SQL } from "../_lib.js";
+import { ensureCrmBridge, logTouch, phoneKey } from "../_crm_bridge.js";
 const thread = (env, req) => chatThread(env, req);
 const msgs = (env, tid, after) => env.DB.prepare(CHAT_MSG_SQL).bind(tid, after, 300).all();
 
@@ -24,7 +25,9 @@ export async function onRequestPost({ request, env }) {
   if (!body) return json({ ok: false, error: "Type a message first." }, 400);
   const open = chatOpen(), now = new Date().toISOString();
   const email = str(b.email, 160).toLowerCase();
+  const phone = str(b.phone, 40).replace(/[^\d+()\-. ]/g, "");
   if (email && !isEmail(email)) return json({ ok: false, error: "Check your email address." }, 400);
+  await ensureCrmBridge(env);
   let t = await thread(env, request), cookie = null, isNew = false;
   if (!t) {
     const r = await chatStartThread(env, request, { name: str(b.name, 80), email, page: str(b.page, 120), open });
@@ -39,8 +42,11 @@ export async function onRequestPost({ request, env }) {
     await env.DB.prepare(`UPDATE chat_threads SET status = 'open', updated = ?1, visitor_seen = ?1, email = COALESCE(email, ?2), page = COALESCE(?4, page) WHERE id = ?3`).bind(now, email || null, t.id, tag).run();
     if (tag) t.page = tag;
     if (!t.email && email) t.email = email;
+    if (phone && !t.phone) { t.phone = phone; await env.DB.prepare(`UPDATE chat_threads SET phone = ?1, phone_key = ?2 WHERE id = ?3 AND (phone IS NULL OR phone = '')`).bind(phone, phoneKey(phone) || null, t.id).run(); }
   }
-  await env.DB.prepare(`INSERT INTO chat_messages (thread_id, sender, body, ctx, created) VALUES (?1, 'visitor', ?2, ?3, ?4)`).bind(t.id, body, where || null, now).run();
+  if (isNew && phone) await env.DB.prepare(`UPDATE chat_threads SET phone = ?1, phone_key = ?2 WHERE id = ?3`).bind(phone, phoneKey(phone) || null, t.id).run();
+  const ins = await env.DB.prepare(`INSERT INTO chat_messages (thread_id, sender, body, ctx, created) VALUES (?1, 'visitor', ?2, ?3, ?4)`).bind(t.id, body, where || null, now).run();
+  await logTouch(env, { partner_id: "", name: t.name, phone: phone || t.phone, email: t.email, source: "Live chat", type: "query", channel: "Live chat", at: now, threadId: t.id, ref: "webchat:" + ins.meta.last_row_id, detail: body + (phone ? `\nPhone: ${phone}` : ""), meta: { thread: t.id, page: t.page || "" } });
   await chatNotify(env, t, { open, isNew, text: body, where });
   const r = await msgs(env, t.id, Math.max(0, parseInt(b.after) || 0));
   const res = json({ ok: true, open, messages: r.results });

@@ -133,6 +133,8 @@ footer a{color:var(--muted)}
 </div></header>
 <main class="in" id="view"><div class="card"><p class="muted" style="margin:0">Loading…</p></div></main>
 <footer><div class="in">WorkerPool is an Alberta-based data processing company. We collect and organize application information and documents for licensed representatives. We are not immigration representatives and do not give immigration advice. · <a href="/privacy/">Privacy policy</a> · <a href="/terms/">Terms of use</a></div></footer>
+<script src="/assets/cc-media.js?v=1"></script>
+<script src="/partners/crm.js?v=1"></script>
 <script type="module">
 import { FORMS, formOf, sectionOn, fieldOn, when as cond, applicantName, returnLabels } from "/assets/intake-config.js?v=12";
 import { pickerHtml, pickerWire, pickerValue, questionsHtml, questionsWire, questionsValue } from "/assets/intake-sendback.js?v=5";
@@ -315,11 +317,12 @@ async function dash() {
   const R = D.rows, newN = R.filter((x) => x.status === "submitted" && !x.partner_seen).length;
   view.innerHTML = `<div><span class="eyebrow">${esc(ME.partner.kind_label)} · ${esc(ME.partner.licence)}</span><h1>${esc(ME.partner.firm)}</h1></div>
     <div class="nav2" role="tablist">
-      ${[["forms", `Client forms${newN ? ` (${newN} new)` : ""}`], ["send", "Send a form"], ["credits", "Credits & billing"], ["account", "Account"]].map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`).join("")}</div>
+      ${[["forms", `Client forms${newN ? ` (${newN} new)` : ""}`], ["crm", "CRM & Calls"], ["send", "Send a form"], ["credits", "Credits & billing"], ["account", "Account"]].map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`).join("")}</div>
     ${S.flash ? `<div class="note" style="margin-bottom:14px">${esc(S.flash)}</div>` : ""}
     <div id="pane"></div>`;
   S.flash = "";
-  view.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { tab = b.dataset.tab; S.item = null; dash(); });
+  view.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { tab = b.dataset.tab; S.item = null; if (window.WPPartnerCrm) window.WPPartnerCrm.leave(); dash(); });
+  if (tab === "crm") { if (window.WPPartnerCrm) window.WPPartnerCrm.mount($("#pane")); else $("#pane").innerHTML = `<div class="card"><p class="err">CRM didn't load. Refresh the page.</p></div>`; return; }
   ({ forms: formsPane, send: sendPane, credits: creditsPane, account: accountPane })[tab]();
 }
 

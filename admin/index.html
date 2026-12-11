@@ -249,6 +249,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
       <button type="button" data-t="history" aria-pressed="false" id="fhTab">Client history</button>
       <button type="button" data-t="review" aria-pressed="false" id="frTab">Final review</button>
       <button type="button" data-t="crm" aria-pressed="false">CRM</button>
+      <button type="button" data-t="phones" aria-pressed="false">Numbers</button>
       <button type="button" data-t="leads" aria-pressed="false" id="ldTab">Lead Desk</button>
       <button type="button" data-t="quick" aria-pressed="false" id="qkTab">Temporary forms</button>
       <button type="button" data-t="intake" aria-pressed="false" id="inTab">Intake forms</button>
@@ -300,6 +301,7 @@ async function load(){
     if(tab==="history"){ if(window.WPHistory) await window.WPHistory.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Client history didn't load. Refresh the page.</div>`; return; }
     if(tab==="cchat"){ if(window.WPClientChat) await window.WPClientChat.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Chats didn't load. Refresh the page.</div>`; return; }
     if(tab==="crm"){ if(window.WPCrm) await window.WPCrm.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">CRM didn't load. Refresh the page.</div>`; return; }
+    if(tab==="phones"){ if(window.WPPhones) await window.WPPhones.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Numbers didn't load. Refresh the page.</div>`; return; }
     if(tab==="quick"){ if(window.WPQuick) await window.WPQuick.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Temporary forms didn't load. Refresh the page.</div>`; return; }
     if(tab==="intake"){ if(window.WPIntake) await window.WPIntake.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Intake forms didn't load. Refresh the page.</div>`; return; }
     if(tab==="linksum"){ if(window.WPLinkSum) await window.WPLinkSum.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Link summary didn't load. Refresh the page.</div>`; return; }
@@ -427,7 +429,7 @@ function controls(){
   } else if(tab==="mail"){
     c.innerHTML=`<button class="dl" type="button" id="mlRefresh">Refresh list</button>`;
     $("#mlRefresh").onclick=()=>{ ml.reload=true; load(); };
-  } else if(tab==="history"||tab==="review"||tab==="cchat"||tab==="crm"||tab==="leads"||tab==="quick"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="xfa"||tab==="markets"||tab==="esign"||tab==="payatt"||tab==="alerts"){
+  } else if(tab==="history"||tab==="review"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="leads"||tab==="quick"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="xfa"||tab==="markets"||tab==="esign"||tab==="payatt"||tab==="alerts"){
     c.innerHTML="";
   } else if(tab==="chat"){
     c.innerHTML=`<span class="chat-live"><i id="chatDot"></i><span id="chatHrs"></span></span>`; chatStatus();
@@ -547,7 +549,7 @@ const place=v=>v.city?`${v.city}, ${v.country||"?"}`:(v.country||(v.tz&&v.tz.spl
 
 function render(){
   const body=$("#wpaBody");
-  if(tab==="history"||tab==="review"||tab==="cchat"||tab==="crm"||tab==="quick"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="xfa"||tab==="markets"||tab==="esign"||tab==="payatt"||tab==="alerts") return;
+  if(tab==="history"||tab==="review"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="quick"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="xfa"||tab==="markets"||tab==="esign"||tab==="payatt"||tab==="alerts") return;
   if(tab==="interest") return renderInterest(body);
   if(tab==="submissions") return renderSubs(body);
   if(tab==="b2b") return renderB2B(body);
@@ -1642,13 +1644,14 @@ if(KEY) start();
 })();
 </script>
 <script src="/assets/cc-media.js?v=1"></script>
-<script src="/admin/client-chat.js?v=1"></script>
+<script src="/admin/client-chat.js?v=2"></script>
 <script src="/admin/history.js?v=3"></script>
 <script src="/admin/review.js?v=3"></script>
 <script src="/admin/quick.js?v=2"></script>
 <script src="/admin/assemble.js?v=2"></script>
 <script src="/admin/intake.js?v=16"></script>
-<script src="/admin/crm.js?v=11"></script>
+<script src="/admin/crm.js?v=12"></script>
+<script src="/admin/phones.js?v=1"></script>
 <script src="/admin/partners.js?v=3"></script>
 <script src="/admin/leads.js?v=3"></script>
 <script src="/admin/profile-scan.js?v=2"></script>

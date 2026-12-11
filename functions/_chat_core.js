@@ -2,6 +2,7 @@
    cc*   = client chat links (/c/<token>, admin → Chats)
    live* = website live chat (admin → Live chat) */
 import { sendEmail } from "./_lib.js";
+import { logTouch } from "./_crm_bridge.js";
 
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
 const now = () => new Date().toISOString();
@@ -16,6 +17,11 @@ export async function ccAddMsg(env, link, sender, m) {
     .bind(link.id, sender, m.kind || "text", m.body || "", m.file_name || null, m.file_size || null, m.file_type || null, m.r2_key || null, m.secs || null, t).run();
   const mid = r.meta.last_row_id;
   await env.DB.prepare(`UPDATE cc_links SET updated = ?1, ${sender === "admin" ? "admin_read" : "client_read"} = ?2 WHERE id = ?3`).bind(t, mid, link.id).run();
+  if (sender === "client" && (m.kind || "text") !== "call") {
+    const kind = m.kind || "text";
+    const detail = kind === "file" ? `Sent a file: ${m.file_name || "file"}${m.body ? "\n" + m.body : ""}` : kind === "voice" ? `Voice note${m.secs ? " · " + m.secs + "s" : ""}` : (m.body || "");
+    if (detail) await logTouch(env, { partner_id: link.partner_id || "", name: link.name, phone: link.phone, email: link.email, source: link.partner_id ? "Consultation" : "Client chat", type: "query", channel: "Consultation chat", detail, ref: "cc_msg:" + mid, linkId: link.id, meta: { kind, msg_id: mid } });
+  }
   return mid;
 }
 // The client gets an email (if we have one) when we reply while they're away, at most every 30 minutes.
@@ -24,8 +30,12 @@ export async function ccEmailClient(env, link, text, force) {
   if (link.client_seen && link.client_seen > ago(CC_ONLINE_SECS * 2)) return false;
   if (!force && link.client_emailed && Date.now() - Date.parse(link.client_emailed) < 18e5) return false;
   await env.DB.prepare(`UPDATE cc_links SET client_emailed = ?1 WHERE id = ?2`).bind(now(), link.id).run();
-  return sendEmail(env, link.email, "You have a new message from WorkerPool",
-    `Hi ${first(link.name)},\n\n${text}\n\nOpen your chat: ${site(env)}/c/${link.token}\n\nKeep this link private. It opens your conversation with our team.\n\nWorkerPool`);
+  let brand = "WorkerPool";
+  if (link.partner_id) {
+    try { const p = await env.DB.prepare(`SELECT firm FROM partners WHERE id = ?1`).bind(link.partner_id).first(); if (p && p.firm) brand = p.firm; } catch {}
+  }
+  return sendEmail(env, link.email, `You have a new message from ${brand}`,
+    `Hi ${first(link.name)},\n\n${text}\n\nOpen your chat: ${site(env)}/c/${link.token}\n\nKeep this link private. It opens your conversation.\n\n${brand}`);
 }
 export async function ccReply(env, linkId, text) {
   const link = await env.DB.prepare(`SELECT * FROM cc_links WHERE id = ?1`).bind(linkId).first();

@@ -76,6 +76,15 @@
 .crm .ev .t b{color:var(--fg)}
 .crm .ev .d{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9rem;margin-top:2px}
 .crm .ev.note .d{background:#fbf6ee;border-radius:8px;padding:6px 9px}
+.crm .dayh{font-size:.72rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:14px 0 0;padding-top:8px;border-top:1px solid var(--line)}
+.crm .dayh:first-child{border-top:0;margin-top:0;padding-top:0}
+.crm .chatbox{border:1px solid var(--line);border-radius:12px;background:var(--bg);max-height:280px;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:6px;min-height:72px}
+.crm .chatbox .m{max-width:85%;padding:6px 10px;border-radius:12px;font-size:.86rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.crm .chatbox .m.c{align-self:flex-start;background:var(--surface);border:1px solid var(--line)}
+.crm .chatbox .m.a{align-self:flex-end;background:var(--accent);color:var(--surface)}
+.crm .chatbox .m.s{align-self:center;color:var(--muted);font-size:.78rem;background:transparent}
+.crm .linkbox{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.crm .linkbox input{flex:1;min-width:180px;font:inherit;font-size:.84rem;font-weight:600;padding:8px 10px;border:1px solid var(--accent);border-radius:9px;background:var(--surface);color:var(--fg)}
 @media (prefers-color-scheme:dark){.crm .ev.note .d{background:#2a241c}.crm .ev.note .ic{background:#33281b}}
 .crm .x{border:0;background:none;color:var(--muted);cursor:pointer;font-size:.8rem;align-self:start}.crm .x:hover{color:#b3412e}
 .crm .facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
@@ -359,6 +368,10 @@
     const a = S.act, c = S.item.contact;
     if (!a) return "";
     const at = `<label>Date & time<input class="in" name="at" type="datetime-local" value="${localNow()}"></label>`;
+    if (a === "discuss") return `<form class="box g" id="aF"><label>What is this?<select class="in" name="type"><option value="call">Call</option><option value="note">Discussion note</option><option value="meeting">Meeting</option></select></label>
+      <label>Channel<select class="in" name="channel">${chanOpts("Phone call")}</select></label>${at}<span></span>
+      <label class="full">What was said?<textarea class="in" name="detail" rows="4" placeholder="Who called, what you decided, and the next step."></textarea></label>
+      <div class="full row"><button class="btn" type="submit">Save to timeline</button><button class="btn g" type="button" data-cancel>Cancel</button><span class="err" id="aErr"></span></div></form>`;
     if (a === "log") return `<form class="box g" id="aF"><label>Type<select class="in" name="type"><option value="call">Call</option><option value="query">Query</option><option value="email">Email</option><option value="whatsapp">WhatsApp</option><option value="telegram">Telegram</option><option value="meeting">Meeting</option></select></label>
       <label>Channel<select class="in" name="channel">${chanOpts("Phone call")}</select></label>${at}<span></span>
       <label class="full">What was it about?<textarea class="in" name="detail" rows="3"></textarea></label><div class="full row"><button class="btn" type="submit">Save</button><button class="btn g" type="button" data-cancel>Cancel</button><span class="err" id="aErr"></span></div></form>`;
@@ -408,7 +421,31 @@
       ${open.length ? `<div>${open.map(row).join("")}</div>` : S.taskEdit === "new" ? "" : `<div class="note">No open tasks for ${esc(S.item.contact.name || "this person")}.</div>`}
       ${done.length ? `<button class="btn g sm" type="button" id="tShowDone" style="align-self:flex-start">${S.showDone ? "Hide" : "Show"} ${done.length} done</button>${S.showDone ? `<div>${done.map(row).join("")}</div>` : ""}` : ""}</div>`;
   }
+  function eventRow(e) {
+    return `<div class="ev ${e.type}"><div class="ic">${ICON[e.type] || "•"}</div>
+      <div><div class="t"><b>${esc(TYPE_LABEL[e.type] || e.type)}</b>${e.channel ? ` · ${esc(e.channel)}` : ""} · ${when(e.at)}${e.meta && e.meta.by ? ` · by ${esc(e.meta.by)}` : ""}</div>${e.detail ? `<div class="d">${esc(e.detail)}</div>` : ""}
+      ${e.meta && e.meta.link && e.type === "intake" ? `<div class="row" style="margin-top:4px"><button class="btn g sm" type="button" data-cp="${esc(e.meta.link)}">Copy form link</button></div>` : ""}</div>
+      ${e.ro || !e.id ? "<span></span>" : `<button class="x" type="button" data-del="${e.id}" title="Delete this entry">✕</button>`}</div>`;
+  }
+  function timelineHtml(T) {
+    if (!T.length) return `<div class="note">Nothing yet.</div>`;
+    let last = "", html = "";
+    for (const e of T) { const d = day(e.at); if (d !== last) { html += `<div class="dayh">${esc(d)}</div>`; last = d; } html += eventRow(e); }
+    return html;
+  }
+  function chatCard() {
+    const chat = S.item.chat;
+    return `<div class="wpa-card wide" id="crmChat"><div class="row sp"><h3>Consultation chat &amp; call</h3>
+      <div class="row"><button class="btn sm" type="button" id="crmMake">${chat ? "Copy chat & call link" : "Create / copy chat & call link"}</button>
+        <button class="btn sm" type="button" id="crmCall" ${chat && chat.state === "active" ? "" : "disabled"}>Call</button>
+        ${chat && window.WPClientChat ? `<button class="btn g sm" type="button" id="crmOpenChats">Open in Chats</button>` : ""}</div></div>
+      <div class="linkbox" id="crmLinkBox">${chat ? `<input readonly value="${esc(chat.link)}" aria-label="Consultation link">` : `<span class="note">One link for this person: they can message you and call from the browser. It is filed on this contact.</span>`}</div>
+      <div class="chatbox" id="crmMsgs"><div class="m s">${chat ? "Loading the thread…" : "No live thread yet."}</div></div>
+      <form class="row" id="crmReply" ${chat ? "" : "hidden"}><input class="in" id="crmText" maxlength="4000" placeholder="Reply in the chat" style="flex:1"><button class="btn sm" type="submit">Send</button></form>
+      <div class="err" id="crmChatErr"></div></div>`;
+  }
   function drawItem() {
+    stopChat();
     const { contact: c, invites, forms } = S.item, wn = waNum(c), tg = tgUser(c);
     const T = timeline();
     body.innerHTML = `<div class="crm">${datalists()}
@@ -427,7 +464,7 @@
           <div class="fact"><small>Retained WorkerPool</small>${c.retained_at ? `✅ ${day(c.retained_at)}${c.fee ? ` · ${esc(c.fee)}` : ""}` : "Not yet"}</div>
           <div class="fact"><small>RCIC retained</small>${c.rcic_name || c.rcic_firm ? `${esc([c.rcic_name, c.rcic_firm].filter(Boolean).join(" – "))}${c.rcic_licence ? ` · ${esc(c.rcic_licence)}` : ""}<br><span class="note">${day(c.rcic_at)}</span>` : "Not yet"}</div>
           <div class="fact"><small>Last contact</small>${day(c.last_at)}</div></div>
-        <div class="row"><button class="btn" type="button" data-a="log">+ Log a call / query / email</button><button class="btn g" type="button" data-a="note">📝 Internal note</button>
+        <div class="row"><button class="btn" type="button" data-a="discuss">Document call / discussion</button><button class="btn g" type="button" data-a="log">+ Log a call / query / email</button><button class="btn g" type="button" data-a="note">📝 Internal note</button>
           <button class="btn g" type="button" data-a="retain">${c.retained_at ? "✅ Update retention" : "✅ Mark retained"}</button><button class="btn g" type="button" data-a="rcic">🧑‍⚖️ RCIC retained</button><button class="btn g" type="button" data-a="intake">📋 Send intake form</button><button class="btn g" type="button" id="cTask">⏰ Add task</button></div>
         <div id="cAct">${actBox()}</div></div>
       ${tasksHtml()}
@@ -440,16 +477,14 @@
           <td>${SHARE ? "" : `<button class="btn g sm" type="button" data-form="${f.id}">Open</button>`}</td></tr>`).join("")}</tbody></table></div>` : ""}
         ${invites.filter((v) => !forms.some((f) => f.invite_code === v.code)).map((v) => `<div class="row sp" style="font-size:.88rem;border-top:1px solid var(--line);padding-top:8px"><span>📋 <b>${esc(C && C.FORMS[v.form_key] ? C.FORMS[v.form_key].name : v.form_key)}</b> · link sent ${day(v.created)} · ${v.opens ? `opened ${v.opens}×, last ${day(v.last_open)}` : "not opened yet"}${v.archived ? " · turned off" : ""}</span>
           <span class="row"><button class="btn g sm" type="button" data-cp="${esc(S.item.link + "/intake/?i=" + v.code)}">Copy link</button>${wn ? `<a class="btn g sm" target="_blank" rel="noopener" href="https://wa.me/${esc(encodeURIComponent(wn))}?text=${encodeURIComponent(`Please fill your form here: ${S.item.link}/intake/?i=${v.code}`)}">WhatsApp</a>` : ""}</span></div>`).join("")}</div>` : ""}
-      <div class="wpa-card wide"><h3>History (${T.length})</h3><div class="tl">${T.length ? T.map((e) => `<div class="ev ${e.type}"><div class="ic">${ICON[e.type] || "•"}</div>
-          <div><div class="t"><b>${esc(TYPE_LABEL[e.type] || e.type)}</b>${e.channel ? ` · ${esc(e.channel)}` : ""} · ${when(e.at)}${e.meta && e.meta.by ? ` · by ${esc(e.meta.by)}` : ""}</div>${e.detail ? `<div class="d">${esc(e.detail)}</div>` : ""}
-          ${e.meta && e.meta.link ? `<div class="row" style="margin-top:4px"><button class="btn g sm" type="button" data-cp="${esc(e.meta.link)}">Copy form link</button></div>` : ""}</div>
-          ${e.ro || !e.id ? "<span></span>" : `<button class="x" type="button" data-del="${e.id}" title="Delete this entry">✕</button>`}</div>`).join("") : `<div class="note">Nothing yet.</div>`}</div></div>
+      ${chatCard()}
+      <div class="wpa-card wide"><h3>History (${T.length})</h3><div class="tl">${timelineHtml(T)}</div></div>
       ${SHARE ? "" : `<div class="wpa-card wide"><div class="row sp"><span class="note">Delete this person and their whole history (intake forms stay in Intake forms).</span><button class="btn red sm" type="button" id="cDel">Delete person</button></div></div>`}</div>`;
     wireItem();
   }
   function wireItem() {
     const c = S.item.contact, $ = (s) => body.querySelector(s), again = async (msg) => { S.act = null; await refresh(); openItem(c.id, msg); };
-    $("#cBack").onclick = async () => { S.act = null; await refresh(); draw(); };
+    $("#cBack").onclick = async () => { stopChat(); S.act = null; await refresh(); draw(); };
     body.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => { S.act = S.act === b.dataset.a ? null : b.dataset.a; drawItem(); const f = $("#aF"); if (f) { const t = f.querySelector("textarea,select,input:not([type=hidden])"); if (t) t.focus(); } });
     const f = $("#aF");
     if (f) {
@@ -458,7 +493,7 @@
         e.preventDefault(); const b = Object.fromEntries(new FormData(f)); b.id = c.id; if (b.at) b.at = toIso(b.at);
         const btn = f.querySelector("button[type=submit]"); btn.disabled = true;
         try {
-          if (S.act === "log" || S.act === "note") { await call("event", b); return again(S.act === "note" ? "Note saved." : "Added to their history."); }
+          if (S.act === "log" || S.act === "note" || S.act === "discuss") { await call("event", b); return again(S.act === "note" || b.type === "note" ? "Note saved." : "Added to their history."); }
           if (S.act === "retain") { await call("retain", b); return again("Marked retained."); }
           if (S.act === "rcic") { await call("rcic", b); return again("RCIC retention saved."); }
           if (S.act === "edit") {
@@ -493,8 +528,78 @@
     body.querySelectorAll("[data-cp]").forEach((b) => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.cp); b.textContent = "Copied ✓"; } catch (x) { prompt("Copy this link:", b.dataset.cp); } });
     body.querySelectorAll("[data-form]").forEach((b) => b.onclick = () => { if (window.WPIntake && window.WPIntake.focus) window.WPIntake.focus(b.dataset.form); const t = document.querySelector('[data-t="intake"]'); if (t) t.click(); });
     if ($("#cDel")) $("#cDel").onclick = async () => { if (!confirm(`Delete ${c.name || "this person"} and their whole history? This can't be undone.`)) return; await call("delete", { id: c.id }); S.act = null; await refresh(); draw(); };
+    wireChat(c);
   }
-  function leave() { S.open = null; S.item = null; S.act = null; S.list = null; S.draft = null; }
+  function paintMsgs(list) {
+    const box = body.querySelector("#crmMsgs"); if (!box) return;
+    if (!list || !list.length) { box.innerHTML = `<div class="m s">No messages yet. Send a note, or share the link.</div>`; return; }
+    box.innerHTML = list.map((m) => {
+      if (m.kind === "call") return `<div class="m s">📞 ${esc(m.body)}</div>`;
+      const mine = m.sender === "admin";
+      const text = m.kind === "file" ? `📎 ${m.file_name || "File"}` : m.kind === "voice" ? "🎤 Voice note" : m.body;
+      return `<div class="m ${mine ? "a" : "c"}">${esc(text)}</div>`;
+    }).join("");
+    box.scrollTop = box.scrollHeight;
+  }
+  async function raw(path, b) {
+    const h = KEY ? { "x-admin-key": KEY } : {};
+    const r = await fetch("/api/crm/" + path, { method: "POST", headers: { ...h, "content-type": "application/json" }, body: JSON.stringify(b) });
+    return r.json().catch(() => ({ ok: false, error: "Network problem." }));
+  }
+  function wireChat(c) {
+    const $ = (s) => body.querySelector(s);
+    const make = $("#crmMake");
+    if (make) make.onclick = async () => {
+      make.disabled = true;
+      try {
+        const j = await call("chat-link", { id: c.id });
+        try { await navigator.clipboard.writeText(j.chat.link); } catch (e) {}
+        S.item.chat = j.chat; await openItem(c.id, "Chat and call link copied.");
+      } catch (e) { make.disabled = false; const err = $("#crmChatErr"); if (err) err.textContent = e.message; }
+    };
+    const openB = $("#crmOpenChats");
+    if (openB && S.item.chat && window.WPClientChat) openB.onclick = () => { window.WPClientChat.focus(S.item.chat.id); const t = document.querySelector('[data-t="cchat"]'); if (t) t.click(); };
+    const callB = $("#crmCall");
+    if (callB) callB.onclick = () => startCrmCall(c);
+    const form = $("#crmReply");
+    if (form) form.onsubmit = async (e) => {
+      e.preventDefault(); const input = $("#crmText"), text = input.value.trim(); if (!text) return;
+      input.value = "";
+      try { await call("send", { id: c.id, body: text }); await pullThread(c, true); } catch (err) { const el = $("#crmChatErr"); if (el) el.textContent = err.message; }
+    };
+    if (S.item.chat) { pullThread(c, true); chatTimer = setInterval(() => pullThread(c, false), 4000); }
+  }
+  async function pullThread(c, force) {
+    if (!S.item || S.item.contact.id !== c.id) return stopChat();
+    try {
+      const j = await call("thread?id=" + encodeURIComponent(c.id) + "&after=0");
+      if (j.chat) S.item.chat = j.chat;
+      paintMsgs(j.messages || []);
+      if (crmCall && crmCall.observe && j.call) crmCall.observe(j.call, c.id);
+      if (force && j.call && window.WPClientChat && window.WPClientChat.observe) window.WPClientChat.observe(j.call, S.item.chat && S.item.chat.id);
+    } catch (e) {}
+  }
+  function startCrmCall(c) {
+    const chat = S.item && S.item.chat;
+    if (!chat) return;
+    if (window.WPClientChat && window.WPClientChat.callLink) return window.WPClientChat.callLink(chat.id);
+    if (!window.WPMedia || !WPMedia.canCall) { const el = body.querySelector("#crmChatErr"); if (el) el.textContent = "This browser can't make calls. Try Chrome or Safari."; return; }
+    crmCallFor = c.id;
+    if (!crmCall) {
+      const audio = document.createElement("audio"); audio.autoplay = true; audio.setAttribute("playsinline", ""); document.body.appendChild(audio);
+      crmCall = new WPMedia.Call({
+        post: (b) => raw("call", { id: crmCallFor, call: b.id, action: b.action, sdp: b.sdp }),
+        poll: (cid) => call("call?id=" + encodeURIComponent(crmCallFor) + "&cid=" + encodeURIComponent(cid)).then((j) => j.call),
+        ice: () => call("ice?id=" + encodeURIComponent(crmCallFor)).then((j) => j.iceServers),
+        audioEl: audio,
+        onChange: (st, info) => { const el = body.querySelector("#crmChatErr"); if (el) el.textContent = st === "idle" ? (info.ended || info.error || "") : (info.note || st); },
+      });
+    }
+    crmCall.start(c.id);
+  }
+  let chatTimer = null, crmCall = null, crmCallFor = "";
+  function stopChat() { clearInterval(chatTimer); chatTimer = null; }
+  function leave() { stopChat(); S.open = null; S.item = null; S.act = null; S.list = null; S.draft = null; if (crmCall && crmCall.state !== "idle" && crmCall.hangup) crmCall.hangup(); }
   function focus(id) { S.open = id; S.item = null; }   // open this contact when the tab loads (e.g. /admin/#crm=<id> from Telegram)
   window.WPCrm = { load, leave, badge: tabBadge, focus };
 })();

@@ -298,13 +298,15 @@
         <b>${esc(r.name)}</b>${r.about ? ` <span class="pill">${esc(r.about)}</span>` : ""}
         <small>${[r.phone && esc(r.phone), r.email && esc(r.email)].filter(Boolean).join(" · ") || "No phone or email saved"}</small>
         <small>${off ? "🔒 Link turned off " + when(r.revoked) : (r.client_seen && Date.now() - Date.parse(r.client_seen) < 4e4 ? '<span class="cc-on"></span><b style="font-size:.78rem;color:#2f8a55">Online now</b>' : esc(ago(r.client_seen)))} · opened ${r.opens || 0}× · made ${full(r.created)} · ${r.files || 0} file${r.files === 1 ? "" : "s"}</small></div>
-      <div class="cc-acts"><button class="cc-btn call" type="button" id="ccCallB" ${off || inCall ? "disabled" : ""}>📞 Call</button><button class="cc-btn g" type="button" id="ccEdit">Edit</button>
+      <div class="cc-acts"><button class="cc-btn call" type="button" id="ccCallB" ${off || inCall ? "disabled" : ""}>📞 Call</button>
+        ${r.crm_id ? `<button class="cc-btn g" type="button" id="ccCrm">Open CRM</button>` : ""}<button class="cc-btn g" type="button" id="ccEdit">Edit</button>
         ${off ? `<button class="cc-btn" type="button" id="ccOn">Turn link back on</button>` : `<button class="cc-btn red" type="button" id="ccOff">Turn off link</button>`}</div></div>
       ${off ? "" : `<div class="cc-url"><input readonly value="${esc(r.link)}" onclick="this.select()" aria-label="Chat link"><button class="cc-btn" type="button" id="ccCopy">Copy link</button>
         <a class="cc-btn g" target="_blank" rel="noopener" href="${wa(r)}">WhatsApp</a>${r.email ? `<button class="cc-btn g" type="button" id="ccMailL">Email link</button>` : ""}<button class="cc-btn g" type="button" id="ccRot" title="Make a new link; the old one stops working. The chat history stays.">Replace link</button></div>`}`;
     const on = (id, f) => { const b = H.querySelector("#" + id); if (b) b.onclick = f; };
     on("ccBack", () => { S.cur = null; drawList(); drawConv(); });
     on("ccCallB", startCall);
+    on("ccCrm", () => { if (window.WPCrm && r.crm_id) { window.WPCrm.focus(r.crm_id); const t = document.querySelector('[data-t="crm"]'); if (t) t.click(); } });
     on("ccCopy", (e) => copy(r.link, e.target));
     on("ccMailL", async (e) => { const b = e.target; b.disabled = true; try { await post("email-link", { link: r.id }); b.textContent = "Emailed ✓"; } catch (x) { err(x.message); b.disabled = false; } });
     on("ccOff", async () => { if (!confirm(`Turn off ${r.name}'s chat link? They won't be able to open the chat until you turn it back on. Everything stays here.`)) return; await act("state", { link: r.id, on: false }); });
@@ -430,6 +432,9 @@
     },
     badge(key) { KEY = key; poll(); },
     leave() { KEY = ""; clearTimeout(pollT); pollT = null; clearTimeout(threadT); if (call.state !== "idle" && call.hangup) call.hangup(); },
+    focus(id) { if (!id) return; S.cur = id; S.made = null; S.form = false; if (isOn()) drawAll(); },
+    callLink(id) { if (!id) return; if (!window.WPMedia || !WPMedia.canCall) return toast("This browser can't make calls. Try Chrome or Safari."); call.start(id); },
+    observe(c, id) { if (call.observe) call.observe(c, id); },
   };
   addCss(); // the call panel and alerts show on every tab
   try { const k = sessionStorage.getItem("wp_admin"); if (k) window.WPClientChat.badge(k); } catch (e) {}
