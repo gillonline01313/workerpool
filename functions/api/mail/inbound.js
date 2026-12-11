@@ -2,8 +2,10 @@
 // The Worker posts the raw message with the ADMIN_KEY so nobody else can inject mail.
 import { json, isAdmin, storeInbound } from "../../_webmail.js";
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost({ request, env, waitUntil }) {
   if (!isAdmin(request, env)) return json({ ok: false, error: "unauthorized" }, 401);
+  // Each new email also re-sends any Gmail copies that are due (failed forwards, see _mailforward.js).
+  try { const p = import("../../_mailforward.js").then((m) => m.processForwardQueue(env, 3)).catch(() => {}); if (waitUntil) waitUntil(p); } catch {}
   const raw = new Uint8Array(await request.arrayBuffer());
   if (!raw.length) return json({ ok: false, error: "empty" }, 400);
   if (raw.length > 30 * 1024 * 1024) return json({ ok: false, error: "too large" }, 413);
