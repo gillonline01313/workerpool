@@ -21,10 +21,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Figtree:wght@400;500;600&display=swap">
 <style>
-:root{--bg:#f3f6f5;--surface:#fff;--fg:#1b2628;--muted:#5a696b;--line:#d3dcda;--accent:#3f7a72;--accent-deep:#2c5a54;--accent-soft:#dcebe7;--accent-fg:#fff;--sand:#efe7da;--sand-fg:#6b5333;
+:root{--bg:#f3f6f5;--surface:#fff;--fg:#1b2628;--muted:#5a696b;--line:#d3dcda;--accent:#3f7a72;--accent-deep:#2c5a54;--accent-soft:#dcebe7;--accent-fg:#fff;
   --display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;--body:"Figtree","Segoe UI",system-ui,sans-serif;color-scheme:light}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121819;--surface:#1d2729;--fg:#e3ebe9;--muted:#97a7a5;--line:#2c3a3c;--accent:#7fbcb2;--accent-deep:#a4d3cb;--accent-soft:#213431;--accent-fg:#0f2220;--sand:#2d271d;--sand-fg:#dcc39c;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#121819;--surface:#1d2729;--fg:#e3ebe9;--muted:#97a7a5;--line:#2c3a3c;--accent:#7fbcb2;--accent-deep:#a4d3cb;--accent-soft:#213431;--accent-fg:#0f2220;--sand:#2d271d;--sand-fg:#dcc39c;color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121819;--surface:#1d2729;--fg:#e3ebe9;--muted:#97a7a5;--line:#2c3a3c;--accent:#7fbcb2;--accent-deep:#a4d3cb;--accent-soft:#213431;--accent-fg:#0f2220;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121819;--surface:#1d2729;--fg:#e3ebe9;--muted:#97a7a5;--line:#2c3a3c;--accent:#7fbcb2;--accent-deep:#a4d3cb;--accent-soft:#213431;--accent-fg:#0f2220;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-size:16px;line-height:1.65;padding:0 max(20px,env(safe-area-inset-right,0px)) 0 max(20px,env(safe-area-inset-left,0px))}
 .top{max-width:760px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:20px;border-bottom:1px solid var(--line)}
@@ -38,9 +38,6 @@ p,li{max-width:68ch}
 a{color:var(--accent)}
 ul{padding-left:20px}
 .box{background:var(--accent-soft);border-radius:12px;padding:16px 18px;margin:20px 0}
-.founder{background:var(--sand);color:var(--sand-fg);border-radius:16px;padding:18px 20px;margin:20px 0}
-.founder h2{margin:0 0 8px;color:inherit}
-.founder p{margin:0;color:inherit}
 footer{max-width:760px;margin:0 auto;border-top:1px solid var(--line);padding-block:24px 40px;color:var(--muted);font-size:.85rem;display:flex;gap:16px;flex-wrap:wrap}
 footer a{color:var(--muted)}
 </style>
@@ -69,12 +66,6 @@ footer a{color:var(--muted)}
 
 <h2>What we do not claim</h2>
 <p>We do not publish star ratings, testimonials or a user count. If a number appears on a sample card, the card is labelled as a sample. Hiring decisions belong to employers. Immigration decisions belong to the Government of Canada and the provinces. For advice on a specific case, use a College of Immigration and Citizenship Consultants licensee or a lawyer.</p>
-
-<h2>Founder</h2>
-<div class="founder">
-<h2>Name and bio</h2>
-<p>This space is reserved for the founder's name and a short bio. It is empty on purpose until that text is added. WorkerPool is run from Alberta by people who work with candidate data and published program rules. We do not invent a biography here.</p>
-</div>
 
 <h2>Contact</h2>
 <p>Questions: <a href="mailto:hello@workerpool.ca">hello@workerpool.ca</a>. Privacy requests: <a href="mailto:privacy@workerpool.ca">privacy@workerpool.ca</a>. Live chat on the site runs from 8 a.m. to 11 p.m. Mountain time.</p>
