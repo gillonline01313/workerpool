@@ -111,13 +111,16 @@ const FSW_FUNDS = [0, 15263, 19001, 23360, 28362, 32168, 36280, 40392];
 const PKEY = "wp_scanner_pass";
 let PASSTOK = null, PASSINFO = null, CFG = { free: false, payments: true, ai: true };
 try { PASSTOK = localStorage.getItem(PKEY); } catch (e) {}
+// Admin: the dashboard opens this page with #ak=<admin key> (kept in this tab only): scans are free and no pass is used.
+let ADMIN = ""; try { const m = location.hash.match(/#ak=([^&]+)/); if (m) { sessionStorage.setItem("wp_scan_admin", decodeURIComponent(m[1])); history.replaceState(null, "", location.pathname + location.search); } ADMIN = sessionStorage.getItem("wp_scan_admin") || ""; } catch (e) {}
 const savePass = (t) => { PASSTOK = t; try { t ? localStorage.setItem(PKEY, t) : localStorage.removeItem(PKEY); } catch (e) {} };
-const unlocked = () => CFG.free || !!(PASSTOK && PASSINFO && PASSINFO.valid !== false);
+const unlocked = () => CFG.free || !!ADMIN || !!(PASSTOK && PASSINFO && PASSINFO.valid !== false);
 const fmtDate = (iso) => new Date(iso).toLocaleDateString("en-CA", { year: "numeric", month: "short", day: "numeric" });
 function toast(t) { const d = document.createElement("div"); d.className = "toast"; d.setAttribute("role", "status"); d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 5200); }
 function pmsg(t) { const el = $("pmsg"); el.hidden = !t; el.textContent = t || ""; }
 function renderPass() {
   const chip = $("passchip");
+  if (ADMIN && !CFG.free) { chip.hidden = false; chip.innerHTML = `<span><b>Admin mode</b> · free scans, no pass used (this tab only)</span>`; return; }
   if (CFG.free || !PASSINFO || !PASSINFO.valid) { chip.hidden = true; return; }
   chip.hidden = false;
   chip.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="color:var(--good)"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b>Scanner Pass active</b> · ${PASSINFO.left} of ${PASSINFO.max} document reads left · until ${fmtDate(PASSINFO.expires)}</span>`;
@@ -358,7 +361,7 @@ async function prepare(file) {
 /* ======================= SCAN ======================= */
 let RESULTS = [], RECEIPT = [], NOTES = null, DEMO = false;
 async function send(kind, body) {
-  const r = await fetch("/api/tools/scan", { method: "POST", headers: { "content-type": "application/json", ...(PASSTOK ? { "x-scan-pass": PASSTOK } : {}) }, body: JSON.stringify({ kind, today: todayISO(), ...body }) });
+  const r = await fetch("/api/tools/scan", { method: "POST", headers: { "content-type": "application/json", ...(ADMIN ? { "x-admin-key": ADMIN } : PASSTOK ? { "x-scan-pass": PASSTOK } : {}) }, body: JSON.stringify({ kind, today: todayISO(), ...body }) });
   let j = {}; try { j = await r.json(); } catch (e) {}
   if (j.pass && PASSINFO) { Object.assign(PASSINFO, j.pass); renderPass(); }
   return { j, stored: r.headers.get("x-stored") || "" };
@@ -1041,7 +1044,7 @@ Promise.all([fetch("/api/tools/scan").then((r) => r.json()).catch(() => ({})), c
   else if (PENDING_COUPON && !unlocked()) applyCoupon(PENDING_COUPON);
   AI = !!j.ai; $("aiOff").hidden = AI; updGo();
   if ($("p2").hidden && $("p3").hidden && $("pp").hidden) show("p1");
-  if (/paid=|pass=/.test(document.referrer) || PASSINFO) renderPass();
+  if (/paid=|pass=/.test(document.referrer) || PASSINFO || ADMIN) renderPass();
 });
 $("p1").hidden = true; // paywall or uploads appear once the pass is checked
 window.__scanner = { inApp: IN_APP, crs, toClb, years, toP, build, provinces, eligibility, set: (r, n) => { RESULTS = r; NOTES = n || null; }, get: () => M }; // for tests

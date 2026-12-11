@@ -22,7 +22,9 @@ export async function onRequestGet({ env }) {
 
 export async function onRequestPost({ request, env }) {
   if (!env.AI || !env.AI.run) return reply({ ok: false, error: "ai-off" }, 503);
-  const free = env.SCANNER_FREE === "on";
+  const ak = request.headers.get("x-admin-key");
+  const admin = !!(ak && env.ADMIN_KEY && ak === env.ADMIN_KEY);   // admin dashboard's "Open free (admin)": no pass used
+  const free = env.SCANNER_FREE === "on" || admin;
   const pass = free ? null : await readPass(env, request.headers.get("x-scan-pass"));
   if (!free && !pass) return reply({ ok: false, error: "pass", message: "Unlock the scanner to read documents." }, 402);
   if (pass && pass.docs_used >= pass.docs_max) return reply({ ok: false, error: "used", message: `You've used all ${pass.docs_max} document reads on this pass.` }, 402);

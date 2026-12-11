@@ -9,7 +9,7 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const W = window.WP_NOCSCAN, PLACES = window.WP_PLACES || {};
   const D = "/tools/wages/data/";
-  let IDX = [], META = null, TITLES = null, titlesLoading = null, filter = "all", showNo = false, last = null;
+  let IDX = [], META = null, TITLES = null, titlesLoading = null, filter = "all", olMin = 0, showNo = false, last = null;
   // ---------- paying for a scan ----------
   // Admin: the dashboard opens this page with #ak=<admin key> (kept in this tab only). Paid scans keep a token per NOC (24 hours).
   let ADMIN = ""; try { const m = location.hash.match(/#ak=([^&]+)/); if (m) { sessionStorage.setItem("wp_noc_admin", decodeURIComponent(m[1])); history.replaceState(null, "", location.pathname + location.search); } ADMIN = sessionStorage.getItem("wp_noc_admin") || ""; } catch (e) {}
@@ -240,22 +240,37 @@
       ${geo ? (news || []).map(newsHtml).join("") : ""}</div>`;
     if (geo && here) ctx.shown.add("o" + (ol.regions[geo.er] ? geo.er : provErOf(geo.prov)));
     h += `<div class="chips">${[["all", "All"], ["fed", "Federal"], ["pnp", "Provincial"], ["rcip", "RCIP / FCIP"], ["ok", "Eligible only"]].map(([k, l]) => `<button type="button" data-f="${k}" class="${filter === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
+    // Job outlook filter: keep programs whose region's Job Bank outlook is at least this many stars.
+    // Federal programs without a place use the best outlook anywhere in Canada (they aren't tied to one region).
+    const OLF = [[0, "Any outlook"], [5, "Very good"], [4, "Good or better"], [3, "Moderate or better"], [2, "Limited or better"]];
+    const bestStars = ol && ol.regions ? Math.max(0, ...Object.values(ol.regions).map((x) => x.stars || 0)) : 0;
+    const starsOf = (r) => { if (r.p.level === "fed" && !geo) return bestStars; const o = outlookFor(r.p, geo, ol); return o && o.stars ? o.stars : 0; };
+    const olOk = (r) => !olMin || starsOf(r) >= olMin;
+    h += `<div class="chips" aria-label="Filter by Job Bank outlook"><span style="align-self:center;font-size:.84rem;color:var(--muted)">Job outlook:</span>${OLF.map(([k, l]) => `<button type="button" data-ol="${k}" class="${olMin === k ? "on" : ""}">${k ? starStr(k).replace(/☆+$/, "") + " " : ""}${l}</button>`).join("")}</div>`;
+    if (olMin && ol && ol.regions) {
+      const good = Object.entries(ol.regions).filter(([, x]) => (x.stars || 0) >= olMin).map(([c, x]) => ({ c, x, n: (META.regions[c] || {}).n || x.place })).sort((a, b) => b.x.stars - a.x.stars || String(a.n).localeCompare(String(b.n)));
+      h += `<div class="lmo"><b class="h">Regions with a ${esc(OLF.find((x) => x[0] === olMin)[1].toLowerCase())} outlook for NOC ${noc}${geo ? " (all of Canada)" : ""}:</b> ${good.length ? good.map((g) => `${g.x.page ? `<a href="${esc(g.x.page)}" target="_blank" rel="noopener">${esc(g.n)}</a>` : esc(g.n)} <span class="stars">${starStr(g.x.stars)}</span>`).join(" · ") : "none right now."}</div>`;
+    } else if (olMin) h += `<div class="lmo">Job Bank outlook isn't available for this NOC right now, so the outlook filter can't be applied.</div>`;
     const groups = [["fed", "Federal – Express Entry and pilots"], ["pnp", "Provincial nominee programs"], ["rcip", "RCIP and FCIP communities"]];
-    let any = false;
+    let any = false, olHidden = 0;
     for (const [lvl, label] of groups) {
       if (!["all", "ok", lvl].includes(filter)) continue;
-      const list = rows.filter((r) => r.p.level === lvl && r.st !== "no" && (filter !== "ok" || r.st === "ok")).sort((a, b) => (a.st === "ok" ? 0 : 1) - (b.st === "ok" ? 0 : 1));
+      const pre = rows.filter((r) => r.p.level === lvl && r.st !== "no" && (filter !== "ok" || r.st === "ok"));
+      const list = pre.filter(olOk).sort((a, b) => (a.st === "ok" ? 0 : 1) - (b.st === "ok" ? 0 : 1) || (olMin ? starsOf(b) - starsOf(a) : 0));
+      olHidden += pre.length - list.length;
       if (!list.length) continue;
       any = true;
       h += `<div class="grp">${label}</div>` + list.map((r) => card(r, ctx)).join("");
     }
-    if (!any) h += `<div class="empty">No program ${geo ? "in " + esc(geo.label) + " " : ""}takes this NOC${filter !== "all" ? " under this filter" : ""}.</div>`;
+    if (!any) h += `<div class="empty">No program ${geo ? "in " + esc(geo.label) + " " : ""}takes this NOC${filter !== "all" || olMin ? " under this filter" : ""}.</div>`;
+    if (olHidden) h += `<p style="margin:0;color:var(--muted);font-size:.84rem">${olHidden} program${olHidden === 1 ? "" : "s"} hidden because the Job Bank outlook there is lower or not published. <button type="button" class="btn ghost sm" data-ol="0">Show all outlooks</button></p>`;
     if (no.length) {
       h += `<button type="button" class="btn ghost sm" id="tgNo" style="align-self:flex-start">${showNo ? "Hide" : "Show"} programs that don't take this NOC (${no.length})</button>`;
       if (showNo) h += no.map((r) => card(r, ctx)).join("");
     }
     $("res").innerHTML = h;
     $("res").querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { filter = b.dataset.f; render(); });
+    $("res").querySelectorAll("[data-ol]").forEach((b) => b.onclick = () => { olMin = +b.dataset.ol || 0; render(); });
     const t = $("tgNo"); if (t) t.onclick = () => { showNo = !showNo; render(); };
   }
 })();

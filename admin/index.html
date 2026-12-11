@@ -408,7 +408,7 @@ function controls(){
     c.querySelectorAll('[data-seg="stf"] button').forEach(b=>b.onclick=()=>{ stF=b.dataset.v; controls(); render(); });
     $("#stQ").oninput=e=>{ stQ=e.target.value; render(); };
   } else if(tab==="scanner"){
-    c.innerHTML=`<a class="dl" href="/tools/profile-scanner/" target="_blank" rel="noopener" style="text-decoration:none">Open the scanner ↗</a><button class="dl" type="button" id="spAdd">+ Free pass</button>`;
+    c.innerHTML=`<a class="dl" href="/tools/profile-scanner/" target="_blank" rel="noopener" style="text-decoration:none">Open the scanner ↗</a><a class="dl" href="/tools/profile-scanner/#ak=${encodeURIComponent(KEY)}" target="_blank" rel="noopener" style="text-decoration:none" title="Opens the Profile Scanner in a new tab without paying (admin only)">Open free (admin) ↗</a><button class="dl" type="button" id="spAdd">+ Free pass</button>`;
     $("#spAdd").onclick=()=>{ spForm=!spForm; render(); };
   } else if(tab==="news"){
     c.innerHTML=seg("nf",[["live","Live"],["archived","Archived"],["all","All"]],newsF)+`<button class="dl" type="button" id="nwAdd">+ Add item</button>`;
@@ -1244,7 +1244,7 @@ function renderShop(){
         <button class="dl" type="submit" style="background:var(--accent);color:var(--surface);border-color:var(--accent)">Save</button><button class="dl" type="button" id="prX">Cancel</button></form>
         <p style="margin:0;color:var(--muted);font-size:.8rem">Minimum ${esc(sh.minimum)}. Takes effect straight away on the website. The Android app's price is set in Google Play Console.</p>`
       :`<div style="display:flex;align-items:baseline;gap:10px"><b style="font-size:2rem;font-weight:800">${esc(sh.price.label)}</b><span style="color:var(--muted)">CAD${sh.price.isDefault?" · default":""}</span></div>
-        <div><button class="dl" type="button" id="prE">Change price</button></div>`}
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="dl" type="button" id="prE">Change price</button><a class="dl" href="/tools/profile-scanner/#ak=${encodeURIComponent(KEY)}" target="_blank" rel="noopener" style="text-decoration:none" title="Opens the Profile Scanner in a new tab without paying (admin only)">Open free (admin) ↗</a></div>`}
       ${sh.nocPrice?`<hr style="border:0;border-top:1px solid var(--line);margin:6px 0">
       <b style="font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)">NOC Scanner · per scan</b>
       ${npEdit?`<form id="npF" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><label style="${lab}">Price (CAD, 0 = free)<input id="npV" inputmode="decimal" value="${(sh.nocPrice.cents/100).toFixed(2)}" style="${inp};width:110px"></label>
