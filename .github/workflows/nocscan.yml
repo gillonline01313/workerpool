@@ -27,11 +27,13 @@ jobs:
         run: npm i --no-save --no-package-lock xlsx@0.18.5
       - name: Build outlook data from official sources
         run: node scripts/nocscan/outlooks.mjs
+      - name: Rebuild the NOC pages and sitemap from the new data
+        run: node scripts/seo/build.mjs
       - name: Publish
         run: |
           git config user.name "WorkerPool NOC Scanner"
           git config user.email "nocscan-bot@users.noreply.github.com"
-          git add tools/noc-scanner/data
+          git add tools/noc-scanner/data noc sitemap.xml
           git diff --cached --quiet && { echo "No change"; exit 0; }
           git commit -q -m "NOC Scanner outlooks: update $(TZ=America/Edmonton date '+%Y-%m-%d')"
           for i in 1 2 3 4; do git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep $((i * 5)); done

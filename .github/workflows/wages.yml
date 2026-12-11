@@ -25,11 +25,13 @@ jobs:
           node-version: 22
       - name: Build wage data from official sources
         run: node scripts/wages/build.mjs
+      - name: Rebuild the NOC pages and sitemap from the new data
+        run: node scripts/seo/build.mjs
       - name: Publish
         run: |
           git config user.name "WorkerPool wages"
           git config user.email "wages-bot@users.noreply.github.com"
-          git add tools/wages/data
+          git add tools/wages/data noc sitemap.xml
           git diff --cached --quiet && { echo "No change"; exit 0; }
           git commit -q -m "Median wage data: update $(TZ=America/Edmonton date '+%Y-%m-%d')"
           for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep 5; done

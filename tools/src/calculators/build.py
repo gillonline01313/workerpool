@@ -113,7 +113,7 @@ def head(title, desc, url, ld):
 <header class="site">
   <div class="in nav">
     <a class="logo" href="/" aria-label="WorkerPool home">{LOGO}WorkerPool</a>
-    <nav class="navl" aria-label="Tools"><a href="/tools/">Tools</a><a href="/tools/calculators/">Calculators</a><a href="/tools/calculators/express-entry/">CRS calculator</a><a href="/#draws">Latest draws</a><a href="/forum/">Forum</a></nav>
+    <nav class="navl" aria-label="Tools"><a href="/tools/">Tools</a><a href="/tools/calculators/">Calculators</a><a href="/tools/calculators/express-entry/">CRS calculator</a><a href="/draws/">Latest draws</a><a href="/forum/">Forum</a></nav>
     <a class="btn sm" href="/apply/">Create free profile</a>
   </div>
 </header>
@@ -152,7 +152,9 @@ CALC_SECTION = f"""<section class="hub" id="calculators" aria-labelledby="calc-h
   <p class="note" style="margin-top:14px">Quebec runs its own selection system (Arrima and the PSTQ) instead of a Provincial Nominee Program, and Nunavut has no nominee program, so neither has a calculator here.</p>
 </section>"""
 
-OTHER = [("/tools/profile-scanner/", "Profile Scanner", "Upload your documents for a CRS score with strengths and weaknesses"),
+OTHER = [("/draws/", "Latest draws", "Express Entry, every PNP, Québec and RCIP/FCIP draws from official pages, updated 3 times a day"),
+         ("/noc/", "NOC codes A to Z", "All 516 NOC 2021 codes with job titles, requirements, wages and outlook"),
+         ("/tools/profile-scanner/", "Profile Scanner", "Upload your documents for a CRS score with strengths and weaknesses (paid)"),
          ("/tools/bc/", "BC Pathway Check", "Express Entry, BC PNP and RCIP in one assessment"),
          ("/tools/ab/", "Alberta Pathway Check", "Express Entry, AAIP and RCIP in one assessment"),
          ("/tools/mb/", "Manitoba Pathway Check", "Express Entry, MPNP and RCIP in one assessment"),
