@@ -1,0 +1,62 @@
+# IndexNow: tells Bing (and the other IndexNow search engines) about changed pages as soon as they go live,
+# so new draws, NOC pages and edits show up in search faster. Runs after every push to main and after
+# each data update (Latest draws, Median wage data, NOC Scanner outlooks). Only pages listed in sitemap.xml are sent.
+# Send every page by hand: GitHub → Actions → IndexNow → Run workflow (mode "all").
+name: IndexNow
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: ["Latest draws", "Median wage data", "NOC Scanner outlooks"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "all = every page in the sitemap, changed = pages changed in the last commit"
+        required: false
+        default: "all"
+permissions:
+  contents: read
+concurrency:
+  group: indexnow
+  cancel-in-progress: false
+jobs:
+  ping:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 200
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Work out which commits to look at
+        id: range
+        run: |
+          case "${{ github.event_name }}" in
+            push) from="${{ github.event.before }}" ;;
+            workflow_run) from=$(git rev-list -1 --before="${{ github.event.workflow_run.run_started_at }}" HEAD || true) ;;
+            *) from="HEAD~1" ;;
+          esac
+          if [ -z "$from" ] || ! git cat-file -e "$from^{commit}" 2>/dev/null; then from="HEAD~1"; fi
+          echo "from=$from" >> "$GITHUB_OUTPUT"
+          echo "Looking at changes since $from"
+      - name: Wait for Cloudflare to publish the new version
+        run: |
+          key=$(ls | grep -E '^[0-9a-f]{32}\.txt$' | head -1)
+          sleep 90
+          for i in $(seq 1 30); do
+            if curl -fsS "https://workerpool.ca/$key" | grep -qx "$(cat "$key")"; then echo "Live"; sleep 30; exit 0; fi
+            sleep 20
+          done
+          echo "The key file is not live on workerpool.ca"; exit 1
+      - name: Tell IndexNow
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.mode || 'all' }}" = "all" ]; then
+            node scripts/indexnow/submit.mjs all
+          else
+            node scripts/indexnow/submit.mjs changed "${{ steps.range.outputs.from }}"
+          fi
