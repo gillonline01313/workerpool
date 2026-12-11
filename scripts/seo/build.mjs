@@ -41,6 +41,27 @@ const unit = (annual) => (annual ? "per year" : "per hour");
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const plain = (h) => String(h || "").replace(/<\/(p|li)>/gi, "\n").replace(/<li>/gi, "• ").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\n{2,}/g, "\n").trim();
 const nocUrl = (c) => `/noc/${c}/`;
+const TITLE_STOP = new Set(["and", "or", "of", "the", "in", "for", "a", "to", "with", "&"]);
+// Document titles aim for about 60 characters. The official occupation name stays in og:title.
+function nocDocTitle(code, name) {
+  const brand = " | WorkerPool";
+  const prefix = `NOC ${code}: `;
+  const full = prefix + name + brand;
+  if (full.length <= 60) return full;
+  const plain = prefix + name;
+  if (plain.length <= 60) return plain;
+  const budget = 60 - prefix.length;
+  const words = String(name).split(/\s+/);
+  const acc = [];
+  for (const w of words) {
+    const trial = acc.concat(w).join(" ");
+    if (trial.length > budget) break;
+    acc.push(w);
+  }
+  while (acc.length > 1 && TITLE_STOP.has(acc[acc.length - 1].replace(/[,.:]/g, "").toLowerCase())) acc.pop();
+  const short = (acc.join(" ") || String(name).slice(0, budget)).replace(/[\s,;:\-–]+$/g, "");
+  return prefix + short;
+}
 
 function nocPage(n) {
   const c = n.c, teer = +c[1], broad = +c[0];
@@ -80,7 +101,7 @@ ${outRows.map(([, ok]) => { const v = O.r[ok], t = plain(v[2]); return t ? `<det
 <div class="cta"><a class="btn" href="/tools/noc-scanner/?noc=${c}">Scan NOC ${c}</a><a class="btn sm" href="/tools/noc/#${c}">Requirements checker</a><a class="btn sm" href="/tools/calculators/express-entry/">CRS calculator</a><a class="btn sm" href="/draws/">Latest draws</a></div></section>
 ${related.length ? `<section><h2>Related NOC codes</h2><ul class="chips">${related.map((x) => `<li><a href="${nocUrl(x.c)}">${x.c} ${esc(x.t)}</a></li>`).join("")}</ul></section>` : ""}
 <section class="prose"><p class="muted">Occupation titles and requirements: adapted from Statistics Canada, National Occupational Classification (NOC) 2021 Version 1.0. This does not constitute an endorsement by Statistics Canada. Wages and outlooks: Employment and Social Development Canada, Job Bank, under the Open Government Licence – Canada. Data last updated ${esc(NOC_DAY)}.</p></section>`;
-  return page({ path: nocUrl(c), title: `NOC ${c}: ${cap(n.t)} – Wages & Requirements | WorkerPool`, ogTitle: `NOC ${c}: ${cap(n.t)}`, desc,
+  return page({ path: nocUrl(c), title: nocDocTitle(c, cap(n.t)), ogTitle: `NOC ${c}: ${cap(n.t)}`, desc,
     h1: `NOC ${c}: ${cap(n.t)}`, eyebrow: `NOC 2021 · TEER ${teer} · official data`,
     lede: `Job titles, employment requirements, wages by province${outRows.length ? " and job outlook" : ""} for NOC ${c}, from Statistics Canada and Job Bank.`,
     crumbs: [["Home", "/"], ["NOC codes", "/noc/"], [`NOC ${c}`, nocUrl(c)]], body,
@@ -96,7 +117,7 @@ ${BROAD.map((b, i) => { const list = NOCS.filter((x) => +x.c[0] === i); return l
 <section class="prose"><h2>How NOC codes work</h2><p>A NOC code has five digits. The first digit is the broad occupational category. The second digit is the TEER category, from TEER 0 (management) to TEER 5, which describes the training, education, experience and responsibilities the job usually needs. Immigration programs and work permits often name the NOC codes or TEER categories they accept.</p>
 <ul>${TEER.map((t, i) => `<li><b>TEER ${i}:</b> ${esc(t)}</li>`).join("")}</ul>
 <p class="muted">Adapted from Statistics Canada, National Occupational Classification (NOC) 2021 Version 1.0. This does not constitute an endorsement by Statistics Canada.</p></section>`;
-  return page({ path: "/noc/", title: "NOC Codes 2021 List: Job Titles, TEER, Wages & Requirements | WorkerPool",
+  return page({ path: "/noc/", title: "NOC 2021 Codes: Titles, TEER & Wages | WorkerPool",
     desc: `All ${NOCS.length} NOC 2021 codes with job titles, TEER category, employment requirements, Job Bank wages by province and job outlook.`,
     h1: "NOC 2021 codes", eyebrow: `${NOCS.length} occupations · official data`, lede: "Find your NOC code, then see the wages, requirements and outlook for it in every province.",
     crumbs: [["Home", "/"], ["NOC codes", "/noc/"]], body, modified: NOC_DAY,
@@ -117,6 +138,7 @@ const STATIC = [
   ["/forum/", null, "daily", "0.7"], ["/news/", null, "daily", "0.7"],
   ["/partners/", "2026-12-11", "monthly", "0.6"], ["/esign/", "2026-12-11", "monthly", "0.5"], ["/esign/verify/", "2026-12-11", "yearly", "0.3"],
   ["/b2b/", "2026-10-25", "monthly", "0.5"], ["/privacy/", "2026-10-25", "yearly", "0.3"], ["/terms/", "2026-10-25", "yearly", "0.3"],
+  ["/about/", "2026-12-11", "yearly", "0.5"],
 ];
 
 function sitemap() {

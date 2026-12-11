@@ -2,3 +2,18 @@
 /q/:token  /quick/?t=:token  302
 /c/:token  /chat/?t=:token  302
 /r/:token  /review/?t=:token  302
+
+# www → apex is NOT listed here on purpose.
+# Cloudflare Pages applies _redirects before Pages Functions. A 301 from
+# https://www.workerpool.ca/* would also catch /api/* and /admin/*, and a 301
+# turns POST into GET, which would break API calls made on the www host.
+# There is no safe exclude syntax in _redirects that the direct-upload worker
+# (deploy/build.mjs) would ignore: a status-200 rewrite of /api/* is sent as
+# Response.redirect(..., 200) and would throw.
+# Add this in the Cloudflare dashboard instead (Rules → Redirect Rules), and
+# turn on SSL/TLS → Edge Certificates → Always Use HTTPS:
+#   If hostname equals www.workerpool.ca
+#   AND URI Path does not start with /admin
+#   AND URI Path does not start with /api
+#   Then 301 to concat("https://workerpool.ca", http.request.uri.path)
+#   Preserve the query string.

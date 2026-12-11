@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Hot &amp; New: Canadian Immigration and Jobs Updates | WorkerPool</title>
+<title>Immigration &amp; Jobs Updates | WorkerPool</title>
 <meta name="description" content="The latest Canadian immigration and work updates for temporary residents and foreign workers, from Express Entry changes to new free tools.">
 <meta name="theme-color" content="#3f7a72">
 <link rel="canonical" href="https://workerpool.ca/news/">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"CollectionPage","name":"Hot and New immigration updates","url":"https://workerpool.ca/news/","description":"Canadian immigration and work updates published by WorkerPool, including the Express Entry changes of November 2026.","isPartOf":{"@type":"WebSite","name":"WorkerPool","url":"https://workerpool.ca/"}}</script>
 <meta property="og:title" content="Hot &amp; New at WorkerPool">
 <meta property="og:description" content="The latest Canadian immigration and work updates for temporary residents and foreign workers.">
 <meta property="og:url" content="https://workerpool.ca/news/">
@@ -50,10 +51,19 @@ footer{border-top:1px solid var(--line);padding-block:28px 40px;font-size:.84rem
   <a href="/forum/" style="margin-left:auto;font-weight:650;font-size:.9rem;color:inherit">Forum</a><a class="btn" style="margin-left:0" href="/apply/">Create free profile</a></div></header>
 <main class="in">
   <h1><span>Hot &amp; New</span></h1>
-  <p class="sub">The latest updates for temporary residents in Canada and foreign workers: rule changes, new draws and free WorkerPool tools.</p>
-  <div class="list" id="list" aria-live="polite"><div class="empty">Loading the latest updates…</div></div>
+  <p class="sub">Updates for temporary residents in Canada and foreign workers: rule changes, draws and WorkerPool tools. The notes below are the standing Express Entry 2026 items. When the live feed loads, this list shows the current Hot &amp; New posts.</p>
+  <div class="list" id="list" aria-live="polite">
+    <a class="it" href="/express-entry-2026/"><span class="meta"><span class="tag hot">Hot</span></span><h2>Express Entry: up to 150 new points for Canadian experience or a job offer from Nov 3</h2><p>A new Labour Market Integration factor gives points for Canadian work experience or a qualifying job offer, whichever scores higher.</p><span class="go">Read more →</span></a>
+    <a class="it" href="/express-entry-2026/#job-offer"><span class="meta"><span class="tag hot">Hot</span></span><h2>Job offer points are back: up to 100 CRS points, no LMIA needed</h2><p>From November 3, 2026 a job offer in an eligible high-wage occupation can earn 50, 70 or 100 points without an LMIA.</p><span class="go">Read more →</span></a>
+    <a class="it" href="/express-entry-2026/#noc-check"><span class="meta"><span class="tag new">New</span></span><h2>Is your NOC on the high-wage list? Check all 186 occupations</h2><p>Search by NOC code or job title and see your level and the points it can earn.</p><span class="go">Read more →</span></a>
+    <a class="it" href="/express-entry-2026/#calculator"><span class="meta"><span class="tag trending">Trending</span></span><h2>Free calculator: estimate your new Labour Market Integration points</h2><p>Enter your Canadian experience and job offer to see which route gives you more points.</p><span class="go">Read more →</span></a>
+    <a class="it" href="/express-entry-2026/#choose-noc"><span class="meta"><span class="tag new">New</span></span><h2>Choosing your NOC: your duties decide, not your job title</h2><p>How to match your NOC the right way and why choosing one for points can lead to refusal.</p><span class="go">Read more →</span></a>
+    <a class="it" href="/express-entry-2026/#experience"><span class="meta"><span class="tag new">New</span></span><h2>Up to 70 extra points for 12 months in a high-wage occupation</h2><p>Experience in a NOC paying at least 2x, 1.5x or 1.3x the average median wage earns 70, 40 or 20 extra points.</p><span class="go">Read more →</span></a>
+    <a class="it" href="/express-entry-2026/#what-changed"><span class="meta"><span class="tag update">Update</span></span><h2>Invitation rounds pause for up to two weeks while profiles are recalculated</h2><p>IRCC will recalculate every profile when the changes take effect, then restart draws.</p><span class="go">Read more →</span></a>
+    <a class="it" href="/express-entry-2026/#profile-tip"><span class="meta"><span class="tag update">Update</span></span><h2>Have a job offer without an LMIA? How to enter it in your profile</h2><p>The online form isn't updated yet, so IRCC gives placeholder LMIA details to use.</p><span class="go">Read more →</span></a>
+  </div>
 </main>
-<footer><div class="in">WorkerPool is a data processing company, not an immigration representative. Updates are general information; for advice, speak with a licensed consultant (CICC) or lawyer. <a href="/">Home</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></div></footer>
+<footer><div class="in">WorkerPool is a data processing company, not an immigration representative. Updates are general information; for advice, speak with a licensed consultant (CICC) or lawyer. <a href="/">Home</a> · <a href="/about/">About</a> · <a href="/tools/noc/">NOC lookup</a> · <a href="/tools/calculators/">Calculators</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></div></footer>
 <script>
 (function(){
   const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -69,7 +79,7 @@ footer{border-top:1px solid var(--line);padding-block:28px 40px;font-size:.84rem
         <span class="meta"><span class="tag ${esc(tag)}">${esc(L[tag]||"New")}</span>${it.pinned?"★ Pinned":""}${d?" · "+esc(d):""}</span>
         <h2>${esc(it.title)}</h2>${it.summary?`<p>${esc(it.summary)}</p>`:""}<span class="go">Read more →</span></a>`;
     }).join("");
-  }).catch(()=>{ el.innerHTML=`<div class="empty">Couldn't load updates. Please refresh the page.</div>`; });
+  }).catch(()=>{ /* Keep the standing Express Entry notes already in the page. */ });
   el.addEventListener("click",e=>{ const a=e.target.closest(".it"); if(!a) return;
     try{ navigator.sendBeacon("/api/news",new Blob([JSON.stringify({id:a.dataset.id})],{type:"application/json"})); }catch(x){} });
 })();

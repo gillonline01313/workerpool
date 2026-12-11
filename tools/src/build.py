@@ -98,9 +98,9 @@ HEAD = '''<!doctype html>
 @@LD@@'''
 
 SEO = {
-    "bc": "BC PNP &amp; Express Entry CRS Calculator 2026 – Free BC Pathway Check | WorkerPool",
-    "ab": "AAIP &amp; Express Entry CRS Calculator 2026 – Free Alberta Pathway Check | WorkerPool",
-    "mb": "MPNP &amp; Express Entry CRS Calculator 2026 – Free Manitoba Pathway Check | WorkerPool",
+    "bc": "BC PNP &amp; CRS Pathway Check | WorkerPool",
+    "ab": "AAIP &amp; CRS Pathway Check | WorkerPool",
+    "mb": "MPNP &amp; CRS Pathway Check | WorkerPool",
 }
 import json
 def ld_for(key, cfg):
