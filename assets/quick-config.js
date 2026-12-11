@@ -21,7 +21,7 @@ export const BLOCKS = [
   { id: "marital", group: "Family", label: "Marital status", h: "Current and previous marriages or common-law relationships", secs: [["trv-out", "marital"]], docs: [["trv-out", "marriage"], ["trv-out", "common_law"], ["trv-out", "divorce"]] },
   { id: "family", group: "Family", label: "Family information (IMM 5707)", h: "Spouse, children, parents, brothers and sisters", secs: [["trv-out", "family"]], docs: [] },
 
-  { id: "education", group: "Education, work and language", label: "Education", h: "Highest level and every post-secondary school", secs: [["trv-out", "education"], ["trv-out", "schools"]], docs: [["wp-ext", "education"]] },
+  { id: "education", group: "Education, work and language", label: "Education", h: "Highest level and every post-secondary school, plus 12th-onwards documents, an ECA if available, and Canadian education if applicable", secs: [["trv-out", "education"], ["trv-out", "schools"]], docs: [["wp-ext", "education"], ["wp-ext", "eca"], ["wp-ext", "edu_canada"]] },
   { id: "jobs", group: "Education, work and language", label: "Work history (past 10 years)", h: "Every job or activity, newest first, no gaps", secs: [["trv-out", "jobs"]], docs: [["wp-ext", "resume"], ["trv-out", "job_letter"], ["trv-out", "payslips"], ["wp-ext", "experience"]] },
   { id: "language", group: "Education, work and language", label: "Languages and language test", secs: [["trv-out", "language"]], docs: [["wp-ext", "language"]] },
 
