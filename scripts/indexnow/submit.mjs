@@ -55,12 +55,19 @@ if (process.env.INDEXNOW_DRY) { console.log(`Dry run: would send ${urls.length} 
 // IndexNow takes up to 10,000 URLs per request.
 for (let i = 0; i < urls.length; i += 10000) {
   const batch = urls.slice(i, i + 10000);
-  const res = await fetch("https://api.indexnow.org/indexnow", {
-    method: "POST",
-    headers: { "Content-Type": "application/json; charset=utf-8" },
-    body: JSON.stringify({ host: HOST, key: KEY, keyLocation: `${SITE}/${keyFile}`, urlList: batch }),
-  });
-  const body = await res.text().catch(() => "");
+  let res, body;
+  // A new key takes a few minutes to verify; IndexNow answers 403 SiteVerificationNotCompleted until then.
+  for (let attempt = 1; attempt <= 12; attempt++) {
+    res = await fetch("https://api.indexnow.org/indexnow", {
+      method: "POST",
+      headers: { "Content-Type": "application/json; charset=utf-8" },
+      body: JSON.stringify({ host: HOST, key: KEY, keyLocation: `${SITE}/${keyFile}`, urlList: batch }),
+    });
+    body = await res.text().catch(() => "");
+    if (!(res.status === 403 && body.includes("SiteVerificationNotCompleted")) && res.status !== 429) break;
+    console.log(`IndexNow: ${res.status}, key not verified yet or busy; trying again in a minute (${attempt}/12)`);
+    await new Promise((r) => setTimeout(r, 60000));
+  }
   console.log(`IndexNow: sent ${batch.length} URL(s), answer ${res.status} ${res.statusText} ${body.slice(0, 300)}`);
   if (res.status !== 200 && res.status !== 202) process.exit(1);
 }
