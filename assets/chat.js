@@ -166,6 +166,7 @@
     body.innerHTML = intro() + `<form class="wpc-form" novalidate>
       <label>Your name<input name="name" autocomplete="name" maxlength="80" required value="${esc(ctx.name || "")}"></label>
       <label>Email ${o ? '<span style="font-weight:400;color:var(--muted,#5a696b)">(optional, so we can reply if you leave)</span>' : ""}<input name="email" type="email" autocomplete="email" maxlength="160" ${o ? "" : "required"} value="${esc(ctx.email || "")}"></label>
+      <label>Phone number <span style="font-weight:400;color:var(--muted,#5a696b)">(optional)</span><input name="phone" type="tel" autocomplete="tel" maxlength="40" placeholder="So we can match your file"></label>
       <label>Message<textarea name="body" rows="4" maxlength="2000" required></textarea></label>
       ${ctx.snap ? `<label class="wpc-cb wpc-cbshot"><input type="checkbox" name="shot" checked><span>📷 <b>Send a screenshot</b> of the part of the form I'm stuck on</span></label>` : ""}
       <input name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">

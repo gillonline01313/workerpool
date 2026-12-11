@@ -9,6 +9,7 @@
 import { json, readJson, str, isEmail, sendEmail, randomToken, voiceCheck, fileResponse } from "../../_lib.js";
 import { ccAddMsg as addMsg, ccEmailClient as emailClient } from "../../_chat_core.js";
 import { tgClientChat } from "../../_telegram.js";
+import { ensureCrmBridge, logTouch } from "../../_crm_bridge.js";
 
 const FILE_MAX = 25 * 1024 * 1024, MAX_FILES = 500, RING_SECS = 45, PING_SECS = 30, ONLINE_SECS = 30;
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
@@ -41,6 +42,7 @@ async function ensure(env) {
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS cc_calls_link ON cc_calls (link_id, created)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS cc_meta (k TEXT PRIMARY KEY, v TEXT)`),
   ]);
+  await ensureCrmBridge(env);
   ready = true;
 }
 
@@ -140,12 +142,31 @@ async function finishCall(env, link, c, state) {
   const secs = c.answered ? Math.max(1, Math.round((Date.parse(t) - Date.parse(c.answered)) / 1000)) : 0;
   const body = state === "missed" ? "Missed voice call" : state === "declined" ? "Voice call declined" : c.answered ? `Voice call · ${len(secs)}` : "Voice call cancelled";
   await addMsg(env, link, c.caller, { kind: "call", body, secs: secs || null });
-  if (state === "missed" && c.caller === "client") await tgClientChat(env, link, { call: true });
-  if (state === "missed" && c.caller === "client")
-    await sendEmail(env, env.ADMIN_EMAIL, `Missed call from ${link.name} (client chat)`,
-      `${link.name}${link.phone ? " (" + link.phone + ")" : ""} tried to call you from their WorkerPool chat link and nobody answered.\n\nCall back or reply in admin → Chats: ${site(env)}/admin/#chats`, link.email || undefined);
-  if (state === "missed" && c.caller === "admin") await emailClient(env, link, "We tried to call you in your WorkerPool chat. Open your chat link to call us back or send a message.", true);
+  const who = c.caller === "client" ? "Client" : "Team";
+  const statusWord = state === "missed" ? "missed" : state === "declined" ? "declined" : c.answered ? "answered" : "cancelled";
+  await logTouch(env, { partner_id: link.partner_id || "", name: link.name, phone: link.phone, email: link.email, source: link.partner_id ? "Consultation" : "Client chat", type: "call", channel: "WebRTC", at: c.answered || c.created || t, ref: "cc_call:" + c.id, linkId: link.id,
+    detail: `WebRTC voice call · ${statusWord}${secs ? " · " + len(secs) : ""} · ${who} called`, meta: { state, secs: secs || 0, caller: c.caller, provider: "webrtc" } });
+  if (state === "missed" && c.caller === "client" && !link.partner_id) await tgClientChat(env, link, { call: true });
+  if (state === "missed" && c.caller === "client") {
+    const owner = await staffAddress(env, link);
+    await sendEmail(env, owner.email, `Missed call from ${link.name}`,
+      `${link.name}${link.phone ? " (" + link.phone + ")" : ""} tried to call and nobody answered.\n\n${owner.back}`, link.email || undefined);
+  }
+  if (state === "missed" && c.caller === "admin") await emailClient(env, link, link.partner_id ? "We tried to call you in your consultation chat. Open your chat link to call back or send a message." : "We tried to call you in your WorkerPool chat. Open your chat link to call us back or send a message.", true);
 }
+async function staffAddress(env, link) {
+  if (link.partner_id) {
+    const p = await env.DB.prepare(`SELECT email, firm FROM partners WHERE id = ?1`).bind(link.partner_id).first();
+    if (p && p.email) return { email: p.email, name: p.firm || "your office", back: `Call back from your partner portal → CRM & Calls: ${site(env)}/partners/` };
+  }
+  return { email: env.ADMIN_EMAIL, name: "WorkerPool", back: `Call back or reply in admin → Chats: ${site(env)}/admin/#chats` };
+}
+async function brandOf(env, link) {
+  if (!link.partner_id) return "WorkerPool team";
+  const p = await env.DB.prepare(`SELECT firm, contact FROM partners WHERE id = ?1`).bind(link.partner_id).first();
+  return (p && (p.firm || p.contact)) || "your consultant";
+}
+const seenKey = (link) => link.partner_id ? "pseen:" + link.partner_id : "admin_seen";
 const callOut = (c, me) => c && {
   id: c.id, caller: c.caller, state: c.state, created: c.created, answered: c.answered, ended: c.ended,
   // The callee needs the offer while it rings; the caller needs the answer once it's picked up.
@@ -164,7 +185,7 @@ async function callAction(env, b, link, me) {
       return json({ ok: false, error: "A call is already going on." }, 409);
     }
     const id = crypto.randomUUID();
-    await env.DB.prepare(`INSERT INTO cc_calls (id, link_id, caller, state, offer, created, ${ping}) VALUES (?1, ?2, ?3, 'ringing', ?4, ?5, ?5)`).bind(id, link.id, me, sdp, t).run();
+    await env.DB.prepare(`INSERT INTO cc_calls (id, link_id, caller, state, offer, created, partner_id, ${ping}) VALUES (?1, ?2, ?3, 'ringing', ?4, ?5, ?6, ?5)`).bind(id, link.id, me, sdp, t, link.partner_id || "").run();
     await env.DB.prepare(`UPDATE cc_links SET updated = ?1 WHERE id = ?2`).bind(t, link.id).run();
     return json({ ok: true, call: { id, caller: me, state: "ringing", created: t } });
   }
@@ -203,11 +224,12 @@ async function iceServers(env) {
 // Admin gets an email for the first client message after 10 quiet minutes (the console also shows it live under Chats).
 async function notifyAdmin(env, link, text) {
   if (link.notified && Date.now() - Date.parse(link.notified) < 6e5) return;
-  const seen = await env.DB.prepare(`SELECT v FROM cc_meta WHERE k = 'admin_seen'`).first();
+  const seen = await env.DB.prepare(`SELECT v FROM cc_meta WHERE k = ?1`).bind(seenKey(link)).first();
   await env.DB.prepare(`UPDATE cc_links SET notified = ?1 WHERE id = ?2`).bind(now(), link.id).run();
   if (seen && seen.v > ago(ONLINE_SECS)) return; // the console is open, so it already rang
-  await sendEmail(env, env.ADMIN_EMAIL, `New message from ${link.name} (client chat)`,
-    `${link.name}${link.about ? " · " + link.about : ""} wrote in their chat:\n\n${text}\n\nReply in admin → Chats: ${site(env)}/admin/#chats`, link.email || undefined);
+  const owner = await staffAddress(env, link);
+  await sendEmail(env, owner.email, `New message from ${link.name}`,
+    `${link.name}${link.about ? " · " + link.about : ""} wrote in their chat:\n\n${text}\n\n${owner.back}`, link.email || undefined);
 }
 // emailClient (tell an away client we replied) lives in functions/_chat_core.js.
 
@@ -221,7 +243,7 @@ async function client({ request, env }, route, m) {
   const url = new URL(request.url);
   const link = await byToken(env, url.searchParams.get("t") || request.headers.get("x-cc-token"));
   if (!link) return json({ ok: false, error: "This chat link isn't valid. Check you copied all of it, or ask us for a new one." }, 404);
-  if (link.state !== "active") return json({ ok: false, revoked: true, error: "This chat link was turned off. Contact WorkerPool if you still need help." }, 410);
+  if (link.state !== "active") return json({ ok: false, revoked: true, error: link.partner_id ? "This chat link was turned off. Contact the office if you still need help." : "This chat link was turned off. Contact WorkerPool if you still need help." }, 410);
   const t = now();
 
   if (route === "sync" && m === "GET") { // first load and every poll: new messages, call, who's online
@@ -235,9 +257,9 @@ async function client({ request, env }, route, m) {
       const top = msgs[msgs.length - 1].id;
       if (top > link.client_read) await env.DB.prepare(`UPDATE cc_links SET client_read = ?1 WHERE id = ?2 AND client_read < ?1`).bind(top, link.id).run();
     }
-    const seen = await env.DB.prepare(`SELECT v FROM cc_meta WHERE k = 'admin_seen'`).first();
+    const seen = await env.DB.prepare(`SELECT v FROM cc_meta WHERE k = ?1`).bind(seenKey(link)).first();
     const c = await currentCall(env, link);
-    return json({ ok: true, name: link.name, about: link.about, messages: msgs, adminRead: link.admin_read,
+    return json({ ok: true, name: link.name, about: link.about, brand: await brandOf(env, link), messages: msgs, adminRead: link.admin_read,
       teamOnline: !!(seen && seen.v > ago(ONLINE_SECS)), call: callOut(c, "client") });
   }
   if (route === "send" && m === "POST") {
@@ -248,17 +270,17 @@ async function client({ request, env }, route, m) {
     if (burst && burst.n >= 60) return json({ ok: false, error: "You're sending messages too fast. Wait a few minutes." }, 429);
     const id = await addMsg(env, link, "client", { body });
     await notifyAdmin(env, link, body);
-    await tgClientChat(env, link, { text: body });
+    if (!link.partner_id) await tgClientChat(env, link, { text: body });
     return json({ ok: true, id });
   }
   if (route === "file" && m === "POST") {
     const r = await saveFile(env, request, link, "client");
-    if (r.status === 200) { await notifyAdmin(env, link, `[Sent a file: ${hdr(request, "x-file-name", 120)}]`); const { id } = await r.clone().json(); await tgClientChat(env, link, { text: hdr(request, "x-caption", 500), fileMsg: id, fileName: cleanName(hdr(request, "x-file-name", 200)) }); }
+    if (r.status === 200) { await notifyAdmin(env, link, `[Sent a file: ${hdr(request, "x-file-name", 120)}]`); if (!link.partner_id) { const { id } = await r.clone().json(); await tgClientChat(env, link, { text: hdr(request, "x-caption", 500), fileMsg: id, fileName: cleanName(hdr(request, "x-file-name", 200)) }); } }
     return r;
   }
   if (route === "voice" && m === "POST") {
     const r = await saveVoice(env, request, link, "client");
-    if (r.status === 200) { await notifyAdmin(env, link, "[Sent a voice note]"); const { id } = await r.clone().json(); await tgClientChat(env, link, { fileMsg: id, voice: true }); }
+    if (r.status === 200) { await notifyAdmin(env, link, "[Sent a voice note]"); if (!link.partner_id) { const { id } = await r.clone().json(); await tgClientChat(env, link, { fileMsg: id, voice: true }); } }
     return r;
   }
   if (route === "file" && m === "GET") return getFile(env, link, url.searchParams.get("id"));
@@ -269,11 +291,11 @@ async function client({ request, env }, route, m) {
 }
 
 /* ======================= admin ======================= */
-const LIST_SQL = `SELECT l.id, l.token, l.name, l.phone, l.email, l.about, l.state, l.created, l.updated, l.revoked, l.client_seen, l.client_read, l.admin_read, l.opens, l.last_open,
+const LIST_SQL = `SELECT l.id, l.token, l.name, l.phone, l.email, l.about, l.state, l.created, l.updated, l.revoked, l.client_seen, l.client_read, l.admin_read, l.opens, l.last_open, l.crm_id,
   (SELECT COUNT(*) FROM cc_msgs m WHERE m.link_id = l.id AND m.sender = 'client' AND m.id > l.admin_read) AS unread,
   (SELECT m.sender || '|' || m.kind || '|' || COALESCE(NULLIF(m.body, ''), m.file_name, '') FROM cc_msgs m WHERE m.link_id = l.id ORDER BY m.id DESC LIMIT 1) AS last,
   (SELECT COUNT(*) FROM cc_msgs m WHERE m.link_id = l.id AND m.r2_key IS NOT NULL) AS files
-  FROM cc_links l ORDER BY l.updated DESC LIMIT 1000`;
+  FROM cc_links l WHERE COALESCE(l.partner_id,'') = '' ORDER BY l.updated DESC LIMIT 1000`;
 
 async function admin({ request, env }, route, m) {
   const url = new URL(request.url), t = now();
@@ -282,7 +304,7 @@ async function admin({ request, env }, route, m) {
     await env.DB.prepare(`INSERT INTO cc_meta (k, v) VALUES ('admin_seen', ?1) ON CONFLICT(k) DO UPDATE SET v = excluded.v WHERE cc_meta.v < ?2`).bind(t, ago(10)).run();
     const rows = (await env.DB.prepare(LIST_SQL).all()).results.map((r) => ({ ...r, link: linkOf(env, r.token) }));
     // settle stale rings first so a closed client page doesn't ring forever
-    const ringing = (await env.DB.prepare(`SELECT c.*, l.name FROM cc_calls c JOIN cc_links l ON l.id = c.link_id WHERE c.state = 'ringing' AND c.caller = 'client' AND l.state = 'active'`).all()).results;
+    const ringing = (await env.DB.prepare(`SELECT c.*, l.name FROM cc_calls c JOIN cc_links l ON l.id = c.link_id WHERE c.state = 'ringing' AND c.caller = 'client' AND l.state = 'active' AND COALESCE(l.partner_id,'') = ''`).all()).results;
     const ring = [];
     for (const c of ringing) {
       const link = rows.find((r) => r.id === c.link_id);
@@ -297,8 +319,9 @@ async function admin({ request, env }, route, m) {
     const email = str(b.email, 160).toLowerCase();
     if (email && !isEmail(email)) return json({ ok: false, error: "Check the email address." }, 400);
     const id = crypto.randomUUID(), token = randomToken().slice(0, 32);
-    await env.DB.prepare(`INSERT INTO cc_links (id, token, name, phone, email, about, state, created, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'active', ?7, ?7)`)
+    await env.DB.prepare(`INSERT INTO cc_links (id, token, name, phone, email, about, state, created, updated, partner_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'active', ?7, ?7, '')`)
       .bind(id, token, name, str(b.phone, 40) || null, email || null, str(b.about, 200) || null, t).run();
+    await logTouch(env, { partner_id: "", name, phone: str(b.phone, 40), email, source: "Client chat", type: "query", channel: "Consultation chat", linkId: id, ref: "cc_link:" + id, detail: `Consultation chat and call link created${str(b.about, 200) ? " · " + str(b.about, 200) : ""}.` });
     const hello = str(b.hello, 2000);
     if (hello) await addMsg(env, { id }, "admin", { body: hello });
     if (b.sendEmail && email) await sendEmail(env, email, "Your private chat with WorkerPool",
@@ -310,7 +333,7 @@ async function admin({ request, env }, route, m) {
   const lid = url.searchParams.get("id") || request.headers.get("x-link-id") || "";
   let body = null;
   if (m === "POST" && !/^(file|voice)$/.test(route)) { body = await readJson(request, 40000); if (!body) return json({ ok: false, error: "Invalid request." }, 400); }
-  const link = await env.DB.prepare(`SELECT * FROM cc_links WHERE id = ?1`).bind((body && body.link) || lid).first();
+  const link = await env.DB.prepare(`SELECT * FROM cc_links WHERE id = ?1 AND COALESCE(partner_id,'') = ''`).bind((body && body.link) || lid).first();
   if (!link) return json({ ok: false, error: "That chat wasn't found." }, 404);
 
   if (route === "thread" && m === "GET") {
@@ -347,6 +370,8 @@ async function admin({ request, env }, route, m) {
     if (!name) return json({ ok: false, error: "Type the client's name." }, 400);
     if (email && !isEmail(email)) return json({ ok: false, error: "Check the email address." }, 400);
     await env.DB.prepare(`UPDATE cc_links SET name = ?1, phone = ?2, email = ?3, about = ?4 WHERE id = ?5`).bind(name, str(body.phone, 40) || null, email || null, str(body.about, 200) || null, link.id).run();
+    const fresh = await env.DB.prepare(`SELECT * FROM cc_links WHERE id = ?1`).bind(link.id).first();
+    await logTouch(env, { partner_id: fresh.partner_id || "", name, phone: fresh.phone, email: fresh.email, source: fresh.partner_id ? "Consultation" : "Client chat", linkId: fresh.id, ref: fresh.crm_id ? "" : "cc_link:" + fresh.id, detail: fresh.crm_id ? "" : "Chat link linked to the CRM." });
     return json({ ok: true });
   }
   if (route === "state" && m === "POST") { // turn the link off or back on
@@ -367,4 +392,40 @@ async function admin({ request, env }, route, m) {
     return ok ? json({ ok: true }) : json({ ok: false, error: "The email couldn't be sent. Check RESEND_API_KEY." }, 502);
   }
   return json({ ok: false, error: "Not found." }, 404);
+}
+
+/* Desk helpers shared with the CRM contact card and the RCIC portal (the staff side is "admin"). */
+export async function deskThread(env, link, me, after) {
+  const msgs = await msgsAfter(env, link.id, Math.max(0, parseInt(after) || 0), 2000);
+  if (me === "admin" && msgs.length) {
+    const top = msgs[msgs.length - 1].id;
+    if (top > link.admin_read) await env.DB.prepare(`UPDATE cc_links SET admin_read = ?1 WHERE id = ?2 AND admin_read < ?1`).bind(top, link.id).run();
+  }
+  return { messages: msgs, clientRead: link.client_read, clientSeen: link.client_seen, call: callOut(await currentCall(env, link), me) };
+}
+export async function deskSend(env, link, me, text) {
+  if (link.state !== "active") return { error: "This link is turned off. Turn it back on to send." };
+  const id = await addMsg(env, link, me === "client" ? "client" : "admin", { body: text });
+  let emailed = false;
+  if (me !== "client") emailed = await emailClient(env, link, `We replied in your chat:\n\n${text.length > 600 ? text.slice(0, 600) + "…" : text}`);
+  return { id, emailed };
+}
+export function deskCall(env, link, me, body) { return callAction(env, body, link, me === "client" ? "client" : "admin"); }
+export async function deskPing(env, link, me, id) { return callPing(env, link, me === "client" ? "client" : "admin", id || ""); }
+export function deskIce(env) { return iceServers(env); }
+export async function deskSeen(env, partnerId) {
+  const k = partnerId ? "pseen:" + partnerId : "admin_seen";
+  await env.DB.prepare(`INSERT INTO cc_meta (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v WHERE cc_meta.v < ?3`).bind(k, now(), ago(10)).run();
+}
+export async function deskRings(env, partnerId) {
+  await deskSeen(env, partnerId);
+  const ringing = (await env.DB.prepare(`SELECT c.*, l.name FROM cc_calls c JOIN cc_links l ON l.id = c.link_id WHERE c.state = 'ringing' AND c.caller = 'client' AND l.state = 'active' AND COALESCE(l.partner_id,'') = ?1`).bind(partnerId || "").all()).results;
+  const ring = [];
+  for (const c of ringing) {
+    if (c.created < ago(RING_SECS)) {
+      const link = await env.DB.prepare(`SELECT * FROM cc_links WHERE id = ?1`).bind(c.link_id).first();
+      if (link) await finishCall(env, link, c, "missed");
+    } else ring.push({ id: c.id, link_id: c.link_id, name: c.name, created: c.created, offer: c.offer });
+  }
+  return ring;
 }

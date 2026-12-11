@@ -6,6 +6,7 @@
 // Tables are created automatically.
 import { CATALOG, catalogEntry } from "../assets/intake-config.js";
 import { randomToken, sha256hex } from "./_lib.js";
+import { ensureCrmBridge } from "./_crm_bridge.js";
 
 export const PRICE_DEFAULT = { tr: 1000, pr: 2000 };   // cents CAD per intake form: $10 Temporary, $20 Permanent
 export const KIND_LABEL = { tr: "Temporary residence", pr: "Permanent residence and citizenship" };
@@ -22,7 +23,7 @@ export const money = (c) => "$" + (c / 100).toFixed(2);
 
 let ready = false;
 export async function ensurePartners(env) {
-  if (ready) return;
+  if (!ready) {
   for (const q of [
     `CREATE TABLE IF NOT EXISTS partners (id TEXT PRIMARY KEY, firm TEXT NOT NULL, kind TEXT, licence TEXT, contact TEXT, email TEXT UNIQUE NOT NULL,
       phone TEXT, website TEXT, city TEXT, province TEXT, pass_hash TEXT NOT NULL, status TEXT DEFAULT 'active', credits_tr INTEGER DEFAULT 0, credits_pr INTEGER DEFAULT 0,
@@ -42,6 +43,8 @@ export async function ensurePartners(env) {
     try { await env.DB.prepare(`ALTER TABLE partners ADD COLUMN ${c}`).run(); } catch {}
   try { await env.DB.prepare(`ALTER TABLE partner_ledger ADD COLUMN comp INTEGER`).run(); } catch {}
   ready = true;
+  }
+  try { await ensureCrmBridge(env); } catch {}
 }
 
 // Every intake table and column (client forms, links, consent, partner ownership). Used by the intake and partner APIs.
