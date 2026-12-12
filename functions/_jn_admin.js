@@ -512,9 +512,10 @@ async function adminSavePromo(env, body) {
   const amount = Math.round(rawAmount);
   if (kind === "percent" && (amount < 1 || amount > 100)) return fail("Percent off has to be between 1 and 100.");
   if (kind === "fixed" && (amount < 1 || amount > 100000000)) return fail("Enter the fixed discount in cents.");
-  const label = String(body.label ?? (existing && existing.label) ?? "").trim().slice(0, 120);
-  if (!label) return fail("Enter a label.");
   const description = String(body.description ?? (existing && existing.description) ?? "").slice(0, 500);
+  // Label is optional: blank uses the description, otherwise "10% off" / "$25 off".
+  const label = (String(body.label ?? (existing && existing.label) ?? "").trim()
+    || description.trim() || (kind === "percent" ? `${amount}% off` : `$${(amount / 100).toFixed(amount % 100 ? 2 : 0)} off`)).slice(0, 120);
   const auto = body.auto != null ? (body.auto ? 1 : 0) : (existing && existing.auto ? 1 : 0);
   let code = body.code != null ? String(body.code).trim().toUpperCase() : (existing && existing.code ? String(existing.code) : "");
   if (code && !/^[A-Z0-9-]{2,32}$/.test(code)) return fail("Use 2 to 32 letters, numbers or hyphens for the code.");
