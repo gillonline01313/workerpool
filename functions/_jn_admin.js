@@ -1,3 +1,4 @@
+import { snapshot, logChanges, queryLog, logCsvRows, adsPdf, ensureAudit } from "./_jn_audit.js";
 // Job Network admin, live prices, promo codes, CSV exports and the four portal analytics tables.
 // Created on first use from ensureJobs(). Nothing here writes to the WorkerPool `visits` table.
 import { json as libJson, isEmail, fileResponse, parseUA } from "./_lib.js";
@@ -343,6 +344,15 @@ async function writeJobContent(env, id, fields, extra) {
 
 async function adminSaveJob(env, body) {
   const id = String(body.id || "");
+  const job0 = await env.DB.prepare(`SELECT group_id FROM jn_jobs WHERE id = ?1`).bind(id).first();
+  if (!job0) return fail("Job not found.", 404);
+  const before = await snapshot(env, `group_id = ?1`, [job0.group_id]);
+  const res = await adminSaveJobNow(env, body);
+  await logChanges(env, before, await snapshot(env, `group_id = ?1`, [job0.group_id]), { kind: "admin", who: "Admin (WorkerPool admin console)" }, "edited");
+  return res;
+}
+async function adminSaveJobNow(env, body) {
+  const id = String(body.id || "");
   const job = await env.DB.prepare(`SELECT * FROM jn_jobs WHERE id = ?1`).bind(id).first();
   if (!job) return fail("Job not found.", 404);
   const fields = mergedFields(job, body);
@@ -398,6 +408,13 @@ async function adminSaveJob(env, body) {
 
 async function adminModerate(env, body) {
   if (body.action === "delete") return adminDeleteJob(env, body);
+  const id0 = String(body.id || "");
+  const before = await snapshot(env, `id = ?1`, [id0]);
+  const res = await adminModerateNow(env, body);
+  await logChanges(env, before, await snapshot(env, `id = ?1`, [id0]), { kind: "admin", who: "Admin (WorkerPool admin console)" }, "status");
+  return res;
+}
+async function adminModerateNow(env, body) {
   const id = String(body.id || "");
   const job = await env.DB.prepare(`SELECT * FROM jn_jobs WHERE id = ?1`).bind(id).first();
   if (!job) return fail("Job not found.", 404);
@@ -430,8 +447,10 @@ async function adminModerate(env, body) {
 
 async function adminDeleteJob(env, body) {
   const id = String(body.id || "");
+  const before = await snapshot(env, `id = ?1`, [id]);
   const r = await env.DB.prepare(`DELETE FROM jn_jobs WHERE id = ?1`).bind(id).run();
   if (!changed(r)) return fail("Job not found.", 404);
+  await logChanges(env, before, new Map(), { kind: "admin", who: "Admin (WorkerPool admin console)" }, "deleted");
   return ok({ deleted: id });
 }
 
@@ -672,6 +691,23 @@ async function adminAnalytics(env, url) {
   return ok({ portal, days, since, summary, rows: filtered.slice(0, 5000) });
 }
 
+// The full ad, every field, for "Export these jobs (CSV)" and the all-ads PDF (same filters as the Jobs list).
+const JOB_CSV_FULL = ["id", "group_id", "portal_slug", "status", "title", "company_name", "business_address", "city", "province", "locations", "noc", "teer", "stream",
+  "wage_amount", "wage_unit", "hours_week", "employment_type", "permanence", "language", "education", "experience", "benefits", "duties", "contact_name", "contact_email",
+  "contact_phone", "apply_method", "duration_days", "published_at", "expires_at", "ended_at", "pay_via", "created", "updated", "employer_email", "employer_name"];
+async function fullJobs(env, url) {
+  const list = await queryJobs(env, url);
+  if (!list.length) return [];
+  const out = [];
+  for (let i = 0; i < list.length; i += 90) {
+    const ids = list.slice(i, i + 90).map((j) => j.id);
+    const r = rowsOf(await env.DB.prepare(`SELECT j.*, e.email AS employer_email, e.name AS employer_name FROM jn_jobs j LEFT JOIN jn_employers e ON e.id = j.employer_id
+      WHERE j.id IN (${ids.map((_, k) => "?" + (k + 1)).join(",")})`).bind(...ids).all());
+    const m = new Map(r.map((x) => [x.id, x]));
+    for (const id of ids) if (m.has(id)) out.push(m.get(id));
+  }
+  return out;
+}
 const JOB_CSV = ["id", "portal_slug", "status", "title", "company_name", "city", "province", "noc", "wage_amount", "wage_unit", "stream", "duration_days", "published_at", "expires_at", "created", "employer_email", "employer_name"];
 const APP_CSV = ["id", "portal_slug", "status", "name", "email", "phone", "job_title", "company_name", "job_id", "resume_name", "admin_notes", "note", "created"];
 
@@ -679,6 +715,26 @@ export async function adminRoute(env, request, route, method, body) {
   const url = new URL(request.url);
   if (route === "overview" && method === "GET") return adminOverview(env);
   if (route === "jobs" && method === "GET") return ok({ jobs: await queryJobs(env, url) });
+  if (route === "log" && method === "GET") return ok({ log: await queryLog(env, url) });
+  if (route === "ad" && method === "GET") {
+    const ad = await env.DB.prepare(`SELECT j.*, e.email AS employer_email, e.name AS employer_name FROM jn_jobs j LEFT JOIN jn_employers e ON e.id = j.employer_id WHERE j.id = ?1`).bind(url.searchParams.get("id") || "").first();
+    if (!ad) return fail("Ad not found.", 404);
+    const u = new URL(url); u.search = "?job=" + encodeURIComponent(ad.id);
+    return ok({ ad, log: await queryLog(env, u) });
+  }
+  if (route === "ads-pdf" && method === "GET") {
+    const id = url.searchParams.get("id");
+    const ads = id
+      ? rowsOf(await env.DB.prepare(`SELECT j.*, e.email AS employer_email FROM jn_jobs j LEFT JOIN jn_employers e ON e.id = j.employer_id WHERE j.id = ?1`).bind(id).all())
+      : await fullJobs(env, url);
+    await ensureAudit(env);
+    const logs = rowsOf(await env.DB.prepare(`SELECT * FROM jn_job_log ORDER BY at DESC, id DESC LIMIT 20000`).all());
+    const byJob = new Map();
+    for (const e of logs) { let c = []; try { c = JSON.parse(e.changes || "[]"); } catch { /* bad row */ } (byJob.get(e.job_id) || byJob.set(e.job_id, []).get(e.job_id)).push({ ...e, changes: c }); }
+    const bytes = await adsPdf(ads, byJob, (slug) => (PORTALS[slug] && PORTALS[slug].name) || slug || "");
+    const name = id ? `job-ad-${id.slice(0, 8)}.pdf` : `job-ads-${new Date().toISOString().slice(0, 10)}.pdf`;
+    return new Response(bytes, { headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" } });
+  }
   if (route === "job" && method === "POST") return adminSaveJob(env, body || {});
   if (route === "job/delete" && method === "POST") return adminDeleteJob(env, body || {});
   if (route === "moderate" && method === "POST") return adminModerate(env, body || {});
@@ -717,7 +773,8 @@ export async function adminRoute(env, request, route, method, body) {
   }
   if (method === "GET" && route.startsWith("export/")) {
     const kind = route.slice(7);
-    if (kind === "jobs") return csvResponse("job-postings.csv", JOB_CSV, await queryJobs(env, url));
+    if (kind === "jobs") return csvResponse("job-postings.csv", JOB_CSV_FULL, await fullJobs(env, url));
+    if (kind === "log") return csvResponse("job-ad-audit-log.csv", ["at", "board", "job_id", "title", "company", "action", "who", "actor_kind", "field", "before", "after"], logCsvRows(await queryLog(env, url)));
     if (kind === "applications") return csvResponse("applications.csv", APP_CSV, await queryApps(env, url));
     if (kind === "employers") {
       const posters = await posterRows(env);

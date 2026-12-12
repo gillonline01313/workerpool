@@ -1,5 +1,6 @@
 // Job network storage, accounts, Stripe fulfilment, sitemaps and the HTML Google reads.
 // Tables are created on first use (schema-jobs.sql is the same statements, for the D1 console).
+import { snapshot, logChanges, audited } from "./_jn_audit.js";
 import { json, isEmail, sha256hex, randomToken, hashPassword, checkPassword, sendEmail, fileResponse, str, toBase64 } from "./_lib.js";
 import { sendMail } from "./_webmail.js";
 import { stripe } from "./_scanpass.js";
@@ -75,8 +76,13 @@ export async function ensureJobs(env) {
 }
 
 export async function expireJobs(env) {
-  await env.DB.prepare(`UPDATE jn_jobs SET status = 'expired', updated = ?1 WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at <= ?1`)
-    .bind(new Date().toISOString()).run();
+  const now = new Date().toISOString();
+  const due = await snapshot(env, `status = 'active' AND expires_at IS NOT NULL AND expires_at <= ?1`, [now]);
+  if (!due.size) return;
+  await env.DB.prepare(`UPDATE jn_jobs SET status = 'expired', updated = ?1 WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at <= ?1`).bind(now).run();
+  const ids = [...due.keys()];
+  const after = await snapshot(env, `id IN (${ids.map((_, i) => "?" + (i + 1)).join(",")})`, ids);
+  await logChanges(env, due, after, { kind: "system", who: "System (advertising period ended)" }, "expired");
 }
 
 const nowIso = () => new Date().toISOString();
@@ -194,6 +200,7 @@ export async function saveAds(env, employer, body, request) {
   const check = checkJob(fields, { portals: quote.portals, source_text: body.source_text || "" });
   const groupId = /^[A-Za-z0-9-]{8,80}$/.test(body.group_id || "") ? body.group_id : crypto.randomUUID();
   const existing = (await env.DB.prepare(`SELECT * FROM jn_jobs WHERE group_id = ?1 AND employer_id = ?2`).bind(groupId, employer.id).all()).results || [];
+  const auditBefore = new Map(existing.map((r) => [r.id, r]));
   if (body.group_id && !existing.length) return { error: "That ad wasn't found on your account.", status: 404 };
   const t = nowIso();
   const summary = JSON.stringify({ pass: check.pass, warning: check.warning, missing: check.missing, items: check.items });
@@ -228,6 +235,7 @@ export async function saveAds(env, employer, body, request) {
       await env.DB.prepare(`DELETE FROM jn_jobs WHERE id = ?1`).bind(prev.id).run();
     }
   }
+  await logChanges(env, auditBefore, await snapshot(env, `group_id = ?1 AND employer_id = ?2`, [groupId, employer.id]), { kind: "poster", who: employer.email }, "edited");
   const notice = !chosen.locked && quote.bundle && chosen.portals.length < PORTAL_ORDER.length
     ? `The ${money(quote.cents)} price includes all 4 boards, so this ad is set up on each of them.`
     : "";
@@ -256,6 +264,10 @@ export function quoteForRows(rows) {
 }
 
 export async function publishGroup(env, groupId, payVia) {
+  const who = { promo: "System (published with a promotional offer)", sub: "System (published under a yearly plan)" }[payVia] || "System (published at checkout: card payment or promotional offer)";
+  return audited(env, `group_id = ?1`, [groupId], { kind: "system", who }, "published", () => publishGroupNow(env, groupId, payVia));
+}
+async function publishGroupNow(env, groupId, payVia) {
   const t = nowIso();
   const rows = (await env.DB.prepare(`SELECT id, stream, duration_days, status FROM jn_jobs WHERE group_id = ?1`).bind(groupId).all()).results || [];
   let n = 0;
@@ -1061,7 +1073,8 @@ async function endRoute(env, request, body) {
   const job = await env.DB.prepare(`SELECT id, status FROM jn_jobs WHERE id = ?1 AND employer_id = ?2`).bind(id, e.id).first();
   if (!job) return fail("That ad wasn't found.", 404);
   const t = nowIso();
-  await env.DB.prepare(`UPDATE jn_jobs SET status = 'removed', ended_at = ?1, updated = ?1 WHERE id = ?2`).bind(t, id).run();
+  await audited(env, `id = ?1`, [id], { kind: "poster", who: e.email }, "ended",
+    () => env.DB.prepare(`UPDATE jn_jobs SET status = 'removed', ended_at = ?1, updated = ?1 WHERE id = ?2`).bind(t, id).run());
   return ok({ ended: true });
 }
 
