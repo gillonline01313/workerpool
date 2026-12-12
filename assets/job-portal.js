@@ -84,7 +84,7 @@ const FIELD_IDS = { company_name: "f-company", business_address: "f-address", ti
   permanence: "f-perm", hours_week: "f-hours", language: "f-language", wage_amount: "f-wage", wage_unit: "f-unit", benefits: "f-benefits",
   city: "f-city", province: "f-province", locations: "f-locations", contact_name: "f-cname", contact_email: "f-cemail", contact_phone: "f-cphone",
   apply_method: "f-apply", education: "f-edu", experience: "f-exp", noc: "f-noc", teer: "f-teer", stream: "f-stream" };
-function fillFields(f) {
+function fillAdFields(f) {
   for (const [k, id] of Object.entries(FIELD_IDS)) { const el = document.getElementById(id); if (el && f[k] != null) el.value = f[k]; }
 }
 
@@ -364,7 +364,7 @@ async function employerAuth(create) {
 
 async function startEdit(group) {
   const j = await api("/api/jobs/ad?group=" + encodeURIComponent(group));
-  fillFields(j.fields);
+  fillAdFields(j.fields);
   if (j.stream && $("#f-stream")) $("#f-stream").value = j.stream;
   groupId = j.group_id;
   const live = j.portals.some((p) => p.status === "active" || p.status === "expired");
