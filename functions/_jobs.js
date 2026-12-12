@@ -1,3 +1,5 @@
+import { companyPage } from "./_board-tools.js";
+import { alertSchema, alertRequest, digest } from "./_board-alerts.js";
 import { cleanExtras, storedExtras, extraDetails } from "../assets/ad-extras.js";
 import { boardAdIssue } from "../assets/board-listings.js";
 // Job network storage, accounts, Stripe fulfilment, sitemaps and the HTML Google reads.
@@ -24,6 +26,7 @@ const SESSION_DAYS = 30;
 const RESUME_MAX = 5 * 1024 * 1024;
 
 const SCHEMA = [
+  alertSchema,
   `CREATE TABLE IF NOT EXISTS jn_employers (
     id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, phone TEXT, pass_hash TEXT NOT NULL,
     stripe_customer TEXT, ip_hash TEXT, created TEXT NOT NULL, last_login TEXT)`,
@@ -73,6 +76,7 @@ export async function ensureJobs(env) {
   if (readyDbs.has(env.DB)) return;
   for (const sql of SCHEMA) await env.DB.prepare(sql).run();
   await migrateJobs(env);
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS jn_visit_path ON jn_visits(portal,path)").run();
   await seedPlans(env);
   readyDbs.add(env.DB);
 }
@@ -390,7 +394,7 @@ export function homeUrlFor(request, slug, custom) {
   return custom ? `${origin}/` : `${origin}/portals/${slug}/`;
 }
 
-const PUBLIC_COLS = `id, extras_json, portal_slug, company_name, business_address, title, duties, employment_type, permanence, hours_week, language, wage_amount, wage_unit, hourly_cents, benefits, city, province, locations, contact_name, contact_email, contact_phone, apply_method, education, experience, noc, teer, status, published_at, expires_at, ended_at`; // no stream or duration_days: the LMIA wage stream is internal only
+const PUBLIC_COLS = `id, promotion, extras_json, portal_slug, company_name, business_address, title, duties, employment_type, permanence, hours_week, language, wage_amount, wage_unit, hourly_cents, benefits, city, province, locations, contact_name, contact_email, contact_phone, apply_method, education, experience, noc, teer, status, published_at, expires_at, ended_at`; // no stream or duration_days: the LMIA wage stream is internal only
 
 export async function publicJob(env, id, slug) {
   await expireJobs(env);
@@ -436,7 +440,7 @@ export async function searchJobs(env, url, request) {
   const whereSql = where.join(" AND ");
   const total = await env.DB.prepare(`SELECT COUNT(*) AS n FROM jn_jobs WHERE ${whereSql}`).bind(...binds).first();
   binds.push(limit, offset);
-  const rows = await env.DB.prepare(`SELECT id, title, company_name, city, province, noc, teer, employment_type, permanence, hours_week, wage_amount, wage_unit, hourly_cents, language, published_at, expires_at FROM jn_jobs WHERE ${whereSql} ORDER BY published_at DESC LIMIT ?${binds.length - 1} OFFSET ?${binds.length}`).bind(...binds).all();
+  const rows = await env.DB.prepare(`SELECT id, promotion, title, company_name, city, province, noc, teer, employment_type, permanence, hours_week, wage_amount, wage_unit, hourly_cents, language, published_at, expires_at FROM jn_jobs WHERE ${whereSql} ORDER BY CASE WHEN promotion IN ('Featured','Sponsored') THEN 0 ELSE 1 END, published_at DESC,id LIMIT ?${binds.length - 1} OFFSET ?${binds.length}`).bind(...binds).all();
   return { portal, jobs: rows.results || [], total: total ? total.n : 0 };
 }
 
@@ -479,7 +483,10 @@ export function jobPageResponse(job, portal, pageUrl, homeUrl) {
   const body = `<main class="wrap job">
     <p class="crumb"><a href="${escapeHtml(homeUrl)}">${escapeHtml(portal.name)}</a></p>
     <article>
+      ${board && job.promotion ? `<p class="promo">${escapeHtml(job.promotion)}</p>` : ""}
       <h1>${escapeHtml(job.title)}</h1>
+      ${board ? `<div class="toolActions"><button class="saveJob" data-job="${escapeHtml(job.id)}">Save job</button>
+      <a href="/employers/${encodeURIComponent(job.id)}">Employer profile and openings</a><a href="/#resources">Career resources</a></div>` : ""}
       <p class="lead">${escapeHtml(job.company_name)} · ${escapeHtml(loc)}</p>
       <ul class="facts">
         <li>${escapeHtml(labelWork(job))}</li>
@@ -522,6 +529,7 @@ export function whenMT(iso) {
 
 function layout(portal, homeUrl, title, main, ld, noindex, description, canonical) {
   const desc = description || portal.audience + ". " + portal.name + ", operated by WorkerPool.";
+  const tools = portalFromHost(new URL(homeUrl, "https://workerpool.ca").hostname) ? '<link rel="stylesheet" href="/assets/board-list.css"><link rel="stylesheet" href="/assets/board-tools.css"><script type="module" src="/assets/board-tools.js"></script>' : "";
   return `<!doctype html><html lang="en-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)} · ${escapeHtml(portal.name)}</title>
 <meta name="description" content="${escapeHtml(desc)}">
@@ -529,7 +537,7 @@ ${canonical ? `<link rel="canonical" href="${escapeHtml(canonical)}">` : ""}
 <meta name="theme-color" content="#D80621">
 ${noindex ? `<meta name="robots" content="noindex">` : ""}
 <link rel="stylesheet" href="/assets/job-portal.css?v=2">
-${ld || ""}</head><body class="jp" data-mode="portal" data-portal="${escapeHtml(portal.slug)}" data-page="job">
+${tools}${ld || ""}</head><body class="jp" data-mode="portal" data-portal="${escapeHtml(portal.slug)}" data-page="job">
 <header class="bar"><a class="brand" href="${escapeHtml(homeUrl)}">${escapeHtml(portal.name)}</a><a class="ghost" href="${escapeHtml(homeUrl)}#about">About</a><a class="ghost" href="${escapeHtml(homeUrl)}#contact">Contact</a></header>
 ${main}
 <footer class="foot"><div class="wrap"><p class="foot-brand"><a href="${escapeHtml(homeUrl)}#about"><img src="/assets/wp-mark.svg" width="22" height="22" alt="WorkerPool"></a> <a href="${escapeHtml(homeUrl)}#about">About</a></p><p>${escapeHtml(portal.name)} lists Canadian jobs. Resumes stay private. <a href="${escapeHtml(homeUrl)}#contact">Contact us</a> · <a href="mailto:${escapeHtml(portal.email)}">${escapeHtml(portal.email)}</a> · <a href="https://workerpool.ca/privacy/">Privacy</a> · <a href="https://workerpool.ca/terms/">Terms</a></p></div></footer>
@@ -643,6 +651,13 @@ export async function handleJobs(request, env, ctx) {
     try { body = raw ? JSON.parse(raw) : {}; } catch { return fail("The form couldn't be read."); }
   }
 
+  if (route === "alerts" && method === "POST" && hostSlug(request)) {
+    const slug = hostSlug(request);
+    if (!ctype.includes("application/json") || !body || (request.headers.has("origin") && request.headers.get("origin") !== url.origin)) return fail("Invalid request.",403);
+    return alertRequest(env,slug,await getSeeker(request,env,slug),body,ok,fail);
+  }
+  if (route === "alert-tick" && method === "POST" && env.JOB_ALERT_SECRET && request.headers.get("authorization") === "Bearer "+env.JOB_ALERT_SECRET)
+    return ok({sent:await digest(env)});
   if (route === "portals" && method === "GET") {
     const live = await loadPlanPrices(env);
     return ok({
@@ -771,6 +786,7 @@ async function seekerDelete(env, request, b) {
     await env.DB.prepare(`UPDATE jn_applications SET seeker_id = NULL, name = 'Deleted account', email = '', phone = '', note = '', resume_key = NULL, resume_name = NULL WHERE id = ?1`).bind(a.id).run();
   }
   await env.DB.prepare(`DELETE FROM jn_seeker_sessions WHERE seeker_id = ?1`).bind(u.id).run();
+  await env.DB.prepare("DELETE FROM jn_alerts WHERE seeker=?1").bind(u.id).run();
   await env.DB.prepare(`DELETE FROM jn_seekers WHERE id = ?1`).bind(u.id).run();
   return ok({ deleted: true }, 200, clearCookie(SEEKER));
 }
@@ -1047,7 +1063,9 @@ async function mineRoute(env, request) {
   if (!e) return fail("Sign in.", 401);
   await expireJobs(env);
   const locked = hostSlug(request);
-  const rows = (await env.DB.prepare(`SELECT id, group_id, portal_slug, company_name, title, city, province, stream, duration_days, status, published_at, expires_at, ended_at, pay_via, noc, wage_amount, wage_unit, created, updated
+  const rows = (await env.DB.prepare(`SELECT id, group_id, portal_slug, company_name, title, city, province, stream, duration_days, status, published_at, expires_at, ended_at, pay_via, noc, wage_amount, wage_unit, created, updated,
+    (SELECT COUNT(*) FROM jn_visits v WHERE v.portal=jn_jobs.portal_slug AND v.path='/jobs/'||jn_jobs.id) AS views,
+    (SELECT COUNT(DISTINCT v.vid) FROM jn_visits v WHERE v.portal=jn_jobs.portal_slug AND v.path='/jobs/'||jn_jobs.id) AS visitors
     FROM jn_jobs WHERE employer_id = ?1 ${locked ? "AND portal_slug = ?2" : ""} ORDER BY created DESC LIMIT 300`).bind(...(locked ? [e.id, locked] : [e.id])).all()).results || [];
   const counts = {};
   if (rows.length) {
@@ -1217,6 +1235,13 @@ async function webhook(request, env) {
 export async function dispatchPortal(context) {
   const action = classifyPortalRequest(context.request.url);
   if (!action) return null;
+  if (action.type === "asset" && action.slug) {
+    const match = new URL(context.request.url).pathname.match(/^\/employers\/([a-zA-Z0-9_-]{8,80})\/?$/);
+    if (match) {
+      await ensureJobs(context.env);
+      return companyPage(context.env,action.slug,match[1],layout);
+    }
+  }
   if (action.type === "sitemap") return sitemapResponse(context.env, context.request, action.slug, action.custom);
   if (action.type === "robots") return robotsResponse(context.request, action.slug, action.custom);
   if (action.type === "job") {

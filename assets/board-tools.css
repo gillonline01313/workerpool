@@ -1,0 +1,19 @@
+body.jp[data-portal=youth],body[data-mode=portal][data-portal=youth] {--ink:#4932a5;--tint:#eeeaff;--mark:"Y";--tone:#c0b4ff}
+body.jp[data-portal=newcomer],body[data-mode=portal][data-portal=newcomer] {--ink:#00675e;--tint:#def6ef;--mark:"N";--tone:#85e6d6}
+body.jp[data-portal=aboriginal],body[data-mode=portal][data-portal=aboriginal] {--ink:#8b391a;--tint:#ffefde;--mark:"A";--tone:#ffc098}
+body.jp[data-portal=jobsforall],body[data-mode=portal][data-portal=jobsforall] {--ink:#154c93;--tint:#e5f0ff;--mark:"J";--tone:#a8cfff}
+html body.jp[data-portal],html body[data-mode=portal][data-portal] {--accent:var(--ink);--deep:var(--ink);--soft:var(--tint);--bg:#f6f8fa;--line:#dce2e9;--fg:#162334;--muted:#475769}
+html[data-theme=dark] body[data-portal][data-mode=portal] {--accent:var(--tone);--fgacc:#101822;--soft:#243244;--bg:#101822;--fg:#eef3fa;--surface:#192331;--muted:#c1ccd6;--line:#405068}
+@media(prefers-color-scheme:dark){html:not([data-theme=light]) body[data-portal][data-mode=portal]{--accent:var(--tone);--fgacc:#101822;--soft:#243244;--bg:#101822;--fg:#eef3fa;--surface:#192331;--muted:#c1ccd6;--line:#405068}}
+.brand:before {content:var(--mark);display:inline-grid;place-items:center;background:var(--ink);color:white;width:32px;height:32px;border-radius:10px;margin-right:8px}
+.hero,.guide {background:linear-gradient(115deg,var(--soft),var(--surface));border-radius:20px;padding:clamp(16px,3vw,32px);margin:20px 0}
+.guide {display:grid;grid-template-columns:1.5fr 1fr;gap:24px}
+.picks,.savedRow,.toolActions {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+.picks button,.savedRow button,.toolActions button,.saveJob {background:var(--surface);color:var(--accent);border:1px solid var(--line);padding:10px 14px;cursor:pointer;border-radius:24px;font:inherit;font-weight:600}
+.saveJob[aria-pressed=true],.picks button[aria-expanded=true]{background:var(--soft);border-color:var(--accent)}
+.jobWrap {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start}
+.promo {color:var(--accent);font-size:.85rem;font-weight:700;grid-column:1/-1}
+#shelf {margin-bottom:16px;overflow-wrap:anywhere}
+#shelf label {display:block;margin:12px 0}
+#shelf input[type=text] {padding:10px;max-width:100%;border:1px solid var(--line);border-radius:8px;font:inherit}
+@media(max-width:700px){.guide,.jobWrap{grid-template-columns:1fr}.jobWrap button{justify-self:start}.jobWrap{padding-bottom:10px}.bar{position:static;flex-wrap:wrap}.bar .brand{font-size:1rem}}

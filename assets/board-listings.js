@@ -4,6 +4,7 @@ export function listingCard(j) {
   const facts = [j.employment_type, j.permanence, j.hours_week && j.hours_week + " hours/week",
     j.noc && "NOC " + j.noc].filter(Boolean);
   return `<a class="jobcard listing" href="/jobs/${encodeURIComponent(j.id)}">
+    ${j.promotion ? '<span class="promo">' + esc(j.promotion) + '</span>' : ""}
     <strong>${esc(j.title)}</strong>
     <span class="rate">${j.wage_amount ? "$" + esc(String(j.wage_amount)) + " / " + esc(j.wage_unit) : ""}</span>
     <span>${esc([j.company_name, j.city, j.province].filter(Boolean).join(" · "))}</span>

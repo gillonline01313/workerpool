@@ -27,6 +27,7 @@ export const EXTRA_SCHEMA = [
 ];
 
 const ALTERS = [
+  `ALTER TABLE jn_jobs ADD COLUMN promotion TEXT`,
   `ALTER TABLE jn_jobs ADD COLUMN extras_json TEXT`,
   `ALTER TABLE jn_orders ADD COLUMN list_cents INTEGER`,
   `ALTER TABLE jn_orders ADD COLUMN discount_cents INTEGER`,
@@ -714,6 +715,12 @@ const APP_CSV = ["id", "portal_slug", "status", "name", "email", "phone", "job_t
 
 export async function adminRoute(env, request, route, method, body) {
   const url = new URL(request.url);
+  if (route === "placement" && method === "POST") {
+    if (!["","Featured","Sponsored"].includes(body.promotion)) return fail("Unknown placement.");
+    const updated = await env.DB.prepare("UPDATE jn_jobs SET promotion=?1 WHERE id=?2 RETURNING id")
+      .bind(body.promotion || null,body.id).first();
+    return updated ? ok({}) : fail("Unknown listing.",404);
+  }
   if (route === "overview" && method === "GET") return adminOverview(env);
   if (route === "jobs" && method === "GET") return ok({ jobs: await queryJobs(env, url) });
   if (route === "log" && method === "GET") return ok({ log: await queryLog(env, url) });
