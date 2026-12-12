@@ -1,3 +1,4 @@
+import { boardHome } from "./_board-home.js";
 // Host routing for the four job boards. Every other request, including the rest of workerpool.ca, continues as before.
 import { dispatchPortal } from "./_jobs.js";
 
@@ -22,7 +23,7 @@ export async function onRequest(context) {
         return res;
       };
       const res = await get(action.asset.path);
-      if (res.status < 300) return res;
+      if (res.status < 300) return boardHome(res, context, action.asset.slug);
       if (!/\.[a-z0-9]+$/i.test(action.asset.path)) {
         const res2 = await get(action.asset.path.replace(/\/?$/, "/"));
         if (res2.status < 300) return res2;

@@ -1,3 +1,5 @@
+import { cleanExtras, storedExtras, extraDetails } from "../assets/ad-extras.js";
+import { boardAdIssue } from "../assets/board-listings.js";
 // Job network storage, accounts, Stripe fulfilment, sitemaps and the HTML Google reads.
 // Tables are created on first use (schema-jobs.sql is the same statements, for the D1 console).
 import { snapshot, logChanges, audited } from "./_jn_audit.js";
@@ -186,6 +188,8 @@ function jobBinds(f) {
 
 export async function saveAds(env, employer, body, request) {
   const fields = cleanJobFields(body.fields || body);
+  const issue = hostSlug(request) && boardAdIssue(fields);
+  if (issue) return { error: issue, status: 400 };
   // Editing an ad you already have: the changes go to every board it is on, from workerpool.ca or any board,
   // with no new charge. Status, posting dates and stream stay as they are.
   let editRows = [];
@@ -200,6 +204,10 @@ export async function saveAds(env, employer, body, request) {
   const check = checkJob(fields, { portals: quote.portals, source_text: body.source_text || "" });
   const groupId = /^[A-Za-z0-9-]{8,80}$/.test(body.group_id || "") ? body.group_id : crypto.randomUUID();
   const existing = (await env.DB.prepare(`SELECT * FROM jn_jobs WHERE group_id = ?1 AND employer_id = ?2`).bind(groupId, employer.id).all()).results || [];
+  let extraValues;
+  try { extraValues = cleanExtras((body.fields || body).extras ?? storedExtras(existing[0])); }
+  catch (err) { return { error: err.message, status: 400 }; }
+  const extraJson = Object.keys(extraValues).length ? JSON.stringify(extraValues) : null;
   const auditBefore = new Map(existing.map((r) => [r.id, r]));
   if (body.group_id && !existing.length) return { error: "That ad wasn't found on your account.", status: 404 };
   const t = nowIso();
@@ -217,16 +225,16 @@ export async function saveAds(env, employer, body, request) {
     if (prev) {
       await env.DB.prepare(`UPDATE jn_jobs SET company_name=?1, business_address=?2, title=?3, duties=?4, employment_type=?5, permanence=?6, hours_week=?7, language=?8,
         wage_amount=?9, wage_unit=?10, hourly_cents=?11, benefits=?12, city=?13, province=?14, locations=?15, contact_name=?16, contact_email=?17, contact_phone=?18, apply_method=?19,
-        education=?20, experience=?21, noc=?22, teer=?23, stream=?24, duration_days=?25, ack_warnings=?26, checker_json=?27, source_text=CASE WHEN ?28 = '' THEN source_text ELSE ?28 END, updated=?29 WHERE id=?30`)
-        .bind(...binds, stream, days, ack, summary, source, t, prev.id).run();
+        education=?20, experience=?21, noc=?22, teer=?23, stream=?24, duration_days=?25, ack_warnings=?26, checker_json=?27, source_text=CASE WHEN ?28 = '' THEN source_text ELSE ?28 END, updated=?29, extras_json=?31 WHERE id=?30`)
+        .bind(...binds, stream, days, ack, summary, source, t, prev.id, extraJson).run();
       ids[slug] = prev.id;
     } else {
       const id = crypto.randomUUID();
       await env.DB.prepare(`INSERT INTO jn_jobs (id, group_id, portal_slug, employer_id, company_name, business_address, title, duties, employment_type, permanence, hours_week, language,
         wage_amount, wage_unit, hourly_cents, benefits, city, province, locations, contact_name, contact_email, contact_phone, apply_method, education, experience, noc, teer,
-        stream, duration_days, status, ack_warnings, checker_json, source_text, created, updated)
-        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,'draft',?30,?31,?32,?33,?33)`)
-        .bind(id, groupId, slug, employer.id, ...binds, stream, days, ack, summary, source, t).run();
+        stream, duration_days, status, ack_warnings, checker_json, source_text, created, updated, extras_json)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,'draft',?30,?31,?32,?33,?33,?34)`)
+        .bind(id, groupId, slug, employer.id, ...binds, stream, days, ack, summary, source, t, extraJson).run();
       ids[slug] = id;
     }
   }
@@ -250,7 +258,7 @@ async function adRoute(env, request, url) {
   if (!rows.length) return fail("That ad wasn't found on your account.", 404);
   const here = hostSlug(request);
   const row = rows.find((r) => r.portal_slug === here) || rows[0];
-  return ok({ group_id: row.group_id, fields: cleanJobFields(row), stream: row.stream, portals: rows.map((r) => ({ slug: r.portal_slug, status: r.status, expires_at: r.expires_at })) });
+  return ok({ group_id: row.group_id, fields: { ...cleanJobFields(row), extras: storedExtras(row) }, stream: row.stream, portals: rows.map((r) => ({ slug: r.portal_slug, status: r.status, expires_at: r.expires_at })) });
 }
 
 export async function loadOwnedGroup(env, employerId, groupId) {
@@ -382,7 +390,7 @@ export function homeUrlFor(request, slug, custom) {
   return custom ? `${origin}/` : `${origin}/portals/${slug}/`;
 }
 
-const PUBLIC_COLS = `id, portal_slug, company_name, business_address, title, duties, employment_type, permanence, hours_week, language, wage_amount, wage_unit, hourly_cents, benefits, city, province, locations, contact_name, contact_email, contact_phone, apply_method, education, experience, noc, teer, status, published_at, expires_at, ended_at`; // no stream or duration_days: the LMIA wage stream is internal only
+const PUBLIC_COLS = `id, extras_json, portal_slug, company_name, business_address, title, duties, employment_type, permanence, hours_week, language, wage_amount, wage_unit, hourly_cents, benefits, city, province, locations, contact_name, contact_email, contact_phone, apply_method, education, experience, noc, teer, status, published_at, expires_at, ended_at`; // no stream or duration_days: the LMIA wage stream is internal only
 
 export async function publicJob(env, id, slug) {
   await expireJobs(env);
@@ -444,6 +452,28 @@ export function jobPageResponse(job, portal, pageUrl, homeUrl) {
     return new Response(html, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
   const ld = jobPostingJsonLd(job, portal, pageUrl);
+  const extra = storedExtras(job);
+  if (extra.vacancies) ld.totalJobOpenings = Number(extra.vacancies);
+  if (extra.start_date) ld.jobStartDate = extra.start_date;
+  if (extra.schedule) ld.workHours = extra.schedule;
+  if (extra.incentives) ld.incentiveCompensation = extra.incentives;
+  if (extra.licences) ld.qualifications = extra.licences;
+  if (extra.logo) ld.hiringOrganization.logo = extra.logo;
+  if (extra.website) ld.hiringOrganization.sameAs = extra.website;
+  if (extra.workplace === "Remote") {
+    ld.jobLocationType = "TELECOMMUTE";
+    ld.applicantLocationRequirements = { "@type": "Country", name: "Canada" };
+  } else if (extra.workplace) {
+    delete ld.jobLocationType;
+    delete ld.applicantLocationRequirements;
+  }
+  const board = portalFromHost(new URL(pageUrl).hostname);
+  if (board) {
+    // A registered business address need not be the work site.
+    delete ld.jobLocation.address.streetAddress;
+    delete ld.directApply;
+    if (ld.baseSalary) ld.baseSalary.value.value = Number(job.wage_amount);
+  }
   const loc = [job.city, PROVINCES[job.province] || job.province].filter(Boolean).join(", ");
   const desc = escapeHtml(String(job.duties || "").replace(/\s+/g, " ").slice(0, 180));
   const body = `<main class="wrap job">
@@ -457,9 +487,12 @@ export function jobPageResponse(job, portal, pageUrl, homeUrl) {
         <li>NOC ${escapeHtml(job.noc || "—")} · TEER ${escapeHtml(job.teer || "—")}</li>
         <li>Language: ${escapeHtml(job.language || "—")}</li>
       </ul>
+      ${board ? `<p><strong>Business address</strong> ${nl(job.business_address)}</p>
+      <p><strong>Work location</strong> ${nl(job.locations || loc)}</p>` : ""}
       <h2>Duties</h2><div class="prose">${nl(job.duties)}</div>
       <h2>Requirements</h2><div class="prose"><p><strong>Education.</strong> ${nl(job.education)}</p><p><strong>Experience.</strong> ${nl(job.experience)}</p></div>
       <h2>Benefits</h2><div class="prose">${nl(job.benefits)}</div>
+      ${extraDetails(extra, escapeHtml)}
       <h2>How to apply</h2>
       <div class="prose"><p>Apply on this board with your resume. ${escapeHtml([job.apply_method, job.contact_name, job.contact_email, job.contact_phone].filter(Boolean).join(" · "))}</p></div>
       <p><a class="btn" href="${escapeHtml(homeUrl)}#apply=${escapeHtml(job.id)}">Apply with your resume</a></p>
@@ -470,7 +503,7 @@ export function jobPageResponse(job, portal, pageUrl, homeUrl) {
       <p>A posting here is a recruitment record. It is not an LMIA decision. Who operates this board is on the <a href="${escapeHtml(homeUrl)}#about">About</a> page.</p>
     </aside>
   </main>`;
-  const html = layout(portal, homeUrl, `${job.title} at ${job.company_name}`, body, jsonLdScript(ld), false, desc, pageUrl);
+  const html = layout(portal, homeUrl, `${job.title}${board && loc ? " in " + loc : ""} at ${job.company_name}`, body, jsonLdScript(ld), false, desc, pageUrl);
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=120" } });
 }
 

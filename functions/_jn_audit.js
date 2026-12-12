@@ -9,6 +9,7 @@ export const AUDIT_FIELDS = {
   permanence: "Permanence", hours_week: "Hours per week", language: "Language", wage_amount: "Wage", wage_unit: "Wage unit", benefits: "Benefits",
   city: "City", province: "Province", locations: "Other locations", contact_name: "Contact name", contact_email: "Contact email", contact_phone: "Contact phone",
   apply_method: "How to apply", education: "Education", experience: "Experience", noc: "NOC", teer: "TEER", stream: "Stream",
+  extras_json: "Additional job details",
   duration_days: "Duration (days)", status: "Status", published_at: "Published", expires_at: "Expires", ended_at: "Ended",
 };
 

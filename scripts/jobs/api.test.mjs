@@ -107,6 +107,9 @@ test("employer can save, is blocked until the ad is complete, and a paid session
     metadata: { product: "job-network", kind: "ad", order_id: orderId, employer_id: up.body.employer.id },
   });
   assert.equal(done.ok, true);
+  const published = (await e.DB.prepare("SELECT portal_slug, published_at, status FROM jn_jobs WHERE group_id=?1").bind(saved.body.group_id).all()).results;
+  assert.deepEqual(published.map(j => j.portal_slug).sort(), ["aboriginal","jobsforall","newcomer","youth"]);
+  assert.ok(published.every(j => j.status === "active" && j.published_at === published[0].published_at));
   const list = await call(e, "/api/jobs/list?portal=youth");
   assert.equal(list.body.total, 1);
   assert.equal(list.body.jobs[0].title, "Cook");
@@ -216,4 +219,67 @@ test("yearly plan publishes without a per-ad charge", async () => {
   const pub = await call(e, "/api/jobs/checkout", { method: "POST", cookie, json: { group_id: saved.body.group_id, acknowledgeWarnings: true, return_path: "/job-network/" } });
   assert.equal(pub.body.published, true, pub.body.error);
   assert.equal(pub.body.via, "subscription");
+});
+
+test("board homes link live jobs in HTML and exclude other boards and expired ads", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const e = env();
+  await call(e, "/api/jobs/list?portal=youth");
+  const { PORTALS } = await import("../../functions/_jobs.js");
+  for (const [slug, portal] of Object.entries(PORTALS)) {
+    const url = "https://" + portal.host + "/";
+    for (const [key, end] of [["open","2099"],["closed","2020"]]) {
+      await e.DB.prepare("INSERT INTO jn_jobs (id,group_id,employer_id,portal_slug,title,status,expires_at,created,stream,duration_days,updated) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(key + slug, "g", "e", slug, "Cook <test>", "active", end + "-01-01", "2026-01-01","low",56,"2026-01-01").run();
+    }
+    e.ASSETS = { fetch: async () => new Response(await readFile(new URL("../../portals/" + slug + "/index.html", import.meta.url)), {headers:{"content-type":"text/html"}}) };
+    const res = await onRequest({request:new Request(url),env:e,next:()=>new Response("fallback")});
+    const html = await res.text();
+    assert.ok(html.includes('href="/jobs/open' + slug + '"'));
+    assert.equal(html.match(/href="\/jobs\//g).length, 1);
+    assert.ok(html.includes("Cook &lt;test&gt;"));
+    assert.ok(html.includes("Clear filters"));
+  }
+});
+
+test("board checks reject imported headings, missing contacts and city-only addresses", async () => {
+  const {boardAdIssue} = await import("../../assets/board-listings.js");
+  assert.equal(boardAdIssue(good), "");
+  assert.match(boardAdIssue({...good, experience:"JOB POSTING ADVERTISED"}), /experience/);
+  assert.match(boardAdIssue({...good, contact_email:"", contact_phone:""}), /public/);
+  assert.match(boardAdIssue({...good, business_address:good.city}), /address/);
+});
+
+test("all optional details survive network publication and can be cleared on all four boards", async () => {
+  const e = env();
+  const up = await call(e, "/api/jobs/employer/signup", { method:"POST", json:{name:"Hiring",email:"jobs@cafe.example",password:"correct horse"} });
+  const cookie = token(up.cookie,"wp_jne");
+  const extras = {
+    vacancies:"3", start_date:"2027-01-01", bank_number:"12345", workplace:"Hybrid",
+    schedule:"Days <weekends>", overtime:"Time and a half", incentives:"Annual bonus",
+    eligibility:"Authorized to work in Canada", licences:"Food safety", deadline:"2026-12-31",
+    logo:"https://cafe.example/logo.png", website:"https://cafe.example/"
+  };
+  const save = (values,group_id) => call(e,"/api/jobs/save",{method:"POST",cookie,json:{
+    fields:{...good, extras:values},group_id,edit:!!group_id,portals:["youth","newcomer"],acknowledgeWarnings:true
+  }});
+  assert.equal((await save({website:"javascript:alert(1)"})).status,400);
+  const saved = await save(extras);
+  const group = saved.body.group_id;
+  assert.ok(group,saved.body.error);
+  await publishGroup(e, group, "sub");
+  const read = async () => (await call(e,"/api/jobs/ad?group="+group,{cookie})).body.fields.extras;
+  assert.deepEqual(await read(), extras);
+  const {PORTALS} = await import("../../functions/_jobs.js");
+  const rows = (await e.DB.prepare("SELECT id,portal_slug FROM jn_jobs WHERE group_id=?1").bind(group).all()).results;
+  assert.equal(rows.length,4);
+  const page = async row => (await onRequest({env:e,request:new Request("https://"+PORTALS[row.portal_slug].host+"/jobs/"+row.id)})).text();
+  for (const row of rows) {
+    const html = await page(row);
+    for (const val of Object.values(extras)) assert.ok(html.includes(val.replace("<","&lt;").replace(">","&gt;")),val);
+    assert.ok(html.includes('"totalJobOpenings":3'));
+  }
+  assert.equal((await save({},group)).status,200);
+  assert.deepEqual(await read(),{});
+  for (const row of rows) assert.doesNotMatch(await page(row),/Additional job details|totalJobOpenings/);
 });
