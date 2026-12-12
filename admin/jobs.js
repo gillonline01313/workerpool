@@ -13,6 +13,7 @@
   let KEY = "", body = null, view = "overview", D = null, q = "", iq = "", editing = null, appEdit = null;
   let jobs = [], apps = [], plans = null, promos = [], analytics = null;
   let jobF = { q: "", portal: "", status: "", company: "", province: "", noc: "", from: "", to: "" };
+  let logF = { q: "", portal: "", action: "", actor: "", from: "", to: "" }, logRows = [];
   let appF = { q: "", portal: "", status: "", job: "", from: "", to: "" };
   let anPortal = "all", anDays = 7, promoEdit = null;
 
@@ -44,6 +45,68 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
+  async function getFile(path, name) {
+    const r = await fetch("/api/jobs/admin/" + path, { headers: { "x-admin-key": KEY } });
+    if (!r.ok) { let j = {}; try { j = await r.json(); } catch { /* not json */ } throw new Error(j.error || "Download failed"); }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await r.blob());
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  const ACTIONS = { created: "Created", edited: "Edited", published: "Published", ended: "Ended by poster", status: "Status changed", expired: "Expired", deleted: "Deleted" };
+  function changeList(changes) {
+    if (!changes || !changes.length) return `<span class="sub">—</span>`;
+    return changes.map((c) => `<div style="margin:2px 0"><b>${esc(c.label)}</b>: <span style="text-decoration:line-through;opacity:.7">${esc(String(c.from).slice(0, 160)) || "(empty)"}</span> → ${esc(String(c.to).slice(0, 160)) || "(empty)"}</div>`).join("");
+  }
+  // Full ad + its change history, in a dialog. Used from Overview → Ads and Jobs.
+  async function viewAd(id) {
+    const j = await call("ad?id=" + encodeURIComponent(id));
+    const a = j.ad;
+    const rows = [["Board", NAMES[a.portal_slug] || a.portal_slug], ["Status", a.status], ["Company", a.company_name], ["Business address", a.business_address], ["Job title", a.title],
+      ["Location", [a.city, a.province].filter(Boolean).join(", ")], ["Other locations", a.locations], ["NOC / TEER", [a.noc, a.teer].filter(Boolean).join(" / ")], ["Stream", a.stream],
+      ["Wage", [a.wage_amount, a.wage_unit].filter(Boolean).join(" per ")], ["Hours per week", a.hours_week], ["Terms", [a.employment_type, a.permanence].filter(Boolean).join(", ")],
+      ["Language", a.language], ["Education", a.education], ["Experience", a.experience], ["Benefits", a.benefits], ["Duties", a.duties],
+      ["Contact", [a.contact_name, a.contact_email, a.contact_phone].filter(Boolean).join(" · ")], ["How to apply", a.apply_method],
+      ["Published", a.published_at], ["Expires", a.expires_at], ["Ended", a.ended_at], ["Poster account", [a.employer_name, a.employer_email].filter(Boolean).join(" · ")], ["Ad ID", a.id]];
+    let d = document.getElementById("jnAdDlg");
+    if (!d) { d = document.createElement("dialog"); d.id = "jnAdDlg"; d.style.cssText = "max-width:820px;width:92vw;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--fg);padding:18px"; document.body.appendChild(d); }
+    d.innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><h3 style="margin:0">${esc(a.title || "Ad")}</h3>
+        <div><button type="button" class="dl" id="jnAdPdf">Download PDF</button> <button type="button" class="dl" id="jnAdClose">Close</button></div></div>
+      <div class="wpa-tbl" style="margin-top:10px"><table><tbody>${rows.filter(([, v]) => v).map(([k, v]) => `<tr><th style="text-align:left;width:170px;vertical-align:top">${esc(k)}</th><td style="white-space:pre-wrap">${esc(v)}</td></tr>`).join("")}</tbody></table></div>
+      <h3 style="margin:16px 0 6px">Change history</h3>
+      ${j.log.length ? `<div class="wpa-tbl"><table><thead><tr><th>When</th><th>What happened</th><th>Who</th><th>What changed</th></tr></thead><tbody>
+        ${j.log.map((e) => `<tr><td style="white-space:nowrap">${when(e.at)}</td><td>${esc(ACTIONS[e.action] || e.action)}</td><td>${esc(e.actor || e.actor_kind)}</td><td>${changeList(e.changes)}</td></tr>`).join("")}</tbody></table></div>`
+        : `<div class="wpa-empty">No changes recorded yet. Recording started on December 12, 2026.</div>`}`;
+    d.querySelector("#jnAdClose").onclick = () => d.close();
+    d.querySelector("#jnAdPdf").onclick = () => getFile("ads-pdf?id=" + encodeURIComponent(a.id), `job-ad-${a.id.slice(0, 8)}.pdf`).catch(showErr);
+    d.showModal();
+  }
+
+  function drawLog(main) {
+    const acts = [["", "Any change"], ...Object.entries(ACTIONS)];
+    main.innerHTML = `<div class="wpa-card wide"><h3>Ad change log</h3>
+      <p class="sub" style="margin:0 0 8px">Every change to every ad: what changed (before → after), when, and who made it (the poster's email, Admin, or the system for payments and expiry). Entries can't be edited and stay after an ad is deleted.</p>
+      ${filters("jnLogFilter", [
+        { key: "q", label: "Search", placeholder: "Title, company, email, text", width: 200 },
+        { key: "portal", label: "Board", options: [["", "Any board"], ...Object.entries(NAMES)] },
+        { key: "action", label: "Change", options: acts },
+        { key: "actor", label: "Who", options: [["", "Anyone"], ["poster", "Poster"], ["admin", "Admin"], ["system", "System"]] },
+        { key: "from", label: "From", placeholder: "YYYY-MM-DD", width: 130 },
+        { key: "to", label: "To", placeholder: "YYYY-MM-DD", width: 130 },
+      ], logF)}
+      <p style="margin:10px 0"><button type="button" class="dl" id="jnLogCsv">Download this log (CSV)</button></p>
+      ${logRows.length ? `<div class="wpa-tbl"><table><thead><tr><th>When</th><th>Ad</th><th>What happened</th><th>Who</th><th>What changed</th><th></th></tr></thead><tbody>
+        ${logRows.map((e) => `<tr><td style="white-space:nowrap">${when(e.at)}</td><td><b>${esc(e.title || "")}</b><br><span class="sub">${esc(e.company || "")} · ${esc(NAMES[e.portal_slug] || e.portal_slug || "")}</span></td>
+          <td>${esc(ACTIONS[e.action] || e.action)}</td><td>${esc(e.actor || e.actor_kind)}</td><td>${changeList(e.changes)}</td>
+          <td>${e.action === "deleted" ? "" : `<button type="button" class="dl" data-view="${esc(e.job_id)}">View ad</button>`}</td></tr>`).join("")}
+      </tbody></table></div>` : `<div class="wpa-empty">No changes recorded${logF.q || logF.portal || logF.action || logF.actor || logF.from || logF.to ? " for these filters" : " yet. Recording started on December 12, 2026"}.</div>`}
+    </div>`;
+    main.querySelector("#jnLogFilter").onclick = () => { readFilters(main, logF); refresh().catch(showErr); };
+    main.querySelector("#jnLogCsv").onclick = () => download("log", qs(logF)).catch(showErr);
+    main.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => viewAd(b.dataset.view).catch(showErr));
+  }
+
   async function load(key, el) {
     KEY = key; body = el;
     if (editing || appEdit || promoEdit) return;
@@ -59,6 +122,7 @@
       D.inquiries = inquiries.rows || [];
     }
     else if (view === "jobs") jobs = (await call("jobs" + qs(jobF))).jobs || [];
+    else if (view === "log") logRows = (await call("log" + qs(logF))).log || [];
     else if (view === "applications") apps = (await call("applications" + qs(appF))).applications || [];
     else if (view === "pricing") { plans = await call("plans"); promos = (await call("promos")).promos || []; }
     else if (view === "analytics") analytics = await call("analytics?portal=" + encodeURIComponent(anPortal) + "&days=" + anDays);
@@ -66,7 +130,7 @@
   }
 
   function nav() {
-    const items = [["overview", "Overview"], ["jobs", "Jobs"], ["applications", "Applications"], ["pricing", "Pricing & offers"], ["exports", "Exports"], ["analytics", "4-portal analytics"]];
+    const items = [["overview", "Overview"], ["jobs", "Jobs"], ["applications", "Applications"], ["pricing", "Pricing & offers"], ["log", "Change log"], ["exports", "Exports"], ["analytics", "4-portal analytics"]];
     return `<div class="wpa-seg" style="margin-bottom:12px">${items.map(([id, label]) => `<button type="button" data-jn="${id}" aria-pressed="${view === id}">${label}</button>`).join("")}</div>`;
   }
 
@@ -79,6 +143,7 @@
     else if (view === "applications") drawApps(main);
     else if (view === "pricing") drawPricing(main);
     else if (view === "exports") drawExports(main);
+    else if (view === "log") drawLog(main);
     else drawAnalytics(main);
   }
 
@@ -109,12 +174,18 @@
           ${r.reply ? `<p class="sub" style="margin:0 0 8px">Reply ${esc(r.reply_status || "")}${r.reply_from ? " from " + esc(r.reply_from) : ""}: ${esc(r.reply)}${r.reply_notice ? " — " + esc(r.reply_notice) : ""}</p>` : `<div class="row"><textarea data-reply-text="${esc(r.id)}" rows="3" maxlength="8000" placeholder="Reply from ${esc(r.mailbox || MAIL[r.portal] || "info@")}" style="flex:1;min-width:220px;font:inherit;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg)"></textarea><button type="button" class="dl" data-reply="${esc(r.id)}" style="background:var(--accent);color:var(--surface);border-color:var(--accent)">Send reply</button></div><p class="sub" data-reply-note="${esc(r.id)}"></p>`}
         </article>`).join("") : `<div class="wpa-empty">No contact messages${iq ? " for this board" : ""} yet.</div>`}
       </div>
-      <div class="wpa-card wide"><h3>Ads</h3>
+      <div class="wpa-card wide"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><h3>Ads</h3>
+        <div><button type="button" class="dl" id="jnAllPdf">Download all ads (PDF)</button> <button type="button" class="dl" id="jnAllCsv">All ads (CSV)</button> <button type="button" class="dl" data-jn="log">Change log</button></div></div>
         ${D.jobs.length ? `<div class="wpa-tbl"><table><thead><tr><th>When</th><th>Board</th><th>Company</th><th>Title</th><th>Where</th><th>Stream</th><th>Status</th><th></th></tr></thead><tbody>
           ${D.jobs.map((j) => `<tr><td>${when(j.created)}</td><td>${esc(NAMES[j.portal_slug] || j.portal_slug)}</td><td>${esc(j.company_name)}</td><td>${esc(j.title)}</td><td>${esc([j.city, j.province].filter(Boolean).join(", "))}</td><td>${esc(j.stream)}</td><td>${esc(j.status)}</td>
-            <td>${j.status === "active" ? `<button type="button" class="dl" data-mod="${esc(j.id)}" data-to="removed">Remove</button>` : (j.status === "removed" ? `<button type="button" class="dl" data-mod="${esc(j.id)}" data-to="active">Restore</button>` : "")}</td></tr>`).join("")}
+            <td style="white-space:nowrap"><button type="button" class="dl" data-view="${esc(j.id)}">View</button> ${j.status === "active" ? `<button type="button" class="dl" data-mod="${esc(j.id)}" data-to="removed">Remove</button>` : (j.status === "removed" ? `<button type="button" class="dl" data-mod="${esc(j.id)}" data-to="active">Restore</button>` : "")}</td></tr>`).join("")}
         </tbody></table></div>` : `<div class="wpa-empty">No ads yet.</div>`}
       </div></div>`;
+    const allPdf = main.querySelector("#jnAllPdf");
+    if (allPdf) allPdf.onclick = () => { allPdf.disabled = true; getFile("ads-pdf", `job-ads-${new Date().toISOString().slice(0, 10)}.pdf`).catch(showErr).finally(() => { allPdf.disabled = false; }); };
+    const allCsv = main.querySelector("#jnAllCsv");
+    if (allCsv) allCsv.onclick = () => download("jobs", "").catch(showErr);
+    main.querySelectorAll("button[data-jn]").forEach((b) => { if (!b.closest(".wpa-seg")) b.onclick = () => { view = b.dataset.jn; refresh().catch(showErr); }; });
     const box = document.getElementById("jnQ");
     if (box) box.oninput = (e) => { q = e.target.value; drawOverview(main); };
     main.querySelectorAll("[data-iq]").forEach((b) => b.onclick = async () => { iq = b.dataset.iq; try { await refresh(); } catch (e) { b.textContent = e.message; } });
@@ -128,6 +199,7 @@
         await refresh();
       } catch (e) { if (note) note.textContent = e.message; b.disabled = false; }
     });
+    main.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => viewAd(b.dataset.view).catch(showErr));
     main.querySelectorAll("[data-mod]").forEach((b) => b.onclick = async () => {
       b.disabled = true;
       try { await call("moderate", { method: "POST", body: JSON.stringify({ id: b.dataset.mod, status: b.dataset.to }) }); await refresh(); }
@@ -156,11 +228,13 @@
         { key: "from", label: "From", placeholder: "YYYY-MM-DD", width: 130 },
         { key: "to", label: "To", placeholder: "YYYY-MM-DD", width: 130 },
       ], jobF)}
-      <p style="margin:10px 0"><button type="button" class="dl" id="jnJobCsv">Export these jobs (CSV)</button></p>
+      <p style="margin:10px 0"><button type="button" class="dl" id="jnJobCsv">Export these jobs (CSV, every field)</button> <button type="button" class="dl" id="jnJobPdf">Download these ads (PDF, with change history)</button></p>
       ${editing ? jobForm(editing) : ""}
       ${jobs.length ? `<div class="wpa-tbl"><table><thead><tr><th>When</th><th>Board</th><th>Company</th><th>Title</th><th>Where</th><th>NOC</th><th>Wage</th><th>Status</th><th></th></tr></thead><tbody>
         ${jobs.map((j) => `<tr><td>${when(j.created)}</td><td>${esc(NAMES[j.portal_slug] || j.portal_slug)}</td><td>${esc(j.company_name)}<br><span class="sub">${esc(j.employer_email || "")}</span></td><td>${esc(j.title)}</td><td>${esc([j.city, j.province].filter(Boolean).join(", "))}</td><td>${esc(j.noc || "")}</td><td>${esc(j.wage_amount || "")} ${esc(j.wage_unit || "")}</td><td>${esc(j.status)}</td>
-          <td style="white-space:nowrap"><button type="button" class="dl" data-edit="${esc(j.id)}">Edit</button>
+          <td style="white-space:nowrap"><button type="button" class="dl" data-view="${esc(j.id)}">View</button>
+            <button type="button" class="dl" data-pdf="${esc(j.id)}">PDF</button>
+            <button type="button" class="dl" data-edit="${esc(j.id)}">Edit</button>
             <button type="button" class="dl" data-act="pause" data-id="${esc(j.id)}">Pause</button>
             <button type="button" class="dl" data-act="reactivate" data-id="${esc(j.id)}">Reactivate</button>
             <button type="button" class="dl" data-act="approve" data-id="${esc(j.id)}">Approve</button>
@@ -170,6 +244,9 @@
     </div>`;
     main.querySelector("#jnJobFilter").onclick = () => { readFilters(main, jobF); refresh().catch(showErr); };
     main.querySelector("#jnJobCsv").onclick = () => download("jobs", qs(jobF)).catch(showErr);
+    main.querySelector("#jnJobPdf").onclick = () => getFile("ads-pdf" + qs(jobF), `job-ads-${new Date().toISOString().slice(0, 10)}.pdf`).catch(showErr);
+    main.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => viewAd(b.dataset.view).catch(showErr));
+    main.querySelectorAll("[data-pdf]").forEach((b) => b.onclick = () => getFile("ads-pdf?id=" + encodeURIComponent(b.dataset.pdf), `job-ad-${b.dataset.pdf.slice(0, 8)}.pdf`).catch(showErr));
     main.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => { editing = jobs.find((j) => j.id === b.dataset.edit); draw(); });
     main.querySelectorAll("[data-act]").forEach((b) => b.onclick = () => act(b.dataset.id, b.dataset.act));
     main.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
