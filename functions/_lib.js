@@ -70,6 +70,7 @@ export const publicUser = (u) => ({ name: u.name, email: u.email, phone: u.phone
 // Replies never go back to the noreply sender: by default they reach REPLY_TO (or ADMIN_EMAIL).
 // Admin alerts pass the candidate's own email as replyTo, so hitting Reply answers them directly.
 // opts.fromName shows another sender name (e.g. a job board) on the same verified sending address.
+// opts.attachments: [{ filename, content (base64) }], passed to Resend as is.
 export async function sendEmail(env, to, subject, text, replyTo, opts = {}) {
   if (!env.RESEND_API_KEY || !to) return false;
   const reply = [replyTo, env.REPLY_TO, env.ADMIN_EMAIL].find((e) => e && isEmail(e) && e !== to) || env.REPLY_TO || env.ADMIN_EMAIL;
@@ -79,7 +80,7 @@ export async function sendEmail(env, to, subject, text, replyTo, opts = {}) {
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: [to], subject, text, ...(reply ? { reply_to: reply } : {}) }),
+      body: JSON.stringify({ from, to: [to], ...(opts.attachments && opts.attachments.length ? { attachments: opts.attachments } : {}), subject, text, ...(reply ? { reply_to: reply } : {}) }),
     });
     return r.ok;
   } catch { return false; }
@@ -235,4 +236,12 @@ export async function logSignup(request, env, e) {
       str(cf.country, 4) || null, str(cf.region, 60) || null, str(cf.city, 60) || null, str(e.tz || cf.timezone || "", 60) || null,
       d.dev, d.os, d.browser, str((request.headers.get("accept-language") || "").split(",")[0], 16) || null, str(ref, 200) || null, str(ua, 300) || null).run();
   } catch (x) { console.warn("signup log", x.message); }
+}
+
+// ArrayBuffer -> base64, in chunks so large files don't overflow the call stack.
+export function toBase64(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
 }

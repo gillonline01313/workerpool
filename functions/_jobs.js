@@ -1,6 +1,6 @@
 // Job network storage, accounts, Stripe fulfilment, sitemaps and the HTML Google reads.
 // Tables are created on first use (schema-jobs.sql is the same statements, for the D1 console).
-import { json, isEmail, sha256hex, randomToken, hashPassword, checkPassword, sendEmail, fileResponse, str } from "./_lib.js";
+import { json, isEmail, sha256hex, randomToken, hashPassword, checkPassword, sendEmail, fileResponse, str, toBase64 } from "./_lib.js";
 import { sendMail } from "./_webmail.js";
 import { stripe } from "./_scanpass.js";
 import {
@@ -766,8 +766,15 @@ async function apply(env, request) {
   const B = PORTALS[portal];
   await sendEmail(env, seeker.email, `Application sent: ${job.title}`,
     `You applied to ${job.title} at ${job.company_name} on ${B.name}.\n\nThe employer can see your name, email, phone and resume. ${B.name} does not decide who is hired.\n\nIf you want your account and resume deleted, sign in at https://${B.host} and delete the account, or email ${B.email}.\n\n${B.name} · https://${B.host} · ${B.email}`, B.email, { fromName: B.name });
-  if (job.contact_email && isEmail(job.contact_email)) await sendEmail(env, job.contact_email, `New application: ${job.title}`,
-    `${seeker.name} applied to ${job.title} on ${B.name}.\n\nSign in at https://${B.host} (or at https://workerpool.ca/job-network/) to read the application and download the resume.\n\nThis notice is about an ad you posted. It is not a marketing email. Questions: ${B.email}`, B.email, { fromName: B.name });
+  // The poster's account email always gets the application with the resume attached; the ad's contact email too, if different.
+  const poster = await env.DB.prepare(`SELECT email FROM jn_employers WHERE id = ?1`).bind(job.employer_id).first();
+  const to = [...new Set([poster && poster.email, job.contact_email].filter((e) => e && isEmail(e)).map((e) => e.toLowerCase()))];
+  const body = `${seeker.name} applied to ${job.title} (${job.company_name}) on ${B.name}.\n\n`
+    + `Name: ${seeker.name}\nEmail: ${seeker.email}\nPhone: ${phone || "not given"}\nResume: ${safeName} (attached)${note ? `\n\nMessage from the applicant:\n${note}` : ""}\n\n`
+    + `You can also see every applicant by signing in at https://${B.host} or https://workerpool.ca/job-network/ → Your ads → Applicants.\n\n`
+    + `The applicant agreed to share this with the employer for this job only. This notice is about an ad you posted. It is not a marketing email. Questions: ${B.email}`;
+  const attachments = buf.byteLength <= RESUME_MAX ? [{ filename: safeName, content: toBase64(buf) }] : [];
+  for (const addr of to) await sendEmail(env, addr, `New application: ${job.title} · ${seeker.name}`, body, B.email, { fromName: B.name, attachments });
   return ok({ application_id: id });
 }
 
