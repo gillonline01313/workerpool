@@ -330,7 +330,7 @@
     return `<form id="jnPromoForm" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:12px">
       <input type="hidden" name="id" value="${esc(p.id || "")}">
       <label style="font-size:.8rem">Code <span class="sub">what buyers type, e.g. LAUNCH50 (not needed for a site-wide banner)</span><input name="code" value="${esc(p.code || "")}" placeholder="Type a code, e.g. LAUNCH50" autocapitalize="characters" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
-      <label style="font-size:.8rem">Label <span class="sub">required, shown to buyers, e.g. Launch offer 10% off</span><input name="label" required value="${esc(p.label || "")}" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
+      <label style="font-size:.8rem">Label <span class="sub">optional, shown to buyers · blank uses the description</span><input name="label" value="${esc(p.label || "")}" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
       <label style="font-size:.8rem;grid-column:1/-1">Description<input name="description" value="${esc(p.description || "")}" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
       <label style="font-size:.8rem">Type<select name="kind" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"><option value="percent"${p.kind === "percent" ? " selected" : ""}>% off</option><option value="fixed"${p.kind === "fixed" ? " selected" : ""}>Fixed CAD off</option></select></label>
       <label style="font-size:.8rem">Amount (% or CAD)<input name="amount" value="${p.kind === "fixed" ? ((p.amount || 0) / 100) : (p.amount || "")}" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
@@ -358,7 +358,6 @@
     const form = ev.target, msg = form.querySelector("#jnPromoMsg"), btn = form.querySelector('button[type="submit"]');
     const fd = new FormData(form);
     const say = (t) => { if (msg) msg.textContent = t; };
-    if (!String(fd.get("label") || "").trim()) return say("Enter a label, e.g. Launch offer 10% off.");
     if (fd.get("auto") !== "1" && !String(fd.get("code") || "").trim()) return say("Type a code (e.g. LAUNCH50), or set Site-wide banner to Show on the site.");
     if (fd.get("starts_at") && fd.get("ends_at") && new Date(fd.get("ends_at")) <= new Date(fd.get("starts_at"))) return say("The end has to be after the start.");
     const kind = fd.get("kind");
