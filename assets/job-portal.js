@@ -1,3 +1,4 @@
+import { posterForm } from "./poster-auth.js";
 import { extras, extraInputs, cleanExtras } from "./ad-extras.js";
 // Job board UI for the four portals and for workerpool.ca/job-network.
 import {
@@ -244,22 +245,6 @@ function deskHtml() {
     </div>`;
 }
 
-function authHtml() {
-  if (employer) return "";
-  return `<form class="auth" id="empAuth">
-    <h3>Poster sign in</h3>
-    <p class="meta">Use this for one company or many. Recruiters can post for the employers they work with. <b>One login works on workerpool.ca and all 4 job boards</b>, so you never sign up twice.</p>
-    <div class="form-grid">
-      <label>Name<input id="e-name" autocomplete="name"></label>
-      <label>Email<input id="e-email" type="email" autocomplete="username" required></label>
-      <label>Phone <span class="meta">optional</span><input id="e-phone" autocomplete="tel"></label>
-      <label>Password<input id="e-pass" type="password" autocomplete="current-password" required></label>
-    </div>
-    <div class="row" style="margin-top:10px"><button class="btn" type="submit" id="e-in">Sign in</button><button class="ghost" type="button" id="e-up">Create account</button><button class="ghost" type="button" id="e-forgot">Forgot password?</button></div>
-    <p class="msg" id="e-msg"></p>
-  </form>`;
-}
-
 function planHtml() {
   const network = MODE === "network";
   const haveNet = subscriptionCovers(subs, PORTAL_ORDER);
@@ -350,12 +335,12 @@ function wireDesk() {
   if (root.dataset.built === state) return;
   root.dataset.built = state;
   root.innerHTML = deskHtml();
-  $("#authSlot").innerHTML = authHtml();
   if (!employer) {
-    $("#e-in").onclick = (e) => { e.preventDefault(); employerAuth(false); };
-    $("#empAuth").onsubmit = (e) => { e.preventDefault(); employerAuth(false); };
-    $("#e-up").onclick = () => employerAuth(true);
-    $("#e-forgot").onclick = () => forgot("emp", $("#e-email").value, $("#e-msg"));
+    posterForm($("#authSlot"), location.hash === "#signup", async account => {
+      employer = account;
+      try { subs = (await api("/api/jobs/employer/me")).subs || []; } catch { subs = []; }
+      wireDesk();
+    });
     return;
   }
   $("#composer").hidden = false;
@@ -410,19 +395,6 @@ function wireDesk() {
   if (subAll) subAll.onclick = () => subscribe("network", "");
   refreshCheck();
   loadMine().catch((e) => { $("#mine").innerHTML = `<p>${esc(e.message)}</p>`; });
-}
-
-async function employerAuth(create) {
-  const msg = $("#e-msg");
-  msg.textContent = "Working…";
-  try {
-    const payload = { email: $("#e-email").value, password: $("#e-pass").value, name: $("#e-name").value, phone: $("#e-phone").value };
-    const j = await api(create ? "/api/jobs/employer/signup" : "/api/jobs/employer/login", { method: "POST", json: payload });
-    employer = j.employer;
-    const me = await api("/api/jobs/employer/me");
-    subs = me.subs || [];
-    wireDesk();
-  } catch (e) { msg.textContent = e.message; }
 }
 
 async function startEdit(group) {
@@ -770,6 +742,7 @@ async function boot() {
   const post = $("#openPost");
   if (post) post.onclick = () => { wireDesk(); $("#desk").scrollIntoView({ behavior: "smooth" }); };
   if (MODE === "network" || location.hash === "#post") wireDesk();
+  if (MODE === "network" && ["#signin","#signup","#desk"].includes(location.hash)) $("#desk").scrollIntoView();
   resetFromLink();
 }
 

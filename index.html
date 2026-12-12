@@ -609,6 +609,20 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
  .work-scenes img{border-radius:15px}
 }
 @media(max-width:680px){.tgrid.discover{grid-template-columns:1fr}}
+#posterLinks{display:flex;align-items:center;justify-content:center;gap:16px;background:var(--accent-soft);padding:6px 10px;font-size:.93rem;flex-wrap:wrap}
+#posterLinks a,#posterDialog .ghost{color:var(--accent);font-weight:700;text-decoration:underline;text-underline-offset:3px;padding:9px 0}
+#posterLinks a:last-child,#posterDialog .btn{background:var(--accent);color:var(--surface);border-radius:24px;padding:9px 16px;text-decoration:none}
+#posterDialog{width:min(420px,94vw);padding:24px;margin:auto;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:20px}
+#posterDialog::backdrop{background:#102a29a6}
+#posterDialog h3{margin:0 28px 6px 0;font-size:1.35rem}
+#posterDialog .meta,#posterDialog .msg{color:var(--muted);font-size:.9rem;margin:10px 0}
+#posterDialog label{display:block;margin-top:12px;font-weight:600}
+#posterDialog input{display:block;width:100%;font:inherit;font-size:16px;color:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+#posterDialog button{cursor:pointer;font:inherit;border:0}
+#posterDialog .ghost,#posterClose{background:transparent}
+#posterDialog .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}
+#posterClose{position:absolute;right:10px;top:10px;width:40px;height:40px;color:inherit}
+@media(max-width:360px){#posterLinks{gap:10px;font-size:.84rem}}
 </style>
 </head>
 <body>
@@ -642,6 +656,35 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
     </div>
   </div>
 </header>
+<nav id="posterLinks" aria-label="Employer account">
+  <strong>Employers</strong>
+  <a href="/job-network/#signin">Sign in</a>
+  <a href="/job-network/#signup">Sign up</a>
+</nav>
+<dialog id="posterDialog" aria-labelledby="posterTitle">
+  <button type="button" id="posterClose" aria-label="Close">✕</button>
+  <div id="posterForm"></div>
+</dialog>
+<script type="module">
+  import { posterForm } from "/assets/poster-auth.js";
+  const links = document.querySelector("#posterLinks");
+  const dialog = document.querySelector("#posterDialog");
+  const slot = document.querySelector("#posterForm");
+  document.querySelector("#posterClose").onclick = () => dialog.close();
+  dialog.onclose = () => slot.replaceChildren();
+  for (const link of links.querySelectorAll("a")) link.onclick = event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    posterForm(slot,link.hash === "#signup",()=>location.assign("/job-network/#desk"));
+    dialog.showModal();
+    slot.querySelector("input").focus();
+  };
+  fetch("/api/jobs/employer/me").then(r=>r.json()).then(session=>{
+    if (session.employer) links.innerHTML = '<strong>Employers</strong><a href="/job-network/#desk">Manage job postings</a>';
+  }).catch(()=>{});
+  window.addEventListener("pagehide",()=>dialog.close());
+  window.addEventListener("pageshow",event=>{ if (event.persisted) location.reload(); });
+</script>
 <div id="hn"></div>
 
 <main id="top">
