@@ -20,6 +20,7 @@
   <nav>
     <a class="ghost hide-s" href="#jobs">Find jobs</a>
     <a class="ghost" href="#about">About</a>
+    <a class="ghost" href="#contact">Contact</a>
     <button type="button" class="ghost" id="seekerIn">Job seeker sign in</button>
     <button type="button" class="ghost hide-s" id="seekerUp">Create seeker account</button>
     <button type="button" id="openPost">Post a job</button>
@@ -77,8 +78,23 @@
     <p class="fine">WorkerPool is an Alberta data processing and job board company. It is not a regulated Canadian immigration consultant, not a law firm, and not ESDC, IRCC or Job Bank. Job seeker accounts on this board are separate from the other three boards. Resumes are stored privately. We email people about an application or an ad they posted. We don't sell a marketing list.</p>
   </section>
   <section id="desk" class="desk" hidden></section>
+  <section class="panel" id="contact">
+    <h2>Contact us</h2>
+    <p>Questions about a job ad, an application, or this board? Send a message and it goes to WorkerPool with Youth Jobs Pool on it. Or email us directly.</p>
+    <p><a class="btn" href="mailto:info@youthjobspool.ca">Email us at info@youthjobspool.ca</a></p>
+    <form id="contactForm" class="form-grid">
+      <label>Name<input id="c-name" name="name" autocomplete="name" required maxlength="120"></label>
+      <label>Email<input id="c-email" name="email" type="email" autocomplete="email" required maxlength="160"></label>
+      <label>Phone <span class="meta">optional</span><input id="c-phone" name="phone" type="tel" autocomplete="tel" maxlength="40"></label>
+      <label>Subject<input id="c-subject" name="subject" required maxlength="160"></label>
+      <label class="wide">Message<textarea id="c-message" name="message" rows="5" required maxlength="4000"></textarea></label>
+      <input name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px">
+      <div class="wide row"><button class="btn" type="submit">Send message</button></div>
+      <p class="wide msg" id="contactMsg" role="status"></p>
+    </form>
+  </section>
 </main>
-<footer class="foot"><div class="wrap"><p class="foot-brand"><a href="#about"><img src="/assets/wp-mark.svg" width="22" height="22" alt="WorkerPool"> About</a></p><p>Prices are in CAD before tax. The price at checkout is the price you pay. We do not sell LMIAs, job offers or immigration advice. <a href="https://workerpool.ca/privacy/">Privacy</a> · <a href="https://workerpool.ca/terms/">Terms</a></p></div></footer>
+<footer class="foot"><div class="wrap"><p class="foot-brand"><a href="#about"><img src="/assets/wp-mark.svg" width="22" height="22" alt="WorkerPool"> About</a></p><p>Prices are in CAD before tax. The price at checkout is the price you pay. We do not sell LMIAs, job offers or immigration advice. <a href="#contact">Contact us</a> · <a href="mailto:info@youthjobspool.ca">info@youthjobspool.ca</a> · <a href="https://workerpool.ca/privacy/">Privacy</a> · <a href="https://workerpool.ca/terms/">Terms</a></p></div></footer>
 
 <dialog id="seekerDlg"><form class="auth" id="seekerForm">
   <h3 data-mode>Job seeker sign in</h3>
@@ -99,7 +115,8 @@
   <div class="row"><button class="btn" type="submit">Send application</button><button class="ghost" type="button" id="a-close">Close</button></div>
   <p id="a-msg" class="msg"></p>
 </form></dialog>
-<script type="module" src="/assets/job-portal.js?v=2"></script>
+<script src="/assets/chat.js?v=9" defer></script>
+<script type="module" src="/assets/job-portal.js?v=3"></script>
 <script src="/assets/jn-analytics.js?v=1" defer></script>
 <script>document.getElementById("openPost2").onclick=function(){document.getElementById("openPost").click()};document.getElementById("s-close").onclick=function(){document.getElementById("seekerDlg").close()};document.getElementById("a-close").onclick=function(){document.getElementById("applyDlg").close()};</script>
 </body>

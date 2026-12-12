@@ -139,6 +139,10 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
 .chat-live i.off{background:#b9c2c1}
 .chat-voice{display:flex;flex-direction:column;gap:6px;min-width:260px}
 .chat-voice audio{width:100%;height:40px}
+.chat-filters{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
+.chat-filters button{font:inherit;font-size:.78rem;font-weight:700;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:999px;padding:5px 10px;cursor:pointer}
+.chat-filters button[aria-pressed="true"]{background:var(--accent);color:var(--surface);border-color:var(--accent)}
+.chat-src{display:inline-block;font-size:.68rem;font-weight:800;letter-spacing:.01em;color:#fff;border-radius:999px;padding:1px 7px;margin-right:4px;vertical-align:1px}
 .nw-form{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media (max-width:700px){.nw-form{grid-template-columns:1fr}}
 .nw-form label{display:flex;flex-direction:column;gap:5px;font-size:.82rem;font-weight:600}
@@ -1067,7 +1071,9 @@ function renderB2B(body){
       <td><details><summary>View</summary><pre>${secs.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/&lt;b>/g,"<b>").replace(/&lt;\/b>/g,"</b>")}</pre><h4 style="margin:8px 0 4px">Documents (${docs.length})</h4>${docList}</details></td></tr>`;}).join("")}</tbody></table></div></div>`;
 }
 /* ---------- live chat ---------- */
-const chat={rows:[],open:false,cur:null,msgs:[],last:0}; let chatIv=null, chatTick=0, chatBusy=false;
+const chat={rows:[],open:false,cur:null,msgs:[],last:0,filter:"",unreadTotal:0}; let chatIv=null, chatTick=0, chatBusy=false;
+const CHAT_FILTERS=[["","All"],["workerpool","WorkerPool"],["newcomer","Newcomer Jobs Pool"],["youth","Youth Jobs Pool"],["aboriginal","Aboriginal Jobs Pool"],["jobsforall","Jobs For All Pool"]];
+function chatSrcBadge(r){const slug=r.source||"workerpool";const name=r.source_name||(slug==="workerpool"?"WorkerPool":slug);const color=slug==="workerpool"?"#0f766e":"rgb(216, 6, 33)";return `<span class="chat-src" style="background:${color}">${esc(name)}</span>`}
 /* ---------- Forum moderation ---------- */
 function renderForum(body){
   const F=data.forum||{topics:[],posts:[],reports:[],members:0};
@@ -1530,10 +1536,10 @@ async function chatFetch(path,opts={}){
 }
 function chatStatus(){ const d=$("#chatDot"), h=$("#chatHrs"); if(!d) return; d.classList.toggle("off",!chat.open); h.textContent=(chat.open?"Live now":"Offline (visitors can leave a message)")+" · hours 8:00 to 23:00 Mountain Time, daily"; }
 function chatBadge(){
-  const n=chat.rows.reduce((s,r)=>s+(r.id===chat.cur&&tab==="chat"?0:(r.unread||0)),0);
-  $("#chatTab").textContent="Live chat"+(n?` (${n})`:""); document.title=(n?`(${n}) `:"")+"Admin · WorkerPool";
+  const shown=chat.unreadTotal||0;
+  $("#chatTab").textContent="Live chat"+(shown?` (${shown})`:""); document.title=(shown?`(${shown}) `:"")+"Admin · WorkerPool";
 }
-async function chatList(){ const j=await chatFetch("chat"); chat.rows=j.rows; chat.open=j.open; chatBadge(); chatStatus(); }
+async function chatList(){ const j=await chatFetch("chat"+(chat.filter?"?source="+encodeURIComponent(chat.filter):"")); chat.rows=j.rows; chat.open=j.open; chat.unreadTotal=j.unread_total||0; chatBadge(); chatStatus(); }
 function chatStart(){
   clearInterval(chatIv); chatTick=0;
   chatList().catch(e=>{ if(e.message==="auth") lock("That admin key isn't right."); });
@@ -1547,7 +1553,8 @@ function chatStart(){
 }
 function renderChat(body){
   if(!$("#chatWrap")){
-    body.innerHTML=`<div class="wpa-card wide" id="chatWrap"><h3 id="chatHead"></h3><div class="chat-grid"><div class="chat-list" id="chatList"></div><div class="chat-conv" id="chatConv"><div class="wpa-empty" style="margin:auto;border:0">Pick a conversation.</div></div></div></div>`;
+    body.innerHTML=`<div class="wpa-card wide" id="chatWrap"><h3 id="chatHead"></h3><div class="chat-filters" id="chatFilters">${CHAT_FILTERS.map(([k,l])=>`<button type="button" data-src="${k}" aria-pressed="${chat.filter===k}">${esc(l)}</button>`).join("")}</div><div class="chat-grid"><div class="chat-list" id="chatList"></div><div class="chat-conv" id="chatConv"><div class="wpa-empty" style="margin:auto;border:0">Pick a conversation.</div></div></div></div>`;
+    $("#chatFilters").querySelectorAll("[data-src]").forEach(b=>b.onclick=async()=>{ chat.filter=b.dataset.src; $("#chatFilters").querySelectorAll("[data-src]").forEach(x=>x.setAttribute("aria-pressed", x===b?"true":"false")); try{ await chatList(); renderChatList(); }catch(e){ if(e.message==="auth") lock("That admin key isn't right."); } });
     if(chat.cur) chatOpen(chat.cur);
   }
   renderChatList();
@@ -1558,16 +1565,18 @@ function renderChatList(){
   $("#chatHead").textContent=`${chat.rows.length} conversation${chat.rows.length===1?"":"s"}${unread?` · ${unread} with new messages`:""}`;
   L.innerHTML=chat.rows.length?chat.rows.map(r=>`<button class="chat-item" type="button" data-chat="${esc(r.id)}" aria-current="${r.id===chat.cur}">
     <span class="r1"><b>${esc(r.name||"Visitor")}</b>${r.unread&&r.id!==chat.cur?`<span class="chat-unread">${r.unread}</span>`:`<small>${when(r.updated)}</small>`}</span>
+    <small>${chatSrcBadge(r)}${esc(r.email||"No email")}${r.phone?` · ${esc(r.phone)}`:""}</small>
     ${/^Intake form/.test(r.page||"")?`<small class="chat-intake">📝 ${esc(r.page.replace(/^Intake form · /,""))}</small>`:""}
     <small>${r.last_sender==="admin"?"You: ":""}${esc((r.last_body||"").slice(0,80))}</small>
-    ${r.status==="closed"?`<small>Closed</small>`:""}</button>`).join(""):`<div class="wpa-empty">No chats yet. Visitors start them from the home page, and clients from their intake forms.</div>`;
+    ${r.status==="closed"?`<small>Closed</small>`:""}</button>`).join(""):`<div class="wpa-empty">No chats in this view. WorkerPool chats and the four job boards show up here.</div>`;
   L.querySelectorAll("[data-chat]").forEach(b=>b.onclick=()=>chatOpen(b.dataset.chat));
 }
 function chatOpen(id){
   const r=chat.rows.find(x=>x.id===id); if(!r) return;
   chat.cur=id; chat.msgs=[]; chat.last=0;
   const seen=r.visitor_seen&&Date.now()-Date.parse(r.visitor_seen)<12e4;
-  $("#chatConv").innerHTML=`<div class="chat-top"><div><b>${esc(r.name||"Visitor")}</b><small>${r.email?esc(r.email):"No email given"} · started ${when(r.created)}${r.page?(/^Intake form/.test(r.page)?" · <b class=\"chat-intake\">from their "+esc(r.page.replace(/^Intake form/,"intake form"))+"</b>":" on "+(r.page==="/"?"the home page":esc(r.page))):""} · <span id="chatSeen">${seen?"on the page now":"not on the page"}</span></small></div>
+  const srcLine=`${chatSrcBadge(r)}${r.source_host?esc(r.source_host):""}${r.source_url?` · <a href="${esc(r.source_url)}" target="_blank" rel="noopener">${esc(r.source_url)}</a>`:""}`;
+  $("#chatConv").innerHTML=`<div class="chat-top"><div><b>${esc(r.name||"Visitor")}</b><small>${srcLine}<br>${r.email?esc(r.email):"No email given"}${r.phone?` · ${esc(r.phone)}`:""} · started ${when(r.created)}${r.page?(/^Intake form/.test(r.page)?" · <b class=\"chat-intake\">from their "+esc(r.page.replace(/^Intake form/,"intake form"))+"</b>":" on "+(r.page==="/"?"the home page":esc(r.page))):""} · <span id="chatSeen">${seen?"on the page now":"not on the page"}</span></small></div>
     <button class="dl" type="button" id="chatClose">${r.status==="closed"?"Reopen":"Close chat"}</button></div>
     <div class="chat-msgs" id="chatMsgs"></div><div class="err" id="chatErr" style="padding:0 12px"></div>
     <div class="chat-reply"><button class="chat-clip" type="button" id="chatClip" title="PDF, JPG, PNG, DOC or DOCX up to 10 MB">Attach</button><input type="file" id="chatFile" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" multiple hidden><textarea id="chatText" rows="2" maxlength="2000" placeholder="Reply to ${esc(r.name||"visitor")} (Enter to send, Shift+Enter for a new line)"></textarea><button class="gate-btn dl" type="button" id="chatSend" style="background:var(--accent);color:var(--surface);border-color:var(--accent)">Send</button></div>`;
@@ -1582,7 +1591,7 @@ async function chatThread(){
   const id=chat.cur; if(!id||!$("#chatMsgs")) return;
   const j=await chatFetch(`chat-thread?id=${encodeURIComponent(id)}&after=${chat.last}`);
   if(id!==chat.cur) return;
-  const r=chat.rows.find(x=>x.id===id); if(r) r.unread=0; chatBadge();
+  const r=chat.rows.find(x=>x.id===id); if(r&&r.unread){ chat.unreadTotal=Math.max(0,(chat.unreadTotal||0)-1); r.unread=0; } chatBadge();
   const s=$("#chatSeen"); if(s&&r) s.textContent=r.visitor_seen&&Date.now()-Date.parse(r.visitor_seen)<12e4?"on the page now":"not on the page (replies are also emailed if they gave an email)";
   if(!j.rows.length&&chat.msgs.length) return;
   j.rows.forEach(m=>{ if(m.id>chat.last){ chat.msgs.push(m); chat.last=m.id; } });
@@ -1656,7 +1665,7 @@ if(KEY) start();
 <script src="/admin/crm.js?v=12"></script>
 <script src="/admin/phones.js?v=1"></script>
 <script src="/admin/partners.js?v=3"></script>
-<script src="/admin/jobs.js?v=2"></script>
+<script src="/admin/jobs.js?v=3"></script>
 <script src="/admin/leads.js?v=3"></script>
 <script src="/admin/profile-scan.js?v=2"></script>
 <script src="/admin/smart-tool.js?v=2"></script>

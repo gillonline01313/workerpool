@@ -1,6 +1,9 @@
 // WorkerPool Mail — Email Worker (paste this whole file into a Cloudflare Worker named "workerpool-mail").
-// Cloudflare Email Routing hands every email for @workerpool.ca to this Worker; it saves a copy into
-// WorkerPool Mail (admin → Mail) and, if you set FORWARD_TO, also forwards a backup copy to your Gmail.
+// Cloudflare Email Routing hands every email for @workerpool.ca to this Worker, and the same Worker can
+// receive the four job-board mailboxes (info@newcomerjobspool.ca, info@youthjobspool.ca,
+// info@aboriginaljobspool.ca, info@jobsforallpool.ca). Point each domain's catch-all (or info@ rule)
+// at this Worker. The envelope recipient is stored as the mailbox, so admin → Mail can filter by it.
+// It saves a copy into WorkerPool Mail and, if you set FORWARD_TO, also forwards a backup copy to your Gmail.
 //
 // Worker settings → Variables and Secrets:
 //   ADMIN_KEY   (Secret)  the same admin key as the website

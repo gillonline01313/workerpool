@@ -22,6 +22,7 @@ button,input,select,textarea{font:inherit;color:inherit}a{color:var(--a)}
 .side{background:#fff;border-right:1px solid var(--line);overflow:auto;padding:10px 8px 30px}
 .side .compose{width:100%;justify-content:center;padding:11px;margin-bottom:10px;font-size:15px}
 .nav button{display:flex;width:100%;border:0;background:transparent;padding:8px 10px;border-radius:9px;cursor:pointer;align-items:center;gap:9px;text-align:left}
+.nav button.mbx{font-size:12px;line-height:1.25;white-space:normal}
 .nav button.on{background:var(--sel);font-weight:700}.nav button .n{margin-left:auto;font-size:12px;font-weight:700}
 .nav h4{margin:14px 10px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--mut)}
 .dot{width:9px;height:9px;border-radius:50%;flex:none}
@@ -120,7 +121,9 @@ $('#gate').onsubmit=e=>{e.preventDefault();KEY=$('#key').value.trim();start()};
 async function start(){try{const d=await api('?settings=1');S=d.settings;HAS=d.has;try{sessionStorage.setItem('wp_admin',KEY)}catch(e){}$('#gate').classList.add('hide');$('#app').classList.remove('hide');
  fromHash();await counts();await list();setInterval(poll,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()})}catch(e){$('#gErr').textContent=e.message}}
 const color=a=>(S.addresses.find(x=>x.address===a)||{}).color||'#94a3b8';
-const mbTag=a=>a&&a.endsWith('@workerpool.ca')?`<span class="mb" style="background:${esc(color(a))}">${esc(a.split('@')[0])}</span>`:'';
+const MB_SHORT={'info@workerpool.ca':'WorkerPool','info@newcomerjobspool.ca':'Newcomer','info@youthjobspool.ca':'Youth','info@aboriginaljobspool.ca':'Aboriginal','info@jobsforallpool.ca':'Jobs For All'};
+const mbLabel=a=>MB_SHORT[a]||a;
+const mbTag=a=>a?`<span class="mb" style="background:${esc(color(a))}" title="${esc(a)}">${esc(mbLabel(a))}</span>`:'';
 const fdt=d=>{const x=new Date(d),n=new Date();if(x.toDateString()===n.toDateString())return x.toLocaleTimeString('en-CA',{hour:'numeric',minute:'2-digit'});if(x.getFullYear()===n.getFullYear())return x.toLocaleDateString('en-CA',{month:'short',day:'numeric'});return x.toLocaleDateString('en-CA',{year:'numeric',month:'short',day:'numeric'})};
 const fsize=n=>n>1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
 /* ---------- nav ---------- */
@@ -128,9 +131,9 @@ function unreadOf(folder,mailbox){if(!COUNTS)return 0;return COUNTS.rows.filter(
 function renderNav(){
  const ib=unreadOf('inbox',ST.mailbox);
  $('#nav').innerHTML=FOLD.map(([k,i,l])=>{const n=k==='inbox'?ib:k==='spam'?unreadOf('spam',ST.mailbox):k==='starred'?(COUNTS?.starred||0):0;return `<button data-f="${k}" class="${ST.folder===k&&ST.view!=='settings'?'on':''}">${i} ${l}${n?`<span class="n">${n}</span>`:''}</button>`}).join('')+
- `<h4>Addresses</h4><button data-m="" class="${!ST.mailbox?'on':''}"><span class="dot" style="background:#0f172a"></span>All addresses</button>`+
- S.addresses.map(a=>{const n=unreadOf('inbox',a.address);return `<button data-m="${esc(a.address)}" class="${ST.mailbox===a.address?'on':''}"><span class="dot" style="background:${esc(a.color)}"></span>${esc(a.address.split('@')[0])}@${n?`<span class="n">${n}</span>`:''}</button>`}).join('')+
- (COUNTS&&COUNTS.rows.some(r=>!S.addresses.some(a=>a.address===r.mailbox)&&r.mailbox&&r.mailbox.endsWith('@workerpool.ca'))?`<button data-m="__other">📮 Other addresses</button>`:'')+
+ `<h4>Mailboxes</h4><button data-m="" class="${!ST.mailbox?'on':''}"><span class="dot" style="background:#0f172a"></span>All mailboxes</button>`+
+ S.addresses.map(a=>{const n=unreadOf('inbox',a.address);return `<button data-m="${esc(a.address)}" class="mbx ${ST.mailbox===a.address?'on':''}" title="${esc(a.address)}"><span class="dot" style="background:${esc(a.color)}"></span>${esc(mbLabel(a.address))}${n?`<span class="n">${n}</span>`:''}</button>`}).join('')+
+ (COUNTS&&COUNTS.rows.some(r=>r.mailbox&&!S.addresses.some(a=>a.address===r.mailbox))?`<button data-m="__other">📮 Other addresses</button>`:'')+
  `<h4>&nbsp;</h4><button data-v="settings" class="${ST.view==='settings'?'on':''}">⚙️ Mail settings</button><button data-v="notify">🔔 Phone/desktop alerts</button>`;
  $$('#nav [data-f]').forEach(b=>b.onclick=()=>{ST.folder=b.dataset.f;ST.view='';ST.page=0;ST.thread=null;go()});
  $$('#nav [data-m]').forEach(b=>b.onclick=()=>{ST.mailbox=b.dataset.m==='__other'?'':b.dataset.m;if(b.dataset.m==='__other'){ST.folder='all'}ST.view='';ST.page=0;ST.thread=null;go()});
@@ -151,7 +154,7 @@ async function list(){
  const box=$('#list');if(!ST.threads.length)box.innerHTML='<div class="empty">Loading…</div>';
  let d;try{d=await api(`?folder=${ST.folder}&mailbox=${encodeURIComponent(ST.mailbox)}&q=${encodeURIComponent(ST.q)}&page=${ST.page}`)}catch(e){box.innerHTML=`<div class="empty">${esc(e.message)}</div>`;return}
  ST.threads=d.threads;ST.sel.clear();lastUnread??=unreadOf('inbox','');
- const title=ST.q?`Search: ${esc(ST.q)}`:(FOLD.find(f=>f[0]===ST.folder)||[,,ST.folder])[2]+(ST.mailbox?` · ${esc(ST.mailbox.split('@')[0])}@`:'');
+ const title=ST.q?`Search: ${esc(ST.q)}`:(FOLD.find(f=>f[0]===ST.folder)||[,,ST.folder])[2]+(ST.mailbox?` · ${esc(ST.mailbox)}`:'');
  box.innerHTML=`<div class="lbar"><input type="checkbox" id="all" title="Select all"><span class="t">${title}</span><span id="bulk" class="hide" style="display:flex;gap:4px;flex-wrap:wrap"></span>
   ${['trash','spam'].includes(ST.folder)&&d.total?`<button class="btn d" id="empty">Empty ${ST.folder}</button>`:''}</div>`+
   (d.threads.length?d.threads.map(t=>{const who=t.direction==='out'&&t.count===1?'To: '+(t.to[0]?.email||''):t.people.slice(0,3).join(', ');
@@ -285,8 +288,8 @@ async function sendNow(){
  const size=CMP.files.reduce((a,f)=>a+f.size,0);if(size>25*1048576)return toast('Attachments over 25 MB — share a link instead');
  const b=$('#cSend');b.disabled=true;$('#cInfo').textContent=CMP.files.length?'Uploading attachments…':'Sending…';
  try{const attachments=[];for(const f of CMP.files)attachments.push({filename:f.name,type:f.type||'application/octet-stream',content:await toB64(f)});
-  await api('',{action:'send',from:$('#cFrom').value,to,cc,bcc,subject:$('#cSub').value,html:ed.innerHTML,reply_to_id:CMP.replyId||undefined,forward_id:CMP.fwdId||undefined,forward_atts:$('#cFa')?$('#cFa').checked:false,attachments});
-  closeCmp(true);toast('Sent ✓');if(ST.thread)thread(ST.thread);list()}catch(e){toast(e.message);b.disabled=false;$('#cInfo').textContent=''}}
+  const sent=await api('',{action:'send',from:$('#cFrom').value,to,cc,bcc,subject:$('#cSub').value,html:ed.innerHTML,reply_to_id:CMP.replyId||undefined,forward_id:CMP.fwdId||undefined,forward_atts:$('#cFa')?$('#cFa').checked:false,attachments});
+  closeCmp(true);toast(sent.notice||'Sent ✓');if(ST.thread)thread(ST.thread);list()}catch(e){toast(e.message);b.disabled=false;$('#cInfo').textContent=''}}
 $('#composeBtn').onclick=()=>compose();
 /* ---------- settings ---------- */
 async function settings(){
@@ -294,7 +297,7 @@ async function settings(){
  const s=JSON.parse(JSON.stringify(S)),R=$('#reader');
  const inOk=!!S.last_inbound_at;
  R.innerHTML=`<div class="panel">
- <div class="card"><h3>Your @workerpool.ca addresses</h3><p class="hint" style="margin-top:0">Each address can send and receive. Add as many as you like (info, admin, support, billing, your name…).</p><div id="addrs"></div>
+ <div class="card"><h3>Mailboxes</h3><p class="hint" style="margin-top:0">info@workerpool.ca and the four job-board addresses (info@newcomerjobspool.ca, info@youthjobspool.ca, info@aboriginaljobspool.ca, info@jobsforallpool.ca) always stay available. You can still add more @workerpool.ca addresses.</p><div id="addrs"></div>
   <button class="btn" id="addA">+ Add address</button>
   <label>Default “From” address<select id="defFrom"></select></label>
   <label style="display:flex;gap:8px;align-items:center;font-weight:600;margin-top:12px"><input type="checkbox" id="catch" ${s.catch_all?'checked':''}> Accept email sent to any other @workerpool.ca address (catch-all)</label>
@@ -309,14 +312,17 @@ async function settings(){
   <li>That Worker → Settings → <b>Variables and Secrets</b> → add <code>ADMIN_KEY</code> as a <b>Secret</b> (same admin key you use here). Optional: <code>FORWARD_TO</code> = your Gmail, to also get a backup copy there.</li>
   <li>Cloudflare → workerpool.ca → <b>Email</b> → <b>Email Routing</b> → Routing rules → <b>Catch-all address</b> → Edit → Action <b>Send to a Worker</b> → <code>workerpool-mail</code> → Save, and make sure it's <b>Enabled</b>.</li>
   <li>If you have older rules for info@ or admin@ that forward to Gmail, edit each one to <b>Send to a Worker → workerpool-mail</b> too (or delete them so the catch-all handles them).</li>
-  <li>Send a test email to info@workerpool.ca from your Gmail — it appears in the Inbox here within a few seconds.</li></ol>
+  <li>Send a test email to info@workerpool.ca from your Gmail — it appears in the Inbox here within a few seconds.</li>
+  <li>For each job board, turn on Email Routing for that domain and send its catch-all (or info@) to the same <code>workerpool-mail</code> Worker. Mail to info@newcomerjobspool.ca, info@youthjobspool.ca, info@aboriginaljobspool.ca and info@jobsforallpool.ca then lands in that mailbox filter.</li></ol>
   <p class="hint">Sending already works through Resend. Replies keep threads together, and every email you send is saved in Sent.</p></div>
  <div class="card"><h3>Use these addresses on your phone</h3><p style="margin-top:0">This page works on your phone — add it to your home screen (browser menu → Add to Home screen). To use the Gmail app instead: set <code>FORWARD_TO</code> (step 2) so mail arrives in Gmail, then in Gmail on a computer → Settings → Accounts → <b>Send mail as</b> → add info@workerpool.ca with SMTP server <code>smtp.resend.com</code>, port <code>587</code>, username <code>resend</code>, password = a Resend API key.</p></div></div>`;
- const draw=()=>{$('#addrs').innerHTML=s.addresses.map((a,i)=>`<div class="addr"><label>Address<div class="lp"><input type="text" data-k="address" data-i="${i}" value="${esc(a.address.split('@')[0])}"><span>@workerpool.ca</span></div></label>
+ const domOf=a=>{const i=String(a.address||'').indexOf('@');return i<0?'workerpool.ca':a.address.slice(i+1)};
+ const locked=a=>['info@workerpool.ca','info@newcomerjobspool.ca','info@youthjobspool.ca','info@aboriginaljobspool.ca','info@jobsforallpool.ca'].includes(a.address);
+ const draw=()=>{$('#addrs').innerHTML=s.addresses.map((a,i)=>`<div class="addr"><label>Address<div class="lp"><input type="text" data-k="address" data-i="${i}" value="${esc(a.address.split('@')[0])}" ${locked(a)?'readonly':''}><span>@${esc(domOf(a))}</span></div></label>
   <label>Sender name<input type="text" data-k="name" data-i="${i}" value="${esc(a.name)}"></label><label>Colour<input type="color" data-k="color" data-i="${i}" value="${esc(a.color)}" style="width:100%;height:38px;margin-top:4px;border:1px solid var(--line);border-radius:8px"></label>
-  <button class="btn d ic" data-del="${i}" title="Remove" style="height:38px">✕</button><textarea rows="2" data-k="signature" data-i="${i}" placeholder="Signature">${esc(a.signature)}</textarea></div>`).join('');
+  ${locked(a)?'<span class="hint" title="This mailbox stays on">Keep</span>':`<button class="btn d ic" data-del="${i}" title="Remove" style="height:38px">✕</button>`}<textarea rows="2" data-k="signature" data-i="${i}" placeholder="Signature">${esc(a.signature)}</textarea></div>`).join('');
   $('#defFrom').innerHTML=s.addresses.map(a=>`<option value="${esc(a.address)}" ${a.address===s.default_from?'selected':''}>${esc(a.address)}</option>`).join('');
-  $$('#addrs [data-k]').forEach(x=>x.oninput=()=>{const a=s.addresses[x.dataset.i];a[x.dataset.k]=x.dataset.k==='address'?x.value.trim().toLowerCase().replace(/@.*/,'')+'@workerpool.ca':x.value;if(x.dataset.k==='address')$('#defFrom').innerHTML=s.addresses.map(a=>`<option value="${esc(a.address)}">${esc(a.address)}</option>`).join('')});
+  $$('#addrs [data-k]').forEach(x=>x.oninput=()=>{const a=s.addresses[x.dataset.i];if(x.dataset.k==='address'){if(locked(a))return;a.address=x.value.trim().toLowerCase().replace(/@.*/g,'').replace(/[^a-z0-9._+-]/g,'')+'@'+domOf(a);$('#defFrom').innerHTML=s.addresses.map(z=>`<option value="${esc(z.address)}">${esc(z.address)}</option>`).join('')}else a[x.dataset.k]=x.value});
   $$('[data-del]').forEach(b=>b.onclick=()=>{if(s.addresses.length<2)return toast('Keep at least one address');s.addresses.splice(+b.dataset.del,1);draw()})};
  draw();$('#addA').onclick=()=>{s.addresses.push({address:'@workerpool.ca',name:'WorkerPool',signature:'',color:'#7c3aed'});draw();$$('#addrs [data-k="address"]').pop().focus()};
  $('#saveS').onclick=async()=>{try{const d=await api('',{action:'save_settings',settings:{...s,default_from:$('#defFrom').value,catch_all:$('#catch').checked,load_images:$('#imgs').checked,blocked:$('#blk').value.split('\n')}});S=d.settings;renderNav();toast('Saved ✓')}catch(e){toast(e.message)}};

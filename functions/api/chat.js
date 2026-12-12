@@ -2,6 +2,7 @@
 // Live hours are 8:00 to 23:00 Edmonton time; outside them messages are still taken (email required) and answered later.
 import { json, readJson, str, isEmail, chatOpen, chatThread, chatNotify, chatStartThread, chatSchema, CHAT_MSG_SQL } from "../_lib.js";
 import { ensureCrmBridge, logTouch, phoneKey } from "../_crm_bridge.js";
+import { resolveChatSource, chatSourceName } from "../_portal_channels.js";
 const thread = (env, req) => chatThread(env, req);
 const msgs = (env, tid, after) => env.DB.prepare(CHAT_MSG_SQL).bind(tid, after, 300).all();
 
@@ -27,10 +28,11 @@ export async function onRequestPost({ request, env }) {
   const email = str(b.email, 160).toLowerCase();
   const phone = str(b.phone, 40).replace(/[^\d+()\-. ]/g, "");
   if (email && !isEmail(email)) return json({ ok: false, error: "Check your email address." }, 400);
+  const src = resolveChatSource(request, { source: b.source, sourceUrl: b.sourceUrl || b.url, page: str(b.page, 200) });
   await ensureCrmBridge(env);
   let t = await thread(env, request), cookie = null, isNew = false;
   if (!t) {
-    const r = await chatStartThread(env, request, { name: str(b.name, 80), email, page: str(b.page, 120), open });
+    const r = await chatStartThread(env, request, { name: str(b.name, 80), email, page: str(b.page, 120), open, source: src.source, sourceHost: src.source_host, sourceUrl: src.source_url, sourceName: src.source_name });
     if (r.error) return json({ ok: false, error: r.error }, r.status);
     t = r.t; cookie = r.cookie; isNew = true;
   } else {
@@ -46,7 +48,8 @@ export async function onRequestPost({ request, env }) {
   }
   if (isNew && phone) await env.DB.prepare(`UPDATE chat_threads SET phone = ?1, phone_key = ?2 WHERE id = ?3`).bind(phone, phoneKey(phone) || null, t.id).run();
   const ins = await env.DB.prepare(`INSERT INTO chat_messages (thread_id, sender, body, ctx, created) VALUES (?1, 'visitor', ?2, ?3, ?4)`).bind(t.id, body, where || null, now).run();
-  await logTouch(env, { partner_id: "", name: t.name, phone: phone || t.phone, email: t.email, source: "Live chat", type: "query", channel: "Live chat", at: now, threadId: t.id, ref: "webchat:" + ins.meta.last_row_id, detail: body + (phone ? `\nPhone: ${phone}` : ""), meta: { thread: t.id, page: t.page || "" } });
+  const board = t.source && t.source !== "workerpool" ? chatSourceName(t.source) : "";
+  await logTouch(env, { partner_id: "", name: t.name, phone: phone || t.phone, email: t.email, source: board ? board + " live chat" : "Live chat", type: "query", channel: "Live chat", at: now, threadId: t.id, ref: "webchat:" + ins.meta.last_row_id, detail: body + (phone ? `\nPhone: ${phone}` : ""), meta: { thread: t.id, page: t.page || "", source: t.source || "workerpool", source_host: t.source_host || "", source_url: t.source_url || "" } });
   await chatNotify(env, t, { open, isNew, text: body, where });
   const r = await msgs(env, t.id, Math.max(0, parseInt(b.after) || 0));
   const res = json({ ok: true, open, messages: r.results });

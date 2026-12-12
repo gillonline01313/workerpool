@@ -1,6 +1,7 @@
 // Job network storage, accounts, Stripe fulfilment, sitemaps and the HTML Google reads.
 // Tables are created on first use (schema-jobs.sql is the same statements, for the D1 console).
-import { json, isEmail, sha256hex, randomToken, hashPassword, checkPassword, sendEmail, fileResponse } from "./_lib.js";
+import { json, isEmail, sha256hex, randomToken, hashPassword, checkPassword, sendEmail, fileResponse, str } from "./_lib.js";
+import { sendMail } from "./_webmail.js";
 import { stripe } from "./_scanpass.js";
 import {
   EXTRA_SCHEMA, migrateJobs, seedPlans, loadPlanPrices, quotePromo, redeemPromo, publicPricing, promoPreviewResponse, adminRoute, recordPortalVisit,
@@ -51,6 +52,12 @@ const SCHEMA = [
     status TEXT NOT NULL DEFAULT 'received', admin_notes TEXT)`,
   `CREATE INDEX IF NOT EXISTS jn_app_job ON jn_applications (job_id)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS jn_app_once ON jn_applications (job_id, seeker_id)`,
+  `CREATE TABLE IF NOT EXISTS portal_inquiries (
+    id TEXT PRIMARY KEY, portal TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT,
+    subject TEXT, message TEXT NOT NULL, page_url TEXT, status TEXT DEFAULT 'open', created TEXT NOT NULL, updated TEXT,
+    reply TEXT, replied_at TEXT, reply_from TEXT, reply_status TEXT, reply_notice TEXT)`,
+  `CREATE INDEX IF NOT EXISTS portal_inquiries_created ON portal_inquiries (created)`,
+  `CREATE INDEX IF NOT EXISTS portal_inquiries_portal ON portal_inquiries (portal, created)`,
   ...EXTRA_SCHEMA,
 ];
 
@@ -460,10 +467,11 @@ ${canonical ? `<link rel="canonical" href="${escapeHtml(canonical)}">` : ""}
 <meta name="theme-color" content="#D80621">
 ${noindex ? `<meta name="robots" content="noindex">` : ""}
 <link rel="stylesheet" href="/assets/job-portal.css?v=2">
-${ld || ""}</head><body class="jp" data-portal="${escapeHtml(portal.slug)}" data-page="job">
-<header class="bar"><a class="brand" href="${escapeHtml(homeUrl)}">${escapeHtml(portal.name)}</a><a class="ghost" href="${escapeHtml(homeUrl)}#about">About</a></header>
+${ld || ""}</head><body class="jp" data-mode="portal" data-portal="${escapeHtml(portal.slug)}" data-page="job">
+<header class="bar"><a class="brand" href="${escapeHtml(homeUrl)}">${escapeHtml(portal.name)}</a><a class="ghost" href="${escapeHtml(homeUrl)}#about">About</a><a class="ghost" href="${escapeHtml(homeUrl)}#contact">Contact</a></header>
 ${main}
-<footer class="foot"><div class="wrap"><p class="foot-brand"><a href="${escapeHtml(homeUrl)}#about"><img src="/assets/wp-mark.svg" width="22" height="22" alt="WorkerPool"></a> <a href="${escapeHtml(homeUrl)}#about">About</a></p><p>${escapeHtml(portal.name)} lists Canadian jobs. Resumes stay private. <a href="https://workerpool.ca/privacy/">Privacy</a> · <a href="https://workerpool.ca/terms/">Terms</a></p></div></footer>
+<footer class="foot"><div class="wrap"><p class="foot-brand"><a href="${escapeHtml(homeUrl)}#about"><img src="/assets/wp-mark.svg" width="22" height="22" alt="WorkerPool"></a> <a href="${escapeHtml(homeUrl)}#about">About</a></p><p>${escapeHtml(portal.name)} lists Canadian jobs. Resumes stay private. <a href="${escapeHtml(homeUrl)}#contact">Contact us</a> · <a href="mailto:${escapeHtml(portal.email)}">${escapeHtml(portal.email)}</a> · <a href="https://workerpool.ca/privacy/">Privacy</a> · <a href="https://workerpool.ca/terms/">Terms</a></p></div></footer>
+<script src="/assets/chat.js?v=9" defer></script>
 <script src="/assets/jn-analytics.js?v=1" defer></script>
 </body></html>`;
 }
@@ -634,10 +642,14 @@ export async function handleJobs(request, env) {
   if (route === "resume" && method === "GET") return resumeRoute(env, request, url);
   if (route === "certificate" && method === "GET") return certificateRoute(env, request, url);
   if (route === "end" && method === "POST") return endRoute(env, request, body);
+  if (route === "contact" && method === "POST") return contactRoute(env, request, body);
   if (route.startsWith("admin/")) {
     if (!adminOk(request, env)) return fail("Wrong admin key.", 401);
     await expireJobs(env);
-    return adminRoute(env, request, route.slice(6), method, body);
+    const sub = route.slice(6);
+    if (sub === "inquiries" && method === "GET") return adminInquiries(env, request, url);
+    if (sub === "inquiry-reply" && method === "POST") return adminInquiryReply(env, request, body);
+    return adminRoute(env, request, sub, method, body);
   }
   return fail("Not found.", 404);
 }
@@ -973,6 +985,76 @@ function same(a, b) {
 }
 function adminOk(request, env) {
   return !!(env.ADMIN_KEY && same(request.headers.get("x-admin-key") || "", env.ADMIN_KEY));
+}
+
+async function contactRoute(env, request, b) {
+  if (b && b.website) return ok({ sent: true });
+  const locked = hostSlug(request);
+  const portal = locked || (PORTALS[b.portal] ? b.portal : "");
+  if (!PORTALS[portal]) return fail("Choose a job board.");
+  const name = str(b.name, 120);
+  const email = str(b.email, 160).toLowerCase();
+  const phone = str(b.phone, 40);
+  const subject = str(b.subject, 160);
+  const message = str(b.message, 4000);
+  const page = str(b.page || b.page_url, 500);
+  if (!name) return fail("Enter your name.");
+  if (!isEmail(email)) return fail("Enter a valid email.");
+  if (!subject) return fail("Add a subject.");
+  if (!message) return fail("Write a message.");
+  const recent = await env.DB.prepare(`SELECT COUNT(*) AS n FROM portal_inquiries WHERE email = ?1 AND created > ?2`).bind(email, new Date(Date.now() - 36e5).toISOString()).first();
+  if (recent && recent.n >= 5) return fail("You've sent several messages. Email " + PORTALS[portal].email + " and we'll reply.", 429);
+  const id = crypto.randomUUID();
+  const now = nowIso();
+  await env.DB.prepare(`INSERT INTO portal_inquiries (id, portal, name, email, phone, subject, message, page_url, status, created, updated) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,'open',?9,?9)`)
+    .bind(id, portal, name, email, phone || null, subject, message, page || null, now).run();
+  try {
+    await sendEmail(env, env.ADMIN_EMAIL, `Contact · ${PORTALS[portal].name}: ${subject}`,
+      `${name} <${email}>${phone ? " · " + phone : ""} wrote via ${PORTALS[portal].name} (${PORTALS[portal].host}):\n\n${message}\n\n${page ? "Page: " + page + "\n\n" : ""}Reply in admin → Job Network → Inquiries, or from ${PORTALS[portal].email}.`, email);
+  } catch { /* the inquiry is already stored */ }
+  return ok({ id, portal, mailbox: PORTALS[portal].email });
+}
+
+async function adminInquiries(env, request, url) {
+  if (!adminOk(request, env)) return fail("Wrong admin key.", 401);
+  const portal = url.searchParams.get("portal") || "";
+  if (portal && !PORTALS[portal]) return fail("Unknown job board.");
+  const rows = portal
+    ? (await env.DB.prepare(`SELECT * FROM portal_inquiries WHERE portal = ?1 ORDER BY created DESC LIMIT 300`).bind(portal).all()).results || []
+    : (await env.DB.prepare(`SELECT * FROM portal_inquiries ORDER BY created DESC LIMIT 300`).all()).results || [];
+  return ok({ rows: rows.map(inquiryView) });
+}
+
+async function adminInquiryReply(env, request, b) {
+  if (!adminOk(request, env)) return fail("Wrong admin key.", 401);
+  const id = str(b.id, 80);
+  const text = str(b.reply || b.body, 8000);
+  if (!text) return fail("Write a reply first.");
+  const row = await env.DB.prepare(`SELECT * FROM portal_inquiries WHERE id = ?1`).bind(id).first();
+  if (!row) return fail("That message wasn't found.", 404);
+  const board = PORTALS[row.portal];
+  const from = board ? board.email : "info@workerpool.ca";
+  const fromName = board ? board.name : "WorkerPool";
+  const subject = /^re:/i.test(row.subject || "") ? row.subject : "Re: " + (row.subject || "your message");
+  let send = { ok: false, error: "Email sending isn't configured (RESEND_API_KEY).", from, requested_from: from, fallback: false, notice: "Reply saved. Email sending isn't configured yet." };
+  if (env.RESEND_API_KEY) {
+    const html = escapeHtml(text).replace(/\n/g, "<br>");
+    send = await sendMail(env, { from, fromName, to: [row.email], subject, text, html });
+    if (!send.ok) send.notice = send.error || "The email provider rejected the reply. The reply is saved here.";
+  }
+  const now = nowIso();
+  const status = send.ok ? (send.fallback ? "replied_fallback" : "replied") : "saved";
+  await env.DB.prepare(`UPDATE portal_inquiries SET reply = ?1, replied_at = ?2, reply_from = ?3, reply_status = ?4, reply_notice = ?5, status = ?6, updated = ?2 WHERE id = ?7`)
+    .bind(text, now, send.from || from, status, send.notice || "", send.ok ? "replied" : "open", id).run();
+  return ok({
+    id, saved: true, sent: !!send.ok, fallback: !!send.fallback,
+    from: send.from || from, requested_from: from, notice: send.notice || (send.ok ? "Sent." : ""),
+  });
+}
+
+function inquiryView(row) {
+  const board = PORTALS[row.portal];
+  return { ...row, portal_name: board ? board.name : row.portal, mailbox: board ? board.email : "" };
 }
 
 async function webhook(request, env) {
