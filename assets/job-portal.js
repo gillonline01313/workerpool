@@ -17,6 +17,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 let employer = null;
 let subs = [];
 let groupId = "";
+let editing = null; // { group, portals } while changing an ad that is already saved or live
 let sourceText = "";
 let seeker = null;
 let pricing = null;
@@ -77,6 +78,14 @@ function readFields() {
     locations: g("f-locations"), contact_name: g("f-cname"), contact_email: g("f-cemail"), contact_phone: g("f-cphone"),
     apply_method: g("f-apply"), education: g("f-edu"), experience: g("f-exp"), noc: g("f-noc"), teer: g("f-teer"), stream: g("f-stream"),
   };
+}
+
+const FIELD_IDS = { company_name: "f-company", business_address: "f-address", title: "f-title", duties: "f-duties", employment_type: "f-type",
+  permanence: "f-perm", hours_week: "f-hours", language: "f-language", wage_amount: "f-wage", wage_unit: "f-unit", benefits: "f-benefits",
+  city: "f-city", province: "f-province", locations: "f-locations", contact_name: "f-cname", contact_email: "f-cemail", contact_phone: "f-cphone",
+  apply_method: "f-apply", education: "f-edu", experience: "f-exp", noc: "f-noc", teer: "f-teer", stream: "f-stream" };
+function fillFields(f) {
+  for (const [k, id] of Object.entries(FIELD_IDS)) { const el = document.getElementById(id); if (el && f[k] != null) el.value = f[k]; }
 }
 
 function chosenPortals() {
@@ -252,12 +261,13 @@ async function loadMine() {
       <td>${esc(PORTALS[job.portal_slug] ? PORTALS[job.portal_slug].name : job.portal_slug)}</td>
       <td>${esc(job.status)}${job.expires_at && job.status === "active" ? `<br><span class="meta">until ${esc(job.expires_at.slice(0, 10))}</span>` : ""}</td>
       <td>${job.applicants}</td>
-      <td class="row"><button type="button" class="ghost" data-apps="${esc(job.id)}">Applicants</button>
+      <td class="row"><button type="button" class="ghost" data-edit="${esc(job.group_id)}">Edit</button><button type="button" class="ghost" data-apps="${esc(job.id)}">Applicants</button>
         <a class="ghost" href="/api/jobs/certificate?group=${encodeURIComponent(job.group_id)}" target="_blank" rel="noopener">Record</a>
         ${job.status === "active" ? `<button type="button" class="ghost" data-end="${esc(job.id)}">End ad</button>` : ""}</td></tr>
       <tr hidden id="apps-${esc(job.id)}"><td colspan="5"></td></tr>`).join("")}
   </tbody></table>`;
   box.querySelectorAll("[data-apps]").forEach((b) => b.onclick = () => showApps(b.dataset.apps));
+  box.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => startEdit(b.dataset.edit).catch((e) => { $("#adMsg").textContent = e.message; }));
   box.querySelectorAll("[data-end]").forEach((b) => b.onclick = async () => {
     if (!confirm("End this ad now? The recruitment record will show that it ended early.")) return;
     await api("/api/jobs/end", { method: "POST", json: { id: b.dataset.end } });
@@ -352,15 +362,54 @@ async function employerAuth(create) {
   } catch (e) { msg.textContent = e.message; }
 }
 
+async function startEdit(group) {
+  const j = await api("/api/jobs/ad?group=" + encodeURIComponent(group));
+  fillFields(j.fields);
+  if (j.stream && $("#f-stream")) $("#f-stream").value = j.stream;
+  groupId = j.group_id;
+  const live = j.portals.some((p) => p.status === "active" || p.status === "expired");
+  editing = { group: j.group_id, live };
+  const names = j.portals.map((p) => PORTALS[p.slug] ? PORTALS[p.slug].name : p.slug).join(", ");
+  let bar = $("#editBar");
+  if (!bar) { bar = document.createElement("p"); bar.id = "editBar"; bar.style.cssText = "grid-column:1/-1;margin:0 0 6px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,currentColor 8%,transparent)"; $("#ad").prepend(bar); }
+  bar.innerHTML = `<b>Editing your ad.</b> ${live ? "Saving updates it right away on" : "Changes apply to"} ${esc(names)}. ${live ? "No new charge, and the posting dates stay the same." : ""} <button type="button" class="ghost" id="editCancel">Stop editing</button>`;
+  $("#editCancel").onclick = stopEdit;
+  const btn = $("#ad").querySelector('button[type="submit"]');
+  if (btn) { btn.dataset.label = btn.dataset.label || btn.textContent; if (live) btn.textContent = "Save changes"; }
+  refreshCheck && refreshCheck();
+  $("#ad").scrollIntoView({ behavior: "smooth" });
+}
+async function saveEdit(msg) {
+  const local = checkJob(readFields(), { portals: PORTAL_ORDER, source_text: sourceText });
+  paintCheck(local);
+  if (!local.canPublish) { msg.textContent = "Fill in every missing item before saving."; return; }
+  msg.textContent = "Saving…";
+  try {
+    const saved = await api("/api/jobs/save", { method: "POST", json: { edit: true, group_id: editing.group, fields: readFields(), source_text: sourceText, acknowledgeWarnings: !!($("#ack") && $("#ack").checked) } });
+    paintCheck(saved.check);
+    stopEdit();
+    msg.textContent = "Changes saved. The ad is updated on every board it's on.";
+    await loadMine();
+  } catch (e) { if (e.check) paintCheck(e.check); msg.textContent = e.message; }
+}
+function stopEdit() {
+  editing = null; groupId = "";
+  const bar = $("#editBar"); if (bar) bar.remove();
+  const btn = $("#ad").querySelector('button[type="submit"]');
+  if (btn && btn.dataset.label) btn.textContent = btn.dataset.label;
+  $("#ad").reset();
+}
+
 async function publish() {
   const msg = $("#adMsg");
+  if (editing && editing.live) return saveEdit(msg);
   msg.textContent = "Saving…";
   const local = checkJob(readFields(), { portals: chosenPortals(), source_text: sourceText });
   paintCheck(local);
   if (!local.canPublish) { msg.textContent = "Fill in every missing item before payment."; return; }
   if (local.warning && !$("#ack").checked) { msg.textContent = "Tick the box once you have read the warnings."; return; }
   try {
-    const saved = await api("/api/jobs/save", { method: "POST", json: { group_id: groupId, portals: chosenPortals(), fields: readFields(), source_text: sourceText, acknowledgeWarnings: $("#ack").checked, return_path: RETURN_PATH } });
+    const saved = await api("/api/jobs/save", { method: "POST", json: { edit: !!editing, group_id: groupId, portals: chosenPortals(), fields: readFields(), source_text: sourceText, acknowledgeWarnings: $("#ack").checked, return_path: RETURN_PATH } });
     groupId = saved.group_id;
     paintCheck(saved.check);
     if (saved.notice) msg.textContent = saved.notice;
