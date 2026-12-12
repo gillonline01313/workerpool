@@ -249,3 +249,37 @@ test("board checks reject imported headings, missing contacts and city-only addr
   assert.match(boardAdIssue({...good, contact_email:"", contact_phone:""}), /public/);
   assert.match(boardAdIssue({...good, business_address:good.city}), /address/);
 });
+
+test("all optional details survive network publication and can be cleared on all four boards", async () => {
+  const e = env();
+  const up = await call(e, "/api/jobs/employer/signup", { method:"POST", json:{name:"Hiring",email:"jobs@cafe.example",password:"correct horse"} });
+  const cookie = token(up.cookie,"wp_jne");
+  const extras = {
+    vacancies:"3", start_date:"2027-01-01", bank_number:"12345", workplace:"Hybrid",
+    schedule:"Days <weekends>", overtime:"Time and a half", incentives:"Annual bonus",
+    eligibility:"Authorized to work in Canada", licences:"Food safety", deadline:"2026-12-31",
+    logo:"https://cafe.example/logo.png", website:"https://cafe.example/"
+  };
+  const save = (values,group_id) => call(e,"/api/jobs/save",{method:"POST",cookie,json:{
+    fields:{...good, extras:values},group_id,edit:!!group_id,portals:["youth","newcomer"],acknowledgeWarnings:true
+  }});
+  assert.equal((await save({website:"javascript:alert(1)"})).status,400);
+  const saved = await save(extras);
+  const group = saved.body.group_id;
+  assert.ok(group,saved.body.error);
+  await publishGroup(e, group, "sub");
+  const read = async () => (await call(e,"/api/jobs/ad?group="+group,{cookie})).body.fields.extras;
+  assert.deepEqual(await read(), extras);
+  const {PORTALS} = await import("../../functions/_jobs.js");
+  const rows = (await e.DB.prepare("SELECT id,portal_slug FROM jn_jobs WHERE group_id=?1").bind(group).all()).results;
+  assert.equal(rows.length,4);
+  const page = async row => (await onRequest({env:e,request:new Request("https://"+PORTALS[row.portal_slug].host+"/jobs/"+row.id)})).text();
+  for (const row of rows) {
+    const html = await page(row);
+    for (const val of Object.values(extras)) assert.ok(html.includes(val.replace("<","&lt;").replace(">","&gt;")),val);
+    assert.ok(html.includes('"totalJobOpenings":3'));
+  }
+  assert.equal((await save({},group)).status,200);
+  assert.deepEqual(await read(),{});
+  for (const row of rows) assert.doesNotMatch(await page(row),/Additional job details|totalJobOpenings/);
+});

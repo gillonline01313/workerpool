@@ -20,7 +20,7 @@ export async function boardHome(res, context, slug) {
     .replace(/<h1>.*?<\/h1>/, `<h1>${heading}</h1>`)
     .replace(/<p class="lead">.*?<\/p>/, `<p class="lead">${intro}</p>`)
     .replace("</head>", '<link rel="stylesheet" href="/assets/board-list.css"></head>')
-    .replace("job-portal.js?v=8", "job-portal.js?v=9")
+    .replace("job-portal.js?v=8", "job-portal.js?v=10")
     .replace('<p id="count">', '<p id="count" role="status">')
     .replace('<div class="filters">', '<details><summary>More filters · Pay, job type, NOC and TEER</summary><div class="filters">')
     .replace('</form>', '</details><button type="reset" class="ghost">Clear filters</button></form>')

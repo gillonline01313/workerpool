@@ -27,6 +27,7 @@ export const EXTRA_SCHEMA = [
 ];
 
 const ALTERS = [
+  `ALTER TABLE jn_jobs ADD COLUMN extras_json TEXT`,
   `ALTER TABLE jn_orders ADD COLUMN list_cents INTEGER`,
   `ALTER TABLE jn_orders ADD COLUMN discount_cents INTEGER`,
   `ALTER TABLE jn_orders ADD COLUMN promo_id TEXT`,
@@ -393,11 +394,11 @@ async function adminSaveJobNow(env, body) {
         const t = nowIso();
         await env.DB.prepare(`INSERT INTO jn_jobs (id, group_id, portal_slug, employer_id, company_name, business_address, title, duties, employment_type, permanence, hours_week, language,
           wage_amount, wage_unit, hourly_cents, benefits, city, province, locations, contact_name, contact_email, contact_phone, apply_method, education, experience, noc, teer,
-          stream, duration_days, status, published_at, expires_at, ended_at, pay_via, created, updated)
-          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?35)`).bind(
+          stream, duration_days, status, published_at, expires_at, ended_at, pay_via, created, updated, extras_json)
+          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?35,?36)`).bind(
           nid, job.group_id, slug, job.employer_id, fields.company_name, fields.business_address, fields.title, fields.duties, fields.employment_type, fields.permanence, fields.hours_week, fields.language,
           fields.wage_amount, fields.wage_unit, hourlyCents(fields), fields.benefits, fields.city, fields.province, fields.locations, fields.contact_name, fields.contact_email, fields.contact_phone,
-          fields.apply_method, fields.education, fields.experience, fields.noc, fields.teer, fields.stream, days, status, published, expires, ended, job.pay_via, t,
+          fields.apply_method, fields.education, fields.experience, fields.noc, fields.teer, fields.stream, days, status, published, expires, ended, job.pay_via, t, job.extras_json || null,
         ).run();
       }
     }

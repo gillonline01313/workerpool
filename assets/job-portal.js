@@ -1,3 +1,4 @@
+import { extras, extraInputs, cleanExtras } from "./ad-extras.js";
 // Job board UI for the four portals and for workerpool.ca/job-network.
 import {
   PORTALS, PORTAL_ORDER, PRICES, PROVINCES, CONSENT_TEXT, checkJob, parseJobBankText,
@@ -72,6 +73,7 @@ function provOptions(selected) {
 function readFields() {
   const g = (id) => { const el = document.getElementById(id); return el ? el.value : ""; };
   return {
+    extras: Object.fromEntries(extras.map(([key]) => [key, g("extra-" + key)])),
     company_name: g("f-company"), business_address: g("f-address"), title: g("f-title"), duties: g("f-duties"),
     employment_type: g("f-type"), permanence: g("f-perm"), hours_week: g("f-hours"), language: g("f-language"),
     wage_amount: g("f-wage"), wage_unit: g("f-unit"), benefits: g("f-benefits"), city: g("f-city"), province: g("f-province"),
@@ -85,6 +87,9 @@ const FIELD_IDS = { company_name: "f-company", business_address: "f-address", ti
   city: "f-city", province: "f-province", locations: "f-locations", contact_name: "f-cname", contact_email: "f-cemail", contact_phone: "f-cphone",
   apply_method: "f-apply", education: "f-edu", experience: "f-exp", noc: "f-noc", teer: "f-teer", stream: "f-stream" };
 function fillAdFields(f) {
+  const panel = $("#extraPanel");
+  panel.open = !!Object.keys(f.extras || {}).length;
+  for (const [key] of extras) $("#extra-" + key).value = f.extras?.[key] || "";
   for (const [k, id] of Object.entries(FIELD_IDS)) { const el = document.getElementById(id); if (el && f[k] != null) el.value = f[k]; }
 }
 
@@ -218,6 +223,11 @@ function deskHtml() {
         <label class="wide">Experience<textarea id="f-exp" rows="2"></textarea></label>
         <label>NOC 2021 code<input id="f-noc" inputmode="numeric" maxlength="5"></label>
         <label>TEER<input id="f-teer" inputmode="numeric" maxlength="1"></label>
+        <details id="extraPanel" class="wide">
+          <summary style="cursor:pointer;font-weight:700">Additional job details (optional)</summary>
+          <p class="meta">Skip any or all fields. Completed details appear on every selected board. Use public HTTPS links for the website and logo image. The deadline is for applicants and does not change the ad duration.</p>
+          <div class="form-grid">${extraInputs()}</div>
+        </details>
         <div class="wide"><h3>ESDC checklist</h3><p class="meta" id="checkSum"></p><ul class="check" id="check"></ul>
           <label class="row"><input type="checkbox" id="ack"> I have read the warnings. Warnings do not make a posting compliant. Missing items have to be filled in before payment.</label>
         </div>
@@ -421,6 +431,8 @@ function stopEdit() {
 
 async function publish() {
   const msg = $("#adMsg");
+  try { cleanExtras(readFields().extras); }
+  catch (e) { $("#extraPanel").open = true; msg.textContent = e.message; return; }
   if (ON_BOARD) {
     const { boardAdIssue } = await import("./board-listings.js");
     const issue = boardAdIssue(readFields());

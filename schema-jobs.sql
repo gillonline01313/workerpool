@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS jn_jobs (
   apply_method TEXT,
   education TEXT,
   experience TEXT,
+  extras_json TEXT,
   noc TEXT,
   teer TEXT,
   stream TEXT NOT NULL,
