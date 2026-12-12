@@ -1091,6 +1091,7 @@ export async function dispatchPortal(context) {
     const job = await publicJob(context.env, action.id, action.slug);
     return jobPageResponse(job, PORTALS[action.slug], pageUrlFor(context.request, action.slug, action.id, action.custom), homeUrlFor(context.request, action.slug, action.custom));
   }
+  if (action.type === "redirect") return new Response(null, { status: 301, headers: { location: action.location, "cache-control": "no-store" } });
   if (action.type === "asset") return { asset: action };
   return null;
 }

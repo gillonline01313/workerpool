@@ -6,7 +6,9 @@ import {
 
 const MODE = document.body.dataset.mode || "portal";
 const SLUG = document.body.dataset.portal || "";
-const PREVIEW = location.pathname.startsWith("/portals/");
+// Preview paths exist only on workerpool.ca. On a board's own domain, links are always /jobs/<id>.
+const ON_BOARD = Object.values(PORTALS).some((p) => location.hostname.replace(/^www\./, "") === p.host);
+const PREVIEW = !ON_BOARD && location.pathname.startsWith("/portals/");
 const RETURN_PATH = MODE === "network" ? "/job-network/" : (PREVIEW ? `/portals/${SLUG}/` : "/");
 const HOME = MODE === "network" ? "/job-network/" : (PREVIEW ? `/portals/${SLUG}/` : "/");
 const $ = (s, r = document) => r.querySelector(s);

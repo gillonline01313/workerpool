@@ -10,13 +10,22 @@ export async function onRequest(context) {
   if (action.asset && (context.request.method === "GET" || context.request.method === "HEAD") && context.env && context.env.ASSETS) {
     try {
       const url = new URL(context.request.url);
-      url.pathname = action.asset.path;
-      const res = await context.env.ASSETS.fetch(new Request(url.toString(), context.request));
-      if (res.status !== 404) return res;
+      // Cloudflare answers ".../index.html" and ".../folder" with a redirect to its pretty URL. Passing that redirect
+      // on would move the visitor to /portals/<slug>/ on the board's domain, so follow it here and serve the page.
+      const get = async (pathname) => {
+        url.pathname = pathname;
+        let res = await context.env.ASSETS.fetch(new Request(url.toString(), { method: context.request.method, headers: context.request.headers }));
+        for (let i = 0; i < 3 && res.status >= 300 && res.status < 400 && res.headers.get("location"); i++) {
+          const next = new URL(res.headers.get("location"), url);
+          res = await context.env.ASSETS.fetch(new Request(next.toString(), { method: context.request.method, headers: context.request.headers }));
+        }
+        return res;
+      };
+      const res = await get(action.asset.path);
+      if (res.status < 300) return res;
       if (!/\.[a-z0-9]+$/i.test(action.asset.path)) {
-        url.pathname = action.asset.path.replace(/\/?$/, "/index.html");
-        const res2 = await context.env.ASSETS.fetch(new Request(url.toString(), context.request));
-        if (res2.status !== 404) return res2;
+        const res2 = await get(action.asset.path.replace(/\/?$/, "/"));
+        if (res2.status < 300) return res2;
       }
     } catch { /* fall through to the normal site */ }
   }

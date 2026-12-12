@@ -625,6 +625,9 @@ export function classifyPortalRequest(href) {
     if (trimmed === "/robots.txt") return { type: "robots", slug: portal.slug, custom: true };
     const job = trimmed.match(/^\/jobs\/([A-Za-z0-9_-]{8,80})$/);
     if (job) return { type: "job", slug: portal.slug, id: job[1], custom: true };
+    // The board's own domain never shows the /portals/<slug>/ preview path: send it to the clean address.
+    const pre = path.match(/^\/portals\/(newcomer|youth|aboriginal|jobsforall)(\/.*)?$/);
+    if (pre) return { type: "redirect", slug: portal.slug, location: (pre[2] && pre[2] !== "/index.html" ? pre[2] : "/") + url.search };
     const assetPath = path === "/" ? `/portals/${portal.slug}/index.html` : `/portals/${portal.slug}${path}`;
     return { type: "asset", slug: portal.slug, path: assetPath };
   }
