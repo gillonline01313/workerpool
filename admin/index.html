@@ -1073,7 +1073,7 @@ function renderB2B(body){
 /* ---------- live chat ---------- */
 const chat={rows:[],open:false,cur:null,msgs:[],last:0,filter:"",unreadTotal:0}; let chatIv=null, chatTick=0, chatBusy=false;
 const CHAT_FILTERS=[["","All"],["workerpool","WorkerPool"],["newcomer","Newcomer Jobs Pool"],["youth","Youth Jobs Pool"],["aboriginal","Aboriginal Jobs Pool"],["jobsforall","Jobs For All Pool"]];
-function chatSrcBadge(r){const slug=r.source||"workerpool";const name=r.source_name||(slug==="workerpool"?"WorkerPool":slug);const color=slug==="workerpool"?"#0f766e":"#D80621";return `<span class="chat-src" style="background:${color}">${esc(name)}</span>`}
+function chatSrcBadge(r){const slug=r.source||"workerpool";const name=r.source_name||(slug==="workerpool"?"WorkerPool":slug);const color=slug==="workerpool"?"#0f766e":"rgb(216, 6, 33)";return `<span class="chat-src" style="background:${color}">${esc(name)}</span>`}
 /* ---------- Forum moderation ---------- */
 function renderForum(body){
   const F=data.forum||{topics:[],posts:[],reports:[],members:0};
@@ -1665,7 +1665,7 @@ if(KEY) start();
 <script src="/admin/crm.js?v=12"></script>
 <script src="/admin/phones.js?v=1"></script>
 <script src="/admin/partners.js?v=3"></script>
-<script src="/admin/jobs.js?v=2"></script>
+<script src="/admin/jobs.js?v=3"></script>
 <script src="/admin/leads.js?v=3"></script>
 <script src="/admin/profile-scan.js?v=2"></script>
 <script src="/admin/smart-tool.js?v=2"></script>
