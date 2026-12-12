@@ -762,10 +762,12 @@ async function apply(env, request) {
   await env.DB.prepare(`INSERT INTO jn_applications (id, job_id, portal_slug, seeker_id, name, email, phone, note, resume_key, resume_name, resume_type, consent_at, consent_text, consent_v, created)
     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?12)`)
     .bind(id, job.id, portal, seeker.id, seeker.name, seeker.email, phone, note, key, safeName, checked.mime, t, CONSENT_TEXT, CONSENT_V).run();
+  // Emails about a board come from that board: its name as sender, its info@ address for replies.
+  const B = PORTALS[portal];
   await sendEmail(env, seeker.email, `Application sent: ${job.title}`,
-    `You applied to ${job.title} at ${job.company_name} on ${PORTALS[portal].name}.\n\nThe employer can see your name, email, phone and resume. WorkerPool does not decide who is hired.\n\nIf you want your account and resume deleted, sign in on the board and delete the account, or email hello@workerpool.ca.`);
+    `You applied to ${job.title} at ${job.company_name} on ${B.name}.\n\nThe employer can see your name, email, phone and resume. ${B.name} does not decide who is hired.\n\nIf you want your account and resume deleted, sign in at https://${B.host} and delete the account, or email ${B.email}.\n\n${B.name} · https://${B.host} · ${B.email}`, B.email, { fromName: B.name });
   if (job.contact_email && isEmail(job.contact_email)) await sendEmail(env, job.contact_email, `New application: ${job.title}`,
-    `${seeker.name} applied to ${job.title} on ${PORTALS[portal].name}.\n\nSign in at the board (or at https://workerpool.ca/job-network/) to read the application and download the resume.\n\nThis notice is about an ad you posted. It is not a marketing email.`);
+    `${seeker.name} applied to ${job.title} on ${B.name}.\n\nSign in at https://${B.host} (or at https://workerpool.ca/job-network/) to read the application and download the resume.\n\nThis notice is about an ad you posted. It is not a marketing email. Questions: ${B.email}`, B.email, { fromName: B.name });
   return ok({ application_id: id });
 }
 
@@ -821,8 +823,10 @@ async function forgotPassword(env, request, b, kind) {
       if (hostSlug(request) && back !== "/") back = "/";
       const link = `${u.origin}${back}#reset=${token}&k=${kind}`;
       const where = kind === "emp" ? "your WorkerPool poster account (the same login for workerpool.ca and all 4 job boards)" : `your job seeker account on ${PORTALS[portal].name}`;
+      const B = PORTALS[portal || hostSlug(request)];
       await sendEmail(env, email, "Reset your password",
-        `Hi ${row.name || ""},\n\nSomeone asked to reset the password for ${where}.\n\nSet a new password here (the link works once, for 1 hour):\n${link}\n\nIf this wasn't you, ignore this email. Your password stays the same.`);
+        `Hi ${row.name || ""},\n\nSomeone asked to reset the password for ${where}.\n\nSet a new password here (the link works once, for 1 hour):\n${link}\n\nIf this wasn't you, ignore this email. Your password stays the same.${B ? `\n\n${B.name} · ${B.email}` : ""}`,
+        B ? B.email : undefined, B ? { fromName: B.name } : {});
     }
   }
   return ok({ sent: true });

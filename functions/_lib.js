@@ -69,14 +69,17 @@ export const publicUser = (u) => ({ name: u.name, email: u.email, phone: u.phone
 /* ---------- email (Resend) ---------- */
 // Replies never go back to the noreply sender: by default they reach REPLY_TO (or ADMIN_EMAIL).
 // Admin alerts pass the candidate's own email as replyTo, so hitting Reply answers them directly.
-export async function sendEmail(env, to, subject, text, replyTo) {
+// opts.fromName shows another sender name (e.g. a job board) on the same verified sending address.
+export async function sendEmail(env, to, subject, text, replyTo, opts = {}) {
   if (!env.RESEND_API_KEY || !to) return false;
   const reply = [replyTo, env.REPLY_TO, env.ADMIN_EMAIL].find((e) => e && isEmail(e) && e !== to) || env.REPLY_TO || env.ADMIN_EMAIL;
+  let from = env.MAIL_FROM || "WorkerPool <noreply@workerpool.ca>";
+  if (opts.fromName) { const addr = (from.match(/<([^>]+)>/) || [, from])[1]; from = `${String(opts.fromName).replace(/[<>"\r\n]/g, "")} <${addr}>`; }
   try {
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: env.MAIL_FROM || "WorkerPool <noreply@workerpool.ca>", to: [to], subject, text, ...(reply ? { reply_to: reply } : {}) }),
+      body: JSON.stringify({ from, to: [to], subject, text, ...(reply ? { reply_to: reply } : {}) }),
     });
     return r.ok;
   } catch { return false; }
