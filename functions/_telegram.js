@@ -26,6 +26,7 @@ export const EVENTS = {
   analytics: "Daily visitor report for WorkerPool and the four job boards (hits, unique visitors, top pages, geography). Admin → Job Network → 4-portal analytics can send the same report now.",
   scanner: "Profile Scanner: a pay link you sent from Telegram (/scan) is paid, or a free pass you sent is first used",
   review: "Final review: client opens the final file, certifies it as good to go, or asks for changes (with their notes)",
+  cards: "Card requests: client opens the card link for the first time, or sends their card details (name and purpose only; card details are never sent)",
 };
 export const DEFAULT_MAILBOXES = ["info@workerpool.ca", "hello@workerpool.ca", "admin@workerpool.ca", "noreply@workerpool.ca"];
 // The four job-board inboxes are always monitored. A saved mailbox list can still add or drop WorkerPool addresses.
@@ -440,6 +441,14 @@ export async function tgQuick(env, q, kind, extra = {}) {
     const tail = kind === "submit" ? `\nFiles: ${extra.files}${extra.missing ? ` · ${extra.missing} item(s) still missing` : ""}\n\n${open}${extra.files ? "\n" + await all() : ""}` : `\n\n${open}`;
     return !!(await tgSend(env, `${head}\n${who}${tail}`, s));
   } catch { return false; }
+}
+
+/* ---- Card requests ---- */
+// kind: opened · submitted. Only the client's name, the purpose and an admin link: never any card or contact details.
+export async function tgCard(env, r, kind) {
+  const head = { opened: "👀 Card request link opened", submitted: "💳 Card details received (encrypted)" }[kind];
+  if (!head) return false;
+  return alert(env, "cards", `${head}\n${r.name || r.holder || "Client"} – ${r.purpose || "Payment"}${r.amount ? ` (${r.amount})` : ""}\n\n💳 Open the card request (vault passphrase needed to copy):\n${site(env)}/admin/#cards=${r.id}`);
 }
 
 /* ---- Final review ---- */
