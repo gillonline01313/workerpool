@@ -557,6 +557,38 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
 .noc-chips b{font-family:var(--display);font-size:.72rem;letter-spacing:.03em;background:var(--accent-soft);color:var(--accent-deep);border-radius:999px;padding:2px 7px}
 .chip-label{margin:22px 0 0;font-size:.78rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .also-note{margin-top:18px;color:var(--muted);font-size:.92rem}
+
+/* Hero free check (free result first, paid scan second) */
+.hs{margin-top:26px;background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:14px;box-shadow:0 18px 40px -30px rgba(20,50,46,.45)}
+.hs form{display:flex;gap:8px;flex-wrap:wrap}
+.hs input{flex:1 1 220px;min-width:0;font:inherit;font-size:1rem;padding:13px 16px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+.hs input:focus{outline:2px solid var(--accent);outline-offset:1px}
+.hs button[type=submit]{font:inherit;font-weight:700;padding:13px 20px;border-radius:12px;border:0;background:var(--accent);color:var(--accent-fg);cursor:pointer}
+.hs-live{margin:10px 4px 2px;font-size:.95rem;color:var(--muted);min-height:1.5em}
+.hs-live b{color:var(--fg)}.hs-live a{font-weight:700;color:var(--accent)}
+.hs-pop{display:flex;flex-wrap:wrap;gap:6px;margin:8px 2px 0}
+.hs-pop button{font:inherit;font-size:.84rem;padding:5px 11px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--fg);cursor:pointer}
+.hs-pop button:hover{border-color:var(--accent);color:var(--accent)}
+.hero-cta.sub{margin-top:16px}
+/* Draw alerts sign-up */
+.da{margin-top:18px;padding:16px;border-radius:16px;background:var(--accent-soft);display:grid;grid-template-columns:1fr auto;gap:14px;align-items:center}
+.da h3{margin:0;font-size:1.05rem}.da p{margin:4px 0 0;font-size:.9rem;color:var(--muted)}
+.da form{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.da input[type=email]{font:inherit;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--fg);min-width:220px}
+.da button{font:inherit;font-weight:700;padding:11px 18px;border-radius:12px;border:0;background:var(--accent);color:var(--accent-fg);cursor:pointer}
+.da label.ck{display:flex;gap:6px;align-items:flex-start;font-size:.8rem;color:var(--muted);flex-basis:100%}
+.da .pg{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%}
+.da .pg label{font-size:.8rem;padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface);cursor:pointer}
+.da .pg input{margin:0 4px 0 0;vertical-align:-1px}
+.da .ok{font-weight:700;color:var(--accent)}
+@media (max-width:820px){.da{grid-template-columns:1fr}.da input[type=email]{min-width:0;flex:1 1 200px}}
+/* Real usage numbers, shown only when big enough */
+.proof{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:flex-start;padding:18px 0 4px;font-size:.95rem;color:var(--muted)}
+.proof b{font-family:var(--display,inherit);font-size:1.35rem;color:var(--fg);margin-right:6px}
+.plan-credit{margin:10px 0 0;padding:9px 12px;border-radius:10px;background:var(--accent-soft);font-size:.85rem}
+.plan.hot .plan-credit{background:rgba(95,224,196,.12);color:#eef5f3;border:1px solid rgba(95,224,196,.3)}
+.biz-line{margin-top:18px;padding:16px 18px;border:1px dashed var(--line);border-radius:16px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between}
+.biz-line p{margin:0}
 </style>
 </head>
 <body>
@@ -567,12 +599,12 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
       WorkerPool
     </a>
     <nav class="links" aria-label="Main">
-      <div class="dd"><button type="button" aria-expanded="false">Tools <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="ddp"><a href="/tools/calculators/"><b>Immigration calculators</b><small>CRS, every PNP, RCIP and FCIP</small></a><a href="/tools/profile-scanner/"><b>Profile Scanner <em class="ptag" data-p="scan">$9.99</em></b><small>Your CRS straight from your documents</small></a><a href="/tools/bc/"><b>BC, Alberta &amp; Manitoba checks</b><small>Provincial pathway scores in minutes</small></a><a href="/tools/noc/"><b>NOC Requirements Checker</b><small>What each job code asks for</small></a><a href="/noc/"><b>NOC codes A to Z</b><small>Wages, requirements and outlook for every NOC</small></a><a href="/tools/wages/"><b>Median Wage Checker</b><small>Job Bank wages by city</small></a><a href="/tools/noc-scanner/"><b>NOC Scanner <em class="ptag" data-p="noc">$4.99</em></b><small>Every program for your job, live</small></a><a href="/express-entry-2026/"><b>Express Entry 2026 points</b><small>How the new rules score you</small></a><a href="/tools/flights/"><b>Flight Deal Finder</b><small>Cheap flights to Canada</small></a><a class="all" href="/tools/">See all tools →</a></div></div>
+      <div class="dd"><button type="button" aria-expanded="false">Tools <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="ddp"><a href="/tools/calculators/"><b>Immigration calculators</b><small>CRS, every PNP, RCIP and FCIP</small></a><a href="/tools/profile-scanner/"><b>Profile Scanner <em class="ptag" data-p="scan">$9.99</em></b><small>Your CRS straight from your documents</small></a><a href="/tools/bc/"><b>BC, Alberta &amp; Manitoba checks</b><small>Provincial pathway scores in minutes</small></a><a href="/tools/noc/"><b>NOC Requirements Checker</b><small>What each job code asks for</small></a><a href="/noc/"><b>NOC codes A to Z</b><small>Wages, requirements and outlook for every NOC</small></a><a href="/tools/wages/"><b>Median Wage Checker</b><small>Job Bank wages by city</small></a><a href="/tools/noc-scanner/"><b>NOC Scanner <em class="ptag" data-p="noc">$4.99</em></b><small>Every program for your job, live</small></a><a href="/express-entry-2026/"><b>Express Entry 2026 points</b><small>How the new rules score you</small></a><a class="all" href="/tools/">See all tools →</a></div></div>
       <a href="#pricing">Free vs paid</a>
-      <a href="/tools/noc/">NOC lookup</a>
+      <a href="#hero-check">Free job check</a>
       <a href="#draws">Latest draws</a>
       <a href="/forum/">Forum</a>
-      <div class="dd"><button type="button" aria-expanded="false">For business <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="ddp"><a href="#employers"><b>For employers</b><small>Search consented candidates</small></a><a href="/partners/"><b>Intake forms for RCICs &amp; lawyers</b><small>Client forms, document uploads, CRM</small></a><a href="/b2b/"><b>B2B data entry</b><small>Application info sheets and documents</small></a><a href="/esign/"><b>WorkerPool eSign</b><small>Send documents for e-signature</small></a></div></div>
+      <div class="dd"><button type="button" aria-expanded="false">For business <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="ddp"><a href="/business/"><b>WorkerPool for business</b><small>Everything for firms and employers, with prices</small></a><a href="/business/#employers"><b>For employers</b><small>Search consented candidates</small></a><a href="/partners/"><b>Intake forms for RCICs &amp; lawyers</b><small>Client forms, document uploads, CRM</small></a><a href="/b2b/"><b>B2B data entry</b><small>Application info sheets and documents</small></a><a href="/esign/"><b>WorkerPool eSign</b><small>Send documents for e-signature</small></a></div></div>
       <div class="dd"><button type="button" aria-expanded="false">About <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="ddp"><a href="/about/"><b>About WorkerPool</b><small>Mission, sources, contact</small></a><a href="#about"><b>How the data is built</b><small>NOC 2021, Job Bank, official draws</small></a><a href="#faq"><b>FAQ</b><small>Quick answers</small></a><a href="#chat"><b>Live chat</b><small>8 a.m. to 11 p.m. MT, daily</small></a></div></div>
     </nav>
     <div class="navcta">
@@ -584,8 +616,8 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
   <div class="mnav" id="mnav" hidden>
     <div class="in">
       <div class="mgrp"><h4>Start here</h4><a href="#noc-scanner">NOC Scanner · <span data-p="noc">$4.99</span></a><a href="/tools/profile-scanner/">Profile Scanner · <span data-p="scan">$9.99</span></a><a href="/tools/noc/">Free NOC lookup</a><a href="/tools/calculators/">Free calculators</a><a href="#pricing">Free vs paid</a><a href="#draws">Latest draws</a><a href="/forum/">Discussion forum</a><a class="apply" href="/apply/">Create your free profile</a><a href="/apply/#signin">Sign in</a></div>
-      <div class="mgrp"><h4>Tools</h4><a href="/tools/calculators/">Immigration calculators</a><a href="/tools/profile-scanner/">Profile Scanner · <span data-p="scan">$9.99</span></a><a href="/tools/bc/">BC, Alberta &amp; Manitoba checks</a><a href="/tools/noc/">NOC Requirements Checker</a><a href="/noc/">NOC codes A to Z</a><a href="/tools/wages/">Median Wage Checker</a><a href="/tools/noc-scanner/">NOC Scanner · <span data-p="noc">$4.99</span></a><a href="/express-entry-2026/">Express Entry 2026 points</a><a href="/tools/flights/">Flight Deal Finder</a><a href="/tools/">All tools →</a></div>
-      <div class="mgrp"><h4>For business</h4><a href="#employers">For employers</a><a href="/partners/">Intake forms for RCICs &amp; lawyers</a><a href="/b2b/">B2B data entry</a><a href="/esign/">WorkerPool eSign</a></div>
+      <div class="mgrp"><h4>Tools</h4><a href="/tools/calculators/">Immigration calculators</a><a href="/tools/profile-scanner/">Profile Scanner · <span data-p="scan">$9.99</span></a><a href="/tools/bc/">BC, Alberta &amp; Manitoba checks</a><a href="/tools/noc/">NOC Requirements Checker</a><a href="/noc/">NOC codes A to Z</a><a href="/tools/wages/">Median Wage Checker</a><a href="/tools/noc-scanner/">NOC Scanner · <span data-p="noc">$4.99</span></a><a href="/express-entry-2026/">Express Entry 2026 points</a><a href="/tools/">All tools →</a></div>
+      <div class="mgrp"><h4>For business</h4><a href="/business/">WorkerPool for business</a><a href="/business/#employers">For employers</a><a href="/partners/">Intake forms for RCICs &amp; lawyers</a><a href="/b2b/">B2B data entry</a><a href="/esign/">WorkerPool eSign</a></div>
       <div class="mgrp"><h4>About</h4><a href="/about/">About WorkerPool</a><a href="#about">How the data is built</a><a href="#faq">FAQ</a><a href="/student-pool/">Student Pool</a><a href="#chat">Live chat</a></div>
     </div>
   </div>
@@ -599,26 +631,21 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
       <div class="hero-copy">
         <span class="eyebrow">Temporary residents and workers planning permanent residence</span>
         <h1>See which Canadian programs take your job.</h1>
-        <p class="lede">Look up a NOC 2021 code and estimate an Express Entry or provincial score from published rules. The lookup and the calculators are free. Pay $4.99 or $9.99 only when you want the full scan, and the price is on the page before checkout.</p>
-        <div class="hero-cta">
-          <a class="btn" href="#noc-scanner" data-track="Home hero: NOC Scanner">Scan my job · <span data-p="noc">$4.99</span>
-            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <p class="lede">Type your job and see, free, how many permanent residence programs take it. Pay only if you want the cut-offs, the Job Bank outlook and local hiring news.</p>
+        <div class="hs" id="hero-check">
+          <form id="hsForm" autocomplete="off">
+            <input id="hsJob" placeholder="Your job or NOC, e.g. cook, PSW, 73300" aria-label="Your job or NOC code" list="nsJobs">
+            <button type="submit" data-track="Home hero: free check">Check free</button>
+          </form>
+          <div class="hs-live" id="hsLive" aria-live="polite">Free and instant. No account, no card.</div>
+          <div class="hs-pop"><button type="button" data-hs="33102">Care aide / PSW</button><button type="button" data-hs="63200">Cook</button><button type="button" data-hs="73300">Truck driver</button><button type="button" data-hs="42202">ECE</button><button type="button" data-hs="31301">Nurse</button><button type="button" data-hs="72410">Mechanic</button></div>
+        </div>
+        <div class="hero-cta sub">
           <a class="btn ghost" href="/tools/calculators/express-entry/" data-track="Home hero: CRS calculator">Free CRS calculator</a>
+          <a class="btn ghost" href="#draws" data-track="Home hero: draws">Latest draws</a>
           <button class="btn ghost icon" type="button" data-share data-track="Share WorkerPool" aria-label="Share WorkerPool"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr">Share</span></button>
         </div>
-        <p class="chip-label">Popular NOC codes · free pages</p>
-        <ul class="noc-chips">
-          <li><a href="/noc/33102/"><b>33102</b> Nurse aide</a></li>
-          <li><a href="/noc/31301/"><b>31301</b> Registered nurse</a></li>
-          <li><a href="/noc/63200/"><b>63200</b> Cook</a></li>
-          <li><a href="/noc/73300/"><b>73300</b> Truck driver</a></li>
-          <li><a href="/noc/42202/"><b>42202</b> Early childhood educator</a></li>
-          <li><a href="/noc/72106/"><b>72106</b> Welder</a></li>
-          <li><a href="/noc/21232/"><b>21232</b> Software developer</a></li>
-          <li><a href="/noc/72310/"><b>72310</b> Carpenter</a></li>
-          <li><a href="/noc/62020/"><b>62020</b> Food service supervisor</a></li>
-          <li><a href="/noc/44101/"><b>44101</b> Home support worker</a></li>
-        </ul>
+        <div class="proof" id="proof" hidden></div>
         <div class="hero-meta">
           <span><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>NOC 2021 from Statistics Canada</span>
           <span><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Draws from official pages</span>
@@ -650,58 +677,32 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
     </div>
   </section>
 
-  <section class="pricing" id="pricing" data-sec="Pricing">
+  <section class="draws-sec" id="draws" data-sec="Latest draws">
     <div class="in">
-      <div class="sec-head center"><span class="eyebrow">Free vs paid</span><h2>Use the free tools first. <em>Pay only for the full scan.</em></h2>
-        <p class="lede">Nothing here is a subscription. The free tools do not ask for a card. Each scanner shows its price again before Stripe checkout.</p></div>
-      <div class="plans">
-        <article class="plan">
-          <span class="plan-k">Free</span>
-          <h3>Lookup and calculators</h3>
-          <div class="plan-p"><b>$0</b><span>no account required for the tools</span></div>
-          <ul>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>NOC 2021 pages: titles, requirements, wages</span></li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>NOC Requirements Checker and wage checker</span></li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Express Entry, PNP, RCIP and FCIP calculators</span></li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Latest draws from official pages</span></li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>A count of programs for your job, on this page</span></li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Optional free candidate profile</span></li>
-          </ul>
-          <div class="plan-cta"><a class="btn ghost" href="/tools/noc/" data-track="Pricing: NOC lookup">Look up a NOC</a><a class="plan-alt" href="/tools/calculators/" data-track="Pricing: calculators">Open the calculators</a></div>
-        </article>
-        <article class="plan">
-          <span class="plan-k">One-time scan</span>
-          <h3>NOC Scanner</h3>
-          <div class="plan-p"><b data-p="noc">$4.99</b><span>per scan · not a subscription</span></div>
-          <ul>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Every Express Entry, PNP, RCIP and FCIP program that takes the NOC</span></li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>The latest cut-off and its date, from the official page</span></li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Job Bank outlook for the region you choose</span></li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Hiring news from the last 6 months</span></li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Rescan that job during the access window shown on the tool</span></li>
-          </ul>
-          <div class="plan-cta"><a class="btn" href="/tools/noc-scanner/" data-track="Pricing: NOC Scanner">Scan my job <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a><a class="plan-alt" href="#noc-scanner" data-track="Pricing: NOC free count">See the free program count first</a></div>
-        </article>
-        <article class="plan hot">
-          <span class="plan-flag">From your documents</span>
-          <span class="plan-k">30-day pass</span>
-          <h3>Profile Scanner</h3>
-          <div class="plan-p"><b data-p="scan">$9.99</b><span>one-time · 30 days of access</span></div>
-          <ul>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Express Entry CRS, BC PNP and Alberta AAIP</span></li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Read from up to 25 of your documents</span></li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Current rules and the November 2026 rules</span></li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>The points each improvement is worth</span></li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Unlimited rescans and a PDF in that window</span></li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>A full sample result you can open free</span></li>
-          </ul>
-          <div class="plan-cta"><a class="btn" href="/tools/profile-scanner/" data-track="Pricing: Profile Scanner">Scan my documents <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a><a class="plan-alt" href="/tools/profile-scanner/?demo=1" data-track="Pricing: scanner sample">See a sample result free</a></div>
-        </article>
+      <div class="dr-card">
+        <div class="dr-head"><div>
+          <span class="eyebrow">Updated daily · 8 am, 2 pm &amp; 8 pm Mountain time</span>
+          <h2>Latest draws</h2>
+          <p class="lede">Every Express Entry, provincial nominee, Québec and RCIP round, date by date. Taken only from official government pages.</p>
+        </div></div>
+        <div id="draws-root"><div class="dr-skel" aria-label="Loading draws"></div></div>
+        <p class="dr-more" style="margin-top:14px;font-size:.92rem">Full history by program: <a href="/draws/express-entry/">Express Entry</a> · <a href="/draws/bc-pnp/">BC PNP</a> · <a href="/draws/alberta-aaip/">AAIP</a> · <a href="/draws/ontario-oinp/">OINP</a> · <a href="/draws/manitoba-mpnp/">MPNP</a> · <a href="/draws/rcip-fcip/">RCIP &amp; FCIP</a> · <a href="/draws/">all programs</a></p>
+        <div class="da" id="draw-alerts" data-sec="Draw alerts">
+          <div><h3>Get an email when a draw fits you</h3><p>Pick the programs you follow. Free, and you can unsubscribe in one click.</p></div>
+          <form id="daForm" novalidate>
+            <div class="pg" aria-label="Programs">
+              <label><input type="checkbox" value="ee" checked>Express Entry</label><label><input type="checkbox" value="bc">BC PNP</label><label><input type="checkbox" value="ab">Alberta AAIP</label><label><input type="checkbox" value="on">Ontario</label><label><input type="checkbox" value="mb">Manitoba</label><label><input type="checkbox" value="sk">Saskatchewan</label><label><input type="checkbox" value="rcip">RCIP / FCIP</label>
+            </div>
+            <input type="email" id="daEmail" placeholder="you@email.com" aria-label="Email" autocomplete="email" required>
+            <input id="daWeb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">
+            <button type="submit" data-track="Home: draw alerts sign-up">Get draw alerts</button>
+            <label class="ck"><input type="checkbox" id="daOk"> I agree to receive draw alert emails from WorkerPool. <a href="/privacy/">Privacy</a></label>
+            <span id="daMsg" class="ck" role="status"></span>
+          </form>
+        </div>
       </div>
-      <p class="plan-fine">Card payments go through Stripe. Scores and program lists are estimates from public rules, not immigration advice. The price on the tool is the price you are asked to pay, even if it later differs from the numbers on this page.</p>
     </div>
   </section>
-
   <section class="ns-sec" id="noc-scanner" data-sec="NOC Scanner">
     <div class="in">
       <div class="ns-card">
@@ -733,19 +734,62 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
       </div>
     </div>
   </section>
-  <section class="draws-sec" id="draws" data-sec="Latest draws">
+  <section class="pricing" id="pricing" data-sec="Pricing">
     <div class="in">
-      <div class="dr-card">
-        <div class="dr-head"><div>
-          <span class="eyebrow">Updated daily · 8 am, 2 pm &amp; 8 pm Mountain time</span>
-          <h2>Latest draws</h2>
-          <p class="lede">Every Express Entry, provincial nominee, Québec and RCIP round, date by date. Taken only from official government pages.</p>
-        </div></div>
-        <div id="draws-root"><div class="dr-skel" aria-label="Loading draws"></div></div>
-        <p class="dr-more" style="margin-top:14px;font-size:.92rem">Full history by program: <a href="/draws/express-entry/">Express Entry</a> · <a href="/draws/bc-pnp/">BC PNP</a> · <a href="/draws/alberta-aaip/">AAIP</a> · <a href="/draws/ontario-oinp/">OINP</a> · <a href="/draws/manitoba-mpnp/">MPNP</a> · <a href="/draws/rcip-fcip/">RCIP &amp; FCIP</a> · <a href="/draws/">all programs</a></p>
+      <div class="sec-head center"><span class="eyebrow">Free vs paid</span><h2>Use the free tools first. <em>Pay only for the full scan.</em></h2>
+        <p class="lede">Nothing here is a subscription. The free tools do not ask for a card. Each scanner shows its price again before Stripe checkout.</p></div>
+      <div class="plans">
+        <article class="plan">
+          <span class="plan-k">Free</span>
+          <h3>Lookup and calculators</h3>
+          <div class="plan-p"><b>$0</b><span>no account required for the tools</span></div>
+          <ul>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>NOC 2021 pages: titles, requirements, wages</span></li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>NOC Requirements Checker and wage checker</span></li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Express Entry, PNP, RCIP and FCIP calculators</span></li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Latest draws from official pages</span></li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>A count of programs for your job, on this page</span></li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Optional free candidate profile</span></li>
+          </ul>
+          <div class="plan-cta"><a class="btn ghost" href="/tools/noc/" data-track="Pricing: NOC lookup">Look up a NOC</a><a class="plan-alt" href="/tools/calculators/" data-track="Pricing: calculators">Open the calculators</a></div>
+        </article>
+        <article class="plan">
+          <span class="plan-k">One-time scan</span>
+          <h3>NOC Scanner</h3>
+          <div class="plan-p"><b data-p="noc">$4.99</b><span>per scan · not a subscription</span></div>
+          <ul>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Every Express Entry, PNP, RCIP and FCIP program that takes the NOC</span></li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>The latest cut-off and its date, from the official page</span></li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Job Bank outlook for the region you choose</span></li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Hiring news from the last 6 months</span></li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Rescan that job during the access window shown on the tool</span></li>
+          </ul>
+          <p class="plan-credit"><b>Counts toward the Profile Scanner.</b> What you pay for a NOC scan comes off the Profile Scanner for 30 days.</p>
+          <div class="plan-cta"><a class="btn" href="/tools/noc-scanner/" data-track="Pricing: NOC Scanner">Scan my job <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a><a class="plan-alt" href="#noc-scanner" data-track="Pricing: NOC free count">See the free program count first</a></div>
+        </article>
+        <article class="plan hot">
+          <span class="plan-flag">From your documents</span>
+          <span class="plan-k">30-day pass</span>
+          <h3>Profile Scanner</h3>
+          <div class="plan-p"><b data-p="scan">$9.99</b><span>one-time · 30 days of access</span></div>
+          <ul>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Express Entry CRS, BC PNP and Alberta AAIP</span></li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Read from up to 25 of your documents</span></li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Current rules and the November 2026 rules</span></li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>The points each improvement is worth</span></li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Unlimited rescans and a PDF in that window</span></li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>A full sample result you can open free</span></li>
+          </ul>
+          <p class="plan-credit"><b>Bought a NOC scan?</b> Your <span data-p="noc">$4.99</span> comes off this price for 30 days. The link is on your scan result.</p>
+          <div class="plan-cta"><a class="btn" href="/tools/profile-scanner/" data-track="Pricing: Profile Scanner">Scan my documents <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a><a class="plan-alt" href="/tools/profile-scanner/?demo=1" data-track="Pricing: scanner sample">See a sample result free</a></div>
+        </article>
       </div>
+      <p class="plan-fine">Card payments go through Stripe. Scores and program lists are estimates from public rules, not immigration advice. The price on the tool is the price you are asked to pay, even if it later differs from the numbers on this page.</p>
     </div>
   </section>
+
+  
+  
   <section class="scan-sec" id="scanner" data-sec="Profile Scanner">
     <div class="in">
       <div class="scan-copy">
@@ -802,13 +846,17 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
         <a class="tcard" href="/express-entry-2026/"><b>Express Entry 2026</b><span>High-wage NOC list and the new job-offer points.</span></a>
         <a class="tcard" href="/forum/"><b>Forum</b><span>Permits, permanent residence, PNPs and jobs.</span></a>
       </div>
+      <p class="chip-label">Popular NOC codes · free pages</p>
+      <ul class="noc-chips">
+        <li><a href="/noc/33102/"><b>33102</b> Nurse aide</a></li><li><a href="/noc/31301/"><b>31301</b> Registered nurse</a></li><li><a href="/noc/63200/"><b>63200</b> Cook</a></li><li><a href="/noc/73300/"><b>73300</b> Truck driver</a></li><li><a href="/noc/42202/"><b>42202</b> Early childhood educator</a></li><li><a href="/noc/72106/"><b>72106</b> Welder</a></li><li><a href="/noc/21232/"><b>21232</b> Software developer</a></li><li><a href="/noc/72310/"><b>72310</b> Carpenter</a></li><li><a href="/noc/62020/"><b>62020</b> Food service supervisor</a></li><li><a href="/noc/44101/"><b>44101</b> Home support worker</a></li>
+      </ul>
     </div>
   </section>
 
   <section class="band" id="about" data-sec="Methodology">
     <div class="in">
       <div class="sec-head"><span class="eyebrow">How the numbers are built</span><h2>Official classifications and program pages</h2>
-        <p class="lede">WorkerPool does not publish reviews or a user count. These are the sources behind the pages.</p></div>
+        <p class="lede">WorkerPool does not publish reviews. These are the sources behind the pages.</p></div>
       <div class="comp">
         <div class="citem"><span class="law">Statistics Canada</span><h3>NOC 2021</h3><p>Job titles and employment requirements are adapted from the National Occupational Classification (NOC) 2021 Version 1.0. That is not an endorsement by Statistics Canada.</p></div>
         <div class="citem"><span class="law">Job Bank</span><h3>Wages and outlooks</h3><p>Wage tables and employment outlooks come from Employment and Social Development Canada under the Open Government Licence – Canada.</p></div>
@@ -827,15 +875,14 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
 
   <section id="employers" data-sec="Also on WorkerPool">
     <div class="in">
-      <div class="sec-head"><span class="eyebrow">Also on WorkerPool</span><h2>Profiles, study options and hiring</h2>
+      <div class="sec-head"><span class="eyebrow">Also on WorkerPool</span><h2>Free profiles and study options</h2>
         <p class="lede">These are separate from the scanners. Candidate tools here are free.</p></div>
       <div class="tgrid">
         <a class="tcard" href="/apply/"><b>Free candidate profile</b><span>About ten minutes. You choose who may see it, and a person on the team calls you back.</span></a>
         <a class="tcard" href="/student-pool/"><b>Student Pool</b><span>Free matches for colleges and programs from your marks, English score and budget.</span></a>
-        <a class="tcard" href="/tools/flights/"><b>Flight deals</b><span>Cheaper flights to and within Canada, with optional price alerts.</span></a>
         <a class="tcard" href="/news/"><b>Hot &amp; New</b><span>Rule changes and tool updates for temporary residents and workers abroad.</span></a>
       </div>
-      <p class="also-note">Hiring or licensed to advise? <button type="button" class="lnk" data-interest="employer" style="font:inherit;font-weight:700;color:var(--accent);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline">Register as an employer</button> or <button type="button" data-interest="partner" style="font:inherit;font-weight:700;color:var(--accent);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline">as a licensed partner</button>. <a href="/partners/">RCIC intake forms</a> · <a href="/b2b/">B2B data entry</a> · <a href="/esign/">eSign</a></p>
+      <div class="biz-line"><p><b>Are you an RCIC, law firm or employer?</b> Client intake forms, eSign, data entry and consented candidates, with prices.</p><a class="btn ghost" href="/business/" data-track="Home: business page">WorkerPool for business →</a></div>
     </div>
   </section>
 
@@ -862,7 +909,7 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
       <div class="final">
         <div><h2>Check the job before you pay for a full scan.</h2><p>The free count is on this page. Checkout shows the price again.</p></div>
         <div class="final-cta">
-          <a class="btn" href="#noc-scanner" data-track="Final: NOC Scanner">Scan my job · <span data-p="noc">$4.99</span></a>
+          <a class="btn" href="#hero-check" data-track="Final: free check">Check my job free</a>
           <a class="btn ghost" href="/tools/profile-scanner/" data-track="Final: Profile Scanner">Profile Scanner · <span data-p="scan">$9.99</span></a>
         </div>
       </div>
@@ -877,7 +924,7 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
       <div><a class="logo" href="#top" style="padding:0;margin-bottom:10px">WorkerPool</a><p>A candidate data platform for temporary residents in Canada and foreign workers abroad. Based in Alberta, Canada.</p></div>
       <div><h4>Candidates</h4><a href="/about/">About</a><a class="apply" href="/apply/">Create free profile</a><a href="/apply/#signin">Sign in</a><a href="/student-pool/">Student Pool</a><a href="#pricing">Tools &amp; prices</a><a href="/draws/">Latest draws</a><a href="/forum/">Discussion forum</a><a href="/news/">Hot &amp; New updates</a><a href="#faq">FAQ</a></div>
       <div><h4>Tools</h4><a href="/tools/calculators/">Immigration calculators</a><a href="/tools/profile-scanner/">Profile Scanner · <span data-p="scan">$9.99</span></a><a href="/tools/bc/">BC Pathway Check</a><a href="/tools/ab/">Alberta Pathway Check</a><a href="/tools/mb/">Manitoba Pathway Check</a><a href="/express-entry-2026/">Express Entry 2026 points</a><a href="/pr-by-job/">PR programs by job</a><a href="/pnp-by-noc/">PNP by NOC</a><a href="/low-crs-options/">Low CRS options</a><a href="/tools/noc/">NOC checker</a><a href="/noc/">NOC codes A to Z</a><a href="/tools/wages/">Wage checker</a><a href="/tools/noc-scanner/">NOC Scanner · <span data-p="noc">$4.99</span></a><a href="/tools/flights/">Flight deals</a><a href="/tools/">All tools</a></div>
-      <div><h4>Organizations</h4><a href="#employers" data-interest="employer">Employers</a><a href="#employers" data-interest="partner">Licensed partners</a><a href="/b2b/">B2B Data Entry Clients</a><a href="/partners/">Intake forms for RCICs &amp; law firms</a><a href="/esign/">WorkerPool eSign</a><a href="#compliance">Compliance</a><a href="/privacy/">Privacy policy</a><a href="/terms/">Terms of use</a></div>
+      <div><h4>Organizations</h4><a href="/business/">WorkerPool for business</a><a href="/business/#employers">Employers</a><a href="/business/#partners">Licensed partners</a><a href="/b2b/">B2B Data Entry Clients</a><a href="/partners/">Intake forms for RCICs &amp; law firms</a><a href="/esign/">WorkerPool eSign</a><a href="#compliance">Compliance</a><a href="/privacy/">Privacy policy</a><a href="/terms/">Terms of use</a></div>
       <div><h4>Contact</h4><a href="#chat">Live chat (8 a.m. to 11 p.m. MT)</a><p style="user-select:all">hello@workerpool.ca</p><p>Alberta, Canada</p></div>
     </div>
     <p class="legal">WorkerPool is a data processing company. We are not immigration representatives and do not provide immigration advice or representation. Immigration advice is provided only by licensed consultants (CICC) or lawyers. WorkerPool does not charge candidates any fee to find work. Profiles are shared only with each candidate's consent. © 2026 WorkerPool. <a href="/about/">About</a> · <a href="/privacy/">Privacy policy</a> · <a href="/terms/">Terms of use</a></p>
@@ -996,7 +1043,7 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
 (function(){
   const $=(i)=>document.getElementById(i), job=$("nsJob"), live=$("nsLive"); if(!job) return;
   let IDX=null, loading=null, timer=0;
-  const KW={"psw":"33102","personal support worker":"33102","care aide":"33102","health care aide":"33102","caregiver":"44101","cook":"63200","chef":"62200","truck driver":"73300","driver":"73300","mechanic":"72410","welder":"72106","electrician":"72200","carpenter":"72310","plumber":"72300","nurse":"31301","lpn":"32101","ece":"42202","early childhood educator":"42202","accountant":"11100","software developer":"21232","developer":"21232","cashier":"65100","retail supervisor":"62010","food service supervisor":"62020","food counter attendant":"65201","cleaner":"65310","labourer":"75110","teacher":"41220","social worker":"41300","butcher":"94141"};
+  const KW={"truck":"73300","psw":"33102","personal support worker":"33102","care aide":"33102","health care aide":"33102","caregiver":"44101","cook":"63200","chef":"62200","truck driver":"73300","driver":"73300","mechanic":"72410","welder":"72106","electrician":"72200","carpenter":"72310","plumber":"72300","nurse":"31301","lpn":"32101","ece":"42202","early childhood educator":"42202","accountant":"11100","software developer":"21232","developer":"21232","cashier":"65100","retail supervisor":"62010","food service supervisor":"62020","food counter attendant":"65201","cleaner":"65310","labourer":"75110","teacher":"41220","social worker":"41300","butcher":"94141"};
   function load(){ return loading||(loading=Promise.all([fetch("/tools/wages/data/index.json").then(r=>r.json()),new Promise((ok)=>{ if(window.WP_NOCSCAN) return ok(); const sc=document.createElement("script"); sc.src="/tools/noc-scanner/programs.js?v=1"; sc.onload=ok; document.head.appendChild(sc); })]).then(([idx])=>{ IDX=idx.map(([c,t])=>({c,t,l:t.toLowerCase()})); $("nsJobs").innerHTML=IDX.map(x=>`<option value="${x.c} · ${x.t.replace(/"/g,"&quot;")}">`).join(""); })); }
   function find(v){ v=v.trim().toLowerCase(); if(!v||!IDX) return null; const code=(v.match(/\b\d{5}\b/)||[])[0]; if(code) return IDX.find(x=>x.c===code)||null;
     const k=Object.keys(KW).sort((a,b)=>b.length-a.length).find(w=>v===w||v.startsWith(w)); if(k) return IDX.find(x=>x.c===KW[k]);
@@ -1008,7 +1055,34 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
   job.addEventListener("focus",load,{once:true});
   job.addEventListener("input",()=>{ clearTimeout(timer); timer=setTimeout(()=>load().then(update),150); });
   document.querySelectorAll("[data-ns]").forEach(b=>b.onclick=()=>{ const [c,g]=b.dataset.ns.split("|"); load().then(()=>{ job.value=c; if(g) $("nsGeo").value=g; update(); }); });
+  // Hero free check: same instant count, shown under the hero box
+  const hj=$("hsJob"), hl=$("hsLive");
+  function hupdate(){ const n=find(hj.value); if(!n){ hl.textContent=hj.value.trim().length>=3&&IDX?"Keep typing, or pick from the list…":"Free and instant. No account, no card."; return; }
+    const P=window.WP_NOCSCAN.programs, res=P.map(p=>p.test(n.c)).filter(Boolean), ok=res.filter(r=>r[0]==="ok").length, may=res.filter(r=>r[0]==="maybe").length;
+    hl.innerHTML=`<b>${ok} PR program${ok===1?"":"s"}</b> take <b>${n.t.split(",")[0]}</b> (NOC ${n.c}), plus ${may} more with conditions. <a href="/tools/noc-scanner/?noc=${n.c}" data-track="Home hero: see cut-offs">See which ones, with cut-offs →</a> <small>(full scan <span data-p="noc">${document.querySelector("[data-p=noc]")?document.querySelector("[data-p=noc]").textContent:"$4.99"}</span>)</small>`; }
+  if(hj){ hj.addEventListener("focus",load,{once:true});
+    hj.addEventListener("input",()=>{ clearTimeout(timer); timer=setTimeout(()=>load().then(hupdate),150); });
+    document.querySelectorAll("[data-hs]").forEach(b=>b.onclick=()=>load().then(()=>{ hj.value=b.dataset.hs; hupdate(); }));
+    $("hsForm").addEventListener("submit",e=>{ e.preventDefault(); load().then(()=>{ const n=find(hj.value); if(n) hupdate(); else hl.textContent="Type a job title or a 5-digit NOC code, then pick from the list."; }); }); }
   $("nsForm").addEventListener("submit",e=>{ e.preventDefault(); load().then(()=>{ const n=find(job.value); const g=$("nsGeo").value.trim(); location.href="/tools/noc-scanner/"+(n?`?noc=${n.c}${g?"&geo="+encodeURIComponent(g):""}`:""); }); });
+})();
+</script>
+<script>
+/* Draw alert sign-up and the real-usage proof strip */
+(function(){
+  const f=document.getElementById("daForm"); if(f){ const msg=document.getElementById("daMsg");
+    f.addEventListener("submit",async e=>{ e.preventDefault(); const email=document.getElementById("daEmail").value.trim();
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ msg.textContent="Enter a valid email address."; return; }
+      if(!document.getElementById("daOk").checked){ msg.textContent="Tick the box to agree to draw alert emails."; return; }
+      const programs=[...f.querySelectorAll(".pg input:checked")].map(i=>i.value); const btn=f.querySelector("button"); btn.disabled=true; msg.textContent="Saving…";
+      try{ const j=await (await fetch("/api/draw-alerts",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email,programs,consent:true,website:document.getElementById("daWeb").value})})).json();
+        if(j.ok){ f.innerHTML=`<span class="ok">You're on the list. Draw alerts for the programs you picked will go to ${email.replace(/[<>&"]/g,"")}.</span>`; try{ window.wpaEvent&&wpaEvent("Draw alerts signed up"); }catch(x){} }
+        else { msg.textContent=j.error||"Couldn't save. Please try again."; btn.disabled=false; } }
+      catch(x){ msg.textContent="Couldn't save. Please try again."; btn.disabled=false; } }); }
+  const pr=document.getElementById("proof"); if(!pr) return;
+  fetch("/api/public-stats").then(r=>r.json()).then(j=>{ if(!j||!j.ok) return; const fmtn=n=>n.toLocaleString("en-CA");
+    const items=[[j.scans,100,"paid scans run"],[j.profiles,100,"free candidate profiles"],[j.alerts,100,"people get draw alerts"]].filter(([n,min])=>n>=min);
+    if(!items.length) return; pr.innerHTML=items.map(([n,,l])=>`<span><b>${fmtn(n)}</b>${l}</span>`).join(""); pr.hidden=false; }).catch(()=>{});
 })();
 </script>
 </body>

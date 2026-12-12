@@ -2,9 +2,11 @@
 //   GET  /api/noc-pay/price                 → { cents, label, free }
 //   POST /api/noc-pay/checkout              → { noc, geo?, vid? }: Stripe Checkout link at the admin's price
 //   GET  /api/noc-pay/claim?session_id=     → after payment: confirms with Stripe, returns the scan token for that NOC
+//                                             plus upgrade: { code, label, was } — the NOC payment counts toward the
+//                                             Profile Scanner for 30 days (a one-use personal offer, made once per payment)
 //   GET  /api/noc-pay/check                 → (headers x-noc-pass or x-admin-key, ?noc=) is this scan unlocked?
 import { json, readJson } from "../../_lib.js";
-import { stripe, nocPriceCents, money, MIN_CHARGE } from "../../_scanpass.js";
+import { stripe, nocPriceCents, money, MIN_CHARGE, priceCents, createOffer, findOffer } from "../../_scanpass.js";
 import { nocToken, nocAccess, nocIdFor, NOC_HOURS } from "../../_nocpass.js";
 import { logPay } from "../../_payattempts.js";
 const vidOf = (b) => (b && typeof b.vid === "string" && /^[a-z0-9]{6,24}$/.test(b.vid) ? b.vid : null);
@@ -57,8 +59,29 @@ export async function onRequest({ request, env, params }) {
         await logPay(env, request, { vid: s.metadata.vid || null, product: "noc-scanner", step: "paid", sid: s.id, amount: s.amount_total, detail: "NOC " + noc + (s.metadata.geo ? " · " + s.metadata.geo : "") });
         try { const { alert } = await import("../../_telegram.js"); await alert(env, "scanner", `🧭 NOC Scanner paid: ${money(s.amount_total)} · NOC ${noc}${s.metadata.geo ? " · " + s.metadata.geo : ""}${s.customer_details && s.customer_details.email ? ` (${s.customer_details.email})` : ""}`); } catch (e) {}
       }
-      return json({ ok: true, noc, token: await nocToken(env, id, noc, issued), hours: NOC_HOURS });
+      let upgrade = null;
+      try { upgrade = await upgradeOffer(env, id, noc, s.amount_total || 0); } catch (e) {}
+      return json({ ok: true, noc, token: await nocToken(env, id, noc, issued), hours: NOC_HOURS, upgrade });
     }
     return json({ ok: false, error: "Not found." }, 404);
   } catch (e) { return json({ ok: false, error: "Something went wrong. Please try again." }, 500); }
+}
+
+/* Upgrade credit: what the buyer paid for the NOC scan comes off the Profile Scanner price for 30 days.
+   Made once per NOC payment (remembered in noc_scans.upgrade) through the personal offers used by Telegram /scan,
+   so checkout, the struck-through price and the "used" bookkeeping are the scanner's own. */
+async function upgradeOffer(env, id, noc, paidCents) {
+  try { await env.DB.prepare(`ALTER TABLE noc_scans ADD COLUMN upgrade TEXT`).run(); } catch (e) {} // already there
+  const row = await env.DB.prepare(`SELECT upgrade FROM noc_scans WHERE id = ?1`).bind(id).first();
+  const price = await priceCents(env);
+  if (row && row.upgrade) {
+    const f = await findOffer(env, row.upgrade);
+    return f.offer ? { code: f.offer.code, cents: f.offer.cents, label: money(f.offer.cents), was: money(price), credit: money(Math.max(0, price - f.offer.cents)), expires: f.offer.expires } : null;
+  }
+  if (!paidCents || price <= MIN_CHARGE) return null;
+  const cents = Math.max(MIN_CHARGE, price - paidCents);
+  if (cents >= price) return null;
+  const o = await createOffer(env, { cents, note: "NOC Scanner upgrade · NOC " + noc });
+  await env.DB.prepare(`UPDATE noc_scans SET upgrade = ?2 WHERE id = ?1`).bind(id, o.code).run();
+  return { code: o.code, cents: o.cents, label: money(o.cents), was: money(price), credit: money(price - o.cents), expires: o.expires };
 }

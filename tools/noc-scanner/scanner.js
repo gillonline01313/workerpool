@@ -50,7 +50,7 @@
       $("res").innerHTML = `<div class="sum"><h2>Confirming your payment…</h2></div>`;
       fetch("/api/noc-pay/claim?session_id=" + encodeURIComponent(q.get("paid"))).then((r) => r.json()).then((j) => {
         history.replaceState(null, "", `?noc=${q.get("noc") || ""}${q.get("geo") ? "&geo=" + encodeURIComponent(q.get("geo")) : ""}`);
-        if (j.ok) { setTok(j.noc, j.token); scan(); } else $("res").innerHTML = `<div class="empty">${esc(j.error || "We couldn't confirm the payment.")}</div>`;
+        if (j.ok) { setTok(j.noc, j.token); if (j.upgrade) { try { localStorage.setItem("wp_noc_upgrade", JSON.stringify(j.upgrade)); } catch (e) {} } scan(); } else $("res").innerHTML = `<div class="empty">${esc(j.error || "We couldn't confirm the payment.")}</div>`;
       }).catch(() => { $("res").innerHTML = `<div class="empty">We couldn't confirm the payment. Refresh this page to try again.</div>`; });
     } else if (q.get("noc")) scan();
   });
@@ -177,6 +177,25 @@
     };
   }
 
+  // ---------- after the scan: upgrade credit toward the Profile Scanner, and a licensed consultant ----------
+  function upgradeInfo() {
+    try { const u = JSON.parse(localStorage.getItem("wp_noc_upgrade") || "null"); return u && u.code && (!u.expires || u.expires > new Date().toISOString()) ? u : null; } catch (e) { return null; }
+  }
+  function nextSteps(noc) {
+    const u = upgradeInfo();
+    const scan = u ? `<div class="pc" style="border-color:var(--accent)"><div class="t"><div><h3>Next: your own score, from your documents</h3>
+        <div class="why">Programs that take NOC ${noc} still rank people by score. The Profile Scanner reads your passport, language test, ECA and reference letters and gives your Express Entry CRS, BC PNP and Alberta AAIP scores, with the changes worth the most points.</div></div>
+        <span class="pill ok">${esc(u.credit)} credit</span></div>
+        <p style="margin:10px 0 0;font-size:.95rem">Your NOC scan payment counts toward it: <s>${esc(u.was)}</s> <b>${esc(u.label)}</b> until ${fmt(u.expires.slice(0, 10))}.</p>
+        <div class="links" style="margin-top:10px"><a class="btn" href="/tools/profile-scanner/?offer=${encodeURIComponent(u.code)}" data-track="NOC result: upgrade to Profile Scanner">Scan my documents for ${esc(u.label)} →</a> <a href="/tools/profile-scanner/?demo=1">See a sample result first</a></div></div>`
+      : `<div class="pc"><div class="t"><div><h3>Next: your own score, from your documents</h3>
+        <div class="why">The Profile Scanner reads your passport, language test, ECA and reference letters and estimates your Express Entry CRS, BC PNP and Alberta AAIP scores against these cut-offs.</div></div></div>
+        <div class="links" style="margin-top:10px"><a class="btn" href="/tools/profile-scanner/" data-track="NOC result: Profile Scanner">Open the Profile Scanner →</a> <a href="/tools/profile-scanner/?demo=1">See a sample result free</a></div></div>`;
+    return scan + `<div class="pc"><div class="t"><div><h3>Want advice on your case?</h3>
+      <div class="why">WorkerPool doesn't give immigration advice. Create a free profile and ask for a call: with your consent, we pass it to a licensed consultant (CICC) or lawyer, who advises you directly.</div></div></div>
+      <div class="links" style="margin-top:10px"><a class="btn ghost" href="/apply/" data-track="NOC result: consultant call">Ask for a consultant call</a></div></div>`;
+  }
+
   // ---------- render ----------
   function latestDraw(p, draws) {
     if (!p.draw || !draws) return null;
@@ -268,6 +287,7 @@
       h += `<button type="button" class="btn ghost sm" id="tgNo" style="align-self:flex-start">${showNo ? "Hide" : "Show"} programs that don't take this NOC (${no.length})</button>`;
       if (showNo) h += no.map((r) => card(r, ctx)).join("");
     }
+    h += nextSteps(noc);
     $("res").innerHTML = h;
     $("res").querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { filter = b.dataset.f; render(); });
     $("res").querySelectorAll("[data-ol]").forEach((b) => b.onclick = () => { olMin = +b.dataset.ol || 0; render(); });
