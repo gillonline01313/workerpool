@@ -4,10 +4,9 @@ The four board domains use one opt-in per seeker account. A new subscription nee
 
 ## Deployment
 
-1. Set the same private JOB_ALERT_SECRET on Cloudflare Pages and workerpool-cron. Keep this value out of the repository.
-2. Build with node deploy/build.mjs and deploy the updated cron/dist/worker.js to the existing workerpool-cron Worker. The existing three-hour timer checks for due subscriptions. A run processes ten subscriptions and each digest shows up to ten new matches. Monitor backlog before exceeding 80 subscriptions per day.
-3. On Pages verify the existing RESEND_API_KEY and sender. Set JOB_ALERT_ADDRESS to the approved public business mailing address only when ready to enable signups. Removing this address stops new subscriptions and outgoing digests. Keep the unsubscribe endpoint available.
-4. Test with an owned inbox. Confirm a subscription, check the next matching digest and unsubscribe. Do not enroll existing accounts automatically.
+Pages runs due work in the background when scheduled flight or eSign requests arrive at workerpool.ca. A D1 lock limits wakeups to once per five minutes. Each run checks up to ten due accounts and each email contains up to ten matching standard listings. Monitor the queue if scheduled runs are delayed. The optional dedicated cron Worker still uses JOB_ALERT_SECRET for authenticated calls.
+
+Set JOB_ALERT_ADDRESS and RESEND_API_KEY on Pages to enable confirmed alert subscriptions. Redeploy after changes. Removing JOB_ALERT_ADDRESS pauses delivery while preserving unsubscribe functionality. If configured, JOB_ALERT_TEST_TO allows a single test to a fixed recipient through the Jobs For All board. The database permits only one send attempt. Remove the variable after testing.
 
 ## Listings
 

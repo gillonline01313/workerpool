@@ -336,3 +336,28 @@ test("alerts require consent and confirmation, scope matches, prevent repeat mai
   await act({action:"stop",token:out[1].match(/#unsubscribe=(\w+)/)[1]});
   assert.equal(await e.DB.prepare("SELECT * FROM jn_alerts").first(),null);
 });
+
+test("Pages job alerts use the board identity without a separate cron key and cap delivery checks", async (t) => {
+  const e=env();
+  const host="jobsforallpool.ca";
+  e.RESEND_API_KEY="mock";
+  e.JOB_ALERT_ADDRESS="Test address";
+  e.JOB_ALERT_TEST_TO="fixed@example.org";
+  const sent=[];
+  t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    assert.equal(url,"https://api.resend.com/emails");
+    sent.push(JSON.parse(opts.body));
+    return Response.json({id:"mock"});
+  });
+  const check=()=>call(e,"/api/jobs/alerts/check",{host,method:"POST",json:{to:"ignored@example.org"}});
+  assert.equal((await check()).body.probe,"accepted");
+  assert.equal((await check()).body.probe,"accepted");
+  assert.equal(sent.length,1);
+  assert.deepEqual(sent[0].to,[e.JOB_ALERT_TEST_TO]);
+  assert.match(sent[0].from,/info@jobsforallpool.ca/);
+  const {runDueAlerts}=await import("../../functions/_board-alerts.js");
+  await runDueAlerts(e);
+  await runDueAlerts(e);
+  assert.equal(sent.length,1);
+  assert.ok(await e.DB.prepare("SELECT wake FROM jn_digest_clock").first());
+});

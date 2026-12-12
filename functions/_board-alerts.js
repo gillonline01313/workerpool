@@ -1,5 +1,10 @@
 import { PORTALS } from "../assets/job-check.js";
-import { sendEmail, sha256hex } from "./_lib.js";
+import { sendMail } from "./_webmail.js";
+import { sha256hex } from "./_lib.js";
+
+async function sendEmail(env, to, subject, text, portal) {
+  return (await sendMail(env,{from:portal.email,fromName:portal.name,to:[to],subject,text})).ok;
+}
 
 export const alertSchema = `CREATE TABLE IF NOT EXISTS jn_alerts(
   seeker TEXT PRIMARY KEY, portal TEXT NOT NULL, keyword TEXT, city TEXT,
@@ -21,8 +26,8 @@ export async function alertRequest(env, slug, seeker, body, ok, fail, mail=sendE
   }
   if (!seeker) return fail("Sign in as a job seeker first.",401);
   const old = await db.prepare("SELECT keyword,city,confirmed,requested FROM jn_alerts WHERE seeker=?1").bind(seeker.id).first();
-  const enabled = !!(env.RESEND_API_KEY && env.JOB_ALERT_ADDRESS && env.JOB_ALERT_SECRET);
-  if (body.action === "status") return ok({alert:old,enabled});
+  const enabled = !!(env.RESEND_API_KEY && env.JOB_ALERT_ADDRESS);
+  if (body.action === "status") return ok({alert:old,enabled,address:enabled ? env.JOB_ALERT_ADDRESS : "",contact:PORTALS[slug].email});
   if (body.action === "cancel") {
     await db.prepare("DELETE FROM jn_alerts WHERE seeker=?1").bind(seeker.id).run();
     return ok({message:"Alert cancelled."});
@@ -39,7 +44,7 @@ export async function alertRequest(env, slug, seeker, body, ok, fail, mail=sendE
     .bind(seeker.id,slug,keyword,city,hash,now,new Date(Date.now()-3600000).toISOString()).first();
   if (!saved) return fail("An alert already exists. Check your inbox or cancel your existing alert.");
   const sent = await mail(env,seeker.email,"Confirm your job alert on "+portal.name,
-    `Confirm within 24 hours to receive daily job matches. If you did not request this, ignore this message.\nhttps://${portal.host}/#confirm=${token}\n\nWorkerPool · ${env.JOB_ALERT_ADDRESS}\n${portal.email}`);
+    `Confirm within 24 hours to receive daily job matches. If you did not request this, ignore this message.\nhttps://${portal.host}/#confirm=${token}\n\nWorkerPool · ${env.JOB_ALERT_ADDRESS}\n${portal.email}`,portal);
   if (!sent) {
     await db.prepare("DELETE FROM jn_alerts WHERE token=?1").bind(hash).run();
     return fail("Confirmation email could not be sent. Please try later.");
@@ -61,17 +66,47 @@ export async function digest(env, mail=sendEmail) {
     if (!claim) continue;
     const portal = PORTALS[a.portal];
     const jobs = (await db.prepare(`SELECT title,company_name,city,id FROM jn_jobs WHERE portal_slug=?1 AND status='active' AND expires_at>?2
-      AND published_at>?3 AND published_at<=?2 AND instr(lower(title||' '||company_name||' '||coalesce(noc,'')),lower(?4))>0
+      AND coalesce(promotion,'') NOT IN ('Sponsored','Featured') AND published_at>?3 AND published_at<=?2 AND instr(lower(title||' '||company_name||' '||coalesce(noc,'')),lower(?4))>0
       AND instr(lower(coalesce(city,'')),lower(?5))>0 ORDER BY published_at DESC LIMIT 10`).bind(a.portal,now,a.cursor,a.keyword,a.city).all()).results;
     if (jobs.length) {
       const matches = jobs.map(j => [j.title,j.company_name,j.city].join(" · ").replace(/[\r\n]/g," ")+"\nhttps://"+portal.host+"/jobs/"+j.id).join("\n\n");
       const cancel = await sha256hex("unsubscribe:"+a.token);
       const sent = await mail(env,a.email,"New matches on "+portal.name,
-        `${matches}\n\nBrowse all openings at https://${portal.host}/\nUnsubscribe https://${portal.host}/#unsubscribe=${cancel}\nWorkerPool · ${env.JOB_ALERT_ADDRESS}\n${portal.email}`);
+        `${matches}\n\nUnsubscribe https://${portal.host}/#unsubscribe=${cancel}\nWorkerPool · ${env.JOB_ALERT_ADDRESS}\n${portal.email}`,portal);
       if (!sent) continue;
       count++;
     }
     await db.prepare("UPDATE jn_alerts SET cursor=?1 WHERE token=?2").bind(now,a.token).run();
   }
   return count;
+}
+
+// Existing scheduled heartbeats can wake the queue. A caller cannot select an
+// address, supply content or bypass the daily per-subscription claim.
+export async function runDueAlerts(env, mail=sendEmail) {
+  if (!env.DB || !env.RESEND_API_KEY || !env.JOB_ALERT_ADDRESS) return;
+  await env.DB.prepare(alertSchema).run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS jn_digest_clock (id INTEGER PRIMARY KEY, wake INTEGER)").run();
+  const claim = await env.DB.prepare(`INSERT INTO jn_digest_clock(id,wake) VALUES(1,?1)
+    ON CONFLICT(id) DO UPDATE SET wake=?1 WHERE wake<?2 RETURNING id`)
+    .bind(Date.now(), Date.now()-300000).first();
+  if (claim) await digest(env,mail);
+}
+
+// A single production smoke test. No request-supplied email, subject or message.
+// The D1 claim is never released, including on provider timeout.
+export async function deliveryCheck(env, slug) {
+  const ready = Boolean(env.RESEND_API_KEY && env.JOB_ALERT_ADDRESS);
+  if (!ready || !env.JOB_ALERT_TEST_TO || slug !== "jobsforall") return {ready};
+  const db = env.DB;
+  await db.prepare("CREATE TABLE IF NOT EXISTS jn_alert_probe(id INTEGER PRIMARY KEY, result TEXT)").run();
+  const claim = await db.prepare("INSERT OR IGNORE INTO jn_alert_probe(id,result) VALUES(1,'claimed') RETURNING id").first();
+  if (claim) {
+    const p = PORTALS[slug];
+    const r = await sendMail(env,{from:p.email,fromName:p.name,to:[env.JOB_ALERT_TEST_TO],
+      subject:"WorkerPool job alerts delivery test",
+      text:`This is the single delivery test requested for WorkerPool job alerts. No subscription was created.\n\nWorkerPool · ${env.JOB_ALERT_ADDRESS}\n${p.email}`});
+    await db.prepare("UPDATE jn_alert_probe SET result=?1 WHERE id=1").bind(r.ok ? (r.fallback ? "fallback" : "accepted") : "failed").run();
+  }
+  return {ready,probe:(await db.prepare("SELECT result FROM jn_alert_probe WHERE id=1").first()).result};
 }
