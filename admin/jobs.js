@@ -10,12 +10,13 @@
   const MAIL = { newcomer: "info@newcomerjobspool.ca", youth: "info@youthjobspool.ca", aboriginal: "info@aboriginaljobspool.ca", jobsforall: "info@jobsforallpool.ca" };
   const HOSTS = { newcomer: "newcomerjobspool.ca", youth: "youthjobspool.ca", aboriginal: "aboriginaljobspool.ca", jobsforall: "jobsforallpool.ca" };
   const PROVS = ["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"];
+  const board = document.body?.dataset.board || "";
   let KEY = "", body = null, view = "overview", D = null, q = "", iq = "", editing = null, appEdit = null;
   let jobs = [], apps = [], plans = null, promos = [], analytics = null;
   let jobF = { q: "", portal: "", status: "", company: "", province: "", noc: "", from: "", to: "" };
   let logF = { q: "", portal: "", action: "", actor: "", from: "", to: "" }, logRows = [];
   let appF = { q: "", portal: "", status: "", job: "", from: "", to: "" };
-  let anPortal = "all", anDays = 7, promoEdit = null;
+  let anPortal = board || "all", anDays = 7, promoEdit = null;
 
   async function call(path, opts = {}) {
     const r = await fetch("/api/jobs/admin/" + path, { ...opts, headers: { "x-admin-key": KEY, ...(opts.body ? { "content-type": "application/json" } : {}), ...(opts.headers || {}) } });
@@ -124,13 +125,13 @@
     else if (view === "jobs") jobs = (await call("jobs" + qs(jobF))).jobs || [];
     else if (view === "log") logRows = (await call("log" + qs(logF))).log || [];
     else if (view === "applications") apps = (await call("applications" + qs(appF))).applications || [];
-    else if (view === "pricing") { plans = await call("plans"); promos = (await call("promos")).promos || []; }
+    else if (view === "pricing") { plans = await call("plans"); promos = board ? (plans.promos || []) : (await call("promos")).promos || []; }
     else if (view === "analytics") analytics = await call("analytics?portal=" + encodeURIComponent(anPortal) + "&days=" + anDays);
     draw();
   }
 
   function nav() {
-    const items = [["overview", "Overview"], ["jobs", "Jobs"], ["applications", "Applications"], ["pricing", "Pricing & offers"], ["log", "Change log"], ["exports", "Exports"], ["analytics", "4-portal analytics"]];
+    const items = [["overview", "Overview"], ["jobs", "Jobs"], ["applications", "Applications"], ["pricing", "Pricing & offers"], ["log", "Change log"], ["exports", "Exports"], ["analytics", board ? "Analytics" : "4-portal analytics"]];
     return `<div class="wpa-seg" style="margin-bottom:12px">${items.map(([id, label]) => `<button type="button" data-jn="${id}" aria-pressed="${view === id}">${label}</button>`).join("")}</div>`;
   }
 
@@ -154,7 +155,7 @@
     const portals = Object.entries(D.byPortal || {}).map(([slug, n]) => `<span><b>${esc(NAMES[slug] || slug)}</b> ${n.active || 0} live · ${n.paused || 0} paused · ${n.draft || 0} draft · ${n.pending || 0} unpaid · ${n.expired || 0} ended · ${n.removed || 0} removed</span>`).join("");
     main.innerHTML = `<div style="display:flex;flex-direction:column;gap:16px">
       <div class="wpa-card wide"><h3>Job Network</h3>
-        <p class="sub" style="margin:0">Ads on the four boards, who posted them, and which company names each account has used. This count is only shown here.</p>
+        <p class="sub" style="margin:0">${board ? "Payments include only direct purchases for this board. Network packages are counted in WorkerPool." : "Posters and payments across all four boards."}</p>
         <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:.92rem"><span><b>${money(D.revenue_cents)}</b> paid</span><span><b>${D.paid_orders}</b> payments</span><span><b>${D.posters.length}</b> poster accounts</span><span>${D.stripe ? "Stripe: on" : "Stripe: off"}</span></div>
         <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:.85rem">${portals || ""}</div>
       </div>
@@ -165,8 +166,8 @@
         </tbody></table></div>` : `<div class="wpa-empty">No poster accounts yet.</div>`}
       </div>
       <div class="wpa-card wide"><h3>Inquiries</h3>
-        <p class="sub" style="margin:0 0 8px">Contact Us messages from the four job boards. Each one keeps the board it came from, and a reply goes out from that board's info@ address.</p>
-        <div class="chat-filters" id="iqFilters">${[["","All"],["newcomer","Newcomer Jobs Pool"],["youth","Youth Jobs Pool"],["aboriginal","Aboriginal Jobs Pool"],["jobsforall","Jobs For All Pool"]].map(([k,l])=>`<button type="button" data-iq="${k}" aria-pressed="${iq===k}">${esc(l)}</button>`).join("")}</div>
+        <p class="sub" style="margin:0 0 8px">Contact messages. Each one keeps the board it came from, and a reply goes out from that board's info@ address.</p>
+        <div class="chat-filters" id="iqFilters" ${board?"hidden":""}>${[["","All"],["newcomer","Newcomer Jobs Pool"],["youth","Youth Jobs Pool"],["aboriginal","Aboriginal Jobs Pool"],["jobsforall","Jobs For All Pool"]].map(([k,l])=>`<button type="button" data-iq="${k}" aria-pressed="${iq===k}">${esc(l)}</button>`).join("")}</div>
         ${ (D.inquiries || []).length ? (D.inquiries).map((r) => `<article style="border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px">
           <div><span class="chat-src" style="background:rgb(216, 6, 33)">${esc(r.portal_name || BOARDS[r.portal] || r.portal)}</span> <b>${esc(r.subject)}</b></div>
           <p class="sub" style="margin:6px 0">${esc(r.name)} · ${esc(r.email)}${r.phone ? " · " + esc(r.phone) : ""} · ${when(r.created)}${r.mailbox ? " · " + esc(r.mailbox) : (MAIL[r.portal] ? " · " + esc(MAIL[r.portal]) : "")}</p>
@@ -181,6 +182,25 @@
             <td style="white-space:nowrap"><button type="button" class="dl" data-view="${esc(j.id)}">View</button> ${j.status === "active" ? `<button type="button" class="dl" data-mod="${esc(j.id)}" data-to="removed">Remove</button>` : (j.status === "removed" ? `<button type="button" class="dl" data-mod="${esc(j.id)}" data-to="active">Restore</button>` : "")}</td></tr>`).join("")}
         </tbody></table></div>` : `<div class="wpa-empty">No ads yet.</div>`}
       </div></div>`;
+    if (!board) {
+      main.insertAdjacentHTML("beforeend",`<form class="wpa-card wide" id="boardPassword">
+        <h3>Board admin passwords</h3><p>Set a different password for each board. Resetting one signs out its admins.</p>
+        <label>Board <select name="portal">${Object.entries(HOSTS).map(([slug,host])=>`<option value="${slug}">${host}</option>`).join("")}</select></label>
+        <label>New password <input type="password" name="password" autocomplete="new-password" minlength="14" maxlength="128" required placeholder="14–128 characters"></label>
+        <button type="submit" class="dl">Set password</button><p role="status"></p></form>`);
+      const form = main.querySelector("#boardPassword");
+      form.onsubmit = async e => {
+        e.preventDefault();
+        const slug = form.elements.portal.value;
+        const status = form.querySelector("[role=status]");
+        status.textContent="Saving…";
+        try {
+          await call("board-password",{method:"POST",body:JSON.stringify(Object.fromEntries(new FormData(form)))});
+          status.innerHTML=`Saved. <a target="_blank" rel="noopener" href="https://${HOSTS[slug]}/admin/">Open ${HOSTS[slug]} admin</a>`;
+        } catch(err) { status.textContent=err.message; }
+        finally { form.elements.password.value=""; }
+      };
+    }
     const allPdf = main.querySelector("#jnAllPdf");
     if (allPdf) allPdf.onclick = () => { allPdf.disabled = true; getFile("ads-pdf", `job-ads-${new Date().toISOString().slice(0, 10)}.pdf`).catch(showErr).finally(() => { allPdf.disabled = false; }); };
     const allCsv = main.querySelector("#jnAllCsv");
@@ -208,7 +228,7 @@
   }
 
   function filters(id, fields, state) {
-    return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">${fields.map((f) => {
+    return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">${fields.filter(f=>!board || f.key!=="portal").map((f) => {
       if (f.options) return `<label style="font-size:.8rem">${esc(f.label)}<select data-f="${f.key}" style="display:block;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)">${f.options.map(([v, l]) => `<option value="${esc(v)}"${state[f.key] === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
       return `<label style="font-size:.8rem">${esc(f.label)}<input data-f="${f.key}" value="${esc(state[f.key] || "")}" placeholder="${esc(f.placeholder || "")}" style="display:block;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg);width:${f.width || 140}px"></label>`;
     }).join("")}<button type="button" class="dl" id="${id}">Filter</button></div>`;
@@ -275,7 +295,7 @@
       ${field("noc", "NOC", j.noc)} ${field("duration_days", "Duration (days)", j.duration_days)}
       <label style="font-size:.8rem">Status<select name="status" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)">${["draft", "pending", "active", "paused", "expired", "archived", "removed", "rejected"].map((s) => `<option${j.status === s ? " selected" : ""}>${s}</option>`).join("")}</select></label>
       ${field("expires_at", "Expiry", j.expires_at ? String(j.expires_at).slice(0, 16) : "")}
-      <label style="font-size:.8rem;grid-column:1/-1">Target boards (copies this ad onto any board that is missing)<input name="portals" value="${esc(j.portal_slug)}" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
+      <label ${board?"hidden":""} style="font-size:.8rem;grid-column:1/-1">Target boards (copies this ad onto any board that is missing)<input name="portals" value="${esc(j.portal_slug)}" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
       <label style="font-size:.8rem;grid-column:1/-1">Job description<textarea name="duties" rows="4" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)">${esc(j.duties || "")}</textarea></label>
       <div style="grid-column:1/-1;display:flex;gap:8px"><button class="dl" type="submit">Save job</button><button class="dl" type="button" id="jnJobCancel">Cancel</button></div>
     </form>`;
@@ -373,6 +393,11 @@
   }
 
   function drawPricing(main) {
+    if (board) {
+      main.innerHTML = `<div class="wpa-card"><h3>Pricing</h3><p>Shared prices and offers are managed in WorkerPool.</p>${plans.plans.map(p=>`<p>${esc(p.label)} · ${money(p.amount_cents)}</p>`).join("")}
+        <h3>Current automatic offers</h3>${promos.map(p=>`<p>${esc(p.label)} · ${p.kind==="percent"?esc(p.amount)+"%":money(p.amount)}</p>`).join("") || "No automatic offers."}</div>`;
+      return;
+    }
     const list = (plans && plans.plans) || [];
     main.innerHTML = `<div class="wpa-card wide"><h3>Plan prices</h3><p class="sub">Prices in CAD. Checkout on the job network and the four boards reads these live.</p>
       ${list.map((p) => `<form data-plan="${esc(p.id)}" style="display:grid;grid-template-columns:1.2fr 1.4fr 110px 90px 80px auto;gap:8px;align-items:end;margin:8px 0">
@@ -466,47 +491,124 @@
     main.querySelectorAll("[data-ex]").forEach((b) => b.onclick = () => download(b.dataset.ex).catch(showErr));
   }
 
-  function bars(rows) {
+  const drilldowns = [];
+  function drill(label, count, match = () => true, unique = false) {
+    const index = drilldowns.push({label,match,unique}) - 1;
+    return `<button type="button" data-visits="${index}" aria-label="${esc(label)} · ${esc(count)}" style="font:inherit;color:var(--accent);background:transparent;border:0;padding:0;text-decoration:underline;cursor:pointer">${esc(count)}</button>`;
+  }
+  function pageLink(row) {
+    const host = HOSTS[row.portal];
+    if (!host || !Object.hasOwn(HOSTS,row.portal)) return esc(row.path);
+    const path = String(row.path || "/").replace(/^\/portals\/[^/]+/, "").split(/[?#]/)[0];
+    const href = "https://" + host + "/" + path.replace(/^\/+/, "");
+    return `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(host+path)}</a>`;
+  }
+  function showVisits(index) {
+    let {label,match,unique} = drilldowns[index];
+    const visits = analytics.rows.filter(match);
+    const byVisitor = new Map();
+    for (const row of visits) {
+      if (!row.vid) continue;
+      if (!byVisitor.has(row.vid)) byVisitor.set(row.vid,[]);
+      byVisitor.get(row.vid).push(row);
+    }
+    let rows = unique ? [...byVisitor.values()].map(group=>group[0]) : visits;
+    const dialog = document.createElement("dialog");
+    dialog.style.cssText = "width:min(96vw,1100px);max-height:85vh;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:16px";
+    document.body.append(dialog);
+    dialog.onclose = () => dialog.remove();
+    const list = (json,format) => {
+      try { return JSON.parse(json).map(format).join(", "); } catch { return ""; }
+    };
+    function render(start) {
+      dialog.innerHTML = `<form method="dialog"><button class="dl" style="float:right">Close</button></form>
+        <h3>${esc(label)}</h3><p>${visits.length} visits · ${byVisitor.size} unique visitors</p>
+        <button class="dl" id="visitorMode">${unique?"Show every visit":"Group by visitor"}</button>
+        <button class="dl" id="prev" ${start ? "" : "disabled"}>Previous</button>
+        ${rows.length ? start+1 : 0}–${Math.min(start+50,rows.length)}
+        <button class="dl" id="next" ${start+50>=rows.length ? "disabled" : ""}>Next</button>
+        <div class="wpa-tbl"><table><thead><tr><th>${unique?"Latest visit":"Time"}</th><th>Page</th><th>Location</th><th>Source</th><th>Device</th><th>Time spent</th><th>Sections and clicks</th></tr></thead>
+        <tbody>${rows.slice(start,start+50).map(r=>`<tr><td>${when(r.t)}${unique?" · "+byVisitor.get(r.vid).length+" visits":""}</td><td>${pageLink(r)}</td><td>${esc([r.city,r.region,r.country].filter(Boolean).join(", "))}</td>
+        <td>${esc(r.src || "Direct")}</td><td>${esc([r.dev,r.browser].join(" "))}</td><td>${Number(r.dur)||0}s</td>
+        <td>${esc(list(r.sec,String))}<br>${esc(list(r.clk,c=>c.l+" × "+c.n))}</td></tr>`).join("")}</tbody></table></div>`;
+      dialog.querySelector("#visitorMode").onclick=()=>{
+        unique=!unique;
+        rows=unique ? [...byVisitor.values()].map(group=>group[0]) : visits;
+        render(0);
+      };
+      dialog.querySelector("#prev").onclick=()=>render(start-50);
+      dialog.querySelector("#next").onclick=()=>render(start+50);
+      dialog.scrollTop=0;
+    }
+    render(0);
+    dialog.showModal();
+  }
+
+  function bars(rows, key) {
     if (!rows || !rows.length) return `<p class="wpa-note">Nothing recorded in this period.</p>`;
     const max = Math.max(...rows.map((r) => r.n || r.hits || r.visits || 0), 1);
     return `<div class="wpa-bars">${rows.slice(0, 12).map((r) => {
       const n = r.n || r.hits || r.visits || 0;
       const label = r.name || r.path || r.day || "";
-      return `<div class="wpa-row"><span class="l" title="${esc(label)}">${esc(label)}</span><span class="t"><i style="width:${(n / max * 100).toFixed(1)}%"></i></span><span class="v">${n}</span></div>`;
+      return `<div class="wpa-row"><span class="l" title="${esc(label)}">${esc(label)}</span><span class="t"><i style="width:${(n / max * 100).toFixed(1)}%"></i></span><span class="v">${drill(label,n,v=>typeof key==="function" ? key(v,label) : key==="day" ? v.t.slice(0,10)===label : key==="portal" ? v.portal===r.slug : (v[key] || (key==="src"?"Direct":"Unknown"))===label)}</span></div>`;
     }).join("")}</div>`;
   }
 
   function drawAnalytics(main) {
     const s = (analytics && analytics.summary) || { visits: 0, visitors: 0, pages: [], countries: [], regions: [], cities: [], referrers: [], devices: [], browsers: [], trend: [], byPortal: {} };
-    const portals = [["all", "All 4 Portals"], ...Object.entries(HOSTS)];
+    drilldowns.length = 0;
+    const rows = analytics.rows || [];
+    const frequency = new Map(), paths = new Map(), clicks = new Map(), sections = new Map();
+    let seconds = 0;
+    function entries(value) {
+      try { const data=JSON.parse(value); return Array.isArray(data)?data:[]; } catch { return []; }
+    }
+    for (const row of rows) {
+      if (row.vid) frequency.set(row.vid,(frequency.get(row.vid)||0)+1);
+      if (!paths.has(row.path)) paths.set(row.path,new Set());
+      paths.get(row.path).add(row.portal);
+      seconds+=Number(row.dur)||0;
+      for (const c of entries(row.clk)) if (c?.l) clicks.set(c.l,(clicks.get(c.l)||0)+Number(c.n));
+      for (const name of new Set(entries(row.sec))) sections.set(name,(sections.get(name)||0)+1);
+    }
+    const returning=[...frequency.values()].filter(n=>n>1).length;
+    const rank=map=>[...map].map(([name,n])=>({name,n})).sort((a,b)=>b.n-a.n);
+    const links=p=>[...(paths.get(p.path)||[])].map(portal=>pageLink({...p,portal})).join("<br>");
+
+    const portals = board ? [[board,HOSTS[board]]] : [["all", "All 4 Portals"], ...Object.entries(HOSTS)];
     main.innerHTML = `<div class="wpa-card wide"><h3>Portal traffic</h3>
-      <p class="sub">Page hits on the four job boards, from the .ca domains and from /portals/. Country, region and city come from Cloudflare. IP addresses are not stored. WorkerPool's own analytics are not included.</p>
+      <p class="sub">Select an underlined number to inspect the visits behind it. Reports include up to 20,000 recent hits. Country, region and city come from Cloudflare. IP addresses are not stored. WorkerPool's own analytics are not included.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <div class="wpa-seg">${portals.map(([id, label]) => `<button type="button" data-ap="${id}" aria-pressed="${anPortal === id}">${esc(label)}</button>`).join("")}</div>
         <div class="wpa-seg">${[[1, "Today"], [7, "7 days"], [30, "30 days"], [90, "90 days"], [3650, "All"]].map(([n, l]) => `<button type="button" data-ad="${n}" aria-pressed="${anDays === n}">${l}</button>`).join("")}</div>
-        <button type="button" class="dl" id="jnTg" style="background:var(--accent);color:var(--surface);border-color:var(--accent)">Send to Telegram</button>
+        <button type="button" class="dl" id="jnTg" ${board?"hidden":""} style="background:var(--accent);color:var(--surface);border-color:var(--accent)">Send to Telegram</button>
       </div>
-      <p class="sub" id="jnTgNote">Sends WorkerPool plus all 4 boards for this period: hits, unique visitors, top pages and geography. Uses the same bot as Phone alerts.</p>
+      <p class="sub" id="jnTgNote" ${board?"hidden":""}>Sends WorkerPool plus all 4 boards for this period: hits, unique visitors, top pages and geography. Uses the same bot as Phone alerts.</p>
       <div class="wpa-kpis" style="margin-top:12px">
-        <div class="wpa-kpi"><small>Visits</small><b>${s.visits || 0}</b><span>page loads</span></div>
-        <div class="wpa-kpi"><small>Unique visitors</small><b>${s.visitors || 0}</b><span>browsers</span></div>
-        <div class="wpa-kpi"><small>Pages</small><b>${(s.pages || []).length}</b><span>paths with a hit</span></div>
-        <div class="wpa-kpi"><small>Places</small><b>${(s.cities || []).length}</b><span>cities</span></div>
+        <div class="wpa-kpi"><small>Visits</small><b>${drill("Visits",s.visits || 0)}</b><span>page loads</span></div>
+        <div class="wpa-kpi"><small>Unique visitors</small><b>${drill("Unique visitors",s.visitors || 0,undefined,true)}</b><span>browsers</span></div>
+        <div class="wpa-kpi"><small>Pages</small><b>${drill("Pages",(s.pages || []).length)}</b><span>paths with a hit</span></div>
+        <div class="wpa-kpi"><small>Avg. time on page</small><b>${drill("Time on page", Math.round(seconds/(rows.length||1))+"s")}</b></div>
+        <div class="wpa-kpi"><small>Returning visitors</small><b>${drill("Returning visitors",returning,r=>frequency.get(r.vid)>1,true)}</b></div>
+        <div class="wpa-kpi"><small>Places</small><b>${drill("Places",(s.cities || []).length)}</b><span>cities</span></div>
       </div>
     </div>
     <div class="wpa-grid">
-      <div class="wpa-card wide"><h3>Traffic</h3>${bars((s.trend || []).map((t) => ({ name: t.day, n: t.visits })))}</div>
-      <div class="wpa-card"><h3>By board</h3>${bars(Object.entries(s.byPortal || {}).map(([k, v]) => ({ name: HOSTS[k] || k, n: v.visits })))}</div>
+      <div class="wpa-card wide"><h3>Traffic</h3>${bars((s.trend || []).map((t) => ({ name: t.day, n: t.visits })), "day")}</div>
+      <div class="wpa-card"><h3>By board</h3>${bars(Object.entries(s.byPortal || {}).map(([k, v]) => ({ slug:k, name: HOSTS[k] || k, n: v.visits })), "portal")}</div>
       <div class="wpa-card wide"><h3>Pages</h3><div class="wpa-tbl"><table><thead><tr><th>Path</th><th>Page</th><th>Hits</th><th>Visitors</th></tr></thead><tbody>
-        ${(s.pages || []).map((p) => `<tr><td>${esc(p.path)}</td><td>${esc(p.page)}</td><td>${p.hits}</td><td>${p.visitors}</td></tr>`).join("") || `<tr><td colspan="4">No page hits in this period.</td></tr>`}
+        ${(s.pages || []).map((p) => `<tr><td>${links(p)}</td><td>${esc(p.page)}</td><td>${drill(p.path,p.hits,r=>r.path===p.path)}</td><td>${drill(p.path,p.visitors,r=>r.path===p.path,true)}</td></tr>`).join("") || `<tr><td colspan="4">No page hits in this period.</td></tr>`}
       </tbody></table></div></div>
-      <div class="wpa-card"><h3>Countries</h3>${bars(s.countries)}</div>
-      <div class="wpa-card"><h3>Regions</h3>${bars(s.regions)}</div>
-      <div class="wpa-card"><h3>Cities</h3>${bars(s.cities)}</div>
-      <div class="wpa-card"><h3>Referrers</h3>${bars(s.referrers)}</div>
-      <div class="wpa-card"><h3>Device</h3>${bars(s.devices)}</div>
-      <div class="wpa-card"><h3>Browser</h3>${bars(s.browsers)}</div>
+      <div class="wpa-card"><h3>Sections reached</h3>${bars(rank(sections),(r,name)=>entries(r.sec).includes(name))}</div>
+      <div class="wpa-card"><h3>Clicks</h3>${bars(rank(clicks),(r,name)=>entries(r.clk).some(c=>c?.l===name))}</div>
+      <div class="wpa-card"><h3>Countries</h3>${bars(s.countries,"country")}</div>
+      <div class="wpa-card"><h3>Regions</h3>${bars(s.regions,"region")}</div>
+      <div class="wpa-card"><h3>Cities</h3>${bars(s.cities,"city")}</div>
+      <div class="wpa-card"><h3>Referrers</h3>${bars(s.referrers,"src")}</div>
+      <div class="wpa-card"><h3>Device</h3>${bars(s.devices,"dev")}</div>
+      <div class="wpa-card"><h3>Browser</h3>${bars(s.browsers,"browser")}</div>
     </div>`;
+    main.querySelectorAll("[data-visits]").forEach(b=>b.onclick=()=>showVisits(+b.dataset.visits));
     main.querySelectorAll("[data-ap]").forEach((b) => b.onclick = () => { anPortal = b.dataset.ap; refresh().catch(showErr); });
     main.querySelectorAll("[data-ad]").forEach((b) => b.onclick = () => { anDays = +b.dataset.ad; refresh().catch(showErr); });
     const tg = main.querySelector("#jnTg");

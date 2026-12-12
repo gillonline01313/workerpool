@@ -363,3 +363,77 @@ test("Pages job alerts use the board identity without a separate cron key and ca
   assert.equal(sent.length,1);
   assert.ok(await e.DB.prepare("SELECT wake FROM jn_digest_clock").first());
 });
+
+test("board passwords, sessions, reports, exports and updates are isolated by host", async () => {
+  const e = env();
+  const youth = "youthjobspool.ca";
+  const password = "a long test password";
+  const invoke = (host,route,key,payload) => handleJobs(new Request("https://"+host+"/api/jobs/admin/"+route,{
+    method:payload?"POST":"GET", headers:{"x-admin-key":key,"content-type":"application/json"},
+    body:JSON.stringify(payload)
+  }),e);
+  const reset = password => invoke("workerpool.ca","board-password",e.ADMIN_KEY,{portal:"youth",password});
+  assert.equal((await reset(password)).status,200);
+  assert.equal((await invoke(youth,"login","",{password:"wrong"})).status,401);
+  const {token:key} = await (await invoke(youth,"login","",{password})).json();
+  assert.ok(key);
+  const get = (route,payload) => invoke(youth,route,key,payload);
+  for (const host of ["workerpool.ca","newcomerjobspool.ca","aboriginaljobspool.ca","jobsforallpool.ca"])
+    assert.equal((await invoke(host,"overview",key)).status,401);
+  for (const slug of ["newcomer","youth"]) {
+    const date = new Date().toISOString();
+    await e.DB.prepare("INSERT INTO jn_jobs(id,group_id,portal_slug,employer_id,title,status,created,updated,stream,duration_days) VALUES (?, 'shared',?, 'emp',?, 'draft',?,?,'low',56)").bind(slug,slug,slug,date,date).run();
+    await e.DB.prepare("INSERT INTO jn_visits(id,vid,portal,path,t) VALUES (?,?,?,'/',?)").bind(slug,slug,slug,date).run();
+    await e.DB.prepare("INSERT INTO jn_orders(id,employer_id,kind,amount_cents,portals,status,created) VALUES (?,'emp','ad',600,?,'paid',?)").bind(slug,JSON.stringify([slug]),date).run();
+  }
+  const overview=await (await get("overview")).json();
+  assert.equal(overview.revenue_cents,600);
+  assert.deepEqual(overview.jobs.map(j=>j.id),["youth"]);
+  const stats=await (await get("analytics?portal=newcomer")).json();
+  assert.deepEqual(stats.rows.map(r=>r.portal),["youth"]);
+  assert.deepEqual(Object.keys(stats.summary.byPortal),["youth"]);
+  for(const route of ["jobs","log","applications","inquiries","export/jobs","export/orders","export/employers","export/applications","export/seekers","export/log"]) {
+    const res=await get(route+"?portal=newcomer");
+    assert.equal(res.status,200,route);
+    assert.doesNotMatch(await res.text(),/newcomer/);
+  }
+  for(const route of ["ad","ads-pdf","resume"]) assert.equal((await get(route+"?id=newcomer")).status,403);
+  for(const route of ["moderate","job/delete","job","application","application/delete","placement","plan","promo","board-password","inquiry-reply","analytics-telegram"])
+    assert.equal((await get(route,{id:"newcomer"})).status,403,route);
+  assert.equal((await get("job",{id:"youth",fields:{title:"Only Youth"},portals:["newcomer"]})).status,200);
+  assert.equal((await e.DB.prepare("SELECT title FROM jn_jobs WHERE id='newcomer'").first()).title,"newcomer");
+  assert.equal((await reset(password+" changed")).status,200);
+  assert.equal((await get("jobs")).status,401);
+});
+
+test("posters can download their ads together and individual board copies", async () => {
+  const e=env();
+  const {PDFDocument}=await import("../../functions/_vendor/pdf-lib.js");
+  const up=await call(e,"/api/jobs/employer/signup",{method:"POST",json:{name:"Ada Poster",email:"ada@cafe.example",password:"correct horse"}});
+  const cookie=token(up.cookie,"wp_jne");
+  const id=(await e.DB.prepare("SELECT id FROM jn_employers").first()).id;
+  for (const [job,slug,owner] of [["one","youth",id],["two","newcomer",id],["other","youth","another"]]) {
+    await e.DB.prepare("INSERT INTO jn_jobs(id,group_id,portal_slug,employer_id,title,status,created,updated,stream,duration_days) VALUES (?,'group',?,?,?,'draft','2026','2026','low',56)").bind(job,slug,owner,job).run();
+  }
+  const pdf=(suffix="",host="workerpool.ca",auth=cookie)=>handleJobs(new Request("https://"+host+"/api/jobs/postings.pdf"+suffix,{headers:{cookie:auth}}),e);
+  assert.equal((await pdf("","workerpool.ca","")).status,401);
+  assert.equal((await pdf("?id=other")).status,404);
+  assert.equal((await pdf("?id=two","youthjobspool.ca")).status,404);
+  assert.equal((await pdf("","youthjobspool.ca")).status,400);
+  for (const [res,count] of [[await pdf(),2],[await pdf("?group=group"),2],[await pdf("?id=one","youthjobspool.ca"),1]]) {
+    assert.equal(res.headers.get("content-type"),"application/pdf");
+    assert.match(res.headers.get("content-disposition"),/^attachment/);
+    assert.equal((await PDFDocument.load(await res.arrayBuffer())).getPageCount(),count);
+  }
+});
+
+test("board admin replaces the central sign-in only on custom hosts",async()=>{
+  const {PORTALS}=await import("../../functions/_jobs.js");
+  for(const board of Object.values(PORTALS)){
+    const res=await onRequest({request:new Request("https://"+board.host+"/admin/"),env:env()});
+    const text=await res.text();
+    assert.ok(text.includes(board.name));
+    assert.ok(text.includes('data-board="'+board.slug+'"'));
+    assert.equal(res.headers.get("x-robots-tag"),"noindex");
+  }
+});

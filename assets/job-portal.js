@@ -279,12 +279,16 @@ async function loadMine() {
   const j = await api("/api/jobs/mine");
   subs = j.subs || subs;
   if (!j.jobs.length) { box.innerHTML = `<h3>Your ads</h3><p class="meta">No ads yet.</p>`; return; }
-  box.innerHTML = `<h3>Your ads</h3><table class="plain"><thead><tr><th>Job</th><th>Board</th><th>Status</th><th>Applicants</th><th></th></tr></thead><tbody>
+  box.innerHTML = `<h3>Your ads</h3>
+    ${MODE === "network" ? '<p><a class="btn" download href="/api/jobs/postings.pdf">Download all ads in one PDF</a></p>' : ""}
+    <table class="plain"><thead><tr><th>Job</th><th>Board</th><th>Status</th><th>Applicants</th><th></th></tr></thead><tbody>
     ${j.jobs.map((job) => `<tr><td><b>${esc(job.title || "Untitled")}</b><br><span class="meta">${esc(job.company_name || "")}</span></td>
       <td>${esc(PORTALS[job.portal_slug] ? PORTALS[job.portal_slug].name : job.portal_slug)}</td>
       <td>${esc(job.status)}${job.expires_at && job.status === "active" ? `<br><span class="meta">until ${esc(job.expires_at.slice(0, 10))}</span>` : ""}</td>
       <td>${job.applicants} applications<br><span class="meta">${job.views || 0} views · ${job.visitors || 0} browsers<br>${job.views ? (job.applicants*100/job.views).toFixed(1)+"% applications per view" : "No view data"}</span></td>
       <td class="row"><button type="button" class="ghost" data-edit="${esc(job.group_id)}">Edit</button><button type="button" class="ghost" data-apps="${esc(job.id)}">Applicants</button>
+        ${MODE === "network" && job.group_id && j.jobs.some(copy=>copy.group_id===job.group_id && copy.id!==job.id) ? `<a class="ghost" download href="/api/jobs/postings.pdf?group=${encodeURIComponent(job.group_id)}">All boards PDF</a>` : ""}
+        <a class="ghost" download href="/api/jobs/postings.pdf?id=${encodeURIComponent(job.id)}">Download PDF</a>
         <a class="ghost" href="/api/jobs/certificate?group=${encodeURIComponent(job.group_id)}" target="_blank" rel="noopener">Record</a>
         ${job.status === "active" ? `<button type="button" class="ghost" data-end="${esc(job.id)}">End ad</button>` : ""}</td></tr>
       <tr hidden id="apps-${esc(job.id)}"><td colspan="5"></td></tr>`).join("")}
