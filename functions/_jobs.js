@@ -382,7 +382,7 @@ export function homeUrlFor(request, slug, custom) {
   return custom ? `${origin}/` : `${origin}/portals/${slug}/`;
 }
 
-const PUBLIC_COLS = `id, portal_slug, company_name, business_address, title, duties, employment_type, permanence, hours_week, language, wage_amount, wage_unit, hourly_cents, benefits, city, province, locations, contact_name, contact_email, contact_phone, apply_method, education, experience, noc, teer, stream, duration_days, status, published_at, expires_at, ended_at`;
+const PUBLIC_COLS = `id, portal_slug, company_name, business_address, title, duties, employment_type, permanence, hours_week, language, wage_amount, wage_unit, hourly_cents, benefits, city, province, locations, contact_name, contact_email, contact_phone, apply_method, education, experience, noc, teer, status, published_at, expires_at, ended_at`; // no stream or duration_days: the LMIA wage stream is internal only
 
 export async function publicJob(env, id, slug) {
   await expireJobs(env);
@@ -404,7 +404,7 @@ export async function searchJobs(env, url, request) {
   const city = (p.get("city") || "").trim().slice(0, 60).replace(/[%_]/g, "");
   const noc = (p.get("noc") || "").replace(/\D/g, "").slice(0, 5);
   const teer = (p.get("teer") || "").replace(/\D/g, "").slice(0, 1);
-  const stream = p.get("stream") === "high" || p.get("stream") === "low" ? p.get("stream") : "";
+  const stream = ""; // the wage stream is not a public filter
   const jobType = p.get("job_type") || "";
   const wageMin = Number(p.get("wage_min"));
   const where = ["portal_slug = ?1", "status = 'active'", "expires_at > ?2"];
@@ -428,7 +428,7 @@ export async function searchJobs(env, url, request) {
   const whereSql = where.join(" AND ");
   const total = await env.DB.prepare(`SELECT COUNT(*) AS n FROM jn_jobs WHERE ${whereSql}`).bind(...binds).first();
   binds.push(limit, offset);
-  const rows = await env.DB.prepare(`SELECT id, title, company_name, city, province, noc, teer, employment_type, permanence, hours_week, wage_amount, wage_unit, hourly_cents, stream, language, published_at, expires_at FROM jn_jobs WHERE ${whereSql} ORDER BY published_at DESC LIMIT ?${binds.length - 1} OFFSET ?${binds.length}`).bind(...binds).all();
+  const rows = await env.DB.prepare(`SELECT id, title, company_name, city, province, noc, teer, employment_type, permanence, hours_week, wage_amount, wage_unit, hourly_cents, language, published_at, expires_at FROM jn_jobs WHERE ${whereSql} ORDER BY published_at DESC LIMIT ?${binds.length - 1} OFFSET ?${binds.length}`).bind(...binds).all();
   return { portal, jobs: rows.results || [], total: total ? total.n : 0 };
 }
 
@@ -454,7 +454,6 @@ export function jobPageResponse(job, portal, pageUrl, homeUrl) {
       <ul class="facts">
         <li>${escapeHtml(labelWork(job))}</li>
         <li>${escapeHtml(wageLabel(job))}</li>
-        <li>${escapeHtml(job.stream === "high" ? "High-wage LMIA · 28 days" : "Low-wage LMIA · 56 days")}</li>
         <li>NOC ${escapeHtml(job.noc || "—")} · TEER ${escapeHtml(job.teer || "—")}</li>
         <li>Language: ${escapeHtml(job.language || "—")}</li>
       </ul>
@@ -464,10 +463,10 @@ export function jobPageResponse(job, portal, pageUrl, homeUrl) {
       <h2>How to apply</h2>
       <div class="prose"><p>Apply on this board with your resume. ${escapeHtml([job.apply_method, job.contact_name, job.contact_email, job.contact_phone].filter(Boolean).join(" · "))}</p></div>
       <p><a class="btn" href="${escapeHtml(homeUrl)}#apply=${escapeHtml(job.id)}">Apply with your resume</a></p>
-      <p class="fine">Posted ${escapeHtml(whenMT(job.published_at))}. Scheduled to stay up until ${escapeHtml(whenMT(job.expires_at))} (${job.duration_days} days).</p>
+      <p class="fine">Posted ${escapeHtml(whenMT(job.published_at))}. Scheduled to stay up until ${escapeHtml(whenMT(job.expires_at))}.</p>
     </article>
     <aside class="note">
-      <p><strong>${escapeHtml(portal.name)}</strong> is for ${escapeHtml(portal.audience)}. ${escapeHtml(portal.esdc)}.</p>
+      <p><strong>${escapeHtml(portal.name)}</strong> is for ${escapeHtml(portal.audience)}. </p>
       <p>A posting here is a recruitment record. It is not an LMIA decision. Who operates this board is on the <a href="${escapeHtml(homeUrl)}#about">About</a> page.</p>
     </aside>
   </main>`;
