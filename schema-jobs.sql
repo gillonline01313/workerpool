@@ -49,7 +49,11 @@ CREATE TABLE IF NOT EXISTS jn_orders (
   stripe_session TEXT,
   status TEXT NOT NULL DEFAULT 'pending',
   created TEXT NOT NULL,
-  paid_at TEXT
+  paid_at TEXT,
+  list_cents INTEGER,
+  discount_cents INTEGER,
+  promo_id TEXT,
+  promo_code TEXT
 );
 CREATE TABLE IF NOT EXISTS jn_subs (
   id TEXT PRIMARY KEY,
@@ -122,7 +126,77 @@ CREATE TABLE IF NOT EXISTS jn_applications (
   consent_at TEXT NOT NULL,
   consent_text TEXT NOT NULL,
   consent_v INTEGER,
-  created TEXT NOT NULL
+  created TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'received',
+  admin_notes TEXT
 );
 CREATE INDEX IF NOT EXISTS jn_app_job ON jn_applications (job_id);
 CREATE UNIQUE INDEX IF NOT EXISTS jn_app_once ON jn_applications (job_id, seeker_id);
+
+-- Live plan prices. Seeded by the app with the original $6 / $12 / $150 / $450 amounts.
+-- INSERT OR IGNORE, so an admin edit is kept.
+CREATE TABLE IF NOT EXISTS jn_plans (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  label TEXT NOT NULL,
+  description TEXT,
+  amount_cents INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'cad',
+  duration_days INTEGER,
+  active INTEGER NOT NULL DEFAULT 1,
+  updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS jn_promos (
+  id TEXT PRIMARY KEY,
+  code TEXT UNIQUE,
+  label TEXT NOT NULL,
+  description TEXT,
+  kind TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  auto INTEGER NOT NULL DEFAULT 0,
+  plans TEXT,
+  starts_at TEXT,
+  ends_at TEXT,
+  max_redemptions INTEGER,
+  redemptions INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  created TEXT NOT NULL,
+  updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS jn_promo_redemptions (
+  id TEXT PRIMARY KEY,
+  promo_id TEXT NOT NULL,
+  order_id TEXT,
+  employer_id TEXT,
+  code TEXT,
+  plan_id TEXT,
+  discount_cents INTEGER NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  created TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS jn_redeem_order ON jn_promo_redemptions (order_id);
+
+-- Page analytics for the four job boards only. WorkerPool's own visits table is not used.
+CREATE TABLE IF NOT EXISTS jn_visits (
+  id TEXT PRIMARY KEY,
+  vid TEXT NOT NULL,
+  portal TEXT NOT NULL,
+  host TEXT,
+  page TEXT,
+  path TEXT,
+  t TEXT NOT NULL,
+  tz TEXT,
+  lang TEXT,
+  src TEXT,
+  dev TEXT,
+  browser TEXT,
+  country TEXT,
+  region TEXT,
+  city TEXT,
+  sec TEXT,
+  clk TEXT,
+  dur INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS jn_visits_t ON jn_visits (t);
+CREATE INDEX IF NOT EXISTS jn_visits_portal ON jn_visits (portal, t);

@@ -17,6 +17,22 @@ let subs = [];
 let groupId = "";
 let sourceText = "";
 let seeker = null;
+let pricing = null;
+
+function priceOf(key) {
+  const live = pricing && pricing.prices && pricing.prices[key];
+  if (live == null) return PRICES[key];
+  return live;
+}
+
+function planIdFor(portals) {
+  return MODE !== "network" || portals.length <= 1 ? "ad_one" : "ad_all";
+}
+
+function promoCode() {
+  const el = document.getElementById("promoCode");
+  return el ? el.value.trim() : "";
+}
 
 function themeInit() {
   const b = $("#theme");
@@ -97,8 +113,9 @@ function refreshCheck() {
   if (!price) return;
   const covered = employer && subscriptionCovers(subs, portals.length > 1 ? PORTAL_ORDER : portals);
   if (covered) price.textContent = "Included in your yearly plan";
-  else if (MODE !== "network" || portals.length <= 1) price.textContent = money(PRICES.adOne) + " to publish on this board";
-  else price.textContent = money(PRICES.adAll) + " — all 4 boards";
+  else if (MODE !== "network" || portals.length <= 1) price.textContent = money(priceOf("adOne")) + " to publish on this board";
+  else price.textContent = money(priceOf("adAll")) + " — all 4 boards";
+  schedulePromo();
 }
 
 function applyStreamDefaults() {
@@ -138,8 +155,8 @@ async function readPdf(file) {
 
 function deskHtml() {
   const boards = MODE === "network" ? `<fieldset class="wide boards"><legend>Where it runs</legend>
-    <label><input type="radio" name="spread" value="all" checked> <span><b>All 4 boards — ${money(PRICES.adAll)}</b><br><span class="meta">Youth, Newcomers, Indigenous / Aboriginal, and Jobs For All. This is the low-wage default (56 days).</span></span></label>
-    <label><input type="radio" name="spread" value="one"> <span><b>One board — ${money(PRICES.adOne)}</b><br><span class="meta">High-wage default is Jobs For All Pool only (28 days). You can pick a different board.</span></span></label>
+    <label><input type="radio" name="spread" value="all" checked> <span><b>All 4 boards — ${money(priceOf("adAll"))}</b><br><span class="meta">Youth, Newcomers, Indigenous / Aboriginal, and Jobs For All. This is the low-wage default (56 days).</span></span></label>
+    <label><input type="radio" name="spread" value="one"> <span><b>One board — ${money(priceOf("adOne"))}</b><br><span class="meta">High-wage default is Jobs For All Pool only (28 days). You can pick a different board.</span></span></label>
     <label>Board, if you chose one<select id="oneBoard">${PORTAL_ORDER.map((s) => `<option value="${s}"${s === "jobsforall" ? " selected" : ""}>${esc(PORTALS[s].name)}</option>`).join("")}</select></label>
   </fieldset>` : `<p class="fine wide">This ad is posted on ${esc(PORTALS[SLUG].name)} only. To run it on all 4 boards, use <a href="https://workerpool.ca/job-network/">workerpool.ca/job-network</a>.</p>`;
   return `<h2>${MODE === "network" ? "Post one ad across the boards" : "Post a job"}</h2>
@@ -180,6 +197,11 @@ function deskHtml() {
         <div class="wide"><h3>ESDC checklist</h3><p class="meta" id="checkSum"></p><ul class="check" id="check"></ul>
           <label class="row"><input type="checkbox" id="ack"> I have read the warnings. Warnings do not make a posting compliant. Missing items have to be filled in before payment.</label>
         </div>
+        <div class="wide" id="promoBox">
+          <p class="meta" id="promoBanner"></p>
+          <label>Promo code <span class="meta">optional</span><input id="promoCode" autocomplete="off" placeholder="Code"></label>
+          <p class="meta" id="promoPreview"></p>
+        </div>
         <div class="wide row"><button class="btn" type="submit" id="saveBtn">Save and continue to payment</button><button class="ghost" type="button" id="serverCheck">Run the check on the server</button></div>
         <p class="wide msg" id="adMsg" role="status"></p>
       </form>
@@ -211,8 +233,8 @@ function planHtml() {
   return `<h3>Yearly unlimited</h3>
     <p class="meta">${haveNet ? "Your account has the all-boards plan." : haveOne ? "Your account has a plan for this board." : "No yearly plan on this account yet. Pay per ad, or buy a plan."}</p>
     <div class="row">
-      ${network ? `<button type="button" class="ghost" id="subAll">${money(PRICES.subAll)} / year · all 4 boards</button>` : ""}
-      <button type="button" class="ghost" id="subOne">${money(PRICES.subOne)} / year · ${esc(network ? "one board you pick" : PORTALS[SLUG].name)}</button>
+      ${network ? `<button type="button" class="ghost" id="subAll">${money(priceOf("subAll"))} / year · all 4 boards</button>` : ""}
+      <button type="button" class="ghost" id="subOne">${money(priceOf("subOne"))} / year · ${esc(network ? "one board you pick" : PORTALS[SLUG].name)}</button>
       ${network ? `<select id="subPortal">${PORTAL_ORDER.map((s) => `<option value="${s}">${esc(PORTALS[s].name)}</option>`).join("")}</select>` : ""}
     </div>`;
 }
@@ -273,6 +295,8 @@ function wireDesk() {
   $("#f-stream").onchange = () => { applyStreamDefaults(); refreshCheck(); };
   document.querySelectorAll('input[name="spread"], #oneBoard').forEach((b) => b.onchange = () => refreshCheck());
   $("#ad").addEventListener("input", () => refreshCheck());
+  const promo = $("#promoCode");
+  if (promo) promo.addEventListener("input", () => schedulePromo());
   $("#f-noc").addEventListener("change", () => {
     const noc = $("#f-noc").value.replace(/\D/g, "");
     if (noc.length === 5) $("#f-teer").value = noc[1];
@@ -338,9 +362,9 @@ async function publish() {
     paintCheck(saved.check);
     if (saved.notice) msg.textContent = saved.notice;
     if (!saved.check.canPublish) { msg.textContent = "The server still needs the missing items."; return; }
-    const pay = await api("/api/jobs/checkout", { method: "POST", json: { group_id: groupId, acknowledgeWarnings: $("#ack").checked, return_path: RETURN_PATH } });
+    const pay = await api("/api/jobs/checkout", { method: "POST", json: { group_id: groupId, acknowledgeWarnings: $("#ack").checked, return_path: RETURN_PATH, promo_code: promoCode() } });
     if (pay.url) { location.href = pay.url; return; }
-    msg.textContent = pay.published ? "Published. It is live on the boards included in your plan." : "Saved.";
+    msg.textContent = pay.free ? "Published with the promotional offer. No card charge." : (pay.published ? "Published. It is live on the boards included in your plan." : "Saved.");
     await loadMine();
   } catch (e) {
     if (e.check) paintCheck(e.check);
@@ -350,7 +374,7 @@ async function publish() {
 
 async function subscribe(scope, portal) {
   try {
-    const j = await api("/api/jobs/subscribe", { method: "POST", json: { scope, portal, return_path: RETURN_PATH } });
+    const j = await api("/api/jobs/subscribe", { method: "POST", json: { scope, portal, return_path: RETURN_PATH, promo_code: promoCode() } });
     if (j.url) location.href = j.url;
   } catch (e) { $("#adMsg").textContent = e.message; }
 }
@@ -427,8 +451,48 @@ async function sendApplication(ev) {
   msg.textContent = j.ok ? "Application sent. The employer can download your resume." : (j.error || "Couldn't send.");
 }
 
+let promoTimer = 0;
+function schedulePromo() { clearTimeout(promoTimer); promoTimer = setTimeout(runPromoPreview, 200); }
+async function runPromoPreview() {
+  const box = $("#promoPreview");
+  if (!box) return;
+  const portals = chosenPortals();
+  const plan = planIdFor(portals);
+  try {
+    const j = await api("/api/jobs/promo", { method: "POST", json: { plan_id: plan, code: promoCode() } });
+    if (!j.discount_cents) box.textContent = money(j.list_cents) + " before tax";
+    else box.textContent = money(j.list_cents) + " − " + money(j.discount_cents) + " = " + money(j.final_cents) + (j.free ? " · no card charge" : "") + (j.promo && j.promo.label ? " · " + j.promo.label : "");
+  } catch (e) { box.textContent = e.message; }
+}
+function paintStaticPrices() {
+  document.querySelectorAll("[data-live]").forEach((el) => {
+    const cents = priceOf(el.getAttribute("data-live"));
+    if (cents == null) { el.textContent = "Unavailable"; return; }
+    el.textContent = money(cents);
+  });
+  const host = document.querySelector(".prices");
+  if (!host) return;
+  let banner = document.getElementById("sitePromo");
+  const autos = ((pricing && pricing.promos) || []).filter((p) => p.auto);
+  if (!banner && autos.length) {
+    banner = document.createElement("div");
+    banner.id = "sitePromo";
+    banner.className = "promo";
+    host.insertAdjacentElement("afterend", banner);
+  }
+  if (banner) {
+    banner.hidden = !autos.length;
+    banner.innerHTML = autos.map((p) => `<b>${esc(p.label || p.code || "Offer")}</b> — ${esc(p.description || (p.kind === "percent" ? p.amount + "% off" : money(p.amount) + " off"))}`).join("<br>");
+  }
+}
+async function loadPricing() {
+  try { pricing = await api("/api/jobs/pricing"); } catch { pricing = null; }
+  paintStaticPrices();
+}
+
 async function boot() {
   themeInit();
+  await loadPricing();
   const paid = new URLSearchParams(location.search).get("paid");
   if (MODE === "portal") {
     $("#find") && $("#find").addEventListener("submit", search);

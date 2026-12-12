@@ -1,4 +1,6 @@
-/* Shared look for the four job boards and workerpool.ca/job-network. Same palette as workerpool.ca. */
+/* Shared layout for the four job boards and workerpool.ca/job-network.
+   Default colours are WorkerPool teal, used on /job-network/.
+   body[data-mode="portal"] and job pages (body.jp) use Canadian red. */
 :root {
   --bg: #f3f6f5; --surface: #fff; --fg: #1b2628; --muted: #5a696b; --line: #d3dcda;
   --accent: #3f7a72; --deep: #2c5a54; --soft: #dcebe7; --sand: #efe7da; --fgacc: #fff;
@@ -86,3 +88,31 @@ dialog { border: 1px solid var(--line); border-radius: 18px; background: var(--s
 dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .warnbox { background: var(--sand); border-radius: 12px; padding: 10px 12px; }
+.promo { background: var(--soft); border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+.about { margin: 0 0 28px; }
+.about-wp { margin: 14px 0; }
+.about-wp a { display: inline-flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 700; color: var(--fg); text-decoration: none; }
+.foot-brand { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.foot-brand a { color: var(--fg); text-decoration: none; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; }
+.foot-brand img, .about-wp img { display: block; border-radius: 6px; }
+
+/* Canadian flag red for the four standalone boards. /job-network/ keeps the teal variables above. */
+body[data-mode="portal"], body.jp {
+  --bg: #FAF7F7; --surface: #FFFFFF; --fg: #24181b; --muted: #5e5154; --line: #eadfe1;
+  --accent: #D80621; --deep: #A50E22; --soft: #FCE8EB; --fgacc: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body[data-mode="portal"],
+  :root:not([data-theme="light"]) body.jp {
+    --bg: #161214; --surface: #22191c; --fg: #f7f1f2; --muted: #c3b4b7; --line: #3d2e32;
+    --accent: #D80621; --deep: #A50E22; --soft: #3a2228; --fgacc: #ffffff;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] body[data-mode="portal"],
+:root[data-theme="dark"] body.jp {
+  --bg: #161214; --surface: #22191c; --fg: #f7f1f2; --muted: #c3b4b7; --line: #3d2e32;
+  --accent: #D80621; --deep: #A50E22; --soft: #3a2228; --fgacc: #ffffff;
+  color-scheme: dark;
+}
+body[data-mode="portal"] .btn:hover, body.jp .btn:hover { background: var(--deep); border-color: var(--deep); }
