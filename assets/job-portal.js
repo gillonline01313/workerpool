@@ -211,7 +211,7 @@ function deskHtml() {
         <label>Province or territory<select id="f-province">${provOptions("")}</select></label>
         <label class="wide">Other work locations <span class="meta">optional</span><input id="f-locations"></label>
         <label>Contact name<input id="f-cname"></label>
-        <label>Contact email<input id="f-cemail" type="email"></label>
+        <label>Contact email${ON_BOARD ? " (public email or phone required)" : ""}<input id="f-cemail" type="email"></label>
         <label>Contact phone<input id="f-cphone"></label>
         <label>How to apply <span class="meta">as well as applying on this board</span><input id="f-apply"></label>
         <label class="wide">Education<textarea id="f-edu" rows="2"></textarea></label>
@@ -421,6 +421,11 @@ function stopEdit() {
 
 async function publish() {
   const msg = $("#adMsg");
+  if (ON_BOARD) {
+    const { boardAdIssue } = await import("./board-listings.js");
+    const issue = boardAdIssue(readFields());
+    if (issue) { msg.textContent = issue; return; }
+  }
   if (editing && editing.live) return saveEdit(msg);
   msg.textContent = "Saving…";
   const local = checkJob(readFields(), { portals: chosenPortals(), source_text: sourceText });
@@ -454,20 +459,46 @@ function jobHref(id) {
   return HOME.replace(/\/$/, "") + "/jobs/" + id;
 }
 
-async function search(ev) {
+let searchVersion = 0;
+async function search(ev, offset = 0) {
+  const version = ++searchVersion;
   if (ev) ev.preventDefault();
   const box = $("#results");
   const count = $("#count");
   if (!box) return;
   const q = new URLSearchParams(new FormData($("#find")));
   q.set("portal", SLUG);
+  if (ON_BOARD) q.set("offset", String(offset));
   try {
     const j = await api("/api/jobs/list?" + q.toString());
+    if (version !== searchVersion) return;
+    if (ON_BOARD) {
+      const { listingCard } = await import("./board-listings.js");
+      if (version !== searchVersion) return;
+      const end = offset + j.jobs.length;
+      count.textContent = j.total ? (offset + 1) + "–" + end + " of " + j.total + (j.total === 1 ? " job" : " jobs") : "No matching jobs";
+      box.innerHTML = j.jobs.map(listingCard).join("") || "<p>Try a nearby city or clear your filters to see all openings.</p>";
+      for (const [label, next] of [["Previous jobs", offset - 20], ["Next jobs", offset + 20]]) {
+        if (next < 0 || next >= j.total || next > 2000) continue;
+        const button = document.createElement("button");
+        button.className = "btn";
+        button.textContent = label;
+        button.onclick = () => search(null, next);
+        box.append(button);
+      }
+      if (ev || offset) count.scrollIntoView({block:"center"});
+      return;
+    }
     if (count) count.textContent = j.total === 1 ? "1 live job" : j.total + " live jobs";
     box.innerHTML = j.jobs.length ? j.jobs.map((job) => `<a class="jobcard" href="${esc(jobHref(job.id))}"><b>${esc(job.title)}</b>
       <div class="meta">${esc(job.company_name)} · ${esc([job.city, job.province].filter(Boolean).join(", "))} · ${esc(job.wage_amount ? "$" + job.wage_amount + "/" + job.wage_unit : "")} · NOC ${esc(job.noc || "—")}</div></a>`).join("")
       : `<p>No live jobs match. Ads appear here after an employer publishes one.</p>`;
   } catch (e) {
+    if (version !== searchVersion) return;
+    if (ON_BOARD && box.querySelector(".listing")) {
+      count.textContent = "Could not refresh. Showing previous results.";
+      return;
+    }
     box.innerHTML = `<p>${esc(e.message)}</p>`;
   }
 }
@@ -654,6 +685,7 @@ async function boot() {
   const paid = new URLSearchParams(location.search).get("paid");
   if (MODE === "portal") {
     $("#find") && $("#find").addEventListener("submit", search);
+    if (ON_BOARD) $("#find")?.addEventListener("reset", () => setTimeout(() => search(), 0));
     search();
     $("#seekerIn") && ($("#seekerIn").onclick = () => openSeeker("in"));
     $("#seekerUp") && ($("#seekerUp").onclick = () => openSeeker("up"));

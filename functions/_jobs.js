@@ -1,3 +1,4 @@
+import { boardAdIssue } from "../assets/board-listings.js";
 // Job network storage, accounts, Stripe fulfilment, sitemaps and the HTML Google reads.
 // Tables are created on first use (schema-jobs.sql is the same statements, for the D1 console).
 import { snapshot, logChanges, audited } from "./_jn_audit.js";
@@ -186,6 +187,8 @@ function jobBinds(f) {
 
 export async function saveAds(env, employer, body, request) {
   const fields = cleanJobFields(body.fields || body);
+  const issue = hostSlug(request) && boardAdIssue(fields);
+  if (issue) return { error: issue, status: 400 };
   // Editing an ad you already have: the changes go to every board it is on, from workerpool.ca or any board,
   // with no new charge. Status, posting dates and stream stay as they are.
   let editRows = [];
@@ -444,6 +447,13 @@ export function jobPageResponse(job, portal, pageUrl, homeUrl) {
     return new Response(html, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
   const ld = jobPostingJsonLd(job, portal, pageUrl);
+  const board = portalFromHost(new URL(pageUrl).hostname);
+  if (board) {
+    // A registered business address need not be the work site.
+    delete ld.jobLocation.address.streetAddress;
+    delete ld.directApply;
+    if (ld.baseSalary) ld.baseSalary.value.value = Number(job.wage_amount);
+  }
   const loc = [job.city, PROVINCES[job.province] || job.province].filter(Boolean).join(", ");
   const desc = escapeHtml(String(job.duties || "").replace(/\s+/g, " ").slice(0, 180));
   const body = `<main class="wrap job">
@@ -457,6 +467,8 @@ export function jobPageResponse(job, portal, pageUrl, homeUrl) {
         <li>NOC ${escapeHtml(job.noc || "—")} · TEER ${escapeHtml(job.teer || "—")}</li>
         <li>Language: ${escapeHtml(job.language || "—")}</li>
       </ul>
+      ${board ? `<p><strong>Business address</strong> ${nl(job.business_address)}</p>
+      <p><strong>Work location</strong> ${nl(job.locations || loc)}</p>` : ""}
       <h2>Duties</h2><div class="prose">${nl(job.duties)}</div>
       <h2>Requirements</h2><div class="prose"><p><strong>Education.</strong> ${nl(job.education)}</p><p><strong>Experience.</strong> ${nl(job.experience)}</p></div>
       <h2>Benefits</h2><div class="prose">${nl(job.benefits)}</div>
@@ -470,7 +482,7 @@ export function jobPageResponse(job, portal, pageUrl, homeUrl) {
       <p>A posting here is a recruitment record. It is not an LMIA decision. Who operates this board is on the <a href="${escapeHtml(homeUrl)}#about">About</a> page.</p>
     </aside>
   </main>`;
-  const html = layout(portal, homeUrl, `${job.title} at ${job.company_name}`, body, jsonLdScript(ld), false, desc, pageUrl);
+  const html = layout(portal, homeUrl, `${job.title}${board && loc ? " in " + loc : ""} at ${job.company_name}`, body, jsonLdScript(ld), false, desc, pageUrl);
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=120" } });
 }
 
