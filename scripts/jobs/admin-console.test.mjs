@@ -298,14 +298,11 @@ test("portal analytics record page, geography and board without touching WorkerP
   assert.equal(closed.status, 401);
 });
 
-test("the four boards are Canadian red and workerpool stays teal", () => {
+test("the four boards use distinct palettes and workerpool stays teal", () => {
   const css = fs.readFileSync(path.join(root, "assets/job-portal.css"), "utf8");
   assert.match(css, /#3f7a72/);
-  assert.match(css, /#D80621/);
-  assert.match(css, /#A50E22/);
-  assert.match(css, /#FAF7F7/);
-  assert.match(css, /#FCE8EB/);
-  assert.match(css, /data-mode="portal"/);
+  const palette = { youth:"#4932a5", newcomer:"#00675e", aboriginal:"#8b391a", jobsforall:"#154c93" };
+  assert.doesNotMatch(css, /#D80621/i);
   const admin = fs.readFileSync(path.join(root, "admin/index.html"), "utf8");
   assert.match(admin, /#3f7a72/);
   assert.doesNotMatch(admin, /#D80621/);
@@ -314,7 +311,8 @@ test("the four boards are Canadian red and workerpool stays teal", () => {
   assert.match(network, /data-mode="network"/);
   for (const slug of ["newcomer", "youth", "aboriginal", "jobsforall"]) {
     const html = fs.readFileSync(path.join(root, "portals", slug, "index.html"), "utf8");
-    assert.match(html, /#D80621/);
+    assert.ok(css.includes(`[data-portal=${slug}] {--ink:${palette[slug]}`));
+    assert.ok(html.includes(`name="theme-color" content="${palette[slug]}"`));
     assert.match(html, /id="about"/);
     assert.match(html, /WorkerPool Group initiative/);
     assert.match(html, /wp-mark\.svg/);
