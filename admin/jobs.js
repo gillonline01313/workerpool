@@ -235,6 +235,7 @@
           <td style="white-space:nowrap"><button type="button" class="dl" data-view="${esc(j.id)}">View</button>
             <button type="button" class="dl" data-pdf="${esc(j.id)}">PDF</button>
             <button type="button" class="dl" data-edit="${esc(j.id)}">Edit</button>
+            <select aria-label="Placement" data-placement="${esc(j.id)}">${["","Featured","Sponsored"].map(p => `<option value="${p}" ${p===(j.promotion||"")?"selected":""}>${p||"Standard"}</option>`).join("")}</select>
             <button type="button" class="dl" data-act="pause" data-id="${esc(j.id)}">Pause</button>
             <button type="button" class="dl" data-act="reactivate" data-id="${esc(j.id)}">Reactivate</button>
             <button type="button" class="dl" data-act="approve" data-id="${esc(j.id)}">Approve</button>
@@ -242,6 +243,11 @@
             <button type="button" class="dl" data-del="${esc(j.id)}">Delete</button></td></tr>`).join("")}
       </tbody></table></div>` : `<div class="wpa-empty">No ads match.</div>`}
     </div>`;
+    main.querySelectorAll("[data-placement]").forEach(select => select.onchange = async () => {
+      select.disabled = true;
+      try { await call("placement",{method:"POST",body:JSON.stringify({id:select.dataset.placement,promotion:select.value})}); await refresh(); }
+      catch(e) { select.disabled=false; select.value=jobs.find(j=>j.id===select.dataset.placement)?.promotion||""; showErr(e); }
+    });
     main.querySelector("#jnJobFilter").onclick = () => { readFilters(main, jobF); refresh().catch(showErr); };
     main.querySelector("#jnJobCsv").onclick = () => download("jobs", qs(jobF)).catch(showErr);
     main.querySelector("#jnJobPdf").onclick = () => getFile("ads-pdf" + qs(jobF), `job-ads-${new Date().toISOString().slice(0, 10)}.pdf`).catch(showErr);

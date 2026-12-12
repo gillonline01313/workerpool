@@ -94,6 +94,7 @@ CREATE TABLE IF NOT EXISTS jn_jobs (
   education TEXT,
   experience TEXT,
   extras_json TEXT,
+  promotion TEXT,
   noc TEXT,
   teer TEXT,
   stream TEXT NOT NULL,
@@ -208,3 +209,9 @@ CREATE TABLE IF NOT EXISTS jn_visits (
 );
 CREATE INDEX IF NOT EXISTS jn_visits_t ON jn_visits (t);
 CREATE INDEX IF NOT EXISTS jn_visits_portal ON jn_visits (portal, t);
+
+CREATE TABLE IF NOT EXISTS jn_alerts (
+  seeker TEXT PRIMARY KEY, portal TEXT NOT NULL, keyword TEXT, city TEXT,
+  token TEXT UNIQUE NOT NULL, cancel_hash TEXT UNIQUE, requested TEXT NOT NULL,
+  confirmed TEXT, cursor TEXT, due TEXT
+);

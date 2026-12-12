@@ -1,3 +1,4 @@
+import { toolbar, toolsHome } from "./_board-tools.js";
 import { listingCard } from "../assets/board-listings.js";
 import { PORTALS, searchJobs } from "./_jobs.js";
 
@@ -19,8 +20,14 @@ export async function boardHome(res, context, slug) {
     .replace(/<meta name="description" [^>]*>/, `<meta name="description" content="${intro}">`)
     .replace(/<h1>.*?<\/h1>/, `<h1>${heading}</h1>`)
     .replace(/<p class="lead">.*?<\/p>/, `<p class="lead">${intro}</p>`)
+    .replace('<section class="panel" id="jobs">', toolbar + '<section class="panel" id="jobs">')
+    .replace('<div class="grid">', toolsHome(slug) + '<div class="grid">')
+    .replace("We email you about your application only.", "Job alerts are optional and require email confirmation.")
+    .replace("We email people about an application or an ad they posted.", "We email about applications, postings and confirmed job alerts.")
+    .replace("</body>", '<script type="module" src="/assets/board-tools.js"></script></body>')
     .replace("</head>", '<link rel="stylesheet" href="/assets/board-list.css"></head>')
-    .replace("job-portal.js?v=8", "job-portal.js?v=10")
+    .replace("</head>", '<link rel="stylesheet" href="/assets/board-tools.css"></head>')
+    .replace("job-portal.js?v=8", "job-portal.js?v=11")
     .replace('<p id="count">', '<p id="count" role="status">')
     .replace('<div class="filters">', '<details><summary>More filters · Pay, job type, NOC and TEER</summary><div class="filters">')
     .replace('</form>', '</details><button type="reset" class="ghost">Clear filters</button></form>')

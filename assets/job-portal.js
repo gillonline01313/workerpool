@@ -283,7 +283,7 @@ async function loadMine() {
     ${j.jobs.map((job) => `<tr><td><b>${esc(job.title || "Untitled")}</b><br><span class="meta">${esc(job.company_name || "")}</span></td>
       <td>${esc(PORTALS[job.portal_slug] ? PORTALS[job.portal_slug].name : job.portal_slug)}</td>
       <td>${esc(job.status)}${job.expires_at && job.status === "active" ? `<br><span class="meta">until ${esc(job.expires_at.slice(0, 10))}</span>` : ""}</td>
-      <td>${job.applicants}</td>
+      <td>${job.applicants} applications<br><span class="meta">${job.views || 0} views · ${job.visitors || 0} browsers<br>${job.views ? (job.applicants*100/job.views).toFixed(1)+"% applications per view" : "No view data"}</span></td>
       <td class="row"><button type="button" class="ghost" data-edit="${esc(job.group_id)}">Edit</button><button type="button" class="ghost" data-apps="${esc(job.id)}">Applicants</button>
         <a class="ghost" href="/api/jobs/certificate?group=${encodeURIComponent(job.group_id)}" target="_blank" rel="noopener">Record</a>
         ${job.status === "active" ? `<button type="button" class="ghost" data-end="${esc(job.id)}">End ad</button>` : ""}</td></tr>
@@ -434,7 +434,7 @@ async function publish() {
   try { cleanExtras(readFields().extras); }
   catch (e) { $("#extraPanel").open = true; msg.textContent = e.message; return; }
   if (ON_BOARD) {
-    const { boardAdIssue } = await import("./board-listings.js");
+    const { boardAdIssue } = await import("./board-listings.js?v=2");
     const issue = boardAdIssue(readFields());
     if (issue) { msg.textContent = issue; return; }
   }
@@ -485,7 +485,7 @@ async function search(ev, offset = 0) {
     const j = await api("/api/jobs/list?" + q.toString());
     if (version !== searchVersion) return;
     if (ON_BOARD) {
-      const { listingCard } = await import("./board-listings.js");
+      const { listingCard } = await import("./board-listings.js?v=2");
       if (version !== searchVersion) return;
       const end = offset + j.jobs.length;
       count.textContent = j.total ? (offset + 1) + "–" + end + " of " + j.total + (j.total === 1 ? " job" : " jobs") : "No matching jobs";

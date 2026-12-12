@@ -283,3 +283,56 @@ test("all optional details survive network publication and can be cleared on all
   assert.deepEqual(await read(),{});
   for (const row of rows) assert.doesNotMatch(await page(row),/Additional job details|totalJobOpenings/);
 });
+
+test("placements require admin, profiles separate clients, and owners see board-specific metrics",async()=>{
+  const e=env(), host="youthjobspool.ca";
+  const signup=async email=>token((await call(e,"/api/jobs/employer/signup",{method:"POST",json:{name:"Company",email,password:"correct horse"}})).cookie,"wp_jne");
+  const cookie=await signup("hire@jobs.example");
+  async function post(company_name) {
+    const r=await call(e,"/api/jobs/save",{host,cookie,method:"POST",json:{fields:{...good,company_name}}});
+    await publishGroup(e,r.body.group_id,"sub");
+    return (await e.DB.prepare("SELECT id FROM jn_jobs WHERE group_id=?1").bind(r.body.group_id).first()).id;
+  }
+  const first=await post("North Cafe"), second=await post("South Cafe");
+  const place = key=>handleJobs(new Request("https://workerpool.ca/api/jobs/admin/placement",{method:"POST",headers:{"content-type":"application/json","x-admin-key":key},body:JSON.stringify({id:first,promotion:"Sponsored"})}),e);
+  assert.equal((await place("invalid")).status,401);
+  assert.equal((await place(e.ADMIN_KEY)).status,200);
+  const top=(await call(e,"/api/jobs/list",{host})).body.jobs[0];
+  assert.equal(top.id,first);
+  assert.equal(top.promotion,"Sponsored");
+  const profile=await (await onRequest({env:e,request:new Request("https://"+host+"/employers/"+first)})).text();
+  assert.match(profile,/North Cafe/);
+  assert.doesNotMatch(profile,/South Cafe|hire@jobs/);
+  for (const id of ["visit001","visit002"]) await call(e,"/api/jobs/collect",{host,method:"POST",json:{id,vid:"reader123",path:"/jobs/"+first}});
+  const jobs=(await call(e,"/api/jobs/mine",{cookie})).body.jobs;
+  assert.equal(jobs.find(j=>j.id===first).visitors,1);
+  assert.equal(jobs.find(j=>j.id===first).views,2);
+  assert.equal(jobs.find(j=>j.id===second).views,0);
+  assert.equal((await call(e,"/api/jobs/mine",{cookie:await signup("other@jobs.example")})).body.jobs.length,0);
+});
+
+test("alerts require consent and confirmation, scope matches, prevent repeat mail and honour unsubscribe",async()=>{
+  const e=env(), host="youthjobspool.ca";
+  const {alertRequest,digest}=await import("../../functions/_board-alerts.js");
+  const {ok,fail}=await import("../../functions/_jobs.js");
+  const email="test@candidate.example";
+  await call(e,"/api/jobs/seeker/signup",{method:"POST",host,json:{email,name:"Test",password:"correct horse"}});
+  const user=await e.DB.prepare("SELECT * FROM jn_seekers WHERE email=?1").bind(email).first();
+  const out=[], mail=async(env,to,subject,text)=>{out.push(text);return true;};
+  e.RESEND_API_KEY="mock"; e.JOB_ALERT_ADDRESS="Test address"; e.JOB_ALERT_SECRET="test";
+  const act=data=>alertRequest(e,"youth",user,data,ok,fail,mail);
+  assert.equal((await act({action:"subscribe"})).status,400);
+  await act({action:"subscribe",consent:true,keyword:"Cook",city:"Halifax"});
+  assert.equal(await digest(e,mail),0);
+  const token=out[0].match(/#confirm=([\w-]+)/)[1];
+  assert.equal((await act({action:"confirm",token})).status,200);
+  await e.DB.prepare("UPDATE jn_alerts SET due='2000',cursor='2000'").run();
+  for(const [id,slug,title] of [["yes","youth","Cook"],["wrong","newcomer","Cook"],["other","youth","Server"]])
+    await e.DB.prepare("INSERT INTO jn_jobs(id,group_id,employer_id,portal_slug,title,company_name,city,stream,duration_days,status,published_at,expires_at,created,updated) VALUES(?1,'g','e',?2,?3,'Example','Halifax','low',56,'active','2020','2099','2020','2020')").bind(id,slug,title).run();
+  assert.equal(await digest(e,mail),1);
+  assert.match(out[1],/jobs\/yes/);
+  assert.doesNotMatch(out[1],/wrong|other/);
+  assert.equal(await digest(e,mail),0);
+  await act({action:"stop",token:out[1].match(/#unsubscribe=(\w+)/)[1]});
+  assert.equal(await e.DB.prepare("SELECT * FROM jn_alerts").first(),null);
+});
