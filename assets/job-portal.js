@@ -216,14 +216,14 @@ function authHtml() {
   if (employer) return "";
   return `<form class="auth" id="empAuth">
     <h3>Poster sign in</h3>
-    <p class="meta">Use this for one company or many. Recruiters can post for the employers they work with.</p>
+    <p class="meta">Use this for one company or many. Recruiters can post for the employers they work with. <b>One login works on workerpool.ca and all 4 job boards</b>, so you never sign up twice.</p>
     <div class="form-grid">
       <label>Name<input id="e-name" autocomplete="name"></label>
       <label>Email<input id="e-email" type="email" autocomplete="username" required></label>
       <label>Phone <span class="meta">optional</span><input id="e-phone" autocomplete="tel"></label>
       <label>Password<input id="e-pass" type="password" autocomplete="current-password" required></label>
     </div>
-    <div class="row" style="margin-top:10px"><button class="btn" type="submit" id="e-in">Sign in</button><button class="ghost" type="button" id="e-up">Create account</button></div>
+    <div class="row" style="margin-top:10px"><button class="btn" type="submit" id="e-in">Sign in</button><button class="ghost" type="button" id="e-up">Create account</button><button class="ghost" type="button" id="e-forgot">Forgot password?</button></div>
     <p class="msg" id="e-msg"></p>
   </form>`;
 }
@@ -288,6 +288,7 @@ function wireDesk() {
     $("#e-in").onclick = (e) => { e.preventDefault(); employerAuth(false); };
     $("#empAuth").onsubmit = (e) => { e.preventDefault(); employerAuth(false); };
     $("#e-up").onclick = () => employerAuth(true);
+    $("#e-forgot").onclick = () => forgot("emp", $("#e-email").value, $("#e-msg"));
     return;
   }
   $("#composer").hidden = false;
@@ -540,6 +541,45 @@ async function loadPricing() {
   paintStaticPrices();
 }
 
+/* ---- forgot password: email a one-use link that comes back here as #reset=TOKEN&k=emp|seek ---- */
+async function forgot(kind, email, msg) {
+  email = String(email || "").trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { msg.textContent = "Type your email above first, then tap Forgot password."; return; }
+  msg.textContent = "Sending…";
+  try {
+    await api(kind === "emp" ? "/api/jobs/employer/forgot" : "/api/jobs/seeker/forgot", { method: "POST", json: { email, portal: SLUG, return_path: location.pathname } });
+    msg.textContent = `If ${email} has an account, a reset link is on its way. Check your inbox and spam folder. The link works for 1 hour.`;
+  } catch (e) { msg.textContent = e.message; }
+}
+function resetFromLink() {
+  const m = location.hash.match(/^#reset=([A-Za-z0-9_-]+)&k=(emp|seek)$/);
+  if (!m) return false;
+  const [, token, kind] = m;
+  const d = document.createElement("dialog");
+  d.innerHTML = `<form class="auth" method="dialog"><h3>Set a new password</h3>
+    <p class="meta">${kind === "emp" ? "For your poster account. It works on workerpool.ca and all 4 job boards." : "For your job seeker account on this board."}</p>
+    <label>New password <span class="meta">at least 8 characters</span><input type="password" id="r-pass" autocomplete="new-password" minlength="8" required></label>
+    <div class="row"><button class="btn" type="submit" id="r-go">Save and sign in</button><button class="ghost" type="button" id="r-close">Close</button></div>
+    <p class="msg" id="r-msg"></p></form>`;
+  document.body.appendChild(d);
+  const close = () => { d.close(); history.replaceState(null, "", location.pathname + location.search); };
+  d.querySelector("#r-close").onclick = close;
+  d.querySelector("form").onsubmit = async (e) => {
+    e.preventDefault();
+    const msg = d.querySelector("#r-msg");
+    msg.textContent = "Saving…";
+    try {
+      const j = await api(kind === "emp" ? "/api/jobs/employer/reset" : "/api/jobs/seeker/reset", { method: "POST", json: { token, password: d.querySelector("#r-pass").value } });
+      if (j.employer) { employer = j.employer; try { subs = (await api("/api/jobs/employer/me")).subs || []; } catch { /* ok */ } wireDesk(); }
+      if (j.seeker) { seeker = j.seeker; syncChat(); prefillContact(); }
+      msg.textContent = "Password saved. You're signed in.";
+      setTimeout(close, 1200);
+    } catch (err) { msg.textContent = err.message; }
+  };
+  d.showModal();
+  return true;
+}
+
 async function boot() {
   themeInit();
   await loadPricing();
@@ -551,6 +591,10 @@ async function boot() {
     $("#seekerUp") && ($("#seekerUp").onclick = () => openSeeker("up"));
     $("#s-go") && ($("#s-go").onclick = (e) => { e.preventDefault(); seekerAuth(false); });
     $("#s-up") && ($("#s-up").onclick = () => seekerAuth(true));
+    if ($("#s-go") && !$("#s-forgot")) {
+      const f = document.createElement("button"); f.type = "button"; f.className = "ghost"; f.id = "s-forgot"; f.textContent = "Forgot password?";
+      $("#s-go").after(f); f.onclick = () => forgot("seek", $("#s-email").value, $("#s-msg"));
+    }
     $("#applyForm") && ($("#applyForm").onsubmit = sendApplication);
     try { const me = await api("/api/jobs/seeker/me?portal=" + SLUG); seeker = me.seeker; } catch { /* stay signed out */ }
     syncChat();
@@ -580,6 +624,7 @@ async function boot() {
   const post = $("#openPost");
   if (post) post.onclick = () => { wireDesk(); $("#desk").scrollIntoView({ behavior: "smooth" }); };
   if (MODE === "network" || location.hash === "#post") wireDesk();
+  resetFromLink();
 }
 
 boot();
