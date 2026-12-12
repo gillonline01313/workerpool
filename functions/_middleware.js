@@ -1,8 +1,15 @@
+import { runDueAlerts } from "./_board-alerts.js";
 import { boardHome } from "./_board-home.js";
 // Host routing for the four job boards. Every other request, including the rest of workerpool.ca, continues as before.
 import { dispatchPortal } from "./_jobs.js";
 
 export async function onRequest(context) {
+  if (context.request.method === "POST" && context.env?.JOB_ALERT_ADDRESS && context.waitUntil) {
+    const url = new URL(context.request.url);
+    if (url.hostname === "workerpool.ca" && ["/api/esign/tick","/api/flights/check"].includes(url.pathname)) {
+      context.waitUntil(runDueAlerts(context.env).catch(() => console.error("Job alert queue unavailable")));
+    }
+  }
   let action;
   try { action = await dispatchPortal(context); }
   catch { return new Response("This page couldn't be loaded.", { status: 500, headers: { "content-type": "text/plain; charset=utf-8" } }); }

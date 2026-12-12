@@ -24,7 +24,7 @@ export async function boardHome(res, context, slug) {
     .replace('<div class="grid">', toolsHome(slug) + '<div class="grid">')
     .replace("We email you about your application only.", "Job alerts are optional and require email confirmation.")
     .replace("We email people about an application or an ad they posted.", "We email about applications, postings and confirmed job alerts.")
-    .replace("</body>", '<script type="module" src="/assets/board-tools.js"></script></body>')
+    .replace("</body>", '<script type="module" src="/assets/board-tools.js?v=3"></script></body>')
     .replace("</head>", '<link rel="stylesheet" href="/assets/board-list.css"></head>')
     .replace("</head>", '<link rel="stylesheet" href="/assets/board-tools.css"></head>')
     .replace("job-portal.js?v=8", "job-portal.js?v=11")

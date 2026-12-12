@@ -1,5 +1,5 @@
 import { companyPage } from "./_board-tools.js";
-import { alertSchema, alertRequest, digest } from "./_board-alerts.js";
+import { alertSchema, alertRequest, digest, deliveryCheck } from "./_board-alerts.js";
 import { cleanExtras, storedExtras, extraDetails } from "../assets/ad-extras.js";
 import { boardAdIssue } from "../assets/board-listings.js";
 // Job network storage, accounts, Stripe fulfilment, sitemaps and the HTML Google reads.
@@ -529,7 +529,7 @@ export function whenMT(iso) {
 
 function layout(portal, homeUrl, title, main, ld, noindex, description, canonical) {
   const desc = description || portal.audience + ". " + portal.name + ", operated by WorkerPool.";
-  const tools = portalFromHost(new URL(homeUrl, "https://workerpool.ca").hostname) ? '<link rel="stylesheet" href="/assets/board-list.css"><link rel="stylesheet" href="/assets/board-tools.css"><script type="module" src="/assets/board-tools.js"></script>' : "";
+  const tools = portalFromHost(new URL(homeUrl, "https://workerpool.ca").hostname) ? '<link rel="stylesheet" href="/assets/board-list.css"><link rel="stylesheet" href="/assets/board-tools.css"><script type="module" src="/assets/board-tools.js?v=3"></script>' : "";
   return `<!doctype html><html lang="en-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)} · ${escapeHtml(portal.name)}</title>
 <meta name="description" content="${escapeHtml(desc)}">
@@ -651,6 +651,9 @@ export async function handleJobs(request, env, ctx) {
     try { body = raw ? JSON.parse(raw) : {}; } catch { return fail("The form couldn't be read."); }
   }
 
+  if (route === "alerts/check" && method === "GET" && hostSlug(request)) return ok({ready:Boolean(env.RESEND_API_KEY && env.JOB_ALERT_ADDRESS)});
+  if (route === "alerts/check" && method === "POST" && hostSlug(request))
+    return ok(await deliveryCheck(env, hostSlug(request)));
   if (route === "alerts" && method === "POST" && hostSlug(request)) {
     const slug = hostSlug(request);
     if (!ctype.includes("application/json") || !body || (request.headers.has("origin") && request.headers.get("origin") !== url.origin)) return fail("Invalid request.",403);

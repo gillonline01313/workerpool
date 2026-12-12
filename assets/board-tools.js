@@ -88,7 +88,7 @@ async function action(data) {
 async function alerts() {
   const box = openPanel("alerts","Email alerts");
   try {
-    const {alert,enabled} = await request({action:"status"});
+    const {alert,enabled,address,contact} = await request({action:"status"});
     if (alert) {
       box.innerHTML = `<p>${alert.confirmed?"Active":"Awaiting email confirmation"} · ${esc(alert.keyword || "Any job")} · ${esc(alert.city || "All cities")}</p><button class="ghost">Cancel alert</button>`;
       box.querySelector("button").onclick = ()=>action({action:"cancel"});
@@ -96,7 +96,7 @@ async function alerts() {
     else {
       box.innerHTML = `<form><label>Job title, employer or NOC <input type="text" name="keyword" maxlength="70"></label>
         <label>City <input type="text" name="city" maxlength="60"></label>
-        <label><input type="checkbox" required> I agree to receive up to one email a day from this board with new matches. I can unsubscribe anytime.</label>
+        <p>WorkerPool · ${esc(address)} · ${esc(contact)}</p><label><input type="checkbox" required> I agree to receive up to one email a day from this board with new matches. I can unsubscribe anytime.</label>
         <button class="btn">Send confirmation</button></form>`;
       const form = box.querySelector("form");
       for (const [k,n] of [["keyword","q"],["city","city"]]) form.elements[k].value=find("#find").elements[n].value;
