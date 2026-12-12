@@ -531,7 +531,7 @@ const boardColors = {'youth': '#4932a5', 'newcomer': '#00675e', 'aboriginal': '#
 
 function layout(portal, homeUrl, title, main, ld, noindex, description, canonical) {
   const desc = description || portal.audience + ". " + portal.name + ", operated by WorkerPool.";
-  const tools = portalFromHost(new URL(homeUrl, "https://workerpool.ca").hostname) ? '<link rel="stylesheet" href="/assets/board-list.css?v=2"><link rel="stylesheet" href="/assets/board-tools.css?v=2"><script type="module" src="/assets/board-tools.js?v=3"></script>' : "";
+  const tools = portalFromHost(new URL(homeUrl, "https://workerpool.ca").hostname) ? '<link rel="stylesheet" href="/assets/board-list.css?v=2"><link rel="stylesheet" href="/assets/board-tools.css?v=3"><script type="module" src="/assets/board-tools.js?v=4"></script>' : "";
   return `<!doctype html><html lang="en-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)} · ${escapeHtml(portal.name)}</title>
 <meta name="description" content="${escapeHtml(desc)}">
@@ -540,7 +540,7 @@ ${canonical ? `<link rel="canonical" href="${escapeHtml(canonical)}">` : ""}
 ${noindex ? `<meta name="robots" content="noindex">` : ""}
 <link rel="stylesheet" href="/assets/job-portal.css?v=3">
 ${tools}${ld || ""}</head><body class="jp" data-mode="portal" data-portal="${escapeHtml(portal.slug)}" data-page="job">
-<header class="bar"><a class="brand" href="${escapeHtml(homeUrl)}">${escapeHtml(portal.name)}</a><a class="ghost" href="${escapeHtml(homeUrl)}#about">About</a><a class="ghost" href="${escapeHtml(homeUrl)}#contact">Contact</a></header>
+<header class="bar"><a class="brand" href="${escapeHtml(homeUrl)}"><img src="/assets/boards/workerpool.webp" width="44" height="44" alt=""><span>${escapeHtml(portal.name)}<small>by WorkerPool</small></span></a><a class="ghost" href="${escapeHtml(homeUrl)}#about">About</a><a class="ghost" href="${escapeHtml(homeUrl)}#contact">Contact</a></header>
 ${main}
 <footer class="foot"><div class="wrap"><p class="foot-brand"><a href="${escapeHtml(homeUrl)}#about"><img src="/assets/wp-mark.svg" width="22" height="22" alt="WorkerPool"></a> <a href="${escapeHtml(homeUrl)}#about">About</a></p><p>${escapeHtml(portal.name)} lists Canadian jobs. Resumes stay private. <a href="${escapeHtml(homeUrl)}#contact">Contact us</a> · <a href="mailto:${escapeHtml(portal.email)}">${escapeHtml(portal.email)}</a> · <a href="https://workerpool.ca/privacy/">Privacy</a> · <a href="https://workerpool.ca/terms/">Terms</a></p></div></footer>
 <script src="/assets/chat.js?v=10" defer></script>

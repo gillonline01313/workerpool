@@ -239,6 +239,8 @@ test("board homes link live jobs in HTML and exclude other boards and expired ad
     assert.equal(html.match(/href="\/jobs\//g).length, 1);
     assert.ok(html.includes("Cook &lt;test&gt;"));
     assert.ok(html.includes("Clear filters"));
+    assert.ok(html.includes(`src="/assets/boards/${slug}.webp"`));
+    assert.equal(html.split('src="/assets/boards/workerpool.webp"').length, 2);
   }
 });
 

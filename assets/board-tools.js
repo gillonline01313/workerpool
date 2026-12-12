@@ -124,3 +124,18 @@ if (shelf) {
     shelf.scrollIntoView();
   }
 }
+
+const menu = find("#menuToggle");
+if (menu) {
+  const toggle = open => {
+    menu.setAttribute("aria-expanded",String(open));
+    menu.textContent = open ? "Close" : "Menu";
+  };
+  menu.onclick = () => toggle(menu.getAttribute("aria-expanded") !== "true");
+  find("#boardNav").addEventListener("click", e => {
+    if (e.target.closest("a, #openPost")) toggle(false);
+  });
+  document.addEventListener("keydown",e => {
+    if (e.key === "Escape" && menu.getAttribute("aria-expanded")==="true") {toggle(false);menu.focus();}
+  });
+}
