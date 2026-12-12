@@ -1,0 +1,989 @@
+// Job network storage, accounts, Stripe fulfilment, sitemaps and the HTML Google reads.
+// Tables are created on first use (schema-jobs.sql is the same statements, for the D1 console).
+import { json, isEmail, sha256hex, randomToken, hashPassword, checkPassword, sendEmail, fileResponse } from "./_lib.js";
+import { stripe } from "./_scanpass.js";
+import {
+  PORTALS, PORTAL_ORDER, PRICES, PROVINCES, CONSENT_TEXT, CONSENT_V, WAGE_THRESHOLDS,
+  cleanJobFields, checkJob, normalizeAdPortals, subQuote, subscriptionCovers, durationFor,
+  hourlyCents, jobPostingJsonLd, jsonLdScript, escapeHtml, classifyPortalRequest, portalFromHost, money,
+} from "../assets/job-check.js";
+
+export { classifyPortalRequest, portalFromHost, PORTALS, checkJob, money };
+
+const readyDbs = new WeakSet();
+const EMP = "wp_jne";
+const SEEKER = "wp_jns";
+const SESSION_DAYS = 30;
+const RESUME_MAX = 5 * 1024 * 1024;
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS jn_employers (
+    id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, phone TEXT, pass_hash TEXT NOT NULL,
+    stripe_customer TEXT, ip_hash TEXT, created TEXT NOT NULL, last_login TEXT)`,
+  `CREATE TABLE IF NOT EXISTS jn_employer_sessions (token_hash TEXT PRIMARY KEY, employer_id TEXT NOT NULL, expires TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS jn_seekers (
+    id TEXT PRIMARY KEY, portal_slug TEXT NOT NULL, email TEXT NOT NULL, name TEXT NOT NULL, phone TEXT, pass_hash TEXT NOT NULL,
+    ip_hash TEXT, created TEXT NOT NULL, last_login TEXT, UNIQUE (portal_slug, email))`,
+  `CREATE TABLE IF NOT EXISTS jn_seeker_sessions (token_hash TEXT PRIMARY KEY, seeker_id TEXT NOT NULL, portal_slug TEXT NOT NULL, expires TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS jn_orders (
+    id TEXT PRIMARY KEY, employer_id TEXT NOT NULL, kind TEXT NOT NULL, amount_cents INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'cad',
+    portals TEXT, group_id TEXT, sub_scope TEXT, stripe_session TEXT, status TEXT NOT NULL DEFAULT 'pending', created TEXT NOT NULL, paid_at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS jn_subs (
+    id TEXT PRIMARY KEY, employer_id TEXT NOT NULL, scope TEXT NOT NULL, portal_slug TEXT, status TEXT NOT NULL,
+    stripe_sub TEXT, stripe_customer TEXT, period_end TEXT, created TEXT NOT NULL, updated TEXT)`,
+  `CREATE TABLE IF NOT EXISTS jn_jobs (
+    id TEXT PRIMARY KEY, group_id TEXT NOT NULL, portal_slug TEXT NOT NULL, employer_id TEXT NOT NULL,
+    company_name TEXT, business_address TEXT, title TEXT, duties TEXT, employment_type TEXT, permanence TEXT, hours_week REAL,
+    language TEXT, wage_amount REAL, wage_unit TEXT, hourly_cents INTEGER, benefits TEXT, city TEXT, province TEXT, locations TEXT,
+    contact_name TEXT, contact_email TEXT, contact_phone TEXT, apply_method TEXT, education TEXT, experience TEXT, noc TEXT, teer TEXT,
+    stream TEXT NOT NULL, duration_days INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'draft', published_at TEXT, expires_at TEXT, ended_at TEXT,
+    pay_via TEXT, ack_warnings INTEGER DEFAULT 0, checker_json TEXT, source_text TEXT, created TEXT NOT NULL, updated TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS jn_jobs_portal ON jn_jobs (portal_slug, status)`,
+  `CREATE INDEX IF NOT EXISTS jn_jobs_group ON jn_jobs (group_id)`,
+  `CREATE INDEX IF NOT EXISTS jn_jobs_employer ON jn_jobs (employer_id)`,
+  `CREATE TABLE IF NOT EXISTS jn_applications (
+    id TEXT PRIMARY KEY, job_id TEXT NOT NULL, portal_slug TEXT NOT NULL, seeker_id TEXT, name TEXT, email TEXT, phone TEXT, note TEXT,
+    resume_key TEXT, resume_name TEXT, resume_type TEXT, consent_at TEXT NOT NULL, consent_text TEXT NOT NULL, consent_v INTEGER, created TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS jn_app_job ON jn_applications (job_id)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS jn_app_once ON jn_applications (job_id, seeker_id)`,
+];
+
+export async function ensureJobs(env) {
+  if (!env.DB) {
+    const err = new Error("Database not connected.");
+    err.status = 503;
+    throw err;
+  }
+  if (readyDbs.has(env.DB)) return;
+  for (const sql of SCHEMA) await env.DB.prepare(sql).run();
+  readyDbs.add(env.DB);
+}
+
+export async function expireJobs(env) {
+  await env.DB.prepare(`UPDATE jn_jobs SET status = 'expired', updated = ?1 WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at <= ?1`)
+    .bind(new Date().toISOString()).run();
+}
+
+const nowIso = () => new Date().toISOString();
+const readCookie = (request, name) => {
+  const m = (request.headers.get("cookie") || "").match(new RegExp("(?:^|;\\s*)" + name + "=([A-Za-z0-9_-]+)"));
+  return m ? m[1] : "";
+};
+const setCookie = (name, token) => `${name}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}`;
+const clearCookie = (name) => `${name}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+async function ipHash(request) {
+  return sha256hex("jn:" + (request.headers.get("cf-connecting-ip") || "local"));
+}
+export function fail(error, status = 400, extra) {
+  return json({ ok: false, error, ...extra }, status);
+}
+export function ok(obj, status = 200, cookie) {
+  const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+  if (cookie) headers["set-cookie"] = cookie;
+  return new Response(JSON.stringify({ ok: true, ...obj }), { status, headers });
+}
+
+export async function getEmployer(request, env) {
+  const token = readCookie(request, EMP);
+  if (!token) return null;
+  return env.DB.prepare(`SELECT e.* FROM jn_employer_sessions s JOIN jn_employers e ON e.id = s.employer_id WHERE s.token_hash = ?1 AND s.expires > ?2`)
+    .bind(await sha256hex(token), nowIso()).first();
+}
+export async function getSeeker(request, env, portal) {
+  const token = readCookie(request, SEEKER);
+  if (!token || !portal) return null;
+  return env.DB.prepare(`SELECT u.* FROM jn_seeker_sessions s JOIN jn_seekers u ON u.id = s.seeker_id WHERE s.token_hash = ?1 AND s.portal_slug = ?2 AND s.expires > ?3`)
+    .bind(await sha256hex(token), portal, nowIso()).first();
+}
+function pubEmployer(e) {
+  return { id: e.id, name: e.name, email: e.email, phone: e.phone || "" };
+}
+function pubSeeker(u) {
+  return { id: u.id, name: u.name, email: u.email, phone: u.phone || "", portal: u.portal_slug };
+}
+
+async function openEmployerSession(env, id) {
+  const token = randomToken();
+  const exp = new Date(Date.now() + SESSION_DAYS * 864e5).toISOString();
+  await env.DB.prepare(`INSERT INTO jn_employer_sessions (token_hash, employer_id, expires) VALUES (?1, ?2, ?3)`).bind(await sha256hex(token), id, exp).run();
+  await env.DB.prepare(`UPDATE jn_employers SET last_login = ?1 WHERE id = ?2`).bind(nowIso(), id).run();
+  return setCookie(EMP, token);
+}
+async function openSeekerSession(env, id, portal) {
+  const token = randomToken();
+  const exp = new Date(Date.now() + SESSION_DAYS * 864e5).toISOString();
+  await env.DB.prepare(`INSERT INTO jn_seeker_sessions (token_hash, seeker_id, portal_slug, expires) VALUES (?1, ?2, ?3, ?4)`).bind(await sha256hex(token), id, portal, exp).run();
+  await env.DB.prepare(`UPDATE jn_seekers SET last_login = ?1 WHERE id = ?2`).bind(nowIso(), id).run();
+  return setCookie(SEEKER, token);
+}
+
+export async function activeSubs(env, employerId) {
+  const rows = (await env.DB.prepare(`SELECT id, scope, portal_slug, status, period_end, stripe_sub FROM jn_subs WHERE employer_id = ?1 AND status IN ('active','trialing','past_due') ORDER BY created DESC`)
+    .bind(employerId).all()).results || [];
+  return rows;
+}
+
+export function hostSlug(request) {
+  return (portalFromHost(new URL(request.url).hostname) || {}).slug || "";
+}
+
+export function portalsFor(request, requested) {
+  const locked = hostSlug(request);
+  if (locked) return { portals: [locked], locked: true };
+  const list = [];
+  for (const s of requested || []) if (PORTALS[s] && !list.includes(s)) list.push(s);
+  return { portals: list, locked: false };
+}
+
+function jobBinds(f) {
+  return [f.company_name, f.business_address, f.title, f.duties, f.employment_type, f.permanence, f.hours_week, f.language,
+    f.wage_amount, f.wage_unit, hourlyCents(f), f.benefits, f.city, f.province, f.locations, f.contact_name, f.contact_email,
+    f.contact_phone, f.apply_method, f.education, f.experience, f.noc, f.teer];
+}
+
+export async function saveAds(env, employer, body, request) {
+  const fields = cleanJobFields(body.fields || body);
+  const chosen = portalsFor(request, body.portals || []);
+  if (!chosen.portals.length) return { error: "Choose at least one job board.", status: 400 };
+  const norm = normalizeAdPortals(chosen.portals);
+  const portals = chosen.locked ? chosen.portals : norm.portals;
+  const quote = chosen.locked
+    ? { portals, cents: PRICES.adOne, bundle: false, label: PORTALS[portals[0]].name + " only" }
+    : { portals: norm.portals, cents: norm.cents, bundle: norm.bundle, label: norm.label };
+  const check = checkJob(fields, { portals: quote.portals, source_text: body.source_text || "" });
+  const groupId = /^[A-Za-z0-9-]{8,80}$/.test(body.group_id || "") ? body.group_id : crypto.randomUUID();
+  const existing = (await env.DB.prepare(`SELECT * FROM jn_jobs WHERE group_id = ?1 AND employer_id = ?2`).bind(groupId, employer.id).all()).results || [];
+  if (body.group_id && !existing.length) return { error: "That ad wasn't found on your account.", status: 404 };
+  const t = nowIso();
+  const summary = JSON.stringify({ pass: check.pass, warning: check.warning, missing: check.missing, items: check.items });
+  const source = String(body.source_text || "").slice(0, 20000);
+  const ack = body.acknowledgeWarnings ? 1 : 0;
+  const byPortal = new Map(existing.map((r) => [r.portal_slug, r]));
+  const ids = {};
+  for (const slug of quote.portals) {
+    const prev = byPortal.get(slug);
+    const stream = prev && (prev.status === "active" || prev.status === "expired") ? prev.stream : fields.stream;
+    const days = prev && (prev.status === "active" || prev.status === "expired") ? prev.duration_days : durationFor(stream);
+    const binds = jobBinds(fields);
+    if (prev) {
+      await env.DB.prepare(`UPDATE jn_jobs SET company_name=?1, business_address=?2, title=?3, duties=?4, employment_type=?5, permanence=?6, hours_week=?7, language=?8,
+        wage_amount=?9, wage_unit=?10, hourly_cents=?11, benefits=?12, city=?13, province=?14, locations=?15, contact_name=?16, contact_email=?17, contact_phone=?18, apply_method=?19,
+        education=?20, experience=?21, noc=?22, teer=?23, stream=?24, duration_days=?25, ack_warnings=?26, checker_json=?27, source_text=CASE WHEN ?28 = '' THEN source_text ELSE ?28 END, updated=?29 WHERE id=?30`)
+        .bind(...binds, stream, days, ack, summary, source, t, prev.id).run();
+      ids[slug] = prev.id;
+    } else {
+      const id = crypto.randomUUID();
+      await env.DB.prepare(`INSERT INTO jn_jobs (id, group_id, portal_slug, employer_id, company_name, business_address, title, duties, employment_type, permanence, hours_week, language,
+        wage_amount, wage_unit, hourly_cents, benefits, city, province, locations, contact_name, contact_email, contact_phone, apply_method, education, experience, noc, teer,
+        stream, duration_days, status, ack_warnings, checker_json, source_text, created, updated)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,'draft',?30,?31,?32,?33,?33)`)
+        .bind(id, groupId, slug, employer.id, ...binds, stream, days, ack, summary, source, t).run();
+      ids[slug] = id;
+    }
+  }
+  for (const prev of existing) {
+    if (!quote.portals.includes(prev.portal_slug) && (prev.status === "draft" || prev.status === "pending")) {
+      await env.DB.prepare(`DELETE FROM jn_jobs WHERE id = ?1`).bind(prev.id).run();
+    }
+  }
+  const notice = !chosen.locked && norm.bundle && chosen.portals.length < PORTAL_ORDER.length
+    ? "The $12 price includes all 4 boards, so this ad is set up on each of them."
+    : "";
+  return { group_id: groupId, ids, quote, check, notice, fields };
+}
+
+export async function loadOwnedGroup(env, employerId, groupId) {
+  const rows = (await env.DB.prepare(`SELECT * FROM jn_jobs WHERE group_id = ?1 AND employer_id = ?2 ORDER BY portal_slug`).bind(groupId, employerId).all()).results || [];
+  return rows;
+}
+
+export function quoteForRows(rows) {
+  const slugs = rows.filter((r) => r.status !== "removed").map((r) => r.portal_slug);
+  return normalizeAdPortals(slugs);
+}
+
+export async function publishGroup(env, groupId, payVia) {
+  const t = nowIso();
+  const rows = (await env.DB.prepare(`SELECT id, stream, duration_days, status FROM jn_jobs WHERE group_id = ?1`).bind(groupId).all()).results || [];
+  let n = 0;
+  for (const row of rows) {
+    if (row.status !== "draft" && row.status !== "pending") continue;
+    const days = row.duration_days || durationFor(row.stream);
+    const exp = new Date(Date.now() + days * 864e5).toISOString();
+    await env.DB.prepare(`UPDATE jn_jobs SET status = 'active', published_at = ?1, expires_at = ?2, pay_via = ?3, updated = ?1 WHERE id = ?4 AND status IN ('draft','pending')`)
+      .bind(t, exp, payVia || "ad", row.id).run();
+    n++;
+  }
+  return n;
+}
+
+export async function applyCheckout(env, session) {
+  await ensureJobs(env);
+  const md = session.metadata || {};
+  if (md.product !== "job-network" || !md.order_id) return { ok: false, error: "Payment not found.", status: 404 };
+  const paid = session.payment_status === "paid" || session.payment_status === "no_payment_required" || (session.mode === "subscription" && session.status === "complete" && session.payment_status !== "unpaid");
+  if (!paid) return { ok: false, error: "The payment isn't complete yet.", status: 402 };
+  const order = await env.DB.prepare(`SELECT * FROM jn_orders WHERE id = ?1`).bind(md.order_id).first();
+  if (!order) return { ok: false, error: "Order not found.", status: 404 };
+  if (md.employer_id && md.employer_id !== order.employer_id) return { ok: false, error: "Payment not found.", status: 404 };
+  if (session.amount_subtotal != null && Number(session.amount_subtotal) !== Number(order.amount_cents) && Number(session.amount_total) !== Number(order.amount_cents)) {
+    return { ok: false, error: "The amount paid doesn't match this order.", status: 409 };
+  }
+  if (order.status === "paid") {
+    if (order.kind === "ad" && order.group_id) await publishGroup(env, order.group_id, order.amount_cents === PRICES.adAll ? "bundle" : "ad");
+    return { ok: true, already: true, kind: order.kind, group_id: order.group_id };
+  }
+  const t = nowIso();
+  if (typeof session.customer === "string" && session.customer) {
+    await env.DB.prepare(`UPDATE jn_employers SET stripe_customer = ?1 WHERE id = ?2`).bind(session.customer, order.employer_id).run();
+  }
+  if (order.kind === "ad" && order.group_id) await publishGroup(env, order.group_id, order.amount_cents === PRICES.adAll ? "bundle" : "ad");
+  if (order.kind === "sub") {
+    const portals = JSON.parse(order.portals || "[]");
+    const scope = order.sub_scope || (portals.length > 1 ? "network" : "portal");
+    const portal = scope === "portal" ? (portals[0] || null) : null;
+    const periodEnd = session.subscription_period_end ? new Date(Number(session.subscription_period_end) * 1000).toISOString() : new Date(Date.now() + 366 * 864e5).toISOString();
+    await env.DB.prepare(`UPDATE jn_subs SET status = 'replaced', updated = ?1 WHERE employer_id = ?2 AND scope = ?3 AND COALESCE(portal_slug,'') = ?4 AND status IN ('active','trialing')`)
+      .bind(t, order.employer_id, scope, portal || "").run();
+    await env.DB.prepare(`INSERT INTO jn_subs (id, employer_id, scope, portal_slug, status, stripe_sub, stripe_customer, period_end, created, updated) VALUES (?1,?2,?3,?4,'active',?5,?6,?7,?8,?8)`)
+      .bind(crypto.randomUUID(), order.employer_id, scope, portal, typeof session.subscription === "string" ? session.subscription : null, typeof session.customer === "string" ? session.customer : null, periodEnd, t).run();
+  }
+  await env.DB.prepare(`UPDATE jn_orders SET status = 'paid', paid_at = ?1, stripe_session = COALESCE(stripe_session, ?2) WHERE id = ?3`).bind(t, session.id || null, order.id).run();
+  const emp = await env.DB.prepare(`SELECT email, name FROM jn_employers WHERE id = ?1`).bind(order.employer_id).first();
+  if (emp) await sendEmail(env, env.ADMIN_EMAIL, `Job network payment ${money(order.amount_cents)}`,
+    `${emp.name} (${emp.email}) paid ${money(order.amount_cents)} CAD for a ${order.kind === "sub" ? "yearly plan" : "job ad"}.\nOrder ${order.id}\nBoards: ${order.portals || ""}`);
+  return { ok: true, kind: order.kind, group_id: order.group_id };
+}
+
+export async function confirmStripeSession(env, sessionId) {
+  if (!env.STRIPE_SECRET_KEY) return { ok: false, error: "Card payment isn't switched on.", status: 503 };
+  const session = await stripe(env, "GET", "checkout/sessions/" + encodeURIComponent(sessionId));
+  if (session.mode === "subscription" && session.subscription && env.STRIPE_SECRET_KEY) {
+    try {
+      const sub = await stripe(env, "GET", "subscriptions/" + encodeURIComponent(typeof session.subscription === "string" ? session.subscription : session.subscription.id));
+      session.subscription_period_end = sub.current_period_end;
+      session.subscription = typeof session.subscription === "string" ? session.subscription : sub.id;
+    } catch { /* the yearly end date falls back to one year from now */ }
+  }
+  return applyCheckout(env, session);
+}
+
+export async function startCheckout(env, request, employer, { kind, cents, orderId, name, returnPath }) {
+  if (!env.STRIPE_SECRET_KEY) return { error: "Card payment isn't switched on yet. Email hello@workerpool.ca and we'll arrange payment.", status: 503 };
+  const origin = new URL(request.url).origin;
+  const back = safeReturn(request, returnPath);
+  const params = {
+    mode: kind === "sub" ? "subscription" : "payment",
+    success_url: origin + back + (back.includes("?") ? "&" : "?") + "paid={CHECKOUT_SESSION_ID}",
+    cancel_url: origin + back + (back.includes("?") ? "&" : "?") + "cancelled=1",
+    client_reference_id: orderId,
+    metadata: { product: "job-network", kind, order_id: orderId, employer_id: employer.id },
+    line_items: [{ quantity: 1, price_data: { currency: "cad", unit_amount: String(cents), product_data: { name }, ...(kind === "sub" ? { recurring: { interval: "year" } } : {}) } }],
+    ...(employer.stripe_customer ? { customer: employer.stripe_customer } : { customer_email: employer.email }),
+    ...(env.STRIPE_TAX === "on" ? { automatic_tax: { enabled: "true" } } : {}),
+  };
+  if (kind !== "sub") params.payment_intent_data = { description: name, metadata: { product: "job-network", order_id: orderId } };
+  const s = await stripe(env, "POST", "checkout/sessions", params);
+  await env.DB.prepare(`UPDATE jn_orders SET stripe_session = ?1 WHERE id = ?2`).bind(s.id, orderId).run();
+  await env.DB.prepare(`UPDATE jn_jobs SET status = 'pending', updated = ?1 WHERE group_id = (SELECT group_id FROM jn_orders WHERE id = ?2) AND status = 'draft'`)
+    .bind(nowIso(), orderId).run();
+  return { url: s.url };
+}
+
+const SAFE_RETURN = new Set(["/", "/job-network/", "/post-jobs/", "/portals/newcomer/", "/portals/youth/", "/portals/aboriginal/", "/portals/jobsforall/"]);
+export function safeReturn(request, wanted) {
+  if (hostSlug(request)) return "/";
+  return SAFE_RETURN.has(wanted) ? wanted : "/job-network/";
+}
+
+export function liveUrls(slug, id) {
+  return {
+    primary: `https://${PORTALS[slug].host}/jobs/${id}`,
+    preview: `https://workerpool.ca/portals/${slug}/jobs/${id}`,
+  };
+}
+
+export function pageUrlFor(request, slug, id, custom) {
+  const origin = new URL(request.url).origin;
+  return custom ? `${origin}/jobs/${id}` : `${origin}/portals/${slug}/jobs/${id}`;
+}
+export function homeUrlFor(request, slug, custom) {
+  const origin = new URL(request.url).origin;
+  return custom ? `${origin}/` : `${origin}/portals/${slug}/`;
+}
+
+const PUBLIC_COLS = `id, portal_slug, company_name, business_address, title, duties, employment_type, permanence, hours_week, language, wage_amount, wage_unit, hourly_cents, benefits, city, province, locations, contact_name, contact_email, contact_phone, apply_method, education, experience, noc, teer, stream, duration_days, status, published_at, expires_at, ended_at`;
+
+export async function publicJob(env, id, slug) {
+  await expireJobs(env);
+  const row = await env.DB.prepare(`SELECT ${PUBLIC_COLS} FROM jn_jobs WHERE id = ?1 AND portal_slug = ?2`).bind(id, slug).first();
+  if (!row || row.status !== "active") return null;
+  return row;
+}
+
+export async function searchJobs(env, url, request) {
+  await ensureJobs(env);
+  await expireJobs(env);
+  const p = url.searchParams;
+  const locked = hostSlug(request);
+  const portal = locked || p.get("portal") || "";
+  if (!PORTALS[portal]) return { error: "Choose a job board.", status: 400 };
+  const q = (p.get("q") || "").trim().slice(0, 80).replace(/[%_]/g, "");
+  const province = (p.get("province") || "").trim();
+  const provinceOk = PROVINCES[province.toUpperCase()] ? province.toUpperCase() : "";
+  const city = (p.get("city") || "").trim().slice(0, 60).replace(/[%_]/g, "");
+  const noc = (p.get("noc") || "").replace(/\D/g, "").slice(0, 5);
+  const teer = (p.get("teer") || "").replace(/\D/g, "").slice(0, 1);
+  const stream = p.get("stream") === "high" || p.get("stream") === "low" ? p.get("stream") : "";
+  const jobType = p.get("job_type") || "";
+  const wageMin = Number(p.get("wage_min"));
+  const where = ["portal_slug = ?1", "status = 'active'", "expires_at > ?2"];
+  const binds = [portal, nowIso()];
+  const add = (sql, val) => { binds.push(val); where.push(sql.replace("#", "?" + binds.length)); };
+  if (provinceOk) add("province = #", provinceOk);
+  if (city) add("LOWER(city) LIKE #", "%" + city.toLowerCase() + "%");
+  if (noc) add("noc = #", noc);
+  if (teer) add("teer = #", teer);
+  if (stream) add("stream = #", stream);
+  if (jobType === "full-time" || jobType === "part-time") add("employment_type = #", jobType);
+  else if (["permanent", "seasonal", "temporary", "casual", "contract"].includes(jobType)) add("permanence = #", jobType);
+  if (Number.isFinite(wageMin) && wageMin > 0) add("hourly_cents >= #", Math.round(wageMin * 100));
+  if (q) {
+    binds.push("%" + q.toLowerCase() + "%");
+    const ph = "?" + binds.length;
+    where.push(`(LOWER(title) LIKE ${ph} OR LOWER(company_name) LIKE ${ph} OR LOWER(city) LIKE ${ph} OR noc LIKE ${ph} OR LOWER(duties) LIKE ${ph})`);
+  }
+  const limit = Math.min(50, Math.max(1, parseInt(p.get("limit"), 10) || 20));
+  const offset = Math.min(2000, Math.max(0, parseInt(p.get("offset"), 10) || 0));
+  const whereSql = where.join(" AND ");
+  const total = await env.DB.prepare(`SELECT COUNT(*) AS n FROM jn_jobs WHERE ${whereSql}`).bind(...binds).first();
+  binds.push(limit, offset);
+  const rows = await env.DB.prepare(`SELECT id, title, company_name, city, province, noc, teer, employment_type, permanence, hours_week, wage_amount, wage_unit, hourly_cents, stream, language, published_at, expires_at FROM jn_jobs WHERE ${whereSql} ORDER BY published_at DESC LIMIT ?${binds.length - 1} OFFSET ?${binds.length}`).bind(...binds).all();
+  return { portal, jobs: rows.results || [], total: total ? total.n : 0 };
+}
+
+function wageLabel(job) {
+  if (!job.wage_amount) return "";
+  const unit = { hour: "hour", week: "week", month: "month", year: "year" }[job.wage_unit] || "hour";
+  return "$" + Number(job.wage_amount).toLocaleString("en-CA") + " / " + unit;
+}
+
+export function jobPageResponse(job, portal, pageUrl, homeUrl) {
+  if (!job) {
+    const html = layout(portal, homeUrl, "Job no longer posted", `<main class="wrap"><h1>This job is no longer posted</h1><p>The ad has ended or it was removed. <a href="${escapeHtml(homeUrl)}">Back to ${escapeHtml(portal.name)}</a></p></main>`, "", true);
+    return new Response(html, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
+  }
+  const ld = jobPostingJsonLd(job, portal, pageUrl);
+  const loc = [job.city, PROVINCES[job.province] || job.province].filter(Boolean).join(", ");
+  const desc = escapeHtml(String(job.duties || "").replace(/\s+/g, " ").slice(0, 180));
+  const body = `<main class="wrap job">
+    <p class="crumb"><a href="${escapeHtml(homeUrl)}">${escapeHtml(portal.name)}</a></p>
+    <article>
+      <h1>${escapeHtml(job.title)}</h1>
+      <p class="lead">${escapeHtml(job.company_name)} · ${escapeHtml(loc)}</p>
+      <ul class="facts">
+        <li>${escapeHtml(labelWork(job))}</li>
+        <li>${escapeHtml(wageLabel(job))}</li>
+        <li>${escapeHtml(job.stream === "high" ? "High-wage LMIA · 28 days" : "Low-wage LMIA · 56 days")}</li>
+        <li>NOC ${escapeHtml(job.noc || "—")} · TEER ${escapeHtml(job.teer || "—")}</li>
+        <li>Language: ${escapeHtml(job.language || "—")}</li>
+      </ul>
+      <h2>Duties</h2><div class="prose">${nl(job.duties)}</div>
+      <h2>Requirements</h2><div class="prose"><p><strong>Education.</strong> ${nl(job.education)}</p><p><strong>Experience.</strong> ${nl(job.experience)}</p></div>
+      <h2>Benefits</h2><div class="prose">${nl(job.benefits)}</div>
+      <h2>How to apply</h2>
+      <div class="prose"><p>Apply on this board with your resume. ${escapeHtml([job.apply_method, job.contact_name, job.contact_email, job.contact_phone].filter(Boolean).join(" · "))}</p></div>
+      <p><a class="btn" href="${escapeHtml(homeUrl)}#apply=${escapeHtml(job.id)}">Apply with your resume</a></p>
+      <p class="fine">Posted ${escapeHtml(whenMT(job.published_at))}. Scheduled to stay up until ${escapeHtml(whenMT(job.expires_at))} (${job.duration_days} days).</p>
+    </article>
+    <aside class="note">
+      <p><strong>${escapeHtml(portal.name)}</strong> is for ${escapeHtml(portal.audience)}. ${escapeHtml(portal.esdc)}.</p>
+      <p>WorkerPool runs this board. We are a data processor and job board. We are not a regulated Canadian immigration consultant, not a law firm, and not a government office. A posting here is a recruitment record. It is not an LMIA decision.</p>
+    </aside>
+  </main>`;
+  const html = layout(portal, homeUrl, `${job.title} at ${job.company_name}`, body, jsonLdScript(ld), false, desc, pageUrl);
+  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=120" } });
+}
+
+function labelWork(job) {
+  const type = job.employment_type === "part-time" ? "Part-time" : "Full-time";
+  const perm = job.permanence ? job.permanence.charAt(0).toUpperCase() + job.permanence.slice(1) : "";
+  const hours = job.hours_week ? job.hours_week + " h/week" : "";
+  return [type, perm, hours].filter(Boolean).join(" · ");
+}
+function nl(s) { return escapeHtml(s || "—").replace(/\n/g, "<br>"); }
+export function whenMT(iso) {
+  if (!iso) return "—";
+  try { return new Date(iso).toLocaleString("en-CA", { timeZone: "America/Edmonton", dateStyle: "long", timeStyle: "short" }) + " MT"; }
+  catch { return iso; }
+}
+
+function layout(portal, homeUrl, title, main, ld, noindex, description, canonical) {
+  const desc = description || portal.audience + ". " + portal.name + ", operated by WorkerPool.";
+  return `<!doctype html><html lang="en-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(title)} · ${escapeHtml(portal.name)}</title>
+<meta name="description" content="${escapeHtml(desc)}">
+${canonical ? `<link rel="canonical" href="${escapeHtml(canonical)}">` : ""}
+<meta name="theme-color" content="#3f7a72">
+${noindex ? `<meta name="robots" content="noindex">` : ""}
+<link rel="stylesheet" href="/assets/job-portal.css?v=1">
+${ld || ""}</head><body class="jp">
+<header class="bar"><a class="brand" href="${escapeHtml(homeUrl)}">${escapeHtml(portal.name)}</a><a href="https://workerpool.ca/">WorkerPool</a></header>
+${main}
+<footer class="foot"><p>${escapeHtml(portal.name)} is operated by WorkerPool, an Alberta data processing company. We are not an RCIC, not a law firm, and not ESDC or IRCC. Job seekers' information is handled under PIPEDA and, where they apply, Alberta PIPA, BC PIPA and Quebec Law 25. We email people about an application or an ad they posted. We don't sell a marketing list. <a href="https://workerpool.ca/privacy/">Privacy</a> · <a href="https://workerpool.ca/terms/">Terms</a></p></footer>
+</body></html>`;
+}
+
+export async function sitemapResponse(env, request, slug, custom) {
+  await ensureJobs(env);
+  await expireJobs(env);
+  const origin = custom ? `https://${PORTALS[slug].host}` : new URL(request.url).origin;
+  const home = custom ? origin + "/" : `${origin}/portals/${slug}/`;
+  const rows = (await env.DB.prepare(`SELECT id, published_at FROM jn_jobs WHERE portal_slug = ?1 AND status = 'active' AND expires_at > ?2 ORDER BY published_at DESC LIMIT 5000`).bind(slug, nowIso()).all()).results || [];
+  const urls = [{ loc: home, lastmod: nowIso().slice(0, 10) }, ...rows.map((r) => ({
+    loc: custom ? `${origin}/jobs/${r.id}` : `${origin}/portals/${slug}/jobs/${r.id}`,
+    lastmod: String(r.published_at || "").slice(0, 10),
+  }))];
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+    urls.map((u) => `  <url><loc>${escapeXml(u.loc)}</loc>${u.lastmod ? `<lastmod>${escapeXml(u.lastmod)}</lastmod>` : ""}</url>`).join("\n") + `\n</urlset>\n`;
+  return new Response(xml, { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=300" } });
+}
+export function robotsResponse(request, slug, custom) {
+  const origin = custom ? `https://${PORTALS[slug].host}` : new URL(request.url).origin;
+  const map = custom ? `${origin}/sitemap.xml` : `${origin}/portals/${slug}/sitemap.xml`;
+  return new Response(`User-agent: *\nAllow: /\n\nSitemap: ${map}\n`, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600" } });
+}
+function escapeXml(s) { return String(s).replace(/[&<>'"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&apos;", '"': "&quot;" }[c])); }
+
+export async function certificateHtml(env, employerId, { jobId, groupId }) {
+  await expireJobs(env);
+  let rows = [];
+  if (groupId) rows = (await env.DB.prepare(`SELECT * FROM jn_jobs WHERE group_id = ?1 AND employer_id = ?2 ORDER BY portal_slug`).bind(groupId, employerId).all()).results || [];
+  else if (jobId) {
+    const one = await env.DB.prepare(`SELECT * FROM jn_jobs WHERE id = ?1 AND employer_id = ?2`).bind(jobId, employerId).first();
+    rows = one ? [one] : [];
+  }
+  if (!rows.length) return null;
+  const blocks = [];
+  for (const job of rows) {
+    const apps = (await env.DB.prepare(`SELECT name, email, phone, created FROM jn_applications WHERE job_id = ?1 ORDER BY created`).bind(job.id).all()).results || [];
+    const urls = liveUrls(job.portal_slug, job.id);
+    const portal = PORTALS[job.portal_slug];
+    const ended = job.status === "removed" || job.status === "expired";
+    blocks.push(`<section>
+      <h2>${escapeHtml(portal.name)}</h2>
+      <p>${escapeHtml(portal.audience)}. ${escapeHtml(portal.esdc)}.</p>
+      <table>
+        <tr><th>Company operating name</th><td>${escapeHtml(job.company_name)}</td></tr>
+        <tr><th>Job title</th><td>${escapeHtml(job.title)}</td></tr>
+        <tr><th>Live URL</th><td><a href="${escapeHtml(urls.primary)}">${escapeHtml(urls.primary)}</a></td></tr>
+        <tr><th>Also on workerpool.ca</th><td><a href="${escapeHtml(urls.preview)}">${escapeHtml(urls.preview)}</a></td></tr>
+        <tr><th>Status</th><td>${escapeHtml(job.status)}${job.ended_at ? " · ended " + escapeHtml(whenMT(job.ended_at)) : ""}</td></tr>
+        <tr><th>Published</th><td>${escapeHtml(whenMT(job.published_at))} <span class="iso">${escapeHtml(job.published_at || "not published")}</span></td></tr>
+        <tr><th>Scheduled expiry</th><td>${escapeHtml(whenMT(job.expires_at))} <span class="iso">${escapeHtml(job.expires_at || "—")}</span></td></tr>
+        <tr><th>Active duration</th><td>${job.duration_days} days (${job.stream === "high" ? "4 consecutive weeks, high-wage LMIA" : "8 consecutive weeks, low-wage LMIA"})</td></tr>
+        <tr><th>Applicants</th><td>${apps.length}</td></tr>
+      </table>
+      <h3>Applicant log</h3>
+      ${apps.length ? `<ol>${apps.map((a) => `<li>${escapeHtml(whenMT(a.created))} — ${escapeHtml(a.name || "Applicant")} · ${escapeHtml(a.email || "")} ${escapeHtml(a.phone || "")}</li>`).join("")}</ol>` : "<p>No applications yet.</p>"}
+      ${!job.published_at ? "<p><strong>This ad is not live yet.</strong> This sheet is not proof of recruitment until it is published.</p>" : ""}
+      ${ended ? "<p>This record shows the ad did not stay up for the full scheduled window, or the window has ended.</p>" : ""}
+    </section>`);
+  }
+  const first = rows[0];
+  return `<!doctype html><html lang="en-CA"><head><meta charset="utf-8"><title>LMIA recruitment record · ${escapeHtml(first.title || "Job ad")}</title>
+<style>
+  body{font:16px/1.45 "Segoe UI",system-ui,sans-serif;color:#1b2628;margin:0;background:#f3f6f5}
+  main{max-width:820px;margin:0 auto;padding:32px 20px 64px;background:#fff}
+  h1{font-size:1.6rem;margin:0 0 8px} h2{font-size:1.2rem;margin:28px 0 8px;color:#2c5a54}
+  table{width:100%;border-collapse:collapse} th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid #dcebe7}
+  th{width:34%;color:#2c5a54;font-weight:650} .iso{display:block;color:#5a696b;font-size:.85rem}
+  .banner{background:#efe7da;padding:12px 14px;border-radius:12px} button{font:inherit;background:#3f7a72;color:#fff;border:0;border-radius:999px;padding:8px 14px;cursor:pointer}
+  @media print{body{background:#fff} button{display:none} main{padding:0}}
+</style></head><body><main>
+  <p><button type="button" onclick="print()">Print or save as PDF</button></p>
+  <h1>LMIA recruitment record</h1>
+  <p class="banner">This is a record of a job ad on a WorkerPool board: the live address, when it was published, when it is set to end, which audience the board is for, and who applied. It is not an LMIA, not a positive labour market opinion, and not a government certificate. WorkerPool is a job board and data processor. We are not a regulated Canadian immigration consultant and not a law firm.</p>
+  <p>Poster account: ${escapeHtml(employerId)} is stored with WorkerPool and is not printed here. Company names below are the operating names typed on each ad.</p>
+  ${blocks.join("\n")}
+  <p>Generated ${escapeHtml(whenMT(nowIso()))}. Times are Mountain Time, plus the stored UTC timestamp.</p>
+</main></body></html>`;
+}
+
+function resumeCheck(name, buf) {
+  const ext = ((String(name).match(/\.([a-z0-9]+)$/i) || [])[1] || "").toLowerCase();
+  const tests = {
+    pdf: [(b) => b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46, "application/pdf"],
+    docx: [(b) => b[0] === 0x50 && b[1] === 0x4b, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    doc: [(b) => b[0] === 0xd0 && b[1] === 0xcf, "application/msword"],
+  };
+  const t = tests[ext];
+  if (!t) return { error: "Upload a PDF, DOC or DOCX resume." };
+  if (buf.byteLength > RESUME_MAX) return { error: "That resume is over 5 MB." };
+  if (buf.byteLength < 8 || !t[0](new Uint8Array(buf, 0, 8))) return { error: "That file doesn't look like a real PDF or Word document." };
+  return { ext, mime: t[1] };
+}
+
+export async function handleJobs(request, env) {
+  await ensureJobs(env);
+  const url = new URL(request.url);
+  const route = url.pathname.replace(/^\/api\/jobs\/?/, "").replace(/\/$/, "");
+  const method = request.method;
+  if (route === "webhook" && method === "POST") return webhook(request, env);
+
+  let body = {};
+  const ctype = request.headers.get("content-type") || "";
+  if (method === "POST" && ctype.includes("application/json")) {
+    const raw = await request.text();
+    if (raw.length > 80000) return fail("That request is too large.", 413);
+    try { body = raw ? JSON.parse(raw) : {}; } catch { return fail("The form couldn't be read."); }
+  }
+
+  if (route === "portals" && method === "GET") {
+    return ok({
+      portals: PORTAL_ORDER.map((s) => PORTALS[s]),
+      prices: PRICES,
+      duration: { low: 56, high: 28 },
+      thresholds: WAGE_THRESHOLDS,
+      consent: CONSENT_TEXT,
+    });
+  }
+  if (route === "list" && method === "GET") {
+    const r = await searchJobs(env, url, request);
+    if (r.error) return fail(r.error, r.status || 400);
+    return ok(r);
+  }
+  if (route.startsWith("job/") && method === "GET") {
+    const id = route.slice(4);
+    const slug = hostSlug(request) || url.searchParams.get("portal") || "";
+    if (!PORTALS[slug]) return fail("Choose a job board.");
+    const job = await publicJob(env, id, slug);
+    if (!job) return fail("That job is not posted.", 404);
+    const custom = !!hostSlug(request);
+    return ok({ job, url: pageUrlFor(request, slug, id, custom) });
+  }
+  if (route === "check" && method === "POST") {
+    const fields = cleanJobFields(body.fields || body);
+    const chosen = portalsFor(request, body.portals || []);
+    return ok({ check: checkJob(fields, { portals: chosen.portals, source_text: body.source_text || "" }) });
+  }
+  if (route === "parse" && method === "POST") {
+    const { parseJobBankText } = await import("../assets/job-check.js");
+    const text = String(body.text || "").slice(0, 40000);
+    const parsed = parseJobBankText(text);
+    const fields = cleanJobFields(parsed.fields);
+    const chosen = portalsFor(request, body.portals || []);
+    return ok({ fields, notes: parsed.notes, check: checkJob(fields, { portals: chosen.portals, source_text: text }) });
+  }
+
+  if (route === "seeker/signup" && method === "POST") return seekerSignup(env, request, body);
+  if (route === "seeker/login" && method === "POST") return seekerLogin(env, request, body);
+  if (route === "seeker/logout" && method === "POST") return seekerLogout(env, request);
+  if (route === "seeker/me" && method === "GET") return seekerMe(env, request);
+  if (route === "seeker/delete" && method === "POST") return seekerDelete(env, request, body);
+  if (route === "apply" && method === "POST") return apply(env, request);
+
+  if (route === "employer/signup" && method === "POST") return employerSignup(env, request, body);
+  if (route === "employer/login" && method === "POST") return employerLogin(env, request, body);
+  if (route === "employer/logout" && method === "POST") return employerLogout(env, request);
+  if (route === "employer/me" && method === "GET") return employerMe(env, request);
+  if (route === "save" && method === "POST") return saveRoute(env, request, body);
+  if (route === "checkout" && method === "POST") return checkoutRoute(env, request, body);
+  if (route === "subscribe" && method === "POST") return subscribeRoute(env, request, body);
+  if ((route === "paid" && method === "GET") || (route === "paid" && method === "POST")) return paidRoute(env, request, url);
+  if (route === "mine" && method === "GET") return mineRoute(env, request);
+  if (route === "applicants" && method === "GET") return applicantsRoute(env, request, url);
+  if (route === "resume" && method === "GET") return resumeRoute(env, request, url);
+  if (route === "certificate" && method === "GET") return certificateRoute(env, request, url);
+  if (route === "end" && method === "POST") return endRoute(env, request, body);
+  if (route === "admin/overview" && method === "GET") return adminOverview(env, request);
+  if (route === "admin/moderate" && method === "POST") return adminModerate(env, request, body);
+  return fail("Not found.", 404);
+}
+
+async function seekerSignup(env, request, b) {
+  const portal = hostSlug(request) || (PORTALS[b.portal] ? b.portal : "");
+  if (!portal) return fail("Choose a job board.");
+  const email = String(b.email || "").trim().toLowerCase();
+  const name = String(b.name || "").trim().slice(0, 120);
+  const phone = String(b.phone || "").trim().slice(0, 40);
+  const pass = String(b.password || "");
+  if (!name) return fail("Enter your name.");
+  if (!isEmail(email)) return fail("Enter a valid email.");
+  if (pass.length < 8) return fail("Use at least 8 characters for the password.");
+  const ip = await ipHash(request);
+  const recent = await env.DB.prepare(`SELECT COUNT(*) AS n FROM jn_seekers WHERE ip_hash = ?1 AND created > ?2`).bind(ip, new Date(Date.now() - 36e5).toISOString()).first();
+  if (recent && recent.n >= 10) return fail("Too many new accounts from this connection. Try again later.", 429);
+  const exists = await env.DB.prepare(`SELECT id FROM jn_seekers WHERE portal_slug = ?1 AND email = ?2`).bind(portal, email).first();
+  if (exists) return fail("That email already has a job seeker account on " + PORTALS[portal].name + ". Sign in. Accounts are separate on each board.");
+  const id = crypto.randomUUID();
+  await env.DB.prepare(`INSERT INTO jn_seekers (id, portal_slug, email, name, phone, pass_hash, ip_hash, created) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)`)
+    .bind(id, portal, email, name, phone, await hashPassword(pass), ip, nowIso()).run();
+  const cookie = await openSeekerSession(env, id, portal);
+  return ok({ seeker: { id, name, email, phone, portal } }, 200, cookie);
+}
+async function seekerLogin(env, request, b) {
+  const portal = hostSlug(request) || (PORTALS[b.portal] ? b.portal : "");
+  if (!portal) return fail("Choose a job board.");
+  const email = String(b.email || "").trim().toLowerCase();
+  const row = await env.DB.prepare(`SELECT * FROM jn_seekers WHERE portal_slug = ?1 AND email = ?2`).bind(portal, email).first();
+  if (!row || !(await checkPassword(String(b.password || ""), row.pass_hash))) return fail("Email or password isn't right.", 401);
+  return ok({ seeker: pubSeeker(row) }, 200, await openSeekerSession(env, row.id, portal));
+}
+async function seekerLogout(env, request) {
+  const token = readCookie(request, SEEKER);
+  if (token) await env.DB.prepare(`DELETE FROM jn_seeker_sessions WHERE token_hash = ?1`).bind(await sha256hex(token)).run();
+  return ok({}, 200, clearCookie(SEEKER));
+}
+async function seekerMe(env, request) {
+  const portal = hostSlug(request) || new URL(request.url).searchParams.get("portal") || "";
+  const u = await getSeeker(request, env, PORTALS[portal] ? portal : "");
+  return ok({ seeker: u ? pubSeeker(u) : null });
+}
+async function seekerDelete(env, request, b) {
+  const portal = hostSlug(request) || (PORTALS[b.portal] ? b.portal : "");
+  const u = await getSeeker(request, env, portal);
+  if (!u) return fail("Sign in again.", 401);
+  if (!(await checkPassword(String(b.password || ""), u.pass_hash))) return fail("Password isn't right.", 401);
+  const apps = (await env.DB.prepare(`SELECT id, resume_key FROM jn_applications WHERE seeker_id = ?1`).bind(u.id).all()).results || [];
+  for (const a of apps) {
+    if (a.resume_key && env.RESUMES) await env.RESUMES.delete(a.resume_key).catch(() => {});
+    await env.DB.prepare(`UPDATE jn_applications SET seeker_id = NULL, name = 'Deleted account', email = '', phone = '', note = '', resume_key = NULL, resume_name = NULL WHERE id = ?1`).bind(a.id).run();
+  }
+  await env.DB.prepare(`DELETE FROM jn_seeker_sessions WHERE seeker_id = ?1`).bind(u.id).run();
+  await env.DB.prepare(`DELETE FROM jn_seekers WHERE id = ?1`).bind(u.id).run();
+  return ok({ deleted: true }, 200, clearCookie(SEEKER));
+}
+
+async function apply(env, request) {
+  let fd;
+  try { fd = await request.formData(); } catch { return fail("Upload your resume with the application form."); }
+  const portal = hostSlug(request) || (PORTALS[String(fd.get("portal") || "")] ? String(fd.get("portal")) : "");
+  if (!portal) return fail("Choose a job board.");
+  const seeker = await getSeeker(request, env, portal);
+  if (!seeker) return fail("Create a job seeker account on this board, or sign in, then apply.", 401);
+  if (String(fd.get("consent") || "") !== "yes") return fail("Tick the privacy consent box before you apply. It is not optional.");
+  const jobId = String(fd.get("job_id") || "");
+  const job = await env.DB.prepare(`SELECT * FROM jn_jobs WHERE id = ?1 AND portal_slug = ?2 AND status = 'active' AND expires_at > ?3`).bind(jobId, portal, nowIso()).first();
+  if (!job) return fail("That job is not open for applications.", 404);
+  const dup = await env.DB.prepare(`SELECT id FROM jn_applications WHERE job_id = ?1 AND seeker_id = ?2`).bind(job.id, seeker.id).first();
+  if (dup) return fail("You already applied to this job.");
+  const day = await env.DB.prepare(`SELECT COUNT(*) AS n FROM jn_applications WHERE seeker_id = ?1 AND created > ?2`).bind(seeker.id, new Date(Date.now() - 864e5).toISOString()).first();
+  if (day && day.n >= 30) return fail("You've sent a lot of applications today. Continue tomorrow, or email the employer directly if the ad lists an address.", 429);
+  const file = fd.get("resume");
+  if (!file || typeof file === "string") return fail("Attach your resume as a PDF, DOC or DOCX.");
+  const buf = await file.arrayBuffer();
+  const checked = resumeCheck(file.name || "resume", buf);
+  if (checked.error) return fail(checked.error);
+  if (!env.RESUMES) return fail("Resume upload isn't switched on yet.", 503);
+  const id = crypto.randomUUID();
+  const key = `jobs/resumes/${id}.${checked.ext}`;
+  const safeName = String(file.name || "resume").replace(/[^\w .()\-]/g, "_").slice(0, 120);
+  await env.RESUMES.put(key, buf, { httpMetadata: { contentType: checked.mime } });
+  const note = String(fd.get("note") || "").slice(0, 2000);
+  const phone = String(fd.get("phone") || seeker.phone || "").slice(0, 40);
+  const t = nowIso();
+  await env.DB.prepare(`INSERT INTO jn_applications (id, job_id, portal_slug, seeker_id, name, email, phone, note, resume_key, resume_name, resume_type, consent_at, consent_text, consent_v, created)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?12)`)
+    .bind(id, job.id, portal, seeker.id, seeker.name, seeker.email, phone, note, key, safeName, checked.mime, t, CONSENT_TEXT, CONSENT_V).run();
+  await sendEmail(env, seeker.email, `Application sent: ${job.title}`,
+    `You applied to ${job.title} at ${job.company_name} on ${PORTALS[portal].name}.\n\nThe employer can see your name, email, phone and resume. WorkerPool does not decide who is hired.\n\nIf you want your account and resume deleted, sign in on the board and delete the account, or email hello@workerpool.ca.`);
+  if (job.contact_email && isEmail(job.contact_email)) await sendEmail(env, job.contact_email, `New application: ${job.title}`,
+    `${seeker.name} applied to ${job.title} on ${PORTALS[portal].name}.\n\nSign in at the board (or at https://workerpool.ca/job-network/) to read the application and download the resume.\n\nThis notice is about an ad you posted. It is not a marketing email.`);
+  return ok({ application_id: id });
+}
+
+async function employerSignup(env, request, b) {
+  const email = String(b.email || "").trim().toLowerCase();
+  const name = String(b.name || "").trim().slice(0, 120);
+  const phone = String(b.phone || "").trim().slice(0, 40);
+  const pass = String(b.password || "");
+  if (!name) return fail("Enter your name.");
+  if (!isEmail(email)) return fail("Enter a valid email.");
+  if (pass.length < 8) return fail("Use at least 8 characters for the password.");
+  const ip = await ipHash(request);
+  const recent = await env.DB.prepare(`SELECT COUNT(*) AS n FROM jn_employers WHERE ip_hash = ?1 AND created > ?2`).bind(ip, new Date(Date.now() - 36e5).toISOString()).first();
+  if (recent && recent.n >= 8) return fail("Too many new accounts from this connection. Try again later.", 429);
+  const exists = await env.DB.prepare(`SELECT id FROM jn_employers WHERE email = ?1`).bind(email).first();
+  if (exists) return fail("That email already has a poster account. Sign in. One account can post for more than one company.");
+  const id = crypto.randomUUID();
+  await env.DB.prepare(`INSERT INTO jn_employers (id, email, name, phone, pass_hash, ip_hash, created) VALUES (?1,?2,?3,?4,?5,?6,?7)`)
+    .bind(id, email, name, phone, await hashPassword(pass), ip, nowIso()).run();
+  return ok({ employer: { id, name, email, phone } }, 200, await openEmployerSession(env, id));
+}
+async function employerLogin(env, request, b) {
+  const email = String(b.email || "").trim().toLowerCase();
+  const row = await env.DB.prepare(`SELECT * FROM jn_employers WHERE email = ?1`).bind(email).first();
+  if (!row || !(await checkPassword(String(b.password || ""), row.pass_hash))) return fail("Email or password isn't right.", 401);
+  return ok({ employer: pubEmployer(row) }, 200, await openEmployerSession(env, row.id));
+}
+async function employerLogout(env, request) {
+  const token = readCookie(request, EMP);
+  if (token) await env.DB.prepare(`DELETE FROM jn_employer_sessions WHERE token_hash = ?1`).bind(await sha256hex(token)).run();
+  return ok({}, 200, clearCookie(EMP));
+}
+async function employerMe(env, request) {
+  const e = await getEmployer(request, env);
+  if (!e) return ok({ employer: null, subs: [] });
+  const subs = await activeSubs(env, e.id);
+  return ok({ employer: pubEmployer(e), subs, coversNetwork: subscriptionCovers(subs, PORTAL_ORDER) });
+}
+
+async function saveRoute(env, request, body) {
+  const e = await getEmployer(request, env);
+  if (!e) return fail("Sign in to save an ad.", 401);
+  const r = await saveAds(env, e, body, request);
+  if (r.error) return fail(r.error, r.status || 400, r.check ? { check: r.check } : undefined);
+  return ok(r);
+}
+
+async function checkoutRoute(env, request, body) {
+  const e = await getEmployer(request, env);
+  if (!e) return fail("Sign in to publish.", 401);
+  const groupId = String(body.group_id || "");
+  let rows = await loadOwnedGroup(env, e.id, groupId);
+  if (!rows.length) return fail("Save the ad first.", 404);
+  const draftish = rows.filter((r) => r.status === "draft" || r.status === "pending");
+  if (!draftish.length) return fail("This ad is already published.");
+  const fields = cleanJobFields(rows[0]);
+  const slugs = [...new Set(draftish.map((r) => r.portal_slug))];
+  const norm = hostSlug(request) ? { portals: slugs, cents: PRICES.adOne, bundle: false, label: PORTALS[slugs[0]].name } : normalizeAdPortals(slugs);
+  if (norm.error) return fail(norm.error);
+  if (!hostSlug(request) && norm.bundle) {
+    const have = new Set(rows.map((r) => r.portal_slug));
+    for (const slug of norm.portals) if (!have.has(slug)) {
+      const copy = { ...body, group_id: groupId, portals: norm.portals, fields, source_text: rows[0].source_text || "", acknowledgeWarnings: !!body.acknowledgeWarnings };
+      await saveAds(env, e, copy, request);
+      break;
+    }
+    rows = await loadOwnedGroup(env, e.id, groupId);
+  }
+  const check = checkJob(fields, { portals: norm.bundle ? norm.portals : slugs, source_text: rows[0].source_text || "" });
+  if (!check.canPublish) return fail("Fill in the missing items before you pay or publish.", 400, { check });
+  if (check.warning && !body.acknowledgeWarnings) return fail("Read the warnings and confirm you still want to publish.", 400, { check });
+  const subs = await activeSubs(env, e.id);
+  const coverPortals = norm.bundle ? norm.portals : slugs;
+  if (subscriptionCovers(subs, coverPortals)) {
+    await publishGroup(env, groupId, "sub");
+    return ok({ published: true, via: "subscription", check });
+  }
+  const orderId = crypto.randomUUID();
+  await env.DB.prepare(`INSERT INTO jn_orders (id, employer_id, kind, amount_cents, currency, portals, group_id, status, created) VALUES (?1,?2,'ad',?3,'cad',?4,?5,'pending',?6)`)
+    .bind(orderId, e.id, norm.cents, JSON.stringify(norm.bundle ? norm.portals : slugs), groupId, nowIso()).run();
+  try {
+    const started = await startCheckout(env, request, e, { kind: "ad", cents: norm.cents, orderId, name: `Job ad: ${fields.title || "Untitled"} (${norm.label || "job board"})`, returnPath: body.return_path });
+    if (started.error) {
+      await env.DB.prepare(`DELETE FROM jn_orders WHERE id = ?1 AND status = 'pending'`).bind(orderId).run();
+      return fail(started.error, started.status || 400, { check });
+    }
+    return ok({ url: started.url, check, price_cents: norm.cents });
+  } catch (err) {
+    return fail(err.message || "Checkout couldn't be opened.", 502);
+  }
+}
+
+async function subscribeRoute(env, request, body) {
+  const e = await getEmployer(request, env);
+  if (!e) return fail("Sign in first.", 401);
+  const locked = hostSlug(request);
+  const scope = locked ? "portal" : (body.scope === "network" ? "network" : "portal");
+  const portal = locked || body.portal || "";
+  const quote = subQuote(scope, scope === "portal" ? portal : null);
+  if (quote.error) return fail(quote.error);
+  const subs = await activeSubs(env, e.id);
+  if (subscriptionCovers(subs, quote.portals)) return fail("You already have a plan that covers this.");
+  const orderId = crypto.randomUUID();
+  await env.DB.prepare(`INSERT INTO jn_orders (id, employer_id, kind, amount_cents, currency, portals, sub_scope, status, created) VALUES (?1,?2,'sub',?3,'cad',?4,?5,'pending',?6)`)
+    .bind(orderId, e.id, quote.cents, JSON.stringify(quote.portals), quote.scope, nowIso()).run();
+  try {
+    const started = await startCheckout(env, request, e, { kind: "sub", cents: quote.cents, orderId, name: quote.label + " — WorkerPool job network", returnPath: body.return_path });
+    if (started.error) {
+      await env.DB.prepare(`DELETE FROM jn_orders WHERE id = ?1 AND status = 'pending'`).bind(orderId).run();
+      return fail(started.error, started.status || 400);
+    }
+    return ok({ url: started.url, price_cents: quote.cents });
+  } catch (err) {
+    return fail(err.message || "Checkout couldn't be opened.", 502);
+  }
+}
+
+async function paidRoute(env, request, url) {
+  const e = await getEmployer(request, env);
+  if (!e) return fail("Sign in again to confirm the payment.", 401);
+  const sid = url.searchParams.get("session_id") || "";
+  if (!/^cs_[A-Za-z0-9_]+$/.test(sid)) return fail("Missing payment.");
+  const order = await env.DB.prepare(`SELECT employer_id FROM jn_orders WHERE stripe_session = ?1`).bind(sid).first();
+  if (!order || order.employer_id !== e.id) return fail("That payment belongs to another account.", 403);
+  try {
+    const r = await confirmStripeSession(env, sid);
+    if (!r.ok) return fail(r.error || "Payment not confirmed.", r.status || 400);
+    return ok(r);
+  } catch (err) {
+    return fail(err.message || "Stripe couldn't be reached.", 502);
+  }
+}
+
+async function mineRoute(env, request) {
+  const e = await getEmployer(request, env);
+  if (!e) return fail("Sign in.", 401);
+  await expireJobs(env);
+  const locked = hostSlug(request);
+  const rows = (await env.DB.prepare(`SELECT id, group_id, portal_slug, company_name, title, city, province, stream, duration_days, status, published_at, expires_at, ended_at, pay_via, noc, wage_amount, wage_unit, created, updated
+    FROM jn_jobs WHERE employer_id = ?1 ${locked ? "AND portal_slug = ?2" : ""} ORDER BY created DESC LIMIT 300`).bind(...(locked ? [e.id, locked] : [e.id])).all()).results || [];
+  const counts = {};
+  if (rows.length) {
+    const ids = rows.map((r) => r.id);
+    const qs = ids.map((_, i) => "?" + (i + 1)).join(",");
+    const apps = (await env.DB.prepare(`SELECT job_id, COUNT(*) AS n FROM jn_applications WHERE job_id IN (${qs}) GROUP BY job_id`).bind(...ids).all()).results || [];
+    for (const a of apps) counts[a.job_id] = a.n;
+  }
+  const subs = await activeSubs(env, e.id);
+  return ok({
+    jobs: rows.map((r) => ({ ...r, applicants: counts[r.id] || 0, urls: r.status === "active" ? liveUrls(r.portal_slug, r.id) : null })),
+    subs,
+  });
+}
+
+async function applicantsRoute(env, request, url) {
+  const e = await getEmployer(request, env);
+  if (!e) return fail("Sign in.", 401);
+  const jobId = url.searchParams.get("job") || "";
+  const job = await env.DB.prepare(`SELECT id, title, portal_slug, company_name FROM jn_jobs WHERE id = ?1 AND employer_id = ?2`).bind(jobId, e.id).first();
+  if (!job) return fail("That ad wasn't found.", 404);
+  const rows = (await env.DB.prepare(`SELECT id, name, email, phone, note, resume_name, created FROM jn_applications WHERE job_id = ?1 ORDER BY created`).bind(job.id).all()).results || [];
+  return ok({ job, applicants: rows });
+}
+
+async function resumeRoute(env, request, url) {
+  const e = await getEmployer(request, env);
+  if (!e) return fail("Sign in.", 401);
+  const id = url.searchParams.get("id") || "";
+  const app = await env.DB.prepare(`SELECT a.* FROM jn_applications a JOIN jn_jobs j ON j.id = a.job_id WHERE a.id = ?1 AND j.employer_id = ?2`).bind(id, e.id).first();
+  if (!app || !app.resume_key) return fail("No resume on that application.", 404);
+  if (!env.RESUMES) return fail("File storage isn't switched on.", 503);
+  const obj = await env.RESUMES.get(app.resume_key);
+  if (!obj) return fail("That file is gone.", 404);
+  return fileResponse(obj, app.resume_name || "resume", app.resume_type || "application/octet-stream");
+}
+
+async function certificateRoute(env, request, url) {
+  const e = await getEmployer(request, env);
+  if (!e) return fail("Sign in.", 401);
+  const html = await certificateHtml(env, e.id, { jobId: url.searchParams.get("job") || "", groupId: url.searchParams.get("group") || "" });
+  if (!html) return fail("That ad wasn't found.", 404);
+  const download = url.searchParams.get("download") === "1";
+  return new Response(html, { headers: {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "private, no-store",
+    "content-disposition": `${download ? "attachment" : "inline"}; filename="lmia-recruitment-record.html"`,
+  } });
+}
+
+async function endRoute(env, request, body) {
+  const e = await getEmployer(request, env);
+  if (!e) return fail("Sign in.", 401);
+  const id = String(body.id || "");
+  const job = await env.DB.prepare(`SELECT id, status FROM jn_jobs WHERE id = ?1 AND employer_id = ?2`).bind(id, e.id).first();
+  if (!job) return fail("That ad wasn't found.", 404);
+  const t = nowIso();
+  await env.DB.prepare(`UPDATE jn_jobs SET status = 'removed', ended_at = ?1, updated = ?1 WHERE id = ?2`).bind(t, id).run();
+  return ok({ ended: true });
+}
+
+function same(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+function adminOk(request, env) {
+  return !!(env.ADMIN_KEY && same(request.headers.get("x-admin-key") || "", env.ADMIN_KEY));
+}
+
+async function adminOverview(env, request) {
+  if (!adminOk(request, env)) return fail("Wrong admin key.", 401);
+  await expireJobs(env);
+  const jobs = (await env.DB.prepare(`SELECT id, group_id, portal_slug, employer_id, company_name, title, city, province, stream, status, published_at, expires_at, pay_via, created FROM jn_jobs ORDER BY created DESC LIMIT 500`).all()).results || [];
+  const employers = (await env.DB.prepare(`SELECT id, email, name, phone, created, last_login FROM jn_employers ORDER BY created DESC LIMIT 500`).all()).results || [];
+  const subs = (await env.DB.prepare(`SELECT employer_id, scope, portal_slug, status, period_end FROM jn_subs WHERE status IN ('active','trialing','past_due')`).all()).results || [];
+  const orders = (await env.DB.prepare(`SELECT employer_id, kind, amount_cents, status, created FROM jn_orders`).all()).results || [];
+  const appCounts = (await env.DB.prepare(`SELECT portal_slug, COUNT(*) AS n FROM jn_applications GROUP BY portal_slug`).all()).results || [];
+  const byEmployer = new Map();
+  for (const e of employers) byEmployer.set(e.id, { ...e, companies: new Map(), ads: 0, paid: 0 });
+  for (const j of jobs) {
+    const e = byEmployer.get(j.employer_id);
+    if (!e) continue;
+    e.ads++;
+    const key = String(j.company_name || "").trim().toLowerCase().replace(/\s+/g, " ");
+    if (key) e.companies.set(key, j.company_name.trim());
+  }
+  for (const o of orders) if (o.status === "paid" && byEmployer.has(o.employer_id)) byEmployer.get(o.employer_id).paid += o.amount_cents || 0;
+  const posters = [...byEmployer.values()].map((e) => {
+    const mine = subs.filter((s) => s.employer_id === e.id);
+    const plan = mine.filter((s) => s.status === "active" || s.status === "trialing").map((s) => s.scope === "network" ? "All 4 boards" : (PORTALS[s.portal_slug] ? PORTALS[s.portal_slug].name : s.portal_slug)).join(", ") || "Pay per ad";
+    return { email: e.email, name: e.name, phone: e.phone, created: e.created, last_login: e.last_login, plan, ads: e.ads, paid_cents: e.paid, distinct_companies: e.companies.size, companies: [...e.companies.values()].sort((a, b) => a.localeCompare(b)) };
+  });
+  const revenue = orders.filter((o) => o.status === "paid").reduce((sum, o) => sum + (o.amount_cents || 0), 0);
+  const byPortal = {};
+  for (const slug of PORTAL_ORDER) byPortal[slug] = { active: 0, draft: 0, expired: 0, removed: 0, pending: 0 };
+  for (const j of jobs) if (byPortal[j.portal_slug]) byPortal[j.portal_slug][j.status] = (byPortal[j.portal_slug][j.status] || 0) + 1;
+  return ok({
+    revenue_cents: revenue,
+    paid_orders: orders.filter((o) => o.status === "paid").length,
+    posters,
+    byPortal,
+    applications: appCounts,
+    jobs: jobs.slice(0, 200),
+    stripe: !!env.STRIPE_SECRET_KEY,
+  });
+}
+
+async function adminModerate(env, request, body) {
+  if (!adminOk(request, env)) return fail("Wrong admin key.", 401);
+  const id = String(body.id || "");
+  const status = body.status === "active" ? "active" : body.status === "removed" ? "removed" : "";
+  if (!status) return fail("Say whether the ad should be active or removed.");
+  const job = await env.DB.prepare(`SELECT * FROM jn_jobs WHERE id = ?1`).bind(id).first();
+  if (!job) return fail("Job not found.", 404);
+  if (status === "active") {
+    if (!job.published_at || (job.expires_at && job.expires_at <= nowIso())) return fail("This ad has passed its end date, so it can't be put back up.");
+    await env.DB.prepare(`UPDATE jn_jobs SET status = 'active', ended_at = NULL, updated = ?1 WHERE id = ?2`).bind(nowIso(), id).run();
+  } else {
+    await env.DB.prepare(`UPDATE jn_jobs SET status = 'removed', ended_at = ?1, updated = ?1 WHERE id = ?2`).bind(nowIso(), id).run();
+  }
+  return ok({ id, status });
+}
+
+async function webhook(request, env) {
+  const { verifyStripeSig } = await import("./api/_invoice-lib.js");
+  const payload = await request.text();
+  const secret = env.STRIPE_JOBS_WEBHOOK_SECRET || "";
+  if (!secret) return fail("Webhook secret is not set.", 503);
+  const good = await verifyStripeSig(payload, request.headers.get("stripe-signature"), secret);
+  if (!good) return fail("Bad signature.", 400);
+  let evt;
+  try { evt = JSON.parse(payload); } catch { return fail("Bad payload.", 400); }
+  if (evt.type === "checkout.session.completed" || evt.type === "checkout.session.async_payment_succeeded") {
+    const session = evt.data && evt.data.object;
+    if (session && session.metadata && session.metadata.product === "job-network") {
+      if (session.mode === "subscription" && session.subscription) session.subscription_period_end = null;
+      const r = await applyCheckout(env, session);
+      return ok({ received: true, applied: !!r.ok });
+    }
+  }
+  return ok({ received: true, ignored: evt.type });
+}
+
+export async function dispatchPortal(context) {
+  const action = classifyPortalRequest(context.request.url);
+  if (!action) return null;
+  if (action.type === "sitemap") return sitemapResponse(context.env, context.request, action.slug, action.custom);
+  if (action.type === "robots") return robotsResponse(context.request, action.slug, action.custom);
+  if (action.type === "job") {
+    await ensureJobs(context.env);
+    const job = await publicJob(context.env, action.id, action.slug);
+    return jobPageResponse(job, PORTALS[action.slug], pageUrlFor(context.request, action.slug, action.id, action.custom), homeUrlFor(context.request, action.slug, action.custom));
+  }
+  if (action.type === "asset") return { asset: action };
+  return null;
+}

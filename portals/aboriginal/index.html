@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aboriginal Jobs Pool · Jobs for Indigenous peoples in Canada</title>
+<link rel="canonical" href="https://aboriginaljobspool.ca/">
+<meta name="description" content="Aboriginal Jobs Pool is a Canadian job board for Indigenous peoples (First Nations, Inuit and Métis). Employers use it as an ESDC low-wage LMIA underrepresented-group place. Operated by WorkerPool.">
+<meta name="theme-color" content="#3f7a72">
+<meta property="og:title" content="Aboriginal Jobs Pool">
+<meta property="og:description" content="A Canadian job board for Indigenous peoples, operated by WorkerPool.">
+<meta property="og:url" content="https://aboriginaljobspool.ca/">
+<script>try{var t=localStorage.getItem("jn-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Figtree:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/assets/job-portal.css?v=1">
+</head>
+<body data-mode="portal" data-portal="aboriginal">
+<header class="bar">
+  <a class="brand" href="./">Aboriginal Jobs Pool</a>
+  <nav>
+    <a class="ghost hide-s" href="#jobs">Find jobs</a>
+    <button type="button" class="ghost" id="seekerIn">Job seeker sign in</button>
+    <button type="button" class="ghost hide-s" id="seekerUp">Create seeker account</button>
+    <button type="button" id="openPost">Post a job</button>
+    <button type="button" class="ghost" id="theme" aria-pressed="false">Theme</button>
+  </nav>
+</header>
+<p class="wrap warnbox" id="paidNote" hidden></p>
+<main class="wrap">
+  <section class="hero">
+    <p class="eyebrow">Indigenous peoples in Canada</p>
+    <h1>Jobs posted for Indigenous communities.</h1>
+    <p class="lead">Aboriginal Jobs Pool is a Canadian job board for Indigenous peoples: First Nations, Inuit and Métis. ESDC's low-wage LMIA rules still use the name Aboriginal peoples for this underrepresented group. You do not have to prove Indigenous identity to look at jobs or apply. A live ad is a recruitment record. It is not an LMIA decision.</p>
+  </section>
+
+  <section class="panel" id="jobs">
+    <h2>Search jobs</h2>
+    <p id="count">Live jobs on this board</p>
+    <form id="find">
+      <div class="find">
+        <input name="q" aria-label="Search" placeholder="Job title, employer or NOC">
+        <select name="province" aria-label="Province"><option value="">All provinces</option><option>AB</option><option>BC</option><option>MB</option><option>NB</option><option>NL</option><option>NS</option><option>NT</option><option>NU</option><option>ON</option><option>PE</option><option>QC</option><option>SK</option><option>YT</option></select>
+        <input name="city" aria-label="City" placeholder="City">
+        <button class="btn" type="submit">Search</button>
+      </div>
+      <div class="filters">
+        <label>NOC<input name="noc" inputmode="numeric" maxlength="5"></label>
+        <label>TEER<select name="teer"><option value="">Any</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+        <label>LMIA stream<select name="stream"><option value="">Any</option><option value="low">Low-wage</option><option value="high">High-wage</option></select></label>
+        <label>Job type<select name="job_type"><option value="">Any</option><option value="full-time">Full-time</option><option value="part-time">Part-time</option><option value="permanent">Permanent</option><option value="seasonal">Seasonal</option><option value="temporary">Temporary</option><option value="contract">Contract</option></select></label>
+        <label>Minimum hourly wage<input name="wage_min" inputmode="decimal" placeholder="20"></label>
+      </div>
+    </form>
+    <div class="cards" id="results"><noscript><p>Turn on JavaScript to search. Each live job also has its own page, listed in the sitemap.</p></noscript></div>
+  </section>
+
+  <div class="grid">
+    <article class="card">
+      <h2>Post on this board</h2>
+      <div class="prices"><div><b>$6 CAD</b> — one job ad, for the full 28-day high-wage or 56-day low-wage window</div><div><b>$150 CAD / year</b> — unlimited ads on Aboriginal Jobs Pool</div></div>
+      <p>To put the same ad on all 4 boards, use the <a href="https://workerpool.ca/job-network/">WorkerPool job network</a> ($12 for one ad, or $450 a year). One poster account can post for more than one company. We never ask you to choose employer or RCIC.</p>
+      <p><button type="button" class="btn" id="openPost2">Post a job on this board</button></p>
+    </article>
+    <article class="card">
+      <h2>What this board is</h2>
+      <p>The audience is Indigenous peoples in Canada (First Nations, Inuit and Métis). ESDC's low-wage LMIA recruitment rules describe this underrepresented group as Aboriginal peoples. The board does not ask anyone to prove identity.</p>
+      <p>WorkerPool runs the board. We are a data processing and job board platform. We are not a regulated Canadian immigration consultant, not a law firm, and not ESDC, IRCC or Job Bank.</p>
+      <p>Job seeker accounts on this board are separate from the other three boards. Resumes are stored privately. Applying requires a consent box for PIPEDA, Alberta PIPA, BC PIPA and Quebec Law 25. We email you about your application only. We don't add you to a marketing list (CASL).</p>
+    </article>
+  </div>
+  <section id="desk" class="desk" hidden></section>
+</main>
+<footer class="foot"><div class="wrap"><p>Aboriginal Jobs Pool is operated by WorkerPool, Alberta, Canada. We do not sell LMIAs, job offers or immigration advice. Prices are in CAD before tax. The price at checkout is the price you pay. <a href="https://workerpool.ca/privacy/">Privacy</a> · <a href="https://workerpool.ca/terms/">Terms</a> · <a href="https://workerpool.ca/">workerpool.ca</a></p></div></footer>
+
+<dialog id="seekerDlg"><form class="auth" id="seekerForm">
+  <h3 data-mode>Job seeker sign in</h3>
+  <p class="meta">This account is only for Aboriginal Jobs Pool. You can register the same email separately on another board.</p>
+  <label>Name<input id="s-name" autocomplete="name"></label>
+  <label>Email<input id="s-email" type="email" autocomplete="username" required></label>
+  <label>Password<input id="s-pass" type="password" autocomplete="current-password" required></label>
+  <div class="row"><button class="btn" id="s-go" type="submit">Sign in</button><button class="ghost" id="s-up" type="button">Create account</button><button class="ghost" type="button" id="s-close">Close</button></div>
+  <p id="s-msg" class="msg"></p>
+</form></dialog>
+<dialog id="applyDlg"><form id="applyForm" class="auth">
+  <h3>Apply with your resume</h3>
+  <input type="hidden" id="applyJob">
+  <label>Phone <span class="meta">optional</span><input id="a-phone" autocomplete="tel"></label>
+  <label>Note to the employer <span class="meta">optional</span><textarea id="a-note" rows="3"></textarea></label>
+  <label>Resume, PDF, DOC or DOCX, up to 5 MB<input id="a-file" type="file" accept=".pdf,.doc,.docx,application/pdf" required></label>
+  <label class="row"><input type="checkbox" id="c-box"> <span id="consentText"></span></label>
+  <div class="row"><button class="btn" type="submit">Send application</button><button class="ghost" type="button" id="a-close">Close</button></div>
+  <p id="a-msg" class="msg"></p>
+</form></dialog>
+<script type="module" src="/assets/job-portal.js?v=1"></script>
+<script>document.getElementById("openPost2").onclick=function(){document.getElementById("openPost").click()};document.getElementById("s-close").onclick=function(){document.getElementById("seekerDlg").close()};document.getElementById("a-close").onclick=function(){document.getElementById("applyDlg").close()};</script>
+</body>
+</html>

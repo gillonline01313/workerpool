@@ -254,6 +254,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
       <button type="button" data-t="quick" aria-pressed="false" id="qkTab">Temporary forms</button>
       <button type="button" data-t="intake" aria-pressed="false" id="inTab">Intake forms</button>
       <button type="button" data-t="partners" aria-pressed="false" id="ptTab">Partners</button>
+      <button type="button" data-t="jobs" aria-pressed="false" id="jnTab">Job Network</button>
       <button type="button" data-t="esign" aria-pressed="false">eSign</button>
       <button type="button" data-t="alerts" aria-pressed="false">Phone alerts</button>
       <a class="tablink" href="/admin/invoices/">Invoices ↗</a>
@@ -317,6 +318,7 @@ async function load(){
     if(tab==="esign"){ if(window.WPEsignAdmin) await window.WPEsignAdmin.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">eSign didn't load. Refresh the page.</div>`; return; }
     if(tab==="leads"){ if(window.WPLeads) await window.WPLeads.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Lead Desk didn't load. Refresh the page.</div>`; return; }
     if(tab==="partners"){ if(window.WPPartners) await window.WPPartners.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Partners didn't load. Refresh the page.</div>`; return; }
+    if(tab==="jobs"){ if(window.WPJobs) await window.WPJobs.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Job Network didn't load. Refresh the page.</div>`; return; }
     if(tab==="mail"){ if(!data.mail||ml.reload){ ml.reload=false; data.mail=await chatFetch("mail"); mailInit(); render(); } else if(!$("#mlForm")) render(); return; }
     if(tab==="analytics"&&anView==="signups") data.signups=await api("signups?days="+days);
     else if(tab==="analytics"&&anView==="questionnaire") data.quest=await api("questionnaire?days="+days);
@@ -357,7 +359,8 @@ $("#out").onclick=()=>lock("");
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{ tab=b.dataset.t; newsEdit=null; drEdit=null; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x===b)); controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load(); });
 let iv=null;
 // Direct links from phone alerts: /admin/#intake=<id> intake form, #crm=<id> CRM contact, #quick=<id> temporary form, #leads=<id> lead.
-function intakeHash(){ const h=location.hash.match(/^#(intake|crm|quick|leads|review)=([\w-]{8,64})$/); if(!h) return false;
+function intakeHash(){ if(location.hash==="#jobs"){ tab="jobs"; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t==="jobs")); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){} return true; }
+  const h=location.hash.match(/^#(intake|crm|quick|leads|review)=([\w-]{8,64})$/); if(!h) return false;
   const t=h[1], id=h[2], mod=()=>({crm:window.WPCrm,quick:window.WPQuick,leads:window.WPLeads,intake:window.WPIntake,review:window.WPReview})[t];
   tab=t; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t===t)); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){}
   if(mod()&&mod().focus) mod().focus(id);
@@ -429,7 +432,7 @@ function controls(){
   } else if(tab==="mail"){
     c.innerHTML=`<button class="dl" type="button" id="mlRefresh">Refresh list</button>`;
     $("#mlRefresh").onclick=()=>{ ml.reload=true; load(); };
-  } else if(tab==="history"||tab==="review"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="leads"||tab==="quick"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="xfa"||tab==="markets"||tab==="esign"||tab==="payatt"||tab==="alerts"){
+  } else if(tab==="history"||tab==="review"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="leads"||tab==="quick"||tab==="intake"||tab==="partners"||tab==="jobs"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="xfa"||tab==="markets"||tab==="esign"||tab==="payatt"||tab==="alerts"){
     c.innerHTML="";
   } else if(tab==="chat"){
     c.innerHTML=`<span class="chat-live"><i id="chatDot"></i><span id="chatHrs"></span></span>`; chatStatus();
@@ -1653,6 +1656,7 @@ if(KEY) start();
 <script src="/admin/crm.js?v=12"></script>
 <script src="/admin/phones.js?v=1"></script>
 <script src="/admin/partners.js?v=3"></script>
+<script src="/admin/jobs.js?v=1"></script>
 <script src="/admin/leads.js?v=3"></script>
 <script src="/admin/profile-scan.js?v=2"></script>
 <script src="/admin/smart-tool.js?v=2"></script>
