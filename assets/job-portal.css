@@ -1,0 +1,88 @@
+/* Shared look for the four job boards and workerpool.ca/job-network. Same palette as workerpool.ca. */
+:root {
+  --bg: #f3f6f5; --surface: #fff; --fg: #1b2628; --muted: #5a696b; --line: #d3dcda;
+  --accent: #3f7a72; --deep: #2c5a54; --soft: #dcebe7; --sand: #efe7da; --fgacc: #fff;
+  --warn: #7a4a17; --bad: #9b2c2c; --good: #1f7a4d;
+  --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --body: "Figtree", "Segoe UI", system-ui, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121819; --surface: #1d2729; --fg: #e3ebe9; --muted: #97a7a5; --line: #2c3a3c;
+    --accent: #7fbcb2; --deep: #a4d3cb; --soft: #213431; --sand: #3a3228; --fgacc: #0f2220;
+    --warn: #e6c48a; --bad: #ffb4b4; --good: #8ddebe;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121819; --surface: #1d2729; --fg: #e3ebe9; --muted: #97a7a5; --line: #2c3a3c;
+  --accent: #7fbcb2; --deep: #a4d3cb; --soft: #213431; --sand: #3a3228; --fgacc: #0f2220;
+  --warn: #e6c48a; --bad: #ffb4b4; --good: #8ddebe;
+  color-scheme: dark;
+}
+:root[data-theme="light"] { color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 16px; line-height: 1.55; }
+a { color: var(--accent); }
+h1, h2, h3 { font-family: var(--display); letter-spacing: -.02em; line-height: 1.15; margin: 0; }
+img { max-width: 100%; }
+.wrap { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+.bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 16px; min-height: 64px; padding: 0 20px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(8px); }
+.brand { font-family: var(--display); font-weight: 700; font-size: 1.15rem; color: var(--fg); text-decoration: none; }
+.bar nav { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.bar button, .btn, .ghost {
+  font: inherit; font-weight: 700; border-radius: 999px; border: 1px solid var(--accent); cursor: pointer;
+  padding: 8px 14px; background: var(--accent); color: var(--fgacc); text-decoration: none; display: inline-flex; align-items: center;
+}
+.ghost, .bar .ghost { background: transparent; color: var(--accent); }
+.hero { padding: 42px 0 10px; }
+.hero h1 { font-size: clamp(2rem, 4.5vw, 3.1rem); max-width: 18ch; margin: 10px 0; }
+.eyebrow { font-size: .78rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.lead { color: var(--muted); max-width: 62ch; }
+.panel, .card, .job, aside.note, .desk, .auth {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 18px;
+}
+.grid { display: grid; grid-template-columns: 1.4fr .8fr; gap: 16px; padding: 18px 0 28px; }
+@media (max-width: 860px) { .grid, .split, .form-grid { grid-template-columns: 1fr !important; } .bar nav .hide-s { display: none; } }
+.find { display: grid; grid-template-columns: 1.4fr repeat(3, 1fr) auto; gap: 8px; }
+.find input, .find select, .form-grid input, .form-grid select, .form-grid textarea, .auth input {
+  font: inherit; width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--fg);
+}
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.filters label { font-size: .85rem; display: flex; flex-direction: column; gap: 4px; min-width: 140px; flex: 1; }
+.cards { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.jobcard { display: block; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; text-decoration: none; color: inherit; background: var(--bg); }
+.jobcard:hover { border-color: var(--accent); }
+.jobcard b { font-family: var(--display); font-size: 1.05rem; }
+.meta { color: var(--muted); font-size: .9rem; }
+.prices { display: flex; flex-direction: column; gap: 8px; }
+.prices div { background: var(--soft); border-radius: 12px; padding: 10px 12px; }
+.fine, .foot { color: var(--muted); font-size: .85rem; }
+.foot { border-top: 1px solid var(--line); padding: 22px 20px 40px; }
+.desk { margin: 10px 0 28px; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.form-grid .wide { grid-column: 1 / -1; }
+.form-grid label, .auth label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; font-weight: 650; }
+.check { list-style: none; padding: 0; margin: 12px 0; display: flex; flex-direction: column; gap: 8px; }
+.check li { display: flex; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); }
+.check .pill { font-size: .72rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; border-radius: 999px; padding: 3px 8px; height: fit-content; }
+.check li.pass .pill { background: color-mix(in srgb, var(--good) 18%, var(--surface)); color: var(--good); }
+.check li.warning .pill { background: var(--sand); color: var(--warn); }
+.check li.missing .pill { background: color-mix(in srgb, var(--bad) 14%, var(--surface)); color: var(--bad); }
+.fix { margin: 4px 0 0; }
+.boards { display: flex; flex-direction: column; gap: 6px; }
+.boards label { font-weight: 600; display: flex; gap: 8px; align-items: flex-start; }
+.drop { border: 1px dashed var(--line); border-radius: 14px; padding: 14px; background: var(--sand); }
+.msg { min-height: 1.2em; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; list-style: none; }
+.facts li { background: var(--soft); border-radius: 999px; padding: 4px 10px; font-size: .9rem; }
+.job h1 { font-size: clamp(1.7rem, 3vw, 2.4rem); margin-bottom: 8px; }
+.prose { white-space: normal; }
+table.plain { width: 100%; border-collapse: collapse; font-size: .92rem; }
+table.plain th, table.plain td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.crumb { margin-bottom: 8px; }
+dialog { border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--fg); max-width: 520px; width: calc(100% - 24px); padding: 18px; }
+dialog::backdrop { background: rgba(0, 0, 0, .45); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.warnbox { background: var(--sand); border-radius: 12px; padding: 10px 12px; }

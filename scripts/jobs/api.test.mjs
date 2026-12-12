@@ -1,0 +1,219 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { handleJobs, applyCheckout, publishGroup } from "../../functions/_jobs.js";
+import { onRequest } from "../../functions/_middleware.js";
+
+function d1() {
+  const db = new DatabaseSync(":memory:");
+  const api = {
+    prepare(sql) {
+      const make = (args) => ({
+        async run() {
+          const info = db.prepare(sql).run(...args);
+          return { success: true, meta: { changes: info.changes ?? 0 } };
+        },
+        async first() {
+          return db.prepare(sql).get(...args) || null;
+        },
+        async all() {
+          return { results: db.prepare(sql).all(...args) };
+        },
+      });
+      const stmt = make([]);
+      stmt.bind = (...args) => make(args);
+      return stmt;
+    },
+  };
+  return api;
+}
+
+function memoryR2() {
+  const files = new Map();
+  return {
+    files,
+    async put(key, buf) { files.set(key, buf); },
+    async get(key) { const buf = files.get(key); return buf ? { body: buf } : null; },
+    async delete(key) { files.delete(key); },
+  };
+}
+
+const good = {
+  company_name: "Harbour Cafe Ltd.",
+  business_address: "10 Water Street, Halifax, Nova Scotia",
+  title: "Cook",
+  duties: "Prepare lunch and dinner service, follow recipes, and clean the kitchen at the end of each shift. Keep food safety records.",
+  employment_type: "full-time",
+  permanence: "permanent",
+  hours_week: 40,
+  language: "English",
+  wage_amount: 22.5,
+  wage_unit: "hour",
+  benefits: "None",
+  city: "Halifax",
+  province: "NS",
+  contact_email: "jobs@harbour.example",
+  education: "Secondary school",
+  experience: "1 year of kitchen experience",
+  noc: "63200",
+  teer: "3",
+  stream: "low",
+};
+
+function env() {
+  return { DB: d1(), RESUMES: memoryR2(), ADMIN_KEY: "test-admin-key" };
+}
+
+async function call(env, path, { method = "GET", json, cookie, host = "workerpool.ca" } = {}) {
+  const headers = {};
+  if (cookie) headers.cookie = cookie;
+  if (json) headers["content-type"] = "application/json";
+  const res = await handleJobs(new Request("https://" + host + path, { method, headers, body: json ? JSON.stringify(json) : undefined }), env);
+  const text = await res.text();
+  let body = {};
+  try { body = JSON.parse(text); } catch { body = { raw: text }; }
+  return { status: res.status, body, cookie: res.headers.get("set-cookie") || "", text };
+}
+
+function token(setCookie, name) {
+  const m = setCookie.match(new RegExp(name + "=([^;]+)"));
+  return m ? name + "=" + m[1] : "";
+}
+
+test("employer can save, is blocked until the ad is complete, and a paid session publishes every board", async () => {
+  const e = env();
+  const up = await call(e, "/api/jobs/employer/signup", { method: "POST", json: { name: "Ada Poster", email: "ada@cafe.example", password: "correct horse" } });
+  assert.equal(up.body.ok, true, up.body.error);
+  const cookie = token(up.cookie, "wp_jne");
+  const bad = await call(e, "/api/jobs/save", { method: "POST", cookie, json: { portals: ["youth", "newcomer"], fields: { title: "Cook", stream: "low" } } });
+  assert.equal(bad.body.ok, true);
+  assert.equal(bad.body.check.canPublish, false);
+  assert.equal(bad.body.quote.cents, 1200);
+  assert.equal(bad.body.quote.portals.length, 4);
+  const payBlocked = await call(e, "/api/jobs/checkout", { method: "POST", cookie, json: { group_id: bad.body.group_id, acknowledgeWarnings: true, return_path: "/job-network/" } });
+  assert.equal(payBlocked.status, 400);
+
+  const saved = await call(e, "/api/jobs/save", { method: "POST", cookie, json: { group_id: bad.body.group_id, portals: ["youth", "newcomer"], fields: { ...good, stream: "low" }, acknowledgeWarnings: true } });
+  assert.equal(saved.body.ok, true, saved.body.error);
+  assert.equal(saved.body.check.canPublish, true);
+  const noStripe = await call(e, "/api/jobs/checkout", { method: "POST", cookie, json: { group_id: saved.body.group_id, acknowledgeWarnings: true, return_path: "/job-network/" } });
+  assert.equal(noStripe.status, 503);
+
+  const orderId = "order-1";
+  await e.DB.prepare(`INSERT INTO jn_orders (id, employer_id, kind, amount_cents, currency, portals, group_id, status, created) VALUES (?1,?2,'ad',1200,'cad',?3,?4,'pending',?5)`)
+    .bind(orderId, up.body.employer.id, JSON.stringify(saved.body.quote.portals), saved.body.group_id, new Date().toISOString()).run();
+  const done = await applyCheckout(e, {
+    id: "cs_test_publish", payment_status: "paid", amount_subtotal: 1200,
+    metadata: { product: "job-network", kind: "ad", order_id: orderId, employer_id: up.body.employer.id },
+  });
+  assert.equal(done.ok, true);
+  const list = await call(e, "/api/jobs/list?portal=youth");
+  assert.equal(list.body.total, 1);
+  assert.equal(list.body.jobs[0].title, "Cook");
+  const again = await applyCheckout(e, { id: "cs_test_publish", payment_status: "paid", amount_subtotal: 1200, metadata: { product: "job-network", kind: "ad", order_id: orderId, employer_id: up.body.employer.id } });
+  assert.equal(again.already, true);
+});
+
+test("a portal host can only post on that board, and seeker accounts are separate", async () => {
+  const e = env();
+  const up = await call(e, "/api/jobs/employer/signup", { method: "POST", host: "youthjobspool.ca", json: { name: "Sam", email: "sam@cafe.example", password: "correct horse" } });
+  const cookie = token(up.cookie, "wp_jne");
+  const saved = await call(e, "/api/jobs/save", { method: "POST", host: "youthjobspool.ca", cookie, json: { portals: ["youth", "newcomer", "jobsforall"], fields: good } });
+  assert.deepEqual(saved.body.quote.portals, ["youth"]);
+  assert.equal(saved.body.quote.cents, 600);
+  const s1 = await call(e, "/api/jobs/seeker/signup", { method: "POST", host: "youthjobspool.ca", json: { portal: "youth", name: "Jules", email: "jules@example.com", password: "correct horse" } });
+  const s2 = await call(e, "/api/jobs/seeker/signup", { method: "POST", host: "newcomerjobspool.ca", json: { portal: "newcomer", name: "Jules", email: "jules@example.com", password: "correct horse" } });
+  assert.equal(s1.body.ok, true, s1.body.error);
+  assert.equal(s2.body.ok, true, s2.body.error);
+  const youthCookie = token(s1.cookie, "wp_jns");
+  const me = await call(e, "/api/jobs/seeker/me?portal=newcomer", { cookie: youthCookie, host: "workerpool.ca" });
+  assert.equal(me.body.seeker, null);
+});
+
+test("applying stores the resume and the recruitment record lists it", async () => {
+  const e = env();
+  const up = await call(e, "/api/jobs/employer/signup", { method: "POST", json: { name: "Ada", email: "ada2@cafe.example", password: "correct horse" } });
+  const cookie = token(up.cookie, "wp_jne");
+  const saved = await call(e, "/api/jobs/save", { method: "POST", cookie, json: { portals: ["youth"], fields: good } });
+  await publishGroup(e, saved.body.group_id, "ad");
+  const seeker = await call(e, "/api/jobs/seeker/signup", { method: "POST", json: { portal: "youth", name: "Jules Applicant", email: "apply@example.com", password: "correct horse" } });
+  const form = () => {
+    const fd = new FormData();
+    fd.set("portal", "youth");
+    fd.set("job_id", saved.body.ids.youth);
+    fd.set("consent", "yes");
+    fd.set("resume", new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a])], "cv.pdf", { type: "application/pdf" }));
+    return fd;
+  };
+  const res = await handleJobs(new Request("https://youthjobspool.ca/api/jobs/apply", { method: "POST", body: form(), headers: { cookie: token(seeker.cookie, "wp_jns") } }), e);
+  const applied = await res.json();
+  assert.equal(applied.ok, true, applied.error);
+  const refused = await handleJobs(new Request("https://youthjobspool.ca/api/jobs/apply", { method: "POST", body: form(), headers: { cookie: token(seeker.cookie, "wp_jns") } }), e);
+  const second = await refused.json();
+  assert.equal(second.ok, false);
+  const cert = await handleJobs(new Request("https://workerpool.ca/api/jobs/certificate?group=" + saved.body.group_id, { headers: { cookie } }), e);
+  const html = await cert.text();
+  assert.equal(cert.status, 200);
+  assert.match(html, /https:\/\/youthjobspool\.ca\/jobs\//);
+  assert.match(html, /56 days/);
+  assert.match(html, /Jules Applicant/);
+  assert.match(html, /not an LMIA/);
+  const page = await onRequest({
+    request: new Request("https://youthjobspool.ca/jobs/" + saved.body.ids.youth),
+    env: e,
+    next() { throw new Error("job page should not fall through"); },
+  });
+  const jobHtml = await page.text();
+  assert.match(jobHtml, /application\/ld\+json/);
+  assert.match(jobHtml, /JobPosting/);
+  assert.match(jobHtml, /Cook/);
+  const home = await onRequest({
+    request: new Request("https://workerpool.ca/admin/"),
+    env: e,
+    next: () => new Response("admin", { status: 200 }),
+  });
+  assert.equal(await home.text(), "admin");
+});
+
+test("admin sees distinct company names and can remove an ad", async () => {
+  const e = env();
+  const up = await call(e, "/api/jobs/employer/signup", { method: "POST", json: { name: "Ada", email: "ada3@cafe.example", password: "correct horse" } });
+  const cookie = token(up.cookie, "wp_jne");
+  await call(e, "/api/jobs/save", { method: "POST", cookie, json: { portals: ["jobsforall"], fields: { ...good, stream: "high", wage_amount: 40, company_name: "Harbour Cafe Ltd." } } });
+  await call(e, "/api/jobs/save", { method: "POST", cookie, json: { portals: ["jobsforall"], fields: { ...good, stream: "high", wage_amount: 40, company_name: "Northline Logistics Inc." } } });
+  const no = await call(e, "/api/jobs/admin/overview");
+  assert.equal(no.status, 401);
+  const overview = await call(e, "/api/jobs/admin/overview", { headers: { "x-admin-key": "test-admin-key" } });
+  // call() doesn't pass extra headers. Use handleJobs directly.
+  assert.equal(overview.status, 401);
+  const res = await handleJobs(new Request("https://workerpool.ca/api/jobs/admin/overview", { headers: { "x-admin-key": "test-admin-key" } }), e);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.posters.length, 1);
+  assert.equal(body.posters[0].distinct_companies, 2);
+  assert.deepEqual(body.posters[0].companies, ["Harbour Cafe Ltd.", "Northline Logistics Inc."]);
+  const job = body.jobs.find((j) => j.company_name === "Harbour Cafe Ltd.");
+  await e.DB.prepare(`UPDATE jn_jobs SET status = 'active', published_at = ?1, expires_at = ?2 WHERE id = ?3`)
+    .bind(new Date().toISOString(), new Date(Date.now() + 864e5).toISOString(), job.id).run();
+  const mod = await handleJobs(new Request("https://workerpool.ca/api/jobs/admin/moderate", { method: "POST", headers: { "content-type": "application/json", "x-admin-key": "test-admin-key" }, body: JSON.stringify({ id: job.id, status: "removed" }) }), e);
+  const modBody = await mod.json();
+  assert.equal(modBody.ok, true);
+  const gone = await call(e, "/api/jobs/list?portal=jobsforall");
+  assert.equal(gone.body.total, 0);
+});
+
+test("yearly plan publishes without a per-ad charge", async () => {
+  const e = env();
+  const up = await call(e, "/api/jobs/employer/signup", { method: "POST", json: { name: "Ada", email: "ada4@cafe.example", password: "correct horse" } });
+  const cookie = token(up.cookie, "wp_jne");
+  const orderId = "sub-1";
+  await e.DB.prepare(`INSERT INTO jn_orders (id, employer_id, kind, amount_cents, currency, portals, sub_scope, status, created) VALUES (?1,?2,'sub',45000,'cad',?3,'network','pending',?4)`)
+    .bind(orderId, up.body.employer.id, JSON.stringify(["newcomer", "youth", "aboriginal", "jobsforall"]), new Date().toISOString()).run();
+  const end = Math.floor(Date.now() / 1000) + 86400 * 300;
+  const sub = await applyCheckout(e, { id: "cs_test_sub", payment_status: "paid", mode: "subscription", amount_subtotal: 45000, subscription: "sub_123", subscription_period_end: end, customer: "cus_123", metadata: { product: "job-network", kind: "sub", order_id: orderId, employer_id: up.body.employer.id } });
+  assert.equal(sub.ok, true);
+  const saved = await call(e, "/api/jobs/save", { method: "POST", cookie, json: { portals: ["youth", "newcomer"], fields: good, acknowledgeWarnings: true } });
+  const pub = await call(e, "/api/jobs/checkout", { method: "POST", cookie, json: { group_id: saved.body.group_id, acknowledgeWarnings: true, return_path: "/job-network/" } });
+  assert.equal(pub.body.published, true, pub.body.error);
+  assert.equal(pub.body.via, "subscription");
+});

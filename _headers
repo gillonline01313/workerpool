@@ -54,3 +54,9 @@
 /team-crm/*
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store
+/job-network/*
+  Cache-Control: no-cache
+/post-jobs/*
+  Cache-Control: no-cache
+/portals/*
+  Cache-Control: no-cache

@@ -3,6 +3,8 @@
 /c/:token  /chat/?t=:token  302
 /consult/:code  /consult/?c=:code  302
 /r/:token  /review/?t=:token  302
+/post-jobs   /job-network/  302
+/post-jobs/  /job-network/  302
 
 # www → apex is NOT listed here on purpose.
 # Cloudflare Pages applies _redirects before Pages Functions. A 301 from
