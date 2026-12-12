@@ -2,7 +2,7 @@
 import {
   PORTALS, PORTAL_ORDER, PRICES, PROVINCES, CONSENT_TEXT, checkJob, parseJobBankText,
   money, subscriptionCovers,
-} from "./job-check.js?v=1";
+} from "./job-check.js?v=2";
 
 const MODE = document.body.dataset.mode || "portal";
 const SLUG = document.body.dataset.portal || "";
@@ -148,6 +148,19 @@ function fillFields(fields) {
   };
   for (const [k, id] of Object.entries(map)) if (fields[k] != null && fields[k] !== "" && document.getElementById(id)) document.getElementById(id).value = fields[k];
   refreshCheck();
+}
+
+// Job Bank titles are NOC 2021 example titles ("early childhood educator (ECE)" -> 42202), so an exact match is reliable.
+let nocData = null;
+async function guessNoc(title) {
+  const t = String(title || "").toLowerCase().replace(/\s+/g, " ").trim();
+  if (!t) return null;
+  nocData = nocData || await fetch("/tools/noc/noc-2021.json").then((r) => r.json());
+  const norm = (x) => String(x || "").toLowerCase().replace(/\s+/g, " ").trim();
+  for (const g of nocData) if (norm(g.t) === t || (g.ex || []).some((e) => norm(e) === t)) return g;
+  const bare = t.replace(/\s*\([^)]*\)\s*/g, " ").trim();
+  for (const g of nocData) if ((g.ex || []).some((e) => norm(e).replace(/\s*\([^)]*\)\s*/g, " ").trim() === bare)) return g;
+  return null;
 }
 
 async function readPdf(file) {
@@ -327,7 +340,13 @@ function wireDesk() {
       const server = await api("/api/jobs/parse", { method: "POST", json: { text: sourceText, portals: chosenPortals() } });
       fillFields(server.fields);
       paintCheck(server.check);
-      msg.textContent = server.notes && server.notes.length ? server.notes.join(" ") : "Fields filled from the PDF. Check every line before you pay.";
+      const notes = (server.notes || []).slice();
+      if (!$("#f-noc").value) {
+        const g = await guessNoc($("#f-title").value).catch(() => null);
+        if (g) { $("#f-noc").value = g.c; $("#f-teer").value = g.c[1]; notes.push(`NOC ${g.c} (${g.t}) was matched from the job title. Check it against the Job Bank ad.`); refreshCheck(); }
+        else notes.push("The PDF has no NOC code and the title didn't match one. Enter the 5-digit NOC from your LMIA or Job Bank ad.");
+      }
+      msg.textContent = notes.length ? notes.join(" ") : "Fields filled from the PDF. Check every line before you pay.";
     } catch (e) {
       msg.textContent = e.message || "We couldn't read that PDF. Type the fields in.";
     }

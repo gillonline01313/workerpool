@@ -453,11 +453,75 @@ function sectionAfter(text, names) {
   return m ? m[1].replace(/\n{3,}/g, "\n\n").trim() : "";
 }
 
+// Lines a printed Job Bank page adds that are not part of the ad (browser header/footer, page URL, buttons).
+const NOISE = [/^\d{1,2}\/\d{1,2}\/\d{2,4},? \d{1,2}:\d{2}\s*[AP]M\b/i, /^https?:\/\//i, /^job bank( employer dashboard.*)?$/i,
+  /^(close|edit|copy|cancel|extend)(\s+(close|edit|copy|cancel|extend))*$/i, /^date modified:?$/i, /^\d{4}-\d{2}-\d{2}$/];
+const PROV_RE = /\b(AB|BC|MB|NB|NL|NS|NT|NU|ON|PE|QC|SK|YT)\b/;
+
+/* Job Bank employer dashboard print ("Job posting details - Employer Module"): no "Employer:" or "Salary:" labels.
+   The employer is in "Posted on <date> by <name>", the title follows "JOB POSTING ADVERTISED", and the lines under
+   "Job details" are location, postal code, work setting, "24.00 hourly / 80 hours per bi-weekly", terms and so on. */
+function parseDashboard(lines, fields, notes) {
+  const by = lines.map((l) => l.match(/^posted on .+? by (.+)$/i)).find(Boolean);
+  if (by && !fields.company_name) fields.company_name = by[1].trim();
+  const adv = lines.findIndex((l) => /^job posting advertised$/i.test(l));
+  if (adv >= 0 && lines[adv + 1]) fields.title = lines[adv + 1].replace(/\s+verified$/i, "").trim();
+  const jd = lines.findIndex((l) => /^job details$/i.test(l));
+  if (jd >= 0) {
+    const block = lines.slice(jd + 1, jd + 14);
+    const locIdx = block.findIndex((l) => PROV_RE.test(l) && /,/.test(l) && l.length < 80);
+    if (locIdx >= 0) {
+      const loc = block[locIdx].replace(/\s+,/g, ",").trim();
+      const post = (block[locIdx + 1] || "").match(/^[A-Z]\d[A-Z]\s?\d[A-Z]\d$/i) ? block[locIdx + 1].toUpperCase() : "";
+      fields.city = loc.split(",")[0].trim();
+      const pv = loc.match(PROV_RE); if (pv) fields.province = pv[1].toUpperCase();
+      if (!fields.business_address) {
+        fields.business_address = [loc, post].filter(Boolean).join(" ");
+        notes.push("Job Bank shows the work location, so it was used as the business address. Change it if the business is somewhere else.");
+      }
+    }
+    const pay = block.find((l) => /\d.*\b(hourly|annually|yearly|monthly|weekly)\b/i.test(l));
+    if (pay) {
+      const m = pay.match(/([\d,]+(?:\.\d{1,2})?)\s*(hourly|annually|yearly|monthly|weekly)/i);
+      if (m) {
+        fields.wage_amount = m[1].replace(/,/g, "");
+        fields.wage_unit = { hourly: "hour", annually: "year", yearly: "year", monthly: "month", weekly: "week" }[m[2].toLowerCase()];
+      }
+      const h = pay.match(/(\d{1,3}(?:\.\d+)?)\s*hours?\s*per\s*(bi-?weekly|week|weekly|month|monthly|day)/i);
+      if (h) {
+        const n = Number(h[1]), per = h[2].toLowerCase();
+        const week = /bi/.test(per) ? n / 2 : /month/.test(per) ? n * 12 / 52 : /day/.test(per) ? n * 5 : n;
+        fields.hours_week = String(Math.round(week * 10) / 10);
+        if (!/^week/.test(per)) notes.push(`Job Bank lists ${n} hours ${/bi/.test(per) ? "every two weeks" : "per " + per.replace(/ly$/, "")}; that is ${fields.hours_week} hours per week.`);
+      }
+    }
+  }
+  const apply = lines.findIndex((l) => /^how to apply$/i.test(l));
+  if (apply >= 0 && lines[apply + 1]) fields.apply_method = lines[apply + 1];
+  const bens = lines.findIndex((l) => /^benefits$/i.test(l));
+  if (bens >= 0) {
+    const out = [];
+    for (const l of lines.slice(bens + 1, bens + 25)) { if (/^(employment groups|who can apply|how to apply|languages?|education|experience)\b/i.test(l)) break; out.push(l); }
+    if (out.length) fields.benefits = out.join("\n");
+  }
+  const exp = lines.findIndex((l) => /^experience$/i.test(l));
+  if (exp >= 0 && lines[exp + 1]) fields.experience = lines[exp + 1];
+  const edu = lines.findIndex((l) => /^education$/i.test(l));
+  if (edu >= 0 && lines[edu + 1]) fields.education = lines[edu + 1];
+  const tasks = lines.findIndex((l) => /^tasks$/i.test(l));
+  if (tasks >= 0) {
+    const out = [];
+    for (const l of lines.slice(tasks + 1)) { if (/^(benefits|employment groups|who can apply|how to apply|work conditions|personal suitability|screening questions)\b/i.test(l)) break; out.push(l); }
+    if (out.length) fields.duties = out.join("\n").replace(/([^.\n])\n(?=[a-z])/g, "$1 ");
+  }
+}
+
 export function parseJobBankText(raw) {
   const text = String(raw || "").replace(/\u00a0/g, " ").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
-  const lines = text.split(/\n/).map((l) => l.trim()).filter(Boolean);
+  const lines = text.split(/\n/).map((l) => l.replace(/[\u200b-\u200f\u2060\ufeff\ue000-\uf8ff]/g, "").trim()).filter((l) => l && !NOISE.some((re) => re.test(l)));
   const fields = {};
   const notes = [];
+  const dashboard = /employer module|job posting advertised|^posted on .+ by /im.test(text);
   const company = grabLabel(lines, LABELS.company_name);
   const title = grabLabel(lines, LABELS.title);
   if (company) fields.company_name = company;
@@ -519,6 +583,13 @@ export function parseJobBankText(raw) {
   if (email) fields.contact_email = email[0];
   const phone = text.match(/(?:\+?1[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}/);
   if (phone) fields.contact_phone = phone[0];
+  if (dashboard) {
+    // Generic label matching above can grab the wrong line on this layout (e.g. "Benefits: ..." summary, "On site"); the dashboard reader wins.
+    for (const k of ["company_name", "title", "city", "province", "business_address", "locations", "wage_amount", "wage_unit", "hours_week", "apply_method", "benefits", "experience", "education", "duties"]) {
+      if (k in fields && !["company_name"].includes(k)) delete fields[k];
+    }
+    parseDashboard(lines, fields, notes);
+  }
   if (!fields.title && lines[0] && lines[0].length < 120 && !/:/.test(lines[0])) {
     fields.title = lines[0];
     notes.push("The first line was used as the job title. Change it if that is wrong.");
