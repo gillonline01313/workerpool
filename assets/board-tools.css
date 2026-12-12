@@ -1,4 +1,3 @@
-.brand:before {content:var(--mark);display:inline-grid;place-items:center;background:var(--ink);color:white;width:32px;height:32px;border-radius:10px;margin-right:8px}
 .hero,.guide {background:linear-gradient(115deg,var(--soft),var(--surface));border-radius:20px;padding:clamp(16px,3vw,32px);margin:20px 0}
 .guide {display:grid;grid-template-columns:1.5fr 1fr;gap:24px}
 .picks,.savedRow,.toolActions {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
@@ -10,3 +9,83 @@
 #shelf label {display:block;margin:12px 0}
 #shelf input[type=text] {padding:10px;max-width:100%;border:1px solid var(--line);border-radius:8px;font:inherit}
 @media(max-width:700px){.guide,.jobWrap{grid-template-columns:1fr}.jobWrap button{justify-self:start}.jobWrap{padding-bottom:10px}.bar{position:static;flex-wrap:wrap}.bar .brand{font-size:1rem}}
+
+/* The network mark keeps its original colours across all four boards. */
+.bar {padding:12px max(20px,calc((100vw - 1120px)/2));background:var(--surface);flex-wrap:wrap;gap:12px}
+.brand {display:flex;align-items:center;gap:10px;line-height:1.12;white-space:nowrap;letter-spacing:-.03em}
+.brand img {border-radius:12px}
+.brand small {display:block;font:500 .76rem/1.2 var(--body);letter-spacing:0;color:var(--muted);margin-top:3px}
+.bar nav {gap:4px}
+.bar .ghost {border:0;color:var(--fg);font-size:.92rem;padding:9px 11px}
+.bar .ghost:hover,.picks button:hover {color:var(--accent);background:var(--soft)}
+.bar #openPost,.bar #menuToggle {border-radius:10px;padding:10px 18px}
+#menuToggle {display:none}
+main.wrap {max-width:1160px}
+.billboard {position:relative;isolation:isolate;background:var(--ink);color:white;display:grid;grid-template-columns:54% 46%;margin:24px 0 0;overflow:hidden;padding:0;border-radius:24px}
+.billboard>div {padding:44px 0 86px 6vw;padding-left:clamp(24px,4vw,56px);z-index:1;align-self:center}
+.billboard img {position:absolute;right:0;top:0;width:46%;height:100%;object-fit:cover;clip-path:ellipse(99% 123% at 100% 52%)}
+[data-portal=youth] .billboard img {object-position:50% 26%}
+.billboard .eyebrow {display:flex;align-items:center;gap:10px;color:white;font-size:.76rem;letter-spacing:.13em;margin:0}
+.billboard .eyebrow:before {content:"";width:30px;height:2px;background:var(--tone)}
+.billboard h1 {font-size:clamp(2.25rem,4.35vw,3.8rem);line-height:1.02;letter-spacing:-.045em;max-width:15ch;text-wrap:balance;margin:16px 0}
+.billboard .lead {font-size:1.08rem;color:#fff;max-width:43ch;margin:0 16px 0 0;line-height:1.45}
+#jobs {position:relative;margin:-56px 3.5% 28px;padding:0;background:none;border:0;scroll-margin-top:110px}
+#find {background:var(--surface);border:1px solid var(--line);box-shadow:0 8px 24px #0a1c3510;border-radius:19px;padding:20px 22px 12px}
+#jobs .find {gap:10px}
+#jobs .find>* {min-height:50px;border-radius:10px;padding-inline:14px}
+#jobs .find .btn {justify-content:center}
+.refine,.resultTitle {display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+#jobs details {margin-top:12px;flex:auto}
+.refine {font-size:.92rem;color:var(--accent)}
+.refine .ghost {border:0;white-space:nowrap;padding:4px}
+.picks {gap:5px 14px;margin:16px 0 28px}
+.picks button,.picks a {font-size:.94rem;border:0;background:none;padding:6px 4px;text-decoration:none;color:var(--accent);font-weight:650}
+.picks a {margin-left:auto}
+.resultTitle h2 {font-size:1.55rem}
+#count {color:var(--muted);font-size:.93rem}
+.jobWrap {position:relative;display:block}
+#jobs .listing {background:var(--surface);padding:22px 142px 22px 24px;gap:8px 16px;transition:box-shadow .18s}
+#jobs .listing:hover {box-shadow:0 6px 22px #142e4712}
+#jobs .listing strong {font-size:1.25rem;line-height:1.25}
+.listing .rate {background:var(--soft);padding:4px 12px;border-radius:9px;align-self:start;white-space:nowrap}
+.listing .rate:empty {display:none}
+.jobWrap .saveJob {position:absolute;right:16px;top:16px;padding:7px 11px;font-size:.93rem}
+.guide,.about,#contact,#desk {scroll-margin-top:100px}
+.foot {padding-bottom:105px}
+@media(max-width:1030px) {
+  .bar {position:static}
+  .bar nav {flex-basis:100%;justify-content:center}
+  .bar:has(#menuToggle) #menuToggle {display:inline-flex;margin-left:auto}
+  #menuToggle[aria-expanded=false]+nav {display:none}
+  #boardNav .hide-s {display:inline-flex}
+  #jobs .find {grid-template-columns:1.6fr 1.2fr 1fr auto}
+}
+@media(max-width:760px){
+  .bar {padding:12px 14px}
+  .brand img {width:38px;height:38px}
+  .brand {gap:8px;font-size:1rem}
+  .bar #menuToggle {font-size:.9rem;padding:8px 12px}
+  .billboard {margin-top:12px;grid-template-columns:1fr;border-radius:18px}
+  .billboard>div {padding:20px 18px 18px}
+  .billboard .eyebrow {font-size:.64rem;letter-spacing:.09em}
+  .billboard h1 {font-size:clamp(1.8rem,7.6vw,2.25rem);max-width:100%;margin:9px 0}
+  .billboard .lead {font-size:.95rem;margin:0}
+  .billboard img {position:static;width:100%;height:clamp(146px,42vw,230px);clip-path:none;object-position:50% 39%}
+  [data-portal=youth] .billboard img {object-position:50% 21%}
+  #jobs {margin:-20px 0 18px;scroll-margin-top:12px}
+  #find {padding:12px 12px 8px}
+  #jobs .find {grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px}
+  #jobs .find>* {padding-inline:9px;min-height:44px}
+  .find input[name=q],.find button {grid-column:1/-1}
+  .refine {flex-wrap:wrap;gap:2px}
+  .refine:has([open]) details {flex-basis:100%}
+  .picks {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:12px 0 18px;gap:6px}
+  .picks a,.picks button {margin:0;text-align:center;line-height:1.4;font-size:.86rem;padding:10px 3px;border:1px solid var(--line);background:var(--surface);border-radius:10px}
+  #jobs .listing {padding:16px;grid-template-columns:minmax(0,1fr);gap:8px}
+  .listing .rate {justify-self:start}
+  .jobWrap {padding:0}
+  .jobWrap .saveJob {top:auto;bottom:10px;right:12px}
+  .listing .view {padding-right:102px}
+  .resultTitle h2 {font-size:1.32rem}
+  .jobWrap .listing .meta {font-size:.86rem}
+}
