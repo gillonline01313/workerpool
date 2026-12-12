@@ -39,6 +39,7 @@ export const GROUPS = [
   ["students", "Student Pool", `SELECT email, name FROM student_profiles`],
   ["b2b", "B2B clients", `SELECT DISTINCT u.email, u.name FROM applications a JOIN users u ON u.id = a.user_id`],
   ["interest", "Employer / partner interest", `SELECT email, business AS name FROM interest`],
+  ["drawalerts", "Draw alert sign-ups", `SELECT email, NULL AS name FROM draw_alerts`],
 ];
 
 // Returns { people: [{ email, name, groups: [] }], unsubs: Set }

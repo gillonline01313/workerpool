@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>WorkerPool for Business · Intake forms, eSign, data entry and candidates</title>
+<link rel="canonical" href="https://workerpool.ca/business/">
+<meta name="description" content="Tools for RCICs, immigration law firms and employers: client intake forms with document uploads, WorkerPool eSign, back-office data entry, and consented candidates. Prices on the page.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="WorkerPool">
+<meta property="og:title" content="WorkerPool for Business">
+<meta property="og:description" content="Client intake forms, eSign, data entry and consented candidates for immigration firms and employers.">
+<meta property="og:url" content="https://workerpool.ca/business/">
+<meta property="og:image" content="https://workerpool.ca/assets/og.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Crect width='30' height='30' rx='9' fill='%233f7a72'/%3E%3Ccircle cx='10' cy='12' r='2.4' fill='white'/%3E%3Ccircle cx='15' cy='12' r='2.4' fill='white' opacity='.75'/%3E%3Ccircle cx='20' cy='12' r='2.4' fill='white' opacity='.5'/%3E%3Cpath d='M7 19c2.6 2 5.4 2 8 0s5.4-2 8 0' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+:root{--bg:#f3f6f5;--surface:#fff;--fg:#1b2628;--muted:#5a696b;--line:#d3dcda;--accent:#3f7a72;--deep:#2c5a54;--soft:#dcebe7;--sand:#efe7da;--fgacc:#fff;
+  --display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;--body:"Figtree","Segoe UI",system-ui,sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#121819;--surface:#1d2729;--fg:#e3ebe9;--muted:#97a7a5;--line:#2c3a3c;--accent:#7fbcb2;--deep:#a4d3cb;--soft:#213431;--sand:#3a3228;--fgacc:#0f2220;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-size:16px;line-height:1.55}
+a{color:var(--accent)}h1,h2,h3{font-family:var(--display);letter-spacing:-.02em;line-height:1.1;margin:0}
+.in{max-width:1120px;margin:0 auto;padding:0 20px}
+header{border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 92%,transparent);position:sticky;top:0;z-index:5;backdrop-filter:blur(8px)}
+.nav{display:flex;align-items:center;gap:16px;height:64px}
+.logo{display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:700;font-size:1.2rem;color:var(--fg);text-decoration:none}
+.nav nav{margin-left:auto;display:flex;gap:18px;align-items:center}.nav nav a{color:var(--fg);text-decoration:none;font-weight:600;font-size:.95rem}
+@media (max-width:640px){.nav nav a.hide-s{display:none}}
+.btn{display:inline-flex;align-items:center;gap:8px;font:inherit;font-weight:700;padding:12px 20px;border-radius:999px;border:1px solid var(--accent);background:var(--accent);color:var(--fgacc);text-decoration:none;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--accent)}.btn.sm{padding:8px 14px;font-size:.9rem}
+.eyebrow{font-size:.78rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--accent)}
+.hero{padding:clamp(40px,7vw,80px) 0 28px}.hero h1{font-size:clamp(2rem,5vw,3.3rem);margin:12px 0 14px;max-width:16ch}
+.hero p{font-size:1.1rem;color:var(--muted);max-width:60ch;margin:0}
+.jump{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}.jump a{padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--surface);text-decoration:none;color:var(--fg);font-weight:600;font-size:.9rem}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:18px;padding:18px 0 40px}
+@media (max-width:820px){.grid{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:24px;display:flex;flex-direction:column;gap:12px;scroll-margin-top:84px}
+.card h2{font-size:1.45rem}.card .who{font-size:.85rem;font-weight:700;color:var(--muted)}
+.price{display:flex;flex-wrap:wrap;gap:8px}.price span{background:var(--soft);border-radius:10px;padding:6px 10px;font-size:.9rem}.price b{font-family:var(--display);font-size:1.1rem}
+.card ul{margin:0;padding-left:18px;color:var(--fg)}.card li{margin:3px 0}
+.cta{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:auto;padding-top:6px}
+.note{font-size:.84rem;color:var(--muted)}
+.form{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:24px;margin-bottom:48px;scroll-margin-top:84px}
+.form h2{font-size:1.4rem;margin-bottom:6px}.form form{display:grid;grid-template-columns:repeat(4,1fr) auto;gap:10px;margin-top:14px;align-items:end}
+@media (max-width:900px){.form form{grid-template-columns:1fr 1fr}}@media (max-width:520px){.form form{grid-template-columns:1fr}}
+.form label{display:flex;flex-direction:column;gap:4px;font-size:.85rem;font-weight:600}
+.form input,.form select{font:inherit;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+#iMsg{grid-column:1/-1;font-size:.9rem}
+footer{border-top:1px solid var(--line);padding:24px 0 40px;font-size:.85rem;color:var(--muted)}
+</style>
+</head>
+<body>
+<header><div class="in nav">
+  <a class="logo" href="/"><svg width="28" height="28" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="var(--accent)"/><circle cx="10" cy="12" r="2.4" fill="var(--fgacc)"/><circle cx="15" cy="12" r="2.4" fill="var(--fgacc)" opacity=".75"/><circle cx="20" cy="12" r="2.4" fill="var(--fgacc)" opacity=".5"/><path d="M7 19c2.6 2 5.4 2 8 0s5.4-2 8 0" fill="none" stroke="var(--fgacc)" stroke-width="2" stroke-linecap="round"/></svg>WorkerPool</a>
+  <nav><a class="hide-s" href="/">For candidates</a><a class="hide-s" href="#contact">Contact</a><a class="btn sm" href="/partners/" data-track="Business: partner sign-in">Partner sign-in</a></nav>
+</div></header>
+<main class="in">
+  <section class="hero" data-sec="Business hero">
+    <span class="eyebrow">WorkerPool for business</span>
+    <h1>Back-office tools for immigration firms and employers.</h1>
+    <p>Collect complete client files, get documents signed, hand off data entry, and meet candidates who agreed to be contacted. Pay per form or per month, with prices on this page.</p>
+    <div class="jump"><a href="#intake">Client intake forms</a><a href="#esign">eSign</a><a href="#data-entry">Data entry</a><a href="#employers">Employers</a><a href="#contact">Talk to us</a></div>
+  </section>
+
+  <div class="grid">
+    <article class="card" id="intake" data-sec="Business: intake forms">
+      <span class="who">For RCICs and immigration law firms</span>
+      <h2>Client intake forms</h2>
+      <div class="price"><span><b id="pTr">$10</b> per temporary residence form</span><span><b id="pPr">$20</b> per permanent residence or citizenship form</span></div>
+      <ul>
+        <li>Visitor, study and work permit forms (including C11 and C16), restoration, TRP, PR and citizenship</li>
+        <li>Your client gets a personal link, fills the form and uploads each document from the checklist</li>
+        <li>Partial submissions, send sections back, live chat while they fill it in</li>
+        <li>View and download every answer and file, or a ZIP of the whole file</li>
+      </ul>
+      <p class="note">Buy credits as you go. No subscription. Each firm is approved before it starts.</p>
+      <div class="cta"><a class="btn" href="/partners/" data-track="Business: partner sign-up">Sign up your firm</a><a href="#contact" data-type="consultant">Ask a question</a></div>
+    </article>
+
+    <article class="card" id="esign" data-sec="Business: eSign">
+      <span class="who">For any office that sends documents to sign</span>
+      <h2>WorkerPool eSign</h2>
+      <div class="price" id="esPlans"><span><b>$15</b>/month · Starter, 10 envelopes</span><span><b>$35</b>/month · Professional, unlimited</span></div>
+      <ul>
+        <li>Send one document to several signers, in order or all at once</li>
+        <li>Email code check for each signer, reminders and expiry</li>
+        <li>A completion certificate with the full audit trail</li>
+      </ul>
+      <p class="note" id="esTrial">First month free on every plan. Cancel any time.</p>
+      <div class="cta"><a class="btn" href="/esign/" data-track="Business: eSign start">Start free month</a><a href="/esign/verify/">Verify a signed document</a></div>
+    </article>
+
+    <article class="card" id="data-entry" data-sec="Business: data entry">
+      <span class="who">For firms that want files prepared for them</span>
+      <h2>Back-office data entry</h2>
+      <div class="price"><span><b>Quote per file</b> · TR and PR applications</span></div>
+      <ul>
+        <li>Send client information and documents through a secure portal</li>
+        <li>We prepare application information sheets and organise the uploads</li>
+        <li>Your licensed representative reviews and submits; we never give advice or represent clients</li>
+      </ul>
+      <div class="cta"><a class="btn" href="/b2b/" data-track="Business: data entry">Open the data entry portal</a><a href="#contact">Ask for a quote</a></div>
+    </article>
+
+    <article class="card" id="employers" data-sec="Business: employers">
+      <span class="who">For Canadian employers</span>
+      <h2>Consented candidates</h2>
+      <div class="price"><span><b>Early access</b> · register your interest</span></div>
+      <ul>
+        <li>Temporary residents in Canada and workers abroad who chose to share their profile with employers</li>
+        <li>Job, experience, language scores and permit status in one place</li>
+        <li>Candidates never pay to be matched. WorkerPool does not sell job offers or LMIAs.</li>
+      </ul>
+      <div class="cta"><a class="btn" href="#contact" data-type="employer" data-track="Business: employer interest">Register as an employer</a></div>
+    </article>
+  </div>
+
+  <section class="form" id="contact" data-sec="Business: contact form">
+    <h2>Talk to us</h2>
+    <p class="note" style="margin:0">Tell us who you are and we will get back to you. You can also use the live chat, 8 a.m. to 11 p.m. Mountain time.</p>
+    <form id="iForm" novalidate>
+      <label>I am<select id="iType"><option value="consultant">Licensed consultant (CICC)</option><option value="lawyer">Immigration lawyer</option><option value="employer">Employer</option></select></label>
+      <label>Business name<input id="iBiz" autocomplete="organization" required></label>
+      <label>Work email<input id="iEmail" type="email" autocomplete="email" required></label>
+      <label>Phone<input id="iPhone" type="tel" autocomplete="tel" required></label>
+      <input id="iWeb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">
+      <button class="btn" type="submit" data-track="Business: contact submit">Send</button>
+      <span id="iMsg" role="status"></span>
+    </form>
+  </section>
+</main>
+<footer><div class="in">WorkerPool is an Alberta data processing company. We are not immigration representatives and do not give immigration advice. Prices are in CAD, before tax, and can change; the price at checkout is the price you pay. <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="/">workerpool.ca</a></div></footer>
+
+<script>window.wpaSection=function(n){(window.__wpaq=window.__wpaq||[]).push(n)};window.WPA_PAGE="business";</script>
+<script>
+(function(){
+  const $=(i)=>document.getElementById(i), money=(c)=>"$"+(c%100?(c/100).toFixed(2):String(c/100));
+  // live prices (admin can change them); the defaults above stay if a call fails
+  fetch("/api/partners/prices").then(r=>r.json()).then(j=>{ if(j&&j.ok&&j.prices){ if(j.prices.tr) $("pTr").textContent=money(j.prices.tr); if(j.prices.pr) $("pPr").textContent=money(j.prices.pr); } }).catch(()=>{});
+  fetch("/api/esign/plans").then(r=>r.json()).then(j=>{ if(!j||!j.ok||!j.plans||!j.plans.length) return;
+    const esc=(s)=>String(s||"").replace(/[&<>"]/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+    $("esPlans").innerHTML=j.plans.map(p=>`<span><b>${p.price_cents?money(p.price_cents):"Free"}</b>${p.price_cents?"/"+esc(p.interval||"month"):""} · ${esc(p.name)}${p.blurb?", "+esc(p.blurb.replace(/^For [^:]+:\s*/,"")):""}</span>`).join("");
+    const t=Math.max(0,...j.plans.map(p=>p.trial_days||0)); $("esTrial").textContent=t?(t>=28?"First month free":t+" days free")+(j.plans.every(p=>p.trial_days)?" on every plan":" on some plans")+". Cancel any time.":"Cancel any time."; }).catch(()=>{});
+  document.querySelectorAll("[data-type]").forEach(a=>a.addEventListener("click",()=>{ $("iType").value=a.dataset.type; }));
+  if(/#employers?$/.test(location.hash)) $("iType").value="employer";
+  $("iForm").addEventListener("submit",async(e)=>{ e.preventDefault(); const m=$("iMsg"), b=e.target.querySelector("button");
+    const body={type:$("iType").value,business:$("iBiz").value.trim(),email:$("iEmail").value.trim(),phone:$("iPhone").value.trim(),website:$("iWeb").value};
+    if(!body.business||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)||body.phone.replace(/\D/g,"").length<7){ m.textContent="Check the business name, email and phone number."; return; }
+    b.disabled=true; m.textContent="Sending…";
+    try{ const j=await (await fetch("/api/interest",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)})).json();
+      if(j.ok){ e.target.innerHTML='<p style="grid-column:1/-1;font-weight:700;color:var(--accent);margin:0">Thanks. We\x27ll be in touch soon.</p>'; }
+      else { m.textContent=j.error||"Couldn't send. Please try again."; b.disabled=false; } }
+    catch(x){ m.textContent="Couldn't send. Please try again."; b.disabled=false; } });
+})();
+</script>
+<script src="/assets/wpa.js" defer></script>
+<script src="/assets/chat.js?v=8" defer></script>
+</body>
+</html>
