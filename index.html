@@ -589,6 +589,26 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
 .plan.hot .plan-credit{background:rgba(95,224,196,.12);color:#eef5f3;border:1px solid rgba(95,224,196,.3)}
 .biz-line{margin-top:18px;padding:16px 18px;border:1px dashed var(--line);border-radius:16px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between}
 .biz-line p{margin:0}
+/* Worker photography */
+.work-scenes{display:grid;grid-template-columns:48% 1fr;grid-template-rows:1fr 1fr;gap:12px;aspect-ratio:1.14}
+.work-scenes img{width:100%;height:100%;min-height:0;min-width:0;object-fit:cover;border-radius:20px}
+.work-scenes img:first-child{grid-row:span 2;border-radius:120px 120px 20px 20px}
+.work-scenes img:nth-child(3){object-position:right}
+.work-gallery{min-width:0}
+.work-gallery summary{cursor:pointer;text-align:center;margin-top:14px;color:var(--accent);font-weight:650}
+.work-gallery .hv{display:block;margin:16px auto 0;padding:75px 0 95px}
+.work-gallery .hv .pcard{display:block}
+.tgrid.discover{grid-template-columns:repeat(3,1fr)}
+.discover img{width:100%;aspect-ratio:2;object-fit:cover;object-position:50% 34%;border-radius:12px;margin-bottom:10px}
+@media(max-width:880px){
+ .hero{padding-block:22px 36px}
+ .hero .in{gap:8px}
+ .work-gallery{display:contents}
+ .work-scenes{order:-1;aspect-ratio:auto;height:clamp(108px,29vw,193px);grid-template-columns:28fr 40fr 32fr;grid-template-rows:100%;gap:6px;margin-bottom:12px}
+ .work-scenes img:first-child{grid-row:auto;border-radius:15px;object-position:center 22%}
+ .work-scenes img{border-radius:15px}
+}
+@media(max-width:680px){.tgrid.discover{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -653,6 +673,14 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
           <span class="hire">Need a free profile instead? <a href="/apply/">Create one</a></span>
         </div>
       </div>
+      <div class="work-gallery">
+        <div class="work-scenes">
+          <img src="/assets/home/6205508.webp" alt="" fetchpriority="high">
+          <img src="/assets/home/8961146.webp" alt="">
+          <img src="/assets/home/3861958.webp" alt="">
+        </div>
+        <details>
+          <summary>View a sample profile and scan results</summary>
       <div class="hv" aria-label="Samples of what WorkerPool shows you">
         <aside class="pcard" aria-label="Sample candidate profile">
           <div class="pc-top"><span class="eyebrow">Candidate profile</span><span class="tag">Sample</span></div>
@@ -673,6 +701,8 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
         </aside>
         <div class="hv-chip a" aria-hidden="true"><small>Profile Scanner · sample</small><div class="hv-row"><b>478</b><span>CRS from 5 documents</span></div><em>+50 with French CLB 7</em></div>
         <div class="hv-chip b" aria-hidden="true"><small>NOC Scanner · sample</small><div class="hv-row"><b>6</b><span>PR programs take health care aides, plus 8 with conditions</span></div></div>
+      </div>
+        </details>
       </div>
     </div>
   </section>
@@ -877,10 +907,10 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
     <div class="in">
       <div class="sec-head"><span class="eyebrow">Also on WorkerPool</span><h2>Free profiles and study options</h2>
         <p class="lede">These are separate from the scanners. Candidate tools here are free.</p></div>
-      <div class="tgrid">
-        <a class="tcard" href="/apply/"><b>Free candidate profile</b><span>About ten minutes. You choose who may see it, and a person on the team calls you back.</span></a>
-        <a class="tcard" href="/student-pool/"><b>Student Pool</b><span>Free matches for colleges and programs from your marks, English score and budget.</span></a>
-        <a class="tcard" href="/news/"><b>Hot &amp; New</b><span>Rule changes and tool updates for temporary residents and workers abroad.</span></a>
+      <div class="tgrid discover">
+        <a class="tcard" href="/apply/"><img src="/assets/home/3184405.webp" alt="" loading="lazy"><b>Free candidate profile</b><span>About ten minutes. You choose who may see it, and a person on the team calls you back.</span></a>
+        <a class="tcard" href="/student-pool/"><img src="/assets/home/3184325.webp" alt="" loading="lazy"><b>Student Pool</b><span>Free matches for colleges and programs from your marks, English score and budget.</span></a>
+        <a class="tcard" href="/news/"><img src="/assets/home/3184460.webp" alt="" loading="lazy"><b>Hot &amp; New</b><span>Rule changes and tool updates for temporary residents and workers abroad.</span></a>
       </div>
       <div class="biz-line"><p><b>Are you an RCIC, law firm or employer?</b> Client intake forms, eSign, data entry and consented candidates, with prices.</p><a class="btn ghost" href="/business/" data-track="Home: business page">WorkerPool for business →</a></div>
     </div>
