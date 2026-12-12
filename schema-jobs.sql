@@ -126,3 +126,10 @@ CREATE TABLE IF NOT EXISTS jn_applications (
 );
 CREATE INDEX IF NOT EXISTS jn_app_job ON jn_applications (job_id);
 CREATE UNIQUE INDEX IF NOT EXISTS jn_app_once ON jn_applications (job_id, seeker_id);
+CREATE TABLE IF NOT EXISTS portal_inquiries (
+  id TEXT PRIMARY KEY, portal TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT,
+  subject TEXT, message TEXT NOT NULL, page_url TEXT, status TEXT DEFAULT 'open', created TEXT NOT NULL, updated TEXT,
+  reply TEXT, replied_at TEXT, reply_from TEXT, reply_status TEXT, reply_notice TEXT
+);
+CREATE INDEX IF NOT EXISTS portal_inquiries_created ON portal_inquiries (created);
+CREATE INDEX IF NOT EXISTS portal_inquiries_portal ON portal_inquiries (portal, created);

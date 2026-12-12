@@ -86,3 +86,26 @@ dialog { border: 1px solid var(--line); border-radius: 18px; background: var(--s
 dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .warnbox { background: var(--sand); border-radius: 12px; padding: 10px 12px; }
+/* Canadian job boards use red. workerpool.ca and /job-network/ (data-mode=network) stay teal. */
+body[data-mode="portal"], body.jp {
+  --accent: #D80621;
+  --deep: #A50E22;
+  --soft: #fde8eb;
+  --fgacc: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body[data-mode="portal"],
+  :root:not([data-theme="light"]) body.jp {
+    --accent: #D80621;
+    --deep: #ffb3be;
+    --soft: #3a1218;
+    --fgacc: #fff;
+  }
+}
+:root[data-theme="dark"] body[data-mode="portal"],
+:root[data-theme="dark"] body.jp {
+  --accent: #D80621;
+  --deep: #ffb3be;
+  --soft: #3a1218;
+  --fgacc: #fff;
+}

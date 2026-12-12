@@ -8,6 +8,7 @@ export const PORTALS = {
   newcomer: {
     slug: "newcomer",
     host: "newcomerjobspool.ca",
+    email: "info@newcomerjobspool.ca",
     name: "Newcomer Jobs Pool",
     audience: "Newcomers and immigrants to Canada",
     esdc: "ESDC low-wage LMIA underrepresented group: newcomers and immigrants",
@@ -17,6 +18,7 @@ export const PORTALS = {
   youth: {
     slug: "youth",
     host: "youthjobspool.ca",
+    email: "info@youthjobspool.ca",
     name: "Youth Jobs Pool",
     audience: "Canadian youth ages 15 to 30",
     esdc: "ESDC low-wage LMIA mandatory youth recruitment group",
@@ -26,6 +28,7 @@ export const PORTALS = {
   aboriginal: {
     slug: "aboriginal",
     host: "aboriginaljobspool.ca",
+    email: "info@aboriginaljobspool.ca",
     name: "Aboriginal Jobs Pool",
     audience: "Indigenous peoples in Canada (First Nations, Inuit and Métis)",
     esdc: "ESDC low-wage LMIA underrepresented group: Aboriginal peoples",
@@ -35,6 +38,7 @@ export const PORTALS = {
   jobsforall: {
     slug: "jobsforall",
     host: "jobsforallpool.ca",
+    email: "info@jobsforallpool.ca",
     name: "Jobs For All Pool",
     audience: "Job seekers across Canada",
     esdc: "ESDC high-wage LMIA national-in-scope job board",

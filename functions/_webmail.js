@@ -1,4 +1,6 @@
 // WorkerPool Mail — shared helpers: storage (D1 + R2 "RESUMES" under mail/), MIME parsing, sending through Resend.
+// Inbound mail for info@workerpool.ca and the four job-board info@ addresses is stored on the same mailbox column.
+import { infoMailboxes, isAllowedMailbox, mailboxForInbound } from "./_portal_channels.js";
 
 export const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 export function same(a, b) { if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
@@ -12,7 +14,7 @@ let ready = false;
 export async function ensureMail(env) {
   if (ready) return;
   await env.DB.batch([
-    env.DB.prepare(`CREATE TABLE IF NOT EXISTS wm_messages (id TEXT PRIMARY KEY, folder TEXT, mailbox TEXT, direction TEXT,
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS wm_messages (id TEXT PRIMARY KEY, folder TEXT, mailbox TEXT, to_address TEXT, direction TEXT,
       from_addr TEXT, from_name TEXT, to_json TEXT, cc_json TEXT, bcc_json TEXT, reply_to TEXT, subject TEXT, snippet TEXT, search TEXT,
       message_id TEXT, in_reply_to TEXT, refs TEXT, thread_id TEXT, date TEXT, read INTEGER DEFAULT 0, starred INTEGER DEFAULT 0,
       has_att INTEGER DEFAULT 0, atts_json TEXT, size INTEGER, auth TEXT, status TEXT, created_at TEXT)`),
@@ -22,7 +24,29 @@ export async function ensureMail(env) {
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS wm_settings (k TEXT PRIMARY KEY, v TEXT)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS wm_contacts (email TEXT PRIMARY KEY, name TEXT, last_at TEXT, count INTEGER DEFAULT 0)`),
   ]);
+  try { await env.DB.prepare(`ALTER TABLE wm_messages ADD COLUMN to_address TEXT`).run(); } catch { /* already there */ }
+  // Fill the new column from the mailbox that already received the message. Does not change subject, body, or mailbox.
+  try { await env.DB.prepare(`UPDATE wm_messages SET to_address = mailbox WHERE to_address IS NULL OR to_address = ''`).run(); } catch { /* table not ready */ }
   ready = true;
+}
+// Keep every saved address, and add any info@ mailbox that isn't there yet. Never replaces an address the owner already configured.
+export function mergeMailboxes(saved) {
+  const out = [];
+  const seen = new Set();
+  const push = (a) => {
+    const address = String((a && a.address) || "").trim().toLowerCase();
+    if (!isAllowedMailbox(address) || seen.has(address)) return;
+    seen.add(address);
+    out.push({
+      address,
+      name: String((a && a.name) || "").slice(0, 80) || address,
+      signature: String((a && a.signature) || "").slice(0, 2000),
+      color: /^#[0-9a-f]{6}$/i.test(a && a.color) ? a.color : "#0f766e",
+    });
+  };
+  for (const a of saved || []) push(a);
+  for (const a of infoMailboxes()) if (!seen.has(a.address)) push(a);
+  return out;
 }
 export const DEFAULTS = {
   addresses: [
@@ -39,7 +63,9 @@ export async function getMailSettings(env) {
   await ensureMail(env);
   const r = await env.DB.prepare(`SELECT v FROM wm_settings WHERE k='main'`).first();
   let s = {}; try { s = r ? JSON.parse(r.v) : {}; } catch {}
-  return { ...DEFAULTS, ...s };
+  const merged = { ...DEFAULTS, ...s };
+  merged.addresses = mergeMailboxes(s.addresses || DEFAULTS.addresses);
+  return merged;
 }
 export async function saveMailSettings(env, s) {
   await ensureMail(env);
@@ -187,9 +213,8 @@ export async function storeInbound(env, rawBytes, envelopeTo, envelopeFrom) {
   const s = await getMailSettings(env);
   const m = parseEmail(rawBytes);
   const id = uid(10);
-  const rcpt = (envelopeTo || m.deliveredTo || m.to[0]?.email || "").toLowerCase();
-  const known = s.addresses.find((a) => a.address.toLowerCase() === rcpt);
-  const mailbox = known ? known.address.toLowerCase() : rcpt;
+  const mailbox = mailboxForInbound(envelopeTo, m, s.addresses) || (envelopeTo || m.deliveredTo || m.to[0]?.email || "").toLowerCase();
+  const known = s.addresses.find((a) => a.address.toLowerCase() === mailbox);
   const fromEmail = (m.from.email || envelopeFrom || "").toLowerCase();
   let folder = "inbox";
   const auth = m.auth.toLowerCase();
@@ -210,9 +235,9 @@ export async function storeInbound(env, rawBytes, envelopeTo, envelopeFrom) {
   await env.RESUMES.put(`mail/body/${id}.json`, JSON.stringify({ text: m.text, html: m.html }), { httpMetadata: { contentType: "application/json" } });
   const thread = await threadFor(env, m.inReplyTo, m.references, m.subject, fromEmail);
   const date = (m.date && !isNaN(m.date) && m.date < new Date(Date.now() + 864e5) ? m.date : new Date()).toISOString();
-  await env.DB.prepare(`INSERT INTO wm_messages(id,folder,mailbox,direction,from_addr,from_name,to_json,cc_json,bcc_json,reply_to,subject,snippet,search,message_id,in_reply_to,refs,thread_id,date,read,starred,has_att,atts_json,size,auth,status,created_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?,?,?,?,?)`).bind(
-    id, folder, mailbox, "in", fromEmail, m.from.name || "", JSON.stringify(m.to), JSON.stringify(m.cc), "[]", m.replyTo ? m.replyTo.email : "",
+  await env.DB.prepare(`INSERT INTO wm_messages(id,folder,mailbox,to_address,direction,from_addr,from_name,to_json,cc_json,bcc_json,reply_to,subject,snippet,search,message_id,in_reply_to,refs,thread_id,date,read,starred,has_att,atts_json,size,auth,status,created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?,?,?,?,?)`).bind(
+    id, folder, mailbox, mailbox, "in", fromEmail, m.from.name || "", JSON.stringify(m.to), JSON.stringify(m.cc), "[]", m.replyTo ? m.replyTo.email : "",
     m.subject || "(no subject)", text.replace(/\s+/g, " ").slice(0, 180), (m.subject + " " + fromEmail + " " + m.from.name + " " + text).toLowerCase().slice(0, 4000),
     m.messageId, m.inReplyTo, m.references.slice(0, 2000), thread, date, atts.some((a) => !a.inline) ? 1 : 0, JSON.stringify(atts), rawBytes.length, m.auth, "received", now()
   ).run();
@@ -227,18 +252,39 @@ export async function storeInbound(env, rawBytes, envelopeTo, envelopeFrom) {
 }
 
 /* ---------------- sending ---------------- */
+const SENDER_FALLBACK = "info@workerpool.ca";
+function senderRejected(status, message) {
+  const m = String(message || "").toLowerCase();
+  if (/recipient|invalid `?to`?|not a valid email/.test(m)) return false;
+  return status === 401 || status === 403 || status === 422 || /domain|verif|sender|from address|not authorized/.test(m);
+}
+async function postResend(env, body) {
+  const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  const error = d.message || (Array.isArray(d.errors) ? d.errors.map((e) => e.message).filter(Boolean).join("; ") : "") || (r.ok ? "" : "Send failed (" + r.status + ")");
+  return { ok: r.ok, status: r.status, error, id: d.id || "" };
+}
 export async function sendMail(env, { from, fromName, to, cc, bcc, subject, html, text, inReplyTo, references, attachments }) {
   if (!env.RESEND_API_KEY) return { ok: false, error: "RESEND_API_KEY is not set" };
+  const requested = String(from || "").toLowerCase();
   const messageId = `<${uid(10)}.${Date.now()}@${DOMAIN}>`;
   const headers = { "Message-ID": messageId };
   if (inReplyTo) { headers["In-Reply-To"] = inReplyTo; headers["References"] = (references ? references + " " : "") + inReplyTo; }
-  const body = {
-    from: fromName ? `${fromName.replace(/[<>"]/g, "")} <${from}>` : from, to, subject, html, text, headers,
-    ...(cc && cc.length ? { cc } : {}), ...(bcc && bcc.length ? { bcc } : {}), reply_to: from,
+  const build = (addr, name) => ({
+    from: name ? `${String(name).replace(/[<>"]/g, "")} <${addr}>` : addr,
+    to, subject, html, text, headers,
+    ...(cc && cc.length ? { cc } : {}), ...(bcc && bcc.length ? { bcc } : {}),
+    reply_to: requested || addr,
     ...(attachments && attachments.length ? { attachments: attachments.map((a) => ({ filename: a.filename, content: a.content })) } : {}),
-  };
-  const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" }, body: JSON.stringify(body) });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) return { ok: false, error: d.message || "Send failed (" + r.status + ")" };
-  return { ok: true, resend_id: d.id, messageId, references: headers["References"] || "" };
+  });
+  let attempt = await postResend(env, build(requested, fromName));
+  let used = requested, fallback = false, notice = "";
+  if (!attempt.ok && requested !== SENDER_FALLBACK && senderRejected(attempt.status, attempt.error)) {
+    const second = await postResend(env, build(SENDER_FALLBACK, fromName || "WorkerPool"));
+    if (!second.ok) return { ok: false, error: `${requested} was rejected (${attempt.error}). Fallback from ${SENDER_FALLBACK} also failed (${second.error}).`, requested_from: requested, status: attempt.status };
+    attempt = second; used = SENDER_FALLBACK; fallback = true;
+    notice = `Sent from ${SENDER_FALLBACK} because ${requested} isn't verified with the email provider yet. Replies are directed back to ${requested}.`;
+  }
+  if (!attempt.ok) return { ok: false, error: attempt.error || "Send failed", requested_from: requested, status: attempt.status };
+  return { ok: true, resend_id: attempt.id, messageId, references: headers["References"] || "", from: used, requested_from: requested, fallback, notice };
 }

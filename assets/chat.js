@@ -18,6 +18,28 @@
   let ctx = window.WP_CHAT_CTX || {};
   const pageTag = () => String(ctx.label || location.pathname).slice(0, 120);
   const whereNow = () => { try { return ctx.where ? String(ctx.where() || "").slice(0, 300) : ""; } catch (e) { return ""; } };
+  const BOARDS = {
+    newcomer: { name: "Newcomer Jobs Pool", host: "newcomerjobspool.ca" },
+    youth: { name: "Youth Jobs Pool", host: "youthjobspool.ca" },
+    aboriginal: { name: "Aboriginal Jobs Pool", host: "aboriginaljobspool.ca" },
+    jobsforall: { name: "Jobs For All Pool", host: "jobsforallpool.ca" },
+  };
+  function detectPortal() {
+    const host = String(location.hostname || "").replace(/^www\./i, "").toLowerCase();
+    const byHost = Object.keys(BOARDS).find((s) => BOARDS[s].host === host);
+    if (byHost) return byHost;
+    const marked = document.body && document.body.dataset && document.body.dataset.portal;
+    if (marked && BOARDS[marked] && document.body.dataset.mode === "portal") return marked;
+    const m = String(location.pathname || "").match(/^\/portals\/(newcomer|youth|aboriginal|jobsforall)(\/|$)/);
+    return m ? m[1] : "";
+  }
+  const portalSlug = () => (ctx.source && BOARDS[ctx.source] ? ctx.source : detectPortal());
+  const portalOn = () => !!portalSlug();
+  function sourcePayload() {
+    const slug = portalSlug();
+    const sourceUrl = String(location.href || "").slice(0, 500);
+    return slug ? { source: slug, sourceUrl } : { sourceUrl };
+  }
 
   const css = `
 .wpc-dock{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:900;display:flex;align-items:center;gap:10px}
@@ -90,7 +112,8 @@
 .wpc-shot{display:flex;flex-direction:column;gap:8px}
 .wpc-shot img{max-width:100%;max-height:260px;object-fit:contain;border:1px solid var(--line,#d3dcda);border-radius:9px;background:#fff}
 .wpc-shot .wpc-recrow{justify-content:flex-start}
-.wpc [hidden]{display:none!important}`;
+.wpc [hidden]{display:none!important}
+.wpc.wpc-portal{--accent:#D80621;--accent-fg:#fff;--accent-soft:#fde8eb}`;
   const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
 
   const root = document.createElement("div"); root.className = "wpc";
@@ -104,6 +127,12 @@
   <div class="wpc-foot" hidden><button class="wpc-clip" type="button" aria-label="Attach a file" title="Attach a file (PDF, JPG, PNG, DOC, DOCX up to 10 MB)"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-7.8 7.8a5 5 0 0 1-7.1-7.1l8.2-8.2a3.4 3.4 0 0 1 4.8 4.8l-8.2 8.2a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button><input type="file" class="wpc-fin" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" multiple hidden><button class="wpc-clip wpc-cam" type="button" aria-label="Send a screenshot of where you are in the form" title="Send a screenshot of where you are in the form" hidden><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.7l1.3-2h5l1.3 2h1.7A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button><button class="wpc-mic" type="button" aria-label="Record a voice note" title="Record a voice note (up to 2 minutes)"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><textarea rows="1" maxlength="2000" placeholder="Type a message" aria-label="Message"></textarea><button class="wpc-go" type="button">Send</button></div>
 </div>`;
   document.body.appendChild(root);
+  function paintBrand() {
+    const slug = portalSlug();
+    root.classList.toggle("wpc-portal", !!slug);
+    const title = q(".wpc-head b");
+    if (title) title.textContent = (ctx.brand && slug) ? ctx.brand : (slug ? BOARDS[slug].name : "WorkerPool");
+  }
   const q = (s) => root.querySelector(s);
   const kb = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
   const dock = q(".wpc-dock"), btn = q(".wpc-btn"), panel = q(".wpc-panel"), body = q(".wpc-body"), foot = q(".wpc-foot"), ta = q(".wpc-foot textarea"), errEl = q(".wpc-err"), badge = q(".wpc-badge");
@@ -162,11 +191,11 @@
     await poll(); renderMsgs(true);
   }
   function renderStart() {
-    inVoice = false; const o = isOpen();
+    inVoice = false; const o = isOpen(), portal = portalOn();
     body.innerHTML = intro() + `<form class="wpc-form" novalidate>
       <label>Your name<input name="name" autocomplete="name" maxlength="80" required value="${esc(ctx.name || "")}"></label>
-      <label>Email ${o ? '<span style="font-weight:400;color:var(--muted,#5a696b)">(optional, so we can reply if you leave)</span>' : ""}<input name="email" type="email" autocomplete="email" maxlength="160" ${o ? "" : "required"} value="${esc(ctx.email || "")}"></label>
-      <label>Phone number <span style="font-weight:400;color:var(--muted,#5a696b)">(optional)</span><input name="phone" type="tel" autocomplete="tel" maxlength="40" placeholder="So we can match your file"></label>
+      <label>Email ${o && !portal ? '<span style="font-weight:400;color:var(--muted,#5a696b)">(optional, so we can reply if you leave)</span>' : ""}<input name="email" type="email" autocomplete="email" maxlength="160" ${o && !portal ? "" : "required"} value="${esc(ctx.email || "")}"></label>
+      <label>Phone number <span style="font-weight:400;color:var(--muted,#5a696b)">(optional)</span><input name="phone" type="tel" autocomplete="tel" maxlength="40" placeholder="${portal ? "So we can reach you" : "So we can match your file"}" value="${esc(ctx.phone || "")}"></label>
       <label>Message<textarea name="body" rows="4" maxlength="2000" required></textarea></label>
       ${ctx.snap ? `<label class="wpc-cb wpc-cbshot"><input type="checkbox" name="shot" checked><span>📷 <b>Send a screenshot</b> of the part of the form I'm stuck on</span></label>` : ""}
       <input name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">
@@ -179,7 +208,7 @@
       const d = Object.fromEntries(new FormData(f));
       if (!d.name.trim()) return errEl.textContent = "Enter your name.";
       if (!d.body.trim()) return errEl.textContent = "Type a message first.";
-      if (!isOpen() && !d.email.trim()) return errEl.textContent = "Add your email so we can reply.";
+      if ((portalOn() || !isOpen()) && !d.email.trim()) return errEl.textContent = "Add your email so we can reply.";
       const b = f.querySelector("button"); b.disabled = true; b.textContent = "Sending…";
       const wantShot = d.shot === "on"; delete d.shot;
       const r = await send({ ...d });
@@ -221,7 +250,7 @@
   }
   async function send(payload) {
     try {
-      const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, page: pageTag(), where: whereNow(), after: lastId }) });
+      const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, page: pageTag(), where: whereNow(), after: lastId, ...sourcePayload() }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) { errEl.textContent = j.error || "Couldn't send. Try again."; if (j.needEmail) askEmail(); return null; }
       merge(j.messages); return j;
@@ -282,8 +311,8 @@
     body.innerHTML = `<div class="wpc-info">${o ? "Leave a voice note (up to 2 minutes). Our team will listen and reply here, usually within minutes." : "We're offline. Leave a voice note (up to 2 minutes) and your email, and we'll listen and reply after 8:00 a.m. Mountain Time."} We can't give immigration advice.</div>
       <form class="wpc-form" novalidate onsubmit="return false">
         ${started ? "" : `<label>Your name<input name="name" autocomplete="name" maxlength="80" value="${esc(ctx.name || "")}"></label>`}
-        ${started && !needEmail ? "" : `<label>Email ${needEmail ? "" : '<span style="font-weight:400;color:var(--muted,#5a696b)">(optional, so we can reply if you leave)</span>'}<input name="email" type="email" autocomplete="email" maxlength="160" value="${started ? "" : esc(ctx.email || "")}"></label>`}
-        <label>Phone <span style="font-weight:400;color:var(--muted,#5a696b)">(optional, if you'd like a call back)</span><input name="phone" type="tel" autocomplete="tel" maxlength="40"></label>
+        ${started && !needEmail && !portalOn() ? "" : `<label>Email ${needEmail || portalOn() ? "" : '<span style="font-weight:400;color:var(--muted,#5a696b)">(optional, so we can reply if you leave)</span>'}<input name="email" type="email" autocomplete="email" maxlength="160" value="${started ? esc(ctx.email || "") : esc(ctx.email || "")}"></label>`}
+        <label>Phone <span style="font-weight:400;color:var(--muted,#5a696b)">(optional, if you'd like a call back)</span><input name="phone" type="tel" autocomplete="tel" maxlength="40" value="${esc(ctx.phone || "")}"></label>
       </form>
       <div class="wpc-rec">
         <button class="wpc-recbtn" type="button" aria-label="Start recording">${micIc}</button>
@@ -355,13 +384,15 @@
     const name = (d.name || "").trim(), email = (d.email || "").trim(), phone = (d.phone || "").trim();
     errEl.textContent = "";
     if (!started && !name) return (errEl.textContent = "Enter your name.");
-    if (f && f.querySelector("[name=email]") && !isOpen() && !email) return (errEl.textContent = "Add your email so we can reply.");
+    if (f && f.querySelector("[name=email]") && (portalOn() || !isOpen()) && !email && !started) return (errEl.textContent = "Add your email so we can reply.");
     if (email && !/^\S+@\S+\.\S+$/.test(email)) return (errEl.textContent = "Check your email address.");
     const go = body.querySelector(".wpc-vsend"); go.disabled = true; go.textContent = "Sending…";
     const enc = encodeURIComponent;
     try {
+      const src = sourcePayload();
       const r = await fetch("/api/chat-voice", { method: "POST", body: voice.blob, headers: { "Content-Type": "application/octet-stream",
-        "X-Name": enc(name), "X-Email": enc(email), "X-Phone": enc(phone), "X-Duration": String(voice.secs), "X-Page": enc(pageTag()), "X-Where": enc(whereNow()) } });
+        "X-Name": enc(name), "X-Email": enc(email || ctx.email || ""), "X-Phone": enc(phone || ctx.phone || ""), "X-Duration": String(voice.secs), "X-Page": enc(pageTag()), "X-Where": enc(whereNow()),
+        "X-Source": enc(src.source || ""), "X-Source-Url": enc(src.sourceUrl || "") } });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) { errEl.textContent = j.error || "Couldn't send. Try again."; go.disabled = false; go.textContent = "Send voice note"; return; }
     } catch (e) { errEl.textContent = "Couldn't send. Check your connection."; go.disabled = false; go.textContent = "Send voice note"; return; }
@@ -397,10 +428,11 @@
       if (started && !inVoice) takeShot(false);
       else { const t = q(".wpc-form textarea"); if (t) t.focus(); }
     },
-    setContext(c) { ctx = c || {}; root.hidden = !!ctx.hidden; q(".wpc-cam").hidden = !ctx.snap || foot.hidden; shotBar(); if (ctx.hidden && !panel.hidden) closePanel(); else if (!panel.hidden && !started && !inVoice) renderStart(); },
+    setContext(c) { ctx = c || {}; paintBrand(); root.hidden = !!ctx.hidden; q(".wpc-cam").hidden = !ctx.snap || foot.hidden; shotBar(); if (ctx.hidden && !panel.hidden) closePanel(); else if (!panel.hidden && !started && !inVoice) renderStart(); },
   };
   root.hidden = !!ctx.hidden;
 
+  paintBrand();
   status(); schedule();
   if (started) poll();
   if (location.hash === "#chat") openPanel();

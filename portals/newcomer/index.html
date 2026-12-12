@@ -6,19 +6,20 @@
 <title>Newcomer Jobs Pool · Jobs for newcomers and immigrants in Canada</title>
 <link rel="canonical" href="https://newcomerjobspool.ca/">
 <meta name="description" content="Newcomer Jobs Pool is a Canadian job board for newcomers and immigrants. Employers use it as an ESDC low-wage LMIA underrepresented-group recruitment place. Operated by WorkerPool.">
-<meta name="theme-color" content="#3f7a72">
+<meta name="theme-color" content="#D80621">
 <meta property="og:title" content="Newcomer Jobs Pool">
 <meta property="og:description" content="A Canadian job board for newcomers and immigrants, operated by WorkerPool.">
 <meta property="og:url" content="https://newcomerjobspool.ca/">
 <script>try{var t=localStorage.getItem("jn-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Figtree:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="/assets/job-portal.css?v=1">
+<link rel="stylesheet" href="/assets/job-portal.css?v=2">
 </head>
 <body data-mode="portal" data-portal="newcomer">
 <header class="bar">
   <a class="brand" href="./">Newcomer Jobs Pool</a>
   <nav>
     <a class="ghost hide-s" href="#jobs">Find jobs</a>
+    <a class="ghost" href="#contact">Contact</a>
     <button type="button" class="ghost" id="seekerIn">Job seeker sign in</button>
     <button type="button" class="ghost hide-s" id="seekerUp">Create seeker account</button>
     <button type="button" id="openPost">Post a job</button>
@@ -69,8 +70,23 @@
     </article>
   </div>
   <section id="desk" class="desk" hidden></section>
+  <section class="panel" id="contact">
+    <h2>Contact us</h2>
+    <p>Questions about a job ad, an application, or this board? Send a message and it goes to WorkerPool with Newcomer Jobs Pool on it. Or email us directly.</p>
+    <p><a class="btn" href="mailto:info@newcomerjobspool.ca">Email us at info@newcomerjobspool.ca</a></p>
+    <form id="contactForm" class="form-grid">
+      <label>Name<input id="c-name" name="name" autocomplete="name" required maxlength="120"></label>
+      <label>Email<input id="c-email" name="email" type="email" autocomplete="email" required maxlength="160"></label>
+      <label>Phone <span class="meta">optional</span><input id="c-phone" name="phone" type="tel" autocomplete="tel" maxlength="40"></label>
+      <label>Subject<input id="c-subject" name="subject" required maxlength="160"></label>
+      <label class="wide">Message<textarea id="c-message" name="message" rows="5" required maxlength="4000"></textarea></label>
+      <input name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px">
+      <div class="wide row"><button class="btn" type="submit">Send message</button></div>
+      <p class="wide msg" id="contactMsg" role="status"></p>
+    </form>
+  </section>
 </main>
-<footer class="foot"><div class="wrap"><p>Newcomer Jobs Pool is operated by WorkerPool, Alberta, Canada. We do not sell LMIAs, job offers or immigration advice. Prices are in CAD before tax. The price at checkout is the price you pay. <a href="https://workerpool.ca/privacy/">Privacy</a> · <a href="https://workerpool.ca/terms/">Terms</a> · <a href="https://workerpool.ca/">workerpool.ca</a></p></div></footer>
+<footer class="foot"><div class="wrap"><p>Newcomer Jobs Pool is operated by WorkerPool, Alberta, Canada. We do not sell LMIAs, job offers or immigration advice. Prices are in CAD before tax. The price at checkout is the price you pay. <a href="#contact">Contact us</a> · <a href="mailto:info@newcomerjobspool.ca">info@newcomerjobspool.ca</a> · <a href="https://workerpool.ca/privacy/">Privacy</a> · <a href="https://workerpool.ca/terms/">Terms</a> · <a href="https://workerpool.ca/">workerpool.ca</a></p></div></footer>
 
 <dialog id="seekerDlg"><form class="auth" id="seekerForm">
   <h3 data-mode>Job seeker sign in</h3>
@@ -91,7 +107,8 @@
   <div class="row"><button class="btn" type="submit">Send application</button><button class="ghost" type="button" id="a-close">Close</button></div>
   <p id="a-msg" class="msg"></p>
 </form></dialog>
-<script type="module" src="/assets/job-portal.js?v=1"></script>
+<script src="/assets/chat.js?v=9" defer></script>
+<script type="module" src="/assets/job-portal.js?v=2"></script>
 <script>document.getElementById("openPost2").onclick=function(){document.getElementById("openPost").click()};document.getElementById("s-close").onclick=function(){document.getElementById("seekerDlg").close()};document.getElementById("a-close").onclick=function(){document.getElementById("applyDlg").close()};</script>
 </body>
 </html>

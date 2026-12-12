@@ -96,11 +96,22 @@ export async function chatThread(env, request) {
   return env.DB.prepare(`SELECT * FROM chat_threads WHERE token_hash = ?1`).bind(await sha256hex(m[1])).first();
 }
 // chat_messages.ctx: where the client was when they sent the message (intake form section and question).
-let chatCtxReady = false;
+// chat_threads.source / source_host / source_url: which site the chat came from (workerpool or a job board).
+// Existing rows are left NULL, which the admin inbox treats as WorkerPool. Columns are added once per database.
+const chatReadyDbs = new WeakSet();
 export async function chatSchema(env) {
-  if (chatCtxReady) return;
-  try { await env.DB.prepare(`ALTER TABLE chat_messages ADD COLUMN ctx TEXT`).run(); } catch (e) { /* already there */ }
-  chatCtxReady = true;
+  if (!env.DB || chatReadyDbs.has(env.DB)) return;
+  let missing = false;
+  const add = async (sql) => {
+    try { await env.DB.prepare(sql).run(); }
+    catch (e) { if (/no such table/i.test(String((e && e.message) || e))) missing = true; }
+  };
+  await add(`ALTER TABLE chat_messages ADD COLUMN ctx TEXT`);
+  await add(`ALTER TABLE chat_threads ADD COLUMN source TEXT`);
+  await add(`ALTER TABLE chat_threads ADD COLUMN source_host TEXT`);
+  await add(`ALTER TABLE chat_threads ADD COLUMN source_url TEXT`);
+  await add(`ALTER TABLE chat_threads ADD COLUMN phone TEXT`);
+  if (!missing) chatReadyDbs.add(env.DB);
 }
 export const CHAT_MSG_SQL = `SELECT m.id, m.sender, m.body, m.ctx, m.created, f.id AS file_id, f.name AS file_name, f.size AS file_size, f.type AS file_type
   FROM chat_messages m LEFT JOIN chat_files f ON f.msg_id = m.id WHERE m.thread_id = ?1 AND m.id > ?2 ORDER BY m.id LIMIT ?3`;
@@ -109,8 +120,9 @@ export async function chatNotify(env, t, { open, isNew, text, voice, where, file
   try { const { tgLiveChat } = await import("./_telegram.js"); await tgLiveChat(env, t, { text: body !== undefined ? body : text, where, fileId, voice, isNew }); } catch (e) { /* alerts never block the chat */ }
   if (!(voice || isNew || !open || !t.last_notified || Date.now() - Date.parse(t.last_notified) > 6e5)) return;
   await env.DB.prepare(`UPDATE chat_threads SET last_notified = ?1 WHERE id = ?2`).bind(new Date().toISOString(), t.id).run();
-  await sendEmail(env, env.ADMIN_EMAIL, `${voice ? "Voice note" : open ? "Live chat" : "Offline chat message"} from ${t.name}`,
-    `${t.name}${t.email ? " (" + t.email + ")" : ""} ${voice ? "left a voice note" : isNew ? "started a chat" : "sent a message"}${open ? "" : " outside live hours"}${/^Intake form/.test(t.page || "") ? " from their " + t.page.replace(/^Intake form/, "intake form") : ""}:\n\n${text}${where ? "\n\nWhere they are in the form: " + where : ""}\n\nReply in the admin dashboard: ${env.SITE_URL || "https://workerpool.ca"}/admin/ (Live chat tab)`, t.email);
+  const fromBoard = t.source && t.source !== "workerpool" ? (t.source_name || t.source_host || t.source) : "";
+  await sendEmail(env, env.ADMIN_EMAIL, `${voice ? "Voice note" : open ? "Live chat" : "Offline chat message"} from ${t.name}${fromBoard ? " · " + fromBoard : ""}`,
+    `${t.name}${t.email ? " (" + t.email + ")" : ""}${t.phone ? " · " + t.phone : ""} ${voice ? "left a voice note" : isNew ? "started a chat" : "sent a message"}${open ? "" : " outside live hours"}${fromBoard ? " on " + fromBoard + (t.source_host ? " (" + t.source_host + ")" : "") : ""}${/^Intake form/.test(t.page || "") ? " from their " + t.page.replace(/^Intake form/, "intake form") : ""}:\n\n${text}${where ? "\n\nWhere they are in the form: " + where : ""}${t.source_url ? "\n\nPage: " + t.source_url : ""}\n\nReply in the admin dashboard: ${env.SITE_URL || "https://workerpool.ca"}/admin/ (Live chat tab)`, t.email);
 }
 
 /* ---------- uploaded file checks (PDF, JPG, PNG, DOC, DOCX up to 10 MB) ---------- */
@@ -158,16 +170,19 @@ export function voiceCheck(buf) {
 
 /* ---------- start a visitor chat (shared by text messages and voice notes) ---------- */
 // Returns { t, cookie } for a new thread, or { error, status }.
-export async function chatStartThread(env, request, { name, email, page, open }) {
+export async function chatStartThread(env, request, { name, email, page, open, source, sourceHost, sourceUrl, sourceName }) {
   if (!name) return { error: "Enter your name.", status: 400 };
   if (!open && !email) return { error: "We're offline right now. Add your email so we can reply.", status: 400 };
+  const portal = source && source !== "workerpool";
+  if (portal && !email) return { error: "Add your email so we know who to reply to.", status: 400 };
+  await chatSchema(env);
   const ipHash = await sha256hex("chat:" + (request.headers.get("cf-connecting-ip") || ""));
   const recent = await env.DB.prepare(`SELECT COUNT(*) AS n FROM chat_threads WHERE ip_hash = ?1 AND created > ?2`).bind(ipHash, new Date(Date.now() - 36e5).toISOString()).first();
   if (recent && recent.n >= 5) return { error: "Too many new chats from this connection. Try again later or email hello@workerpool.ca.", status: 429 };
   const token = randomToken(), now = new Date().toISOString();
-  const t = { id: id(), name, email, page: page || "", last_notified: null };
-  await env.DB.prepare(`INSERT INTO chat_threads (id, token_hash, name, email, page, ip_hash, status, created, updated, visitor_seen) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'open', ?7, ?7, ?7)`)
-    .bind(t.id, await sha256hex(token), name, email || null, page || "", ipHash, now).run();
+  const t = { id: id(), name, email, page: page || "", last_notified: null, source: source || "workerpool", source_host: sourceHost || "", source_url: sourceUrl || "", source_name: sourceName || "" };
+  await env.DB.prepare(`INSERT INTO chat_threads (id, token_hash, name, email, page, ip_hash, status, created, updated, visitor_seen, source, source_host, source_url) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'open', ?7, ?7, ?7, ?8, ?9, ?10)`)
+    .bind(t.id, await sha256hex(token), name, email || null, page || "", ipHash, now, t.source, t.source_host || null, t.source_url || null).run();
   return { t, cookie: `wp_chat=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${60 * 86400}` };
 }
 

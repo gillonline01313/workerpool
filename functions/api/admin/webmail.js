@@ -1,5 +1,5 @@
 // Admin API for WorkerPool Mail (admin/mail/). Auth: x-admin-key header (attachment links use a signed ?sig= instead).
-import { json, isAdmin, same, ensureMail, getMailSettings, saveMailSettings, sendMail, saveContact, htmlToText, esc, uid, now, DOMAIN } from "../../_webmail.js";
+import { json, isAdmin, same, ensureMail, getMailSettings, saveMailSettings, sendMail, saveContact, htmlToText, esc, uid, now, DOMAIN, mergeMailboxes } from "../../_webmail.js";
 
 const FOLDERS = ["inbox", "sent", "archive", "spam", "trash"];
 async function sign(env, key) {
@@ -65,9 +65,9 @@ export async function onRequestGet({ request, env }) {
   if (folder === "starred") where.push("starred=1 AND folder<>'trash'");
   else if (folder === "all") where.push("folder NOT IN ('trash','spam')");
   else { where.push("folder=?"); args.push(folder); }
-  if (mailbox) { where.push("(mailbox=? OR from_addr=? OR to_json LIKE ? OR cc_json LIKE ?)"); args.push(mailbox, mailbox, `%${mailbox}%`, `%${mailbox}%`); }
+  if (mailbox) { where.push("(mailbox=? OR to_address=? OR from_addr=? OR to_json LIKE ? OR cc_json LIKE ?)"); args.push(mailbox, mailbox, mailbox, `%${mailbox}%`, `%${mailbox}%`); }
   if (term) { for (const w of term.split(/\s+/).slice(0, 5)) { where.push("search LIKE ?"); args.push("%" + w + "%"); } }
-  const r = await env.DB.prepare(`SELECT id,folder,mailbox,direction,from_addr,from_name,to_json,subject,snippet,thread_id,date,read,starred,has_att FROM wm_messages WHERE ${where.join(" AND ")} ORDER BY date DESC LIMIT 1500`).bind(...args).all();
+  const r = await env.DB.prepare(`SELECT id,folder,mailbox,to_address,direction,from_addr,from_name,to_json,subject,snippet,thread_id,date,read,starred,has_att FROM wm_messages WHERE ${where.join(" AND ")} ORDER BY date DESC LIMIT 1500`).bind(...args).all();
   const threads = new Map();
   for (const m of r.results) {
     const t = threads.get(m.thread_id);
@@ -116,9 +116,8 @@ export async function onRequestPost({ request, env }) {
     }
     case "save_settings": {
       const n = b.settings || {};
-      const addresses = (n.addresses || []).map((a) => ({ address: String(a.address || "").trim().toLowerCase(), name: String(a.name || "").slice(0, 80), signature: String(a.signature || "").slice(0, 2000), color: /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : "#0f766e" }))
-        .filter((a) => a.address.endsWith("@" + DOMAIN) && /^[a-z0-9._+-]+@/.test(a.address));
-      if (!addresses.length) return json({ ok: false, error: `Add at least one @${DOMAIN} address` }, 400);
+      const addresses = mergeMailboxes(n.addresses || []);
+      if (!addresses.some((a) => a.address.endsWith("@" + DOMAIN))) return json({ ok: false, error: `Add at least one @${DOMAIN} address` }, 400);
       const next = { ...s, addresses, default_from: addresses.find((a) => a.address === n.default_from)?.address || addresses[0].address, catch_all: !!n.catch_all, load_images: !!n.load_images,
         blocked: (n.blocked || []).map((x) => String(x).trim().toLowerCase()).filter(Boolean).slice(0, 500) };
       await saveMailSettings(env, next);
@@ -171,7 +170,7 @@ async function send(env, s, b) {
   if (total > 35 * 1024 * 1024) return json({ ok: false, error: "Attachments are too large (35 MB max in total)" }, 400);
 
   const r = await sendMail(env, { from, fromName: me.name, to, cc, bcc, subject, html, text, inReplyTo: orig?.message_id || "", references: orig?.refs || orig?.in_reply_to || "", attachments: atts.map((a) => ({ filename: a.filename, content: b64(a.bytes) })) });
-  if (!r.ok) return json({ ok: false, error: r.error }, 502);
+  if (!r.ok) return json({ ok: false, error: r.error, requested_from: from }, 502);
 
   const id = uid(10);
   const stored = [];
@@ -181,12 +180,14 @@ async function send(env, s, b) {
   }
   await env.RESUMES.put(`mail/body/${id}.json`, JSON.stringify({ text, html: htmlBody }), { httpMetadata: { contentType: "application/json" } });
   const thread = orig?.thread_id || uid(8);
-  await env.DB.prepare(`INSERT INTO wm_messages(id,folder,mailbox,direction,from_addr,from_name,to_json,cc_json,bcc_json,reply_to,subject,snippet,search,message_id,in_reply_to,refs,thread_id,date,read,starred,has_att,atts_json,size,auth,status,created_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,?,?,?,?,?,?)`).bind(
-    id, "sent", from, "out", from, me.name, JSON.stringify(to.map((e) => ({ email: e, name: "" }))), JSON.stringify(cc.map((e) => ({ email: e, name: "" }))), JSON.stringify(bcc.map((e) => ({ email: e, name: "" }))), "",
+  const sentStatus = r.fallback ? "sent:fallback:" + r.from : "sent:" + r.resend_id;
+  await env.DB.prepare(`INSERT INTO wm_messages(id,folder,mailbox,to_address,direction,from_addr,from_name,to_json,cc_json,bcc_json,reply_to,subject,snippet,search,message_id,in_reply_to,refs,thread_id,date,read,starred,has_att,atts_json,size,auth,status,created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,?,?,?,?,?,?)`).bind(
+    id, "sent", from, from, "out", r.from || from, me.name, JSON.stringify(to.map((e) => ({ email: e, name: "" }))), JSON.stringify(cc.map((e) => ({ email: e, name: "" }))), JSON.stringify(bcc.map((e) => ({ email: e, name: "" }))), requestedReply(from, r),
     subject, text.replace(/\s+/g, " ").slice(0, 180), (subject + " " + to.join(" ") + " " + cc.join(" ") + " " + text).toLowerCase().slice(0, 4000),
-    r.messageId, orig?.message_id || "", r.references.slice(0, 2000), thread, now(), stored.length ? 1 : 0, JSON.stringify(stored), total, "", "sent:" + r.resend_id, now()
+    r.messageId, orig?.message_id || "", (r.references || "").slice(0, 2000), thread, now(), stored.length ? 1 : 0, JSON.stringify(stored), total, "", sentStatus, now()
   ).run();
   for (const e of [...to, ...cc]) await saveContact(env, { email: e, name: "" });
-  return json({ ok: true, id, thread });
+  return json({ ok: true, id, thread, from: r.from || from, requested_from: from, fallback: !!r.fallback, notice: r.notice || "" });
 }
+function requestedReply(from, r) { return r && r.fallback ? from : ""; }

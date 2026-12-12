@@ -7,6 +7,7 @@ import { ensureStudyTables, matchAll, LEVELS as STUDY_LEVELS, FIELDS as STUDY_FI
 import { autoDraws, edits as drawEdits, merge as mergeDraws, FIELDS as DRAW_FIELDS } from "../../_draws.js";
 import { audience, GROUPS, FROM, MAX_RECIPIENTS, ensureMailTables, buildMessage, sendBatch, cleanSender, logSend, stripPixel } from "../../_mail.js";
 import { TEMPLATES, CARE_TEAM } from "../../_templates.js";
+import { chatSourceName } from "../../_portal_channels.js";
 function same(a, b) {
   if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
   let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0;
@@ -181,14 +182,25 @@ export async function onRequestGet({ request, env, params }) {
       "content-disposition": `attachment; filename="${String(d.name).replace(/"/g, "")}"`, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
   }
   if (route === "chat") {
-    const r = await env.DB.prepare(
-      `SELECT t.id, t.name, t.email, t.page, t.status, t.created, t.updated, t.visitor_seen,
+    await chatSchema(env);
+    const source = (url.searchParams.get("source") || "").toLowerCase();
+    const allowed = new Set(["workerpool", "newcomer", "youth", "aboriginal", "jobsforall"]);
+    let where = "", binds = [];
+    if (source === "workerpool") where = ` WHERE (t.source IS NULL OR t.source = '' OR t.source = 'workerpool')`;
+    else if (allowed.has(source)) { where = ` WHERE t.source = ?1`; binds.push(source); }
+    else if (source) return json({ ok: false, error: "Unknown chat source." }, 400);
+    const stmt = env.DB.prepare(
+      `SELECT t.id, t.name, t.email, t.phone, t.page, t.status, t.created, t.updated, t.visitor_seen,
+        COALESCE(NULLIF(t.source, ''), 'workerpool') AS source, t.source_host, t.source_url,
         (SELECT COUNT(*) FROM chat_messages m WHERE m.thread_id = t.id AND m.sender = 'visitor' AND m.id > t.admin_read) AS unread,
         (SELECT COALESCE(NULLIF(m.body, ''), '📎 ' || (SELECT f.name FROM chat_files f WHERE f.msg_id = m.id)) FROM chat_messages m WHERE m.thread_id = t.id ORDER BY m.id DESC LIMIT 1) AS last_body,
         (SELECT sender FROM chat_messages m WHERE m.thread_id = t.id ORDER BY m.id DESC LIMIT 1) AS last_sender
-       FROM chat_threads t ORDER BY t.updated DESC LIMIT 200`
-    ).all();
-    return json({ ok: true, open: chatOpen(), rows: r.results });
+       FROM chat_threads t${where} ORDER BY t.updated DESC LIMIT 200`
+    );
+    const r = await (binds.length ? stmt.bind(...binds) : stmt).all();
+    const unread = await env.DB.prepare(`SELECT COUNT(*) AS n FROM chat_threads t WHERE EXISTS (SELECT 1 FROM chat_messages m WHERE m.thread_id = t.id AND m.sender = 'visitor' AND m.id > COALESCE(t.admin_read, 0))`).first();
+    const rows = r.results.map((row) => ({ ...row, source_name: chatSourceName(row.source) }));
+    return json({ ok: true, open: chatOpen(), unread_total: unread ? unread.n : 0, rows });
   }
   if (route === "chat-thread") {
     await chatSchema(env);

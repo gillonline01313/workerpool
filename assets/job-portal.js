@@ -392,6 +392,8 @@ async function seekerAuth(create) {
   try {
     const j = await api(create ? "/api/jobs/seeker/signup" : "/api/jobs/seeker/login", { method: "POST", json: { portal: SLUG, name: $("#s-name").value, email: $("#s-email").value, password: $("#s-pass").value } });
     seeker = j.seeker;
+    syncChat();
+    prefillContact();
     msg.textContent = "Signed in.";
     $("#seekerDlg").close();
     const id = location.hash.startsWith("#apply=") ? location.hash.slice(7) : "";
@@ -427,6 +429,52 @@ async function sendApplication(ev) {
   msg.textContent = j.ok ? "Application sent. The employer can download your resume." : (j.error || "Couldn't send.");
 }
 
+function syncChat() {
+  if (MODE !== "portal" || !window.wpChat || !PORTALS[SLUG]) return;
+  const person = seeker || {};
+  window.wpChat.setContext({
+    label: PORTALS[SLUG].name,
+    brand: PORTALS[SLUG].name,
+    source: SLUG,
+    theme: "red",
+    name: person.name || "",
+    email: person.email || "",
+    phone: person.phone || "",
+  });
+}
+function prefillContact() {
+  if (!seeker) return;
+  const name = $("#c-name"), email = $("#c-email"), phone = $("#c-phone");
+  if (name && !name.value) name.value = seeker.name || "";
+  if (email && !email.value) email.value = seeker.email || "";
+  if (phone && !phone.value && seeker.phone) phone.value = seeker.phone;
+}
+function wireContact() {
+  const form = $("#contactForm");
+  if (!form || form.dataset.wired) return;
+  form.dataset.wired = "1";
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const msg = $("#contactMsg");
+    if (msg) msg.textContent = "Sending…";
+    try {
+      await api("/api/jobs/contact", { method: "POST", json: {
+        portal: SLUG,
+        name: $("#c-name").value,
+        email: $("#c-email").value,
+        phone: $("#c-phone").value,
+        subject: $("#c-subject").value,
+        message: $("#c-message").value,
+        page: location.href,
+        website: (form.querySelector("[name=website]") || {}).value || "",
+      }});
+      if (msg) msg.textContent = "Sent. We'll reply by email.";
+      form.reset();
+      prefillContact();
+    } catch (err) { if (msg) msg.textContent = err.message; }
+  };
+}
+
 async function boot() {
   themeInit();
   const paid = new URLSearchParams(location.search).get("paid");
@@ -439,6 +487,9 @@ async function boot() {
     $("#s-up") && ($("#s-up").onclick = () => seekerAuth(true));
     $("#applyForm") && ($("#applyForm").onsubmit = sendApplication);
     try { const me = await api("/api/jobs/seeker/me?portal=" + SLUG); seeker = me.seeker; } catch { /* stay signed out */ }
+    syncChat();
+    prefillContact();
+    wireContact();
     if (location.hash.startsWith("#apply=")) {
       const id = location.hash.slice(7);
       if (seeker) openApply(id);
