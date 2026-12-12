@@ -180,9 +180,16 @@ function jobBinds(f) {
 
 export async function saveAds(env, employer, body, request) {
   const fields = cleanJobFields(body.fields || body);
-  const chosen = portalsFor(request, body.portals || []);
+  // Editing an ad you already have: the changes go to every board it is on, from workerpool.ca or any board,
+  // with no new charge. Status, posting dates and stream stay as they are.
+  let editRows = [];
+  if (body.edit && /^[A-Za-z0-9-]{8,80}$/.test(body.group_id || "")) {
+    editRows = (await env.DB.prepare(`SELECT * FROM jn_jobs WHERE group_id = ?1 AND employer_id = ?2`).bind(body.group_id, employer.id).all()).results || [];
+    if (!editRows.length) return { error: "That ad wasn't found on your account.", status: 404 };
+  }
+  const chosen = editRows.length ? { portals: [...new Set(editRows.map((r) => r.portal_slug))], locked: true } : portalsFor(request, body.portals || []);
   if (!chosen.portals.length) return { error: "Choose at least one job board.", status: 400 };
-  const quote = await adQuote(env, request, chosen);
+  const quote = editRows.length ? { portals: chosen.portals, cents: 0, bundle: false } : await adQuote(env, request, chosen);
   if (quote.error) return quote;
   const check = checkJob(fields, { portals: quote.portals, source_text: body.source_text || "" });
   const groupId = /^[A-Za-z0-9-]{8,80}$/.test(body.group_id || "") ? body.group_id : crypto.randomUUID();
@@ -225,6 +232,17 @@ export async function saveAds(env, employer, body, request) {
     ? `The ${money(quote.cents)} price includes all 4 boards, so this ad is set up on each of them.`
     : "";
   return { group_id: groupId, ids, quote, check, notice, fields };
+}
+
+// One ad (all boards it is on) with every field, for the Edit button in "Your ads".
+async function adRoute(env, request, url) {
+  const e = await getEmployer(request, env);
+  if (!e) return fail("Sign in.", 401);
+  const rows = await loadOwnedGroup(env, e.id, String(url.searchParams.get("group") || ""));
+  if (!rows.length) return fail("That ad wasn't found on your account.", 404);
+  const here = hostSlug(request);
+  const row = rows.find((r) => r.portal_slug === here) || rows[0];
+  return ok({ group_id: row.group_id, fields: cleanJobFields(row), stream: row.stream, portals: rows.map((r) => ({ slug: r.portal_slug, status: r.status, expires_at: r.expires_at })) });
 }
 
 export async function loadOwnedGroup(env, employerId, groupId) {
@@ -642,6 +660,7 @@ export async function handleJobs(request, env, ctx) {
   if (route === "subscribe" && method === "POST") return subscribeRoute(env, request, body);
   if ((route === "paid" && method === "GET") || (route === "paid" && method === "POST")) return paidRoute(env, request, url);
   if (route === "mine" && method === "GET") return mineRoute(env, request);
+  if (route === "ad" && method === "GET") return adRoute(env, request, url);
   if (route === "applicants" && method === "GET") return applicantsRoute(env, request, url);
   if (route === "resume" && method === "GET") return resumeRoute(env, request, url);
   if (route === "certificate" && method === "GET") return certificateRoute(env, request, url);
