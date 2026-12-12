@@ -1,9 +1,9 @@
-// Shared "Hot & New" ticker helpers: starter items and ranking.
+// Shared "Hot & New" news feed helpers: starter items and ranking.
 // Starter items show on the site until the news table exists, and the admin "Add starter items" button saves them.
 const G = "/express-entry-2026/";
 export const NEWS_SEED = [
   { title: "Express Entry: up to 150 new points for Canadian experience or a job offer from Nov 3", tag: "hot", pinned: 1,
-    summary: "A new Labour Market Integration factor gives points for Canadian work experience or a qualifying job offer, whichever scores higher.", link: G },
+    summary: "A new Labour Market Integration factor gives points for Canadian work experience or a qualifying job offer, whichever scores higher.", link: G + "#what-changed" },
   { title: "Job offer points are back: up to 100 CRS points, no LMIA needed", tag: "hot",
     summary: "From November 3, 2026 a job offer in an eligible high-wage occupation can earn 50, 70 or 100 points without an LMIA.", link: G + "#job-offer" },
   { title: "Is your NOC on the high-wage list? Check all 186 occupations", tag: "new",

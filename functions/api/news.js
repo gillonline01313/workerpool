@@ -1,4 +1,4 @@
-// Public "Hot & New" ticker feed. GET lists live items; POST {id} counts a click (used to rank trending items).
+// Public "Hot & New" news feed. GET lists live items; POST {id} counts a click (used to rank trending items).
 import { json, readJson, str } from "../_lib.js";
 import { NEWS_SEED, rankNews } from "../_news.js";
 
@@ -9,7 +9,7 @@ export async function onRequestGet({ env }) {
       `SELECT * FROM news WHERE status = 'live' AND (expires IS NULL OR expires = '' OR expires >= ?1) ORDER BY created DESC LIMIT 60`
     ).bind(today).all();
     const total = await env.DB.prepare(`SELECT COUNT(*) AS n FROM news`).first();
-    // Nothing saved yet: show the starter items so the ticker is never empty on day one.
+    // Nothing saved yet: show the starter items so the news feed is never empty on day one.
     if (!total || !total.n) return feed(seedRows());
     return feed(rankNews(r.results));
   } catch {

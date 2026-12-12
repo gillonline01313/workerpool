@@ -51,12 +51,12 @@ Website for **workerpool.ca**: free candidate profiles for temporary residents i
 | `assets/chat.js` | Live chat widget (on the home page; add the same script tag to any other page) |
 | `functions/api/chat-file.js` | Live chat file upload and download for visitors |
 | `functions/api/chat.js` | Live chat for visitors. Live 8:00 to 23:00 Edmonton time daily; outside those hours it takes a message plus email |
-| `assets/ticker.js` | "Hot & New" ticker under the home page header (add `<div id="hn"></div>` plus the script tag to show it on any other page) |
-| `functions/api/news.js`, `functions/_news.js` | Ticker feed, click counting, starter items and trending order |
+| `assets/home-news.js` | Homepage alerts and immigration headlines |
+| `functions/api/news.js`, `functions/_news.js` | News feed, click counting, starter items and trending order |
 | `forum/` | Discussion forum (`/forum/`): topics in Temporary residence, Permanent residence, every Provincial Nominee Program, each RCIP and FCIP community, and Jobs (job seekers and employers, by province and city). Every topic shows when it was opened and every reply the exact date and time it was received (shown in the reader's time zone). Posts can't be edited, only removed, and a removed post keeps its number and time |
 | `functions/_forum.js` | Forum categories, provinces and cities (edit here to add a category or town; keep existing ids) |
 | `functions/api/forum.js` | Forum API: read topics, join with a username, start topics, reply, report, remove own posts. Rate limits: 5 topics and 30 posts an hour per member |
-| `news/` | All updates page (`/news/`), linked from the ticker |
+| `news/` | All updates page (`/news/`), linked from the homepage |
 | `express-entry-2026/` | Express Entry November 2026 guide: choosing a NOC, high-wage NOC checker (IRCC list, 186 NOCs), experience and job offer points, calculator. NOC list is in the page's script (`const NOC`) |
 | `esign/`, `esign/sign/`, `esign/verify/` | **WorkerPool eSign**: subscriber portal (`/esign/`), signing page for signers (`/esign/sign/?t=…`), public verification page (`/esign/verify/`) |
 | `functions/_esign.js`, `functions/api/esign/[[path]].js` | eSign tables, audit-trail hash chain, PDF stamping and Certificate of Completion (pdf-lib, vendored in `functions/_vendor/`), emails, plans/offers/subscriptions (Stripe) |
@@ -202,9 +202,9 @@ No webhook is needed: `functions/api/scanner/[[path]].js` confirms each payment 
 - **Google Play Billing.** Inside the app the Profile Scanner is sold through Google Play (in-app product `scanner_pass`, a one-time consumable) instead of Stripe. `POST /api/scanner/play` checks each purchase with the Google Play Developer API, issues the pass and consumes the purchase. It needs the Cloudflare secret `GOOGLE_PLAY_SERVICE_ACCOUNT` (the JSON key of a Google Cloud service account with the Google Play Android Developer API enabled, invited in Play Console → Users and permissions with "View financial data" and "Manage orders and subscriptions").
 - **Store listing assets:** `android/store/icon-512.png` and `android/store/feature-graphic.png`. Account deletion link for the Data safety form: https://workerpool.ca/privacy/#delete-account
 
-## Hot & New ticker
+## Hot & New updates
 
-Run `schema-news.sql` in the D1 console once. Manage items in the admin dashboard under **Hot & New**: add (headline, summary, label Hot/New/Trending/Update, link, optional pin and auto-hide date), edit, **Archive** to take an item off the site, **Restore** to bring it back, and delete archived items for good. Until the first item is saved, the site shows 8 starter items about the November 2026 Express Entry changes; the **Add starter items** button saves them so you can edit or archive them. Pinned items lead the ticker; the rest are ranked by clicks weighted toward newer posts, and the two most-clicked items (10+ clicks) get a Trending label automatically. When you change `assets/ticker.js`, bump the `?v=` number on its script tags.
+Run `schema-news.sql` in the D1 console once. Manage items in the admin dashboard under **Hot & New**: add (headline, summary, label Hot/New/Trending/Update, link, optional pin and auto-hide date), edit, **Archive** to take an item off the site, **Restore** to bring it back, and delete archived items for good. Until the first item is saved, the site shows 8 starter items about the November 2026 Express Entry changes; the **Add starter items** button saves them so you can edit or archive them. Pinned items lead the news feed; the rest are ranked by clicks weighted toward newer posts, and the two most-clicked items (10+ clicks) get a Trending label automatically. Recent pinned Hot items can appear as a dismissible homepage notice for up to seven days.
 
 ## Discussion forum
 

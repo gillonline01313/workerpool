@@ -365,7 +365,7 @@ async function adminFile(request, env) {
   return json({ ok: true, emailed });
 }
 
-// "Hot & New" ticker: add, edit, archive, restore, delete, and load starter items.
+// "Hot & New" news feed: add, edit, archive, restore, delete, and load starter items.
 const NEWS_TAGS = ["hot", "new", "trending", "update"];
 async function newsAction(env, route, b) {
   const now = new Date().toISOString();

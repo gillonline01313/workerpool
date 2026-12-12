@@ -63,7 +63,6 @@ table.dt tr:last-child td{border-bottom:0}table.dt td.n{text-align:right;white-s
     <a class="btn sm" href="/apply/">Create free profile</a>
   </div>
 </header>
-<div id="hn"></div>
 <main class="wrap">
   ${crumbHtml}
   <div class="intro">${eyebrow ? `<span class="eyebrow">${esc(eyebrow)}</span>` : ""}<h1>${esc(h1)}</h1>${lede ? `<p>${lede}</p>` : ""}</div>
@@ -76,7 +75,6 @@ ${body}
   </div>
 </footer>
 <script src="/assets/wpa.js" defer></script>
-<script src="/assets/ticker.js?v=3" defer></script>
 <script src="/assets/chat.js?v=8" defer></script>
 </body>
 </html>

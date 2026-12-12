@@ -1483,7 +1483,7 @@ function mlRender(){
   const f=box.querySelector("iframe"); if(f){ f.srcdoc=m.html||""; f.onload=()=>{ try{ f.style.height=Math.max(260,f.contentDocument.documentElement.scrollHeight+20)+"px"; }catch(e){} }; }
   box.querySelectorAll('[data-seg="mvm"] button').forEach(b=>b.onclick=()=>{ mlv.mode=b.dataset.v; mlRender(); });
 }
-/* ---------- Hot & New ticker ---------- */
+/* ---------- Hot & New news feed ---------- */
 const NTAG={hot:"Hot",new:"New",trending:"Trending",update:"Update"};
 async function newsPost(route,body){
   const r=await fetch("/api/admin/"+route,{method:"POST",headers:{"x-admin-key":KEY,"content-type":"application/json"},body:JSON.stringify(body)});
@@ -1495,8 +1495,8 @@ function renderNews(body){
   const all=data.news||[], live=all.filter(r=>r.status!=="archived").length;
   const today=new Date().toISOString().slice(0,10);
   const R=all.filter(r=>newsF==="all"||(newsF==="archived"?r.status==="archived":r.status!=="archived"));
-  const head=`<h3>${live} live item${live===1?"":"s"} on the homepage ticker · ${all.length-live} archived</h3>
-    <p class="sub" style="color:var(--muted);font-size:.85rem;margin:4px 0 14px">Pinned items lead the ticker. The rest are ordered by clicks, weighted toward newer posts; the two most-clicked items (10+ clicks) get a Trending label automatically. Archive an item to take it off the site; restore it any time.</p>`;
+  const head=`<h3>${live} live item${live===1?"":"s"} in Immigration news · ${all.length-live} archived</h3>
+    <p class="sub" style="color:var(--muted);font-size:.85rem;margin:4px 0 14px">Pinned items lead the news feed. Newly published pinned Hot items can appear in the homepage alert for seven days. The rest are ordered by clicks, weighted toward newer posts; the two most-clicked items (10+ clicks) get a Trending label automatically. Archive an item to take it off the site; restore it any time.</p>`;
   if(!all.length){ body.innerHTML=`<div class="wpa-card wide">${head}<div class="wpa-empty">No items saved yet, so the site is showing the 8 starter items about the November 2026 Express Entry changes.<div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="dl" type="button" id="nwSeed">Add starter items so I can edit them</button></div></div></div>`;
     $("#nwSeed").onclick=async e=>{ e.target.disabled=true; try{ await newsPost("news-seed",{}); load(); }catch(x){ if(x.message==="auth") return lock("That admin key isn't right."); alert(x.message); e.target.disabled=false; } }; return; }
   body.innerHTML=`<div class="wpa-card wide">${head}<div class="nw-list">${R.length?R.map(r=>{
@@ -1513,15 +1513,15 @@ function renderNews(body){
 }
 function newsForm(body){
   const r=newsEdit, opt=(v,l)=>`<option value="${v}"${(r.tag||"new")===v?" selected":""}>${l}</option>`;
-  body.innerHTML=`<div class="wpa-card wide"><h3>${r.id?"Edit item":"New ticker item"}</h3><form class="nw-form" id="nwForm" style="margin-top:12px">
-    <label class="full">Headline (shown in the ticker)<input id="nwT" maxlength="160" required value="${esc(r.title)}" placeholder="e.g. New Express Entry draw: 2,500 invitations, CRS 512"></label>
+  body.innerHTML=`<div class="wpa-card wide"><h3>${r.id?"Edit item":"New update"}</h3><form class="nw-form" id="nwForm" style="margin-top:12px">
+    <label class="full">Headline<input id="nwT" maxlength="160" required value="${esc(r.title)}" placeholder="e.g. New Express Entry draw: 2,500 invitations, CRS 512"></label>
     <label class="full">Summary (shown on the All updates page)<textarea id="nwS" maxlength="400" rows="2">${esc(r.summary)}</textarea></label>
     <label>Label<select id="nwG">${opt("hot","Hot")}${opt("new","New")}${opt("trending","Trending")}${opt("update","Update")}</select></label>
     <label>Link<input id="nwL" maxlength="400" value="${esc(r.link)}" placeholder="/express-entry-2026/ or https://…"></label>
     <label>Hide automatically after (optional)<input id="nwX" type="date" value="${esc(r.expires)}"></label>
-    <label class="chk"><input id="nwP" type="checkbox"${r.pinned?" checked":""}> Pin to the front of the ticker</label>
+    <label class="chk"><input id="nwP" type="checkbox"${r.pinned?" checked":""}> Pin to the top of Immigration news</label>
     <div class="err full" id="nwErr"></div>
-    <div class="nw-acts full"><button class="dl" type="submit" style="background:var(--accent);color:var(--surface);border-color:var(--accent)">${r.id?"Save changes":"Publish to ticker"}</button><button class="dl" type="button" id="nwCancel">Cancel</button></div>
+    <div class="nw-acts full"><button class="dl" type="submit" style="background:var(--accent);color:var(--surface);border-color:var(--accent)">${r.id?"Save changes":"Publish update"}</button><button class="dl" type="button" id="nwCancel">Cancel</button></div>
   </form></div>`;
   $("#nwCancel").onclick=()=>{ newsEdit=null; render(); };
   $("#nwForm").onsubmit=async e=>{ e.preventDefault();
