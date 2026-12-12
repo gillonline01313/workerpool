@@ -1,10 +1,11 @@
+import { adminSchema, boardAdminPage, boardAllowed, setPassword, boardLogin, boardSession } from "./_board-admin.js";
 import { companyPage } from "./_board-tools.js";
 import { alertSchema, alertRequest, digest, deliveryCheck } from "./_board-alerts.js";
 import { cleanExtras, storedExtras, extraDetails } from "../assets/ad-extras.js";
 import { boardAdIssue } from "../assets/board-listings.js";
 // Job network storage, accounts, Stripe fulfilment, sitemaps and the HTML Google reads.
 // Tables are created on first use (schema-jobs.sql is the same statements, for the D1 console).
-import { snapshot, logChanges, audited } from "./_jn_audit.js";
+import { adsPdf, snapshot, logChanges, audited } from "./_jn_audit.js";
 import { json, isEmail, sha256hex, randomToken, hashPassword, checkPassword, sendEmail, fileResponse, str, toBase64 } from "./_lib.js";
 import { sendMail } from "./_webmail.js";
 import { stripe } from "./_scanpass.js";
@@ -64,7 +65,7 @@ const SCHEMA = [
     reply TEXT, replied_at TEXT, reply_from TEXT, reply_status TEXT, reply_notice TEXT)`,
   `CREATE INDEX IF NOT EXISTS portal_inquiries_created ON portal_inquiries (created)`,
   `CREATE INDEX IF NOT EXISTS portal_inquiries_portal ON portal_inquiries (portal, created)`,
-  ...EXTRA_SCHEMA,
+  ...EXTRA_SCHEMA, ...adminSchema,
 ];
 
 export async function ensureJobs(env) {
@@ -730,13 +731,51 @@ export async function handleJobs(request, env, ctx) {
   if (route === "certificate" && method === "GET") return certificateRoute(env, request, url);
   if (route === "end" && method === "POST") return endRoute(env, request, body);
   if (route === "contact" && method === "POST") return contactRoute(env, request, body);
-  if (route.startsWith("admin/")) {
-    if (!adminOk(request, env)) return fail("Wrong admin key.", 401);
+  if (route === "postings.pdf" && method === "GET") {
+    const employer = await getEmployer(request,env);
+    if (!employer) return fail("Sign in.",401);
+    const slug = hostSlug(request);
+    const id = url.searchParams.get("id");
+    const group = slug ? "" : url.searchParams.get("group");
+    if ((slug || url.searchParams.has("id")) && !id) return fail("Select an ad.");
     await expireJobs(env);
+    const args = [employer.id];
+    if (slug) args.push(slug);
+    if (id) args.push(id);
+    if (group) args.push(group);
+    const ads = (await env.DB.prepare(`SELECT * FROM jn_jobs WHERE employer_id=?
+      ${slug ? "AND portal_slug=?" : ""} ${id ? "AND id=?" : ""} ${group ? "AND group_id=?" : ""}
+      ORDER BY created DESC,group_id,portal_slug`).bind(...args).all()).results;
+    if (!ads.length) return fail("No matching ads.",404);
+    const bytes = await adsPdf(ads,null,k=>PORTALS[k].name+" - "+PORTALS[k].host);
+    return new Response(bytes,{headers:{"content-type":"application/pdf","cache-control":"private, no-store",
+      "content-disposition":`attachment; filename="workerpool-${id ? "ad-"+id.replace(/[^a-zA-Z0-9_-]/g,"") : group ? "package" : "all-ads"}.pdf"`}});
+  }
+  if (route.startsWith("admin/")) {
     const sub = route.slice(6);
+    const slug = hostSlug(request);
+    if (slug) {
+      if (sub === "login" && method === "POST") {
+        const result = await boardLogin(env,slug,request,body?.password);
+        if (result.limited) return fail("Try again in 15 minutes.",429);
+        return result.token ? ok(result) : fail("Check your board password or ask WorkerPool to set it.",401);
+      }
+      const logout = sub === "logout" && method === "POST";
+      if (!await boardSession(env,slug,request,logout)) return fail("Sign in to this board.",401);
+      if (logout) return ok({});
+      if (!await boardAllowed(env,slug,sub,method,url,body)) return fail("Unavailable on this board.",403);
+    } else {
+      if (!adminOk(request,env)) return fail("Wrong admin key.",401);
+      if (sub === "board-password" && method === "POST") {
+        if (!Object.hasOwn(PORTALS,body.portal)) return fail("Choose a job board.");
+        const error = await setPassword(env,body.portal,body.password);
+        return error ? fail(error) : ok({});
+      }
+    }
+    await expireJobs(env);
     if (sub === "inquiries" && method === "GET") return adminInquiries(env, request, url);
     if (sub === "inquiry-reply" && method === "POST") return adminInquiryReply(env, request, body);
-    return adminRoute(env, request, sub, method, body);
+    return adminRoute(env, request, sub, method, body, slug, url);
   }
   return fail("Not found.", 404);
 }
@@ -1176,7 +1215,6 @@ async function contactRoute(env, request, b) {
 }
 
 async function adminInquiries(env, request, url) {
-  if (!adminOk(request, env)) return fail("Wrong admin key.", 401);
   const portal = url.searchParams.get("portal") || "";
   if (portal && !PORTALS[portal]) return fail("Unknown job board.");
   const rows = portal
@@ -1186,7 +1224,6 @@ async function adminInquiries(env, request, url) {
 }
 
 async function adminInquiryReply(env, request, b) {
-  if (!adminOk(request, env)) return fail("Wrong admin key.", 401);
   const id = str(b.id, 80);
   const text = str(b.reply || b.body, 8000);
   if (!text) return fail("Write a reply first.");
@@ -1238,6 +1275,12 @@ async function webhook(request, env) {
 }
 
 export async function dispatchPortal(context) {
+  const slug = hostSlug(context.request);
+  const path = new URL(context.request.url).pathname;
+  if (slug && /^\/admin(?:\/|\/index.html)?$/.test(path)) {
+    return boardAdminPage(PORTALS[slug]);
+  }
+  if (slug && path === "/admin/jobs.js") return null;
   const action = classifyPortalRequest(context.request.url);
   if (!action) return null;
   if (action.type === "asset" && action.slug) {

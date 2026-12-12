@@ -1,3 +1,4 @@
+import { extras, storedExtras } from "../assets/ad-extras.js";
 /* Job network audit trail: every change to an ad, with what changed (field, before, after), when, and who.
    Table jn_job_log (created automatically). Entries are never edited, and they stay after an ad is deleted.
    Who: the poster's account email, "Admin" for the WorkerPool admin console, or the system (payment, promo, expiry).
@@ -109,7 +110,13 @@ export async function adsPdf(ads, logsByJob, boardName) {
     const lines = [];
     for (const para of latin(text).split("\n")) {
       let line = "";
-      for (const word of para.split(/\s+/)) {
+      for (let word of para.split(/\s+/)) {
+        while (font.widthOfTextAtSize(word,size)>width) {
+          if (line) { lines.push(line); line=""; }
+          const n=Math.max(1,Math.floor(width/(size*1.1)));
+          lines.push(word.slice(0,n));
+          word=word.slice(n);
+        }
         const t = line ? line + " " + word : word;
         if (font.widthOfTextAtSize(t, size) > width && line) { lines.push(line); line = word; } else line = t;
       }
@@ -131,14 +138,20 @@ export async function adsPdf(ads, logsByJob, boardName) {
     write(ad.title || "Untitled", { font: B, size: 16 });
     write(`${ad.company_name || ""} · ${[ad.city, ad.province].filter(Boolean).join(", ")}`, { size: 11, color: GREY });
     y -= 6;
-    write(`Status: ${ad.status}   Published: ${(ad.published_at || "-").slice(0, 10)}   Expires: ${(ad.expires_at || "-").slice(0, 10)}${ad.ended_at ? "   Ended: " + ad.ended_at.slice(0, 10) : ""}   Poster: ${ad.employer_email || "-"}`, { size: 9 });
+    write(`Status: ${ad.status}   Published: ${(ad.published_at || "-").slice(0, 10)}   Expires: ${(ad.expires_at || "-").slice(0, 10)}${ad.ended_at ? "   Ended: " + ad.ended_at.slice(0, 10) : ""}${logsByJob ? "   Poster: "+(ad.employer_email || "-") : ""}`, { size: 9 });
     y -= 6;
     for (const [k, label] of Object.entries(AUDIT_FIELDS)) {
       if (["title", "status", "published_at", "expires_at", "ended_at"].includes(k) || ad[k] === null || ad[k] === undefined || ad[k] === "") continue;
+      if (k === "extras_json") {
+        const fields = storedExtras(ad);
+        for (const [key,name] of extras) if (fields[key]) write(name + ": " + fields[key]);
+        continue;
+      }
       write(label, { font: B, size: 9, gap: 1 });
       write(String(ad[k]), { size: 9.5 });
       y -= 3;
     }
+    if (!logsByJob) continue;
     const log = logsByJob.get(ad.id) || [];
     y -= 6;
     write(`Change history (${log.length})`, { font: B, size: 12 });

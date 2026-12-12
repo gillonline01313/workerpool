@@ -216,11 +216,18 @@ function csvResponse(filename, headers, records) {
   });
 }
 
-async function posterRows(env) {
-  const jobs = rowsOf(await env.DB.prepare(`SELECT employer_id, company_name FROM jn_jobs`).all());
-  const employers = rowsOf(await env.DB.prepare(`SELECT id, email, name, phone, created, last_login FROM jn_employers ORDER BY created DESC`).all());
+// Attribute single-board payments only. Bundles are accounted for once in WorkerPool.
+function scopedRows(env, sql, scope, condition="portal_slug=?", suffix="") {
+  const query = env.DB.prepare(sql + (scope ? " WHERE "+condition : "") + " "+suffix);
+  return (scope ? query.bind(scope) : query).all().then(rowsOf);
+}
+const singleOrder = "portals = json_array(?)";
+
+async function posterRows(env, scope) {
+  const jobs = await scopedRows(env, `SELECT employer_id, company_name FROM jn_jobs`, scope, undefined, "");
+  const employers = await scopedRows(env, `SELECT id, email, name, phone, created, last_login FROM jn_employers`, scope, "id IN (SELECT employer_id FROM jn_jobs WHERE portal_slug=?)", "ORDER BY created DESC");
   const subs = rowsOf(await env.DB.prepare(`SELECT employer_id, scope, portal_slug, status, period_end FROM jn_subs WHERE status IN ('active','trialing','past_due')`).all());
-  const orders = rowsOf(await env.DB.prepare(`SELECT employer_id, amount_cents, status FROM jn_orders`).all());
+  const orders = await scopedRows(env, `SELECT employer_id, amount_cents, status FROM jn_orders`, scope, singleOrder, "");
   const byEmployer = new Map();
   for (const e of employers) byEmployer.set(e.id, { ...e, companies: new Map(), ads: 0, paid: 0 });
   for (const j of jobs) {
@@ -232,7 +239,7 @@ async function posterRows(env) {
   }
   for (const o of orders) if (o.status === "paid" && byEmployer.has(o.employer_id)) byEmployer.get(o.employer_id).paid += o.amount_cents || 0;
   return [...byEmployer.values()].map((e) => {
-    const mine = subs.filter((s) => s.employer_id === e.id && (s.status === "active" || s.status === "trialing"));
+    const mine = subs.filter((s) => (!scope || s.scope === "network" || s.portal_slug === scope) && s.employer_id === e.id && (s.status === "active" || s.status === "trialing"));
     const plan = mine.map((s) => s.scope === "network" ? "All 4 boards" : (PORTALS[s.portal_slug] ? PORTALS[s.portal_slug].name : s.portal_slug)).join(", ") || "Pay per ad";
     const companies = [...e.companies.values()].sort((a, b) => a.localeCompare(b));
     return {
@@ -242,14 +249,14 @@ async function posterRows(env) {
   });
 }
 
-export async function adminOverview(env) {
-  const jobs = rowsOf(await env.DB.prepare(`SELECT id, group_id, portal_slug, employer_id, company_name, title, city, province, stream, status, published_at, expires_at, pay_via, created FROM jn_jobs ORDER BY created DESC LIMIT 500`).all());
-  const orders = rowsOf(await env.DB.prepare(`SELECT employer_id, kind, amount_cents, status, created FROM jn_orders`).all());
-  const appCounts = rowsOf(await env.DB.prepare(`SELECT portal_slug, COUNT(*) AS n FROM jn_applications GROUP BY portal_slug`).all());
-  const posters = await posterRows(env);
+export async function adminOverview(env, scope) {
+  const jobs = await scopedRows(env, `SELECT id, group_id, portal_slug, employer_id, company_name, title, city, province, stream, status, published_at, expires_at, pay_via, created FROM jn_jobs`, scope, undefined, "ORDER BY created DESC LIMIT 500");
+  const orders = await scopedRows(env, `SELECT employer_id, kind, amount_cents, status, created FROM jn_orders`, scope, singleOrder, "");
+  const appCounts = await scopedRows(env, `SELECT portal_slug, COUNT(*) AS n FROM jn_applications`, scope, undefined, "GROUP BY portal_slug");
+  const posters = await posterRows(env, scope);
   const revenue = orders.filter((o) => o.status === "paid").reduce((sum, o) => sum + (o.amount_cents || 0), 0);
   const byPortal = {};
-  for (const slug of PORTAL_ORDER) byPortal[slug] = { active: 0, draft: 0, expired: 0, removed: 0, pending: 0, paused: 0, archived: 0, rejected: 0 };
+  for (const slug of (scope ? [scope] : PORTAL_ORDER)) byPortal[slug] = { active: 0, draft: 0, expired: 0, removed: 0, pending: 0, paused: 0, archived: 0, rejected: 0 };
   for (const j of jobs) if (byPortal[j.portal_slug]) byPortal[j.portal_slug][j.status] = (byPortal[j.portal_slug][j.status] || 0) + 1;
   return ok({
     revenue_cents: revenue,
@@ -681,16 +688,16 @@ export function aggregateVisits(rows) {
   };
 }
 
-async function adminAnalytics(env, url) {
+async function adminAnalytics(env, url, scope) {
   const days = Math.min(3650, Math.max(1, parseInt(url.searchParams.get("days"), 10) || 30));
   const since = new Date(Date.now() - days * 864e5).toISOString();
   const asked = url.searchParams.get("portal") || "all";
   const portal = asked === "all" || PORTALS[asked] ? asked : "all";
-  const all = rowsOf(await env.DB.prepare(`SELECT * FROM jn_visits WHERE t >= ?1 ORDER BY t DESC LIMIT 20000`).bind(since).all());
+  const all = rowsOf(await env.DB.prepare(`SELECT * FROM jn_visits WHERE t >= ?1 AND (?2='' OR portal=?2) ORDER BY t DESC LIMIT 20000`).bind(since,scope || "").all());
   const filtered = portal === "all" ? all : all.filter((r) => r.portal === portal);
   const summary = aggregateVisits(filtered);
-  summary.byPortal = aggregateVisits(all).byPortal;
-  return ok({ portal, days, since, summary, rows: filtered.slice(0, 5000) });
+  summary.byPortal = scope ? { [scope]: summary.byPortal[scope] } : aggregateVisits(all).byPortal;
+  return ok({ portal, days, since, summary, rows: filtered });
 }
 
 // The full ad, every field, for "Export these jobs (CSV)" and the all-ads PDF (same filters as the Jobs list).
@@ -713,21 +720,21 @@ async function fullJobs(env, url) {
 const JOB_CSV = ["id", "portal_slug", "status", "title", "company_name", "city", "province", "noc", "wage_amount", "wage_unit", "stream", "duration_days", "published_at", "expires_at", "created", "employer_email", "employer_name"];
 const APP_CSV = ["id", "portal_slug", "status", "name", "email", "phone", "job_title", "company_name", "job_id", "resume_name", "admin_notes", "note", "created"];
 
-export async function adminRoute(env, request, route, method, body) {
-  const url = new URL(request.url);
+export async function adminRoute(env, request, route, method, body, scope = "", url = new URL(request.url)) {
   if (route === "placement" && method === "POST") {
     if (!["","Featured","Sponsored"].includes(body.promotion)) return fail("Unknown placement.");
     const updated = await env.DB.prepare("UPDATE jn_jobs SET promotion=?1 WHERE id=?2 RETURNING id")
       .bind(body.promotion || null,body.id).first();
     return updated ? ok({}) : fail("Unknown listing.",404);
   }
-  if (route === "overview" && method === "GET") return adminOverview(env);
+  if (route === "overview" && method === "GET") return adminOverview(env, scope);
   if (route === "jobs" && method === "GET") return ok({ jobs: await queryJobs(env, url) });
   if (route === "log" && method === "GET") return ok({ log: await queryLog(env, url) });
   if (route === "ad" && method === "GET") {
     const ad = await env.DB.prepare(`SELECT j.*, e.email AS employer_email, e.name AS employer_name FROM jn_jobs j LEFT JOIN jn_employers e ON e.id = j.employer_id WHERE j.id = ?1`).bind(url.searchParams.get("id") || "").first();
     if (!ad) return fail("Ad not found.", 404);
     const u = new URL(url); u.search = "?job=" + encodeURIComponent(ad.id);
+    if (scope) u.searchParams.set("portal",scope);
     return ok({ ad, log: await queryLog(env, u) });
   }
   if (route === "ads-pdf" && method === "GET") {
@@ -736,11 +743,11 @@ export async function adminRoute(env, request, route, method, body) {
       ? rowsOf(await env.DB.prepare(`SELECT j.*, e.email AS employer_email FROM jn_jobs j LEFT JOIN jn_employers e ON e.id = j.employer_id WHERE j.id = ?1`).bind(id).all())
       : await fullJobs(env, url);
     await ensureAudit(env);
-    const logs = rowsOf(await env.DB.prepare(`SELECT * FROM jn_job_log ORDER BY at DESC, id DESC LIMIT 20000`).all());
+    const logs = await scopedRows(env, `SELECT * FROM jn_job_log`, scope, undefined, "ORDER BY at DESC, id DESC LIMIT 20000");
     const byJob = new Map();
     for (const e of logs) { let c = []; try { c = JSON.parse(e.changes || "[]"); } catch { /* bad row */ } (byJob.get(e.job_id) || byJob.set(e.job_id, []).get(e.job_id)).push({ ...e, changes: c }); }
     const bytes = await adsPdf(ads, byJob, (slug) => (PORTALS[slug] && PORTALS[slug].name) || slug || "");
-    const name = id ? `job-ad-${id.slice(0, 8)}.pdf` : `job-ads-${new Date().toISOString().slice(0, 10)}.pdf`;
+    const name = id ? `job-ad-${id.replace(/[^a-zA-Z0-9_-]/g,"").slice(0, 8)}.pdf` : `job-ads-${new Date().toISOString().slice(0, 10)}.pdf`;
     return new Response(bytes, { headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" } });
   }
   if (route === "job" && method === "POST") return adminSaveJob(env, body || {});
@@ -751,6 +758,7 @@ export async function adminRoute(env, request, route, method, body) {
   if (route === "application/delete" && method === "POST") return adminDeleteApp(env, body || {});
   if (route === "resume" && method === "GET") return adminResume(env, url);
   if (route === "plans" && method === "GET") {
+    if (scope) return publicPricing(env);
     const prices = await loadPlanPrices(env);
     return ok({ plans: prices.plans.map(publicPlan), prices: { adOne: prices.adOne, adAll: prices.adAll, subOne: prices.subOne, subAll: prices.subAll } });
   }
@@ -771,7 +779,7 @@ export async function adminRoute(env, request, route, method, body) {
       FROM jn_orders o LEFT JOIN jn_employers e ON e.id = o.employer_id ORDER BY o.created DESC LIMIT 5000`).all());
     return ok({ orders });
   }
-  if (route === "analytics" && method === "GET") return adminAnalytics(env, url);
+  if (route === "analytics" && method === "GET") return adminAnalytics(env, url, scope);
   if (route === "analytics-telegram" && method === "POST") {
     const { pushAnalyticsReport } = await import("./_tg_analytics.js");
     const days = Math.min(3650, Math.max(1, parseInt((body || {}).days, 10) || 7));
@@ -785,16 +793,16 @@ export async function adminRoute(env, request, route, method, body) {
     if (kind === "log") return csvResponse("job-ad-audit-log.csv", ["at", "board", "job_id", "title", "company", "action", "who", "actor_kind", "field", "before", "after"], logCsvRows(await queryLog(env, url)));
     if (kind === "applications") return csvResponse("applications.csv", APP_CSV, await queryApps(env, url));
     if (kind === "employers") {
-      const posters = await posterRows(env);
+      const posters = await posterRows(env, scope);
       return csvResponse("employers.csv", ["name", "email", "phone", "plan", "ads", "paid_cents", "distinct_companies", "companies", "created", "last_login"], posters.map((p) => ({ ...p, companies: (p.companies || []).join("; ") })));
     }
     if (kind === "seekers") {
-      const seekers = rowsOf(await env.DB.prepare(`SELECT id, portal_slug, name, email, phone, created, last_login FROM jn_seekers ORDER BY created DESC`).all());
+      const seekers = await scopedRows(env, `SELECT id, portal_slug, name, email, phone, created, last_login FROM jn_seekers`, scope, undefined, "ORDER BY created DESC");
       return csvResponse("job-seekers.csv", ["id", "portal_slug", "name", "email", "phone", "created", "last_login"], seekers);
     }
     if (kind === "orders") {
       const orders = rowsOf(await env.DB.prepare(`SELECT o.id, e.email AS employer_email, e.name AS employer_name, o.kind, o.amount_cents, o.list_cents, o.discount_cents, o.promo_code, o.status, o.portals, o.created, o.paid_at
-        FROM jn_orders o LEFT JOIN jn_employers e ON e.id = o.employer_id ORDER BY o.created DESC`).all());
+        FROM jn_orders o LEFT JOIN jn_employers e ON e.id = o.employer_id WHERE (?1 = '' OR o.portals=json_array(?1)) ORDER BY o.created DESC`).bind(scope).all());
       return csvResponse("orders.csv", ["id", "employer_email", "employer_name", "kind", "amount_cents", "list_cents", "discount_cents", "promo_code", "status", "portals", "created", "paid_at"], orders);
     }
   }
