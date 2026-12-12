@@ -566,7 +566,7 @@ function resumeCheck(name, buf) {
   return { ext, mime: t[1] };
 }
 
-export async function handleJobs(request, env) {
+export async function handleJobs(request, env, ctx) {
   await ensureJobs(env);
   const url = new URL(request.url);
   const route = url.pathname.replace(/^\/api\/jobs\/?/, "").replace(/\/$/, "");
@@ -593,7 +593,7 @@ export async function handleJobs(request, env) {
   }
   if (route === "pricing" && method === "GET") return publicPricing(env);
   if (route === "promo" && method === "POST") return promoPreviewResponse(env, body);
-  if (route === "collect" && method === "POST") return recordPortalVisit(env, request, body);
+  if (route === "collect" && method === "POST") return recordPortalVisit(env, request, body, ctx && ctx.waitUntil);
   if (route === "list" && method === "GET") {
     const r = await searchJobs(env, url, request);
     if (r.error) return fail(r.error, r.status || 400);
@@ -1012,6 +1012,10 @@ async function contactRoute(env, request, b) {
     await sendEmail(env, env.ADMIN_EMAIL, `Contact · ${PORTALS[portal].name}: ${subject}`,
       `${name} <${email}>${phone ? " · " + phone : ""} wrote via ${PORTALS[portal].name} (${PORTALS[portal].host}):\n\n${message}\n\n${page ? "Page: " + page + "\n\n" : ""}Reply in admin → Job Network → Inquiries, or from ${PORTALS[portal].email}.`, email);
   } catch { /* the inquiry is already stored */ }
+  try {
+    const { tgInquiry } = await import("./_telegram.js");
+    await tgInquiry(env, { portal, name, email, phone, subject, message });
+  } catch { /* alerts never block the form */ }
   return ok({ id, portal, mailbox: PORTALS[portal].email });
 }
 

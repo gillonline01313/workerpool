@@ -13,6 +13,7 @@
 // Public
 //   GET plans · POST verify {sha} or GET verify?id= · POST tick (reminders and expiry; called by the cron Worker)
 import { historyDigest } from "../../_history.js";
+import { analyticsDigest } from "../../_tg_analytics.js";
 import { json, readJson, str, isEmail, getUser, fileName, sha256hex, randomToken } from "../../_lib.js";
 import { stripe } from "../../_scanpass.js";
 import {
@@ -57,7 +58,11 @@ export async function onRequest(ctx) {
     if (area === "s") return await signerRoutes(ctx, route, m);
     if (area === "plans" && m === "GET") return await publicPlans(env);
     if (area === "verify") return await verify(ctx, m);
-    if (area === "tick" && m === "POST") { await historyDigest(env).catch((e) => console.warn("history digest", e && e.message)); return await tick(env); }
+    if (area === "tick" && m === "POST") {
+      await historyDigest(env).catch((e) => console.warn("history digest", e && e.message));
+      await analyticsDigest(env).catch((e) => console.warn("analytics digest", e && e.message));
+      return await tick(env);
+    }
     return bad("Not found.", 404);
   } catch (e) {
     console.error("esign", area, route, e);

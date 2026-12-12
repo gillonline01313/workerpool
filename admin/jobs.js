@@ -329,32 +329,49 @@
     const selected = new Set(p.plans || []);
     return `<form id="jnPromoForm" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:12px">
       <input type="hidden" name="id" value="${esc(p.id || "")}">
-      <label style="font-size:.8rem">Code<input name="code" value="${esc(p.code || "")}" placeholder="LAUNCH50" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
-      <label style="font-size:.8rem">Label<input name="label" value="${esc(p.label || "")}" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
+      <label style="font-size:.8rem">Code <span class="sub">what buyers type, e.g. LAUNCH50 (not needed for a site-wide banner)</span><input name="code" value="${esc(p.code || "")}" placeholder="Type a code, e.g. LAUNCH50" autocapitalize="characters" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
+      <label style="font-size:.8rem">Label <span class="sub">required, shown to buyers, e.g. Launch offer 10% off</span><input name="label" required value="${esc(p.label || "")}" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
       <label style="font-size:.8rem;grid-column:1/-1">Description<input name="description" value="${esc(p.description || "")}" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
       <label style="font-size:.8rem">Type<select name="kind" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"><option value="percent"${p.kind === "percent" ? " selected" : ""}>% off</option><option value="fixed"${p.kind === "fixed" ? " selected" : ""}>Fixed CAD off</option></select></label>
       <label style="font-size:.8rem">Amount (% or CAD)<input name="amount" value="${p.kind === "fixed" ? ((p.amount || 0) / 100) : (p.amount || "")}" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
-      <label style="font-size:.8rem">Starts<input name="starts_at" value="${esc(p.starts_at ? String(p.starts_at).slice(0, 16) : "")}" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
-      <label style="font-size:.8rem">Ends<input name="ends_at" value="${esc(p.ends_at ? String(p.ends_at).slice(0, 16) : "")}" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
+      <label style="font-size:.8rem">Starts <span class="sub">optional · blank = starts now</span><input type="datetime-local" name="starts_at" value="${esc(localInput(p.starts_at))}" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
+      <label style="font-size:.8rem">Ends <span class="sub">optional · blank = no end date</span><input type="datetime-local" name="ends_at" value="${esc(localInput(p.ends_at))}" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
       <label style="font-size:.8rem">Max redemptions<input name="max_redemptions" value="${esc(p.max_redemptions ?? "")}" placeholder="blank = no limit" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"></label>
       <label style="font-size:.8rem">Site-wide banner<select name="auto" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"><option value="0"${p.auto ? "" : " selected"}>Code only</option><option value="1"${p.auto ? " selected" : ""}>Show on the site</option></select></label>
       <label style="font-size:.8rem;grid-column:1/-1">Plans <span class="sub">leave all unticked for every plan</span><br>${plans.map((id) => `<label style="margin-right:10px"><input type="checkbox" name="plans" value="${id}"${selected.has(id) ? " checked" : ""}> ${id}</label>`).join("")}</label>
       <label style="font-size:.8rem">Active<select name="active" style="display:block;width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)"><option value="1"${p.active !== 0 ? " selected" : ""}>On</option><option value="0"${p.active === 0 ? " selected" : ""}>Off</option></select></label>
       <div style="display:flex;gap:8px;align-items:end"><button class="dl" type="submit">Save offer</button><button class="dl" type="button" id="jnPromoCancel">Cancel</button></div>
+      <p id="jnPromoMsg" role="alert" style="grid-column:1/-1;margin:0;font-size:.85rem;color:#b3261e"></p>
     </form>`;
   }
 
+  // Saved dates are ISO (UTC); the date pickers show and take your computer's local time.
+  function localInput(iso) {
+    if (!iso) return "";
+    const d = new Date(iso); if (isNaN(d)) return "";
+    const z = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
+  }
+  const toIso = (v) => { v = String(v || "").trim(); if (!v) return ""; const d = new Date(v); return isNaN(d) ? v : d.toISOString(); };
   async function savePromo(ev) {
     ev.preventDefault();
-    const fd = new FormData(ev.target);
+    const form = ev.target, msg = form.querySelector("#jnPromoMsg"), btn = form.querySelector('button[type="submit"]');
+    const fd = new FormData(form);
+    const say = (t) => { if (msg) msg.textContent = t; };
+    if (!String(fd.get("label") || "").trim()) return say("Enter a label, e.g. Launch offer 10% off.");
+    if (fd.get("auto") !== "1" && !String(fd.get("code") || "").trim()) return say("Type a code (e.g. LAUNCH50), or set Site-wide banner to Show on the site.");
+    if (fd.get("starts_at") && fd.get("ends_at") && new Date(fd.get("ends_at")) <= new Date(fd.get("starts_at"))) return say("The end has to be after the start.");
     const kind = fd.get("kind");
     const raw = Number(fd.get("amount"));
     const amount = kind === "fixed" ? Math.round(raw * 100) : Math.round(raw);
-    await call("promo", { method: "POST", body: JSON.stringify({
+    if (btn) btn.disabled = true; say("");
+    const saved = await call("promo", { method: "POST", body: JSON.stringify({
       id: fd.get("id") || undefined, code: fd.get("code"), label: fd.get("label"), description: fd.get("description"), kind, amount,
-      auto: fd.get("auto") === "1", plans: fd.getAll("plans"), starts_at: fd.get("starts_at"), ends_at: fd.get("ends_at"),
+      auto: fd.get("auto") === "1", plans: fd.getAll("plans"), starts_at: toIso(fd.get("starts_at")), ends_at: toIso(fd.get("ends_at")),
       max_redemptions: fd.get("max_redemptions"), active: fd.get("active") === "1",
-    }) });
+    }) }).then(() => true, (e) => { say(e.message); return false; });
+    if (btn) btn.disabled = false;
+    if (!saved) return;
     promoEdit = null;
     await refresh();
   }
@@ -385,7 +402,9 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <div class="wpa-seg">${portals.map(([id, label]) => `<button type="button" data-ap="${id}" aria-pressed="${anPortal === id}">${esc(label)}</button>`).join("")}</div>
         <div class="wpa-seg">${[[1, "Today"], [7, "7 days"], [30, "30 days"], [90, "90 days"], [3650, "All"]].map(([n, l]) => `<button type="button" data-ad="${n}" aria-pressed="${anDays === n}">${l}</button>`).join("")}</div>
+        <button type="button" class="dl" id="jnTg" style="background:var(--accent);color:var(--surface);border-color:var(--accent)">Send to Telegram</button>
       </div>
+      <p class="sub" id="jnTgNote">Sends WorkerPool plus all 4 boards for this period: hits, unique visitors, top pages and geography. Uses the same bot as Phone alerts.</p>
       <div class="wpa-kpis" style="margin-top:12px">
         <div class="wpa-kpi"><small>Visits</small><b>${s.visits || 0}</b><span>page loads</span></div>
         <div class="wpa-kpi"><small>Unique visitors</small><b>${s.visitors || 0}</b><span>browsers</span></div>
@@ -408,6 +427,16 @@
     </div>`;
     main.querySelectorAll("[data-ap]").forEach((b) => b.onclick = () => { anPortal = b.dataset.ap; refresh().catch(showErr); });
     main.querySelectorAll("[data-ad]").forEach((b) => b.onclick = () => { anDays = +b.dataset.ad; refresh().catch(showErr); });
+    const tg = main.querySelector("#jnTg");
+    if (tg) tg.onclick = async () => {
+      tg.disabled = true;
+      const note = main.querySelector("#jnTgNote");
+      try {
+        await call("analytics-telegram", { method: "POST", body: JSON.stringify({ days: anDays }) });
+        if (note) note.textContent = "Sent to Telegram. It includes WorkerPool and all 4 boards.";
+      } catch (e) { if (note) note.textContent = e.message; }
+      tg.disabled = false;
+    };
   }
 
   document.addEventListener("click", (e) => {
