@@ -633,6 +633,10 @@ export async function handleJobs(request, env, ctx) {
   if (route === "employer/login" && method === "POST") return employerLogin(env, request, body);
   if (route === "employer/logout" && method === "POST") return employerLogout(env, request);
   if (route === "employer/me" && method === "GET") return employerMe(env, request);
+  if (route === "employer/forgot" && method === "POST") return forgotPassword(env, request, body, "emp");
+  if (route === "employer/reset" && method === "POST") return resetPassword(env, request, body, "emp");
+  if (route === "seeker/forgot" && method === "POST") return forgotPassword(env, request, body, "seek");
+  if (route === "seeker/reset" && method === "POST") return resetPassword(env, request, body, "seek");
   if (route === "save" && method === "POST") return saveRoute(env, request, body);
   if (route === "checkout" && method === "POST") return checkoutRoute(env, request, body);
   if (route === "subscribe" && method === "POST") return subscribeRoute(env, request, body);
@@ -769,6 +773,60 @@ async function employerLogin(env, request, b) {
   const row = await env.DB.prepare(`SELECT * FROM jn_employers WHERE email = ?1`).bind(email).first();
   if (!row || !(await checkPassword(String(b.password || ""), row.pass_hash))) return fail("Email or password isn't right.", 401);
   return ok({ employer: pubEmployer(row) }, 200, await openEmployerSession(env, row.id));
+}
+/* Forgot password, for posters (one account for workerpool.ca and all 4 boards) and for job seekers (one per board).
+   The emailed link opens the page the person was on with #reset=TOKEN; tokens are one-use and last 1 hour.
+   The answer is the same whether or not the email has an account. */
+async function resetTable(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS jn_resets (token_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, account_id TEXT NOT NULL,
+    portal TEXT, expires TEXT NOT NULL, used TEXT, created TEXT NOT NULL)`).run();
+}
+async function forgotPassword(env, request, b, kind) {
+  const email = String(b.email || "").trim().toLowerCase();
+  if (!isEmail(email)) return fail("Enter the email you signed up with.");
+  await resetTable(env);
+  const portal = kind === "seek" ? (hostSlug(request) || (PORTALS[b.portal] ? b.portal : "")) : "";
+  if (kind === "seek" && !portal) return fail("Choose a job board.");
+  const row = kind === "emp"
+    ? await env.DB.prepare(`SELECT id, name FROM jn_employers WHERE email = ?1`).bind(email).first()
+    : await env.DB.prepare(`SELECT id, name FROM jn_seekers WHERE portal_slug = ?1 AND email = ?2`).bind(portal, email).first();
+  const since = new Date(Date.now() - 3600e3).toISOString();
+  if (row) {
+    const recent = await env.DB.prepare(`SELECT COUNT(*) AS n FROM jn_resets WHERE account_id = ?1 AND created > ?2`).bind(row.id, since).first();
+    if (!recent || recent.n < 5) {
+      const token = randomToken();
+      await env.DB.prepare(`INSERT INTO jn_resets (token_hash, kind, account_id, portal, expires, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`)
+        .bind(await sha256hex(token), kind, row.id, portal || null, new Date(Date.now() + 3600e3).toISOString(), nowIso()).run();
+      const u = new URL(request.url);
+      let back = SAFE_RETURN.has(String(b.return_path || "")) ? b.return_path : (kind === "emp" && !hostSlug(request) ? "/job-network/" : "/");
+      if (hostSlug(request) && back !== "/") back = "/";
+      const link = `${u.origin}${back}#reset=${token}&k=${kind}`;
+      const where = kind === "emp" ? "your WorkerPool poster account (the same login for workerpool.ca and all 4 job boards)" : `your job seeker account on ${PORTALS[portal].name}`;
+      await sendEmail(env, email, "Reset your password",
+        `Hi ${row.name || ""},\n\nSomeone asked to reset the password for ${where}.\n\nSet a new password here (the link works once, for 1 hour):\n${link}\n\nIf this wasn't you, ignore this email. Your password stays the same.`);
+    }
+  }
+  return ok({ sent: true });
+}
+async function resetPassword(env, request, b, kind) {
+  const token = String(b.token || "");
+  const pass = String(b.password || "");
+  if (pass.length < 8) return fail("Use at least 8 characters for the password.");
+  await resetTable(env);
+  const r = await env.DB.prepare(`SELECT * FROM jn_resets WHERE token_hash = ?1 AND kind = ?2`).bind(await sha256hex(token), kind).first();
+  if (!r || r.used || r.expires < nowIso()) return fail("This reset link has expired or was already used. Ask for a new one.", 400);
+  await env.DB.prepare(`UPDATE jn_resets SET used = ?1 WHERE token_hash = ?2`).bind(nowIso(), r.token_hash).run();
+  const hash = await hashPassword(pass);
+  if (kind === "emp") {
+    await env.DB.prepare(`UPDATE jn_employers SET pass_hash = ?1 WHERE id = ?2`).bind(hash, r.account_id).run();
+    await env.DB.prepare(`DELETE FROM jn_employer_sessions WHERE employer_id = ?1`).bind(r.account_id).run();
+    const row = await env.DB.prepare(`SELECT * FROM jn_employers WHERE id = ?1`).bind(r.account_id).first();
+    return ok({ employer: pubEmployer(row) }, 200, await openEmployerSession(env, row.id));
+  }
+  await env.DB.prepare(`UPDATE jn_seekers SET pass_hash = ?1 WHERE id = ?2`).bind(hash, r.account_id).run();
+  await env.DB.prepare(`DELETE FROM jn_seeker_sessions WHERE seeker_id = ?1`).bind(r.account_id).run();
+  const row = await env.DB.prepare(`SELECT * FROM jn_seekers WHERE id = ?1`).bind(r.account_id).first();
+  return ok({ seeker: pubSeeker(row) }, 200, await openSeekerSession(env, row.id, row.portal_slug));
 }
 async function employerLogout(env, request) {
   const token = readCookie(request, EMP);
