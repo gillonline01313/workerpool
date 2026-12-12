@@ -109,3 +109,22 @@ body[data-mode=portal] {accent-color:var(--accent); --deep:var(--accent)}
 body[data-mode=portal] :focus-visible {outline:2px solid var(--accent);outline-offset:3px}
 body[data-mode=portal] .drop {background:var(--soft)}
 body[data-mode="portal"] .btn:hover, body.jp .btn:hover { background: var(--deep); border-color: var(--deep); }
+
+/* Keep the employer identity and sign-out action in reach above long ad lists. */
+body[data-mode="network"] .bar { flex-wrap: wrap; row-gap: 0; }
+body[data-mode="network"] .bar nav { min-height: 64px; }
+#posterAccount:not([hidden]) {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; width: 100%; min-width: 0; padding: 10px 0;
+  border-top: 1px solid var(--line); font-size: .9rem; line-height: 1.4;
+}
+#posterAccount div { min-width: 0; overflow-wrap: anywhere; }
+#posterAccount small { color: var(--muted); }
+#posterEmail, #logoutError { display: block; }
+#posterLogout { flex: none; min-height: 44px; }
+body[data-mode="network"] #mine { overflow-x: auto; }
+body[data-mode="network"] #desk { scroll-margin-top: 155px; }
+@media(max-width: 400px) {
+  body[data-mode="network"] .bar { padding-inline: 12px; column-gap: 6px; }
+  body[data-mode="network"] .bar .ghost { padding-inline: 10px; }
+}
