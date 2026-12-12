@@ -50,7 +50,7 @@ export async function onRequestPost({ request, env }) {
   const ins = await env.DB.prepare(`INSERT INTO chat_messages (thread_id, sender, body, ctx, created) VALUES (?1, 'visitor', ?2, ?3, ?4)`).bind(t.id, body, where || null, now).run();
   const board = t.source && t.source !== "workerpool" ? chatSourceName(t.source) : "";
   await logTouch(env, { partner_id: "", name: t.name, phone: phone || t.phone, email: t.email, source: board ? board + " live chat" : "Live chat", type: "query", channel: "Live chat", at: now, threadId: t.id, ref: "webchat:" + ins.meta.last_row_id, detail: body + (phone ? `\nPhone: ${phone}` : ""), meta: { thread: t.id, page: t.page || "", source: t.source || "workerpool", source_host: t.source_host || "", source_url: t.source_url || "" } });
-  await chatNotify(env, t, { open, isNew, text: body, where });
+  await chatNotify(env, t, { open, isNew, text: body, where, phone });
   const r = await msgs(env, t.id, Math.max(0, parseInt(b.after) || 0));
   const res = json({ ok: true, open, messages: r.results });
   if (cookie) res.headers.append("set-cookie", cookie);

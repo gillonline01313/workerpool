@@ -4,6 +4,7 @@
    and a link to admin. No answers, documents or contact details are ever sent to Telegram.
    Token: the TELEGRAM_BOT_TOKEN variable if set, otherwise the one saved from the tab (in D1, admin-only).
    Tables (created automatically): tg_settings (k, v) and tg_log (k, at, n) for grouping uploads. */
+import { boardBySlug, boardList, chatSourceName } from "./_portal_channels.js";
 
 export const EVENTS = {
   start: "Client starts an intake form",
@@ -20,11 +21,26 @@ export const EVENTS = {
   leads: "Lead Desk: new lead, manager edits, comments, returned leads, files (CV), manager sign-ups (each with a lead card you can update)",
   invoice: "Invoices: email opened, invoice viewed, payment started, e-Transfer sent, payment received",
   mail: "New emails to the mailboxes listed below (sender, subject, short preview and a link to open the email)",
-  dwell: "Website visitors who spend more than 60 seconds on one section of a page (page, section, location, device, source; at most 30 an hour; not your own browsing)",
+  inquiry: "Contact Us on the four job boards (which board and info@ mailbox, sender name, email and phone, subject, message preview)",
+  dwell: "Website visitors who spend more than 60 seconds on one section of a page (page, section, location, device, source; at most 30 an hour; not your own browsing). Also a visit of 60 seconds or more on the four job boards, labelled with that board.",
+  analytics: "Daily visitor report for WorkerPool and the four job boards (hits, unique visitors, top pages, geography). Admin → Job Network → 4-portal analytics can send the same report now.",
   scanner: "Profile Scanner: a pay link you sent from Telegram (/scan) is paid, or a free pass you sent is first used",
   review: "Final review: client opens the final file, certifies it as good to go, or asks for changes (with their notes)",
 };
 export const DEFAULT_MAILBOXES = ["info@workerpool.ca", "hello@workerpool.ca", "admin@workerpool.ca", "noreply@workerpool.ca"];
+// The four job-board inboxes are always monitored. A saved mailbox list can still add or drop WorkerPool addresses.
+export function portalInfoAddresses() {
+  return boardList().map((b) => b.email);
+}
+export function boardForMailbox(mailbox) {
+  const a = String(mailbox || "").trim().toLowerCase();
+  return boardList().find((b) => b.email === a) || null;
+}
+export function mailboxList(saved) {
+  const base = (saved ? String(saved).split(/[\s,;]+/) : DEFAULT_MAILBOXES).map((x) => x.trim().toLowerCase()).filter(Boolean);
+  const seen = new Set(base);
+  return base.concat(portalInfoAddresses().filter((a) => !seen.has(a)));
+}
 const DEFAULT_OFF = new Set(["esign_all"]);
 const UPLOAD_GAP = 15 * 60 * 1000;
 export const LINK_HOURS = 24;
@@ -52,16 +68,16 @@ export async function checkLink(env, k, id, exp, sig) {
   return Number(exp) * 1000 < Date.now() ? "expired" : "ok";
 }
 
-let ready = false;
+const readyDbs = new WeakSet();
 export async function ensureTg(env) {
-  if (ready) return;
+  if (!env.DB || readyDbs.has(env.DB)) return;
   await env.DB.batch([
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS tg_settings (k TEXT PRIMARY KEY, v TEXT)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS tg_log (k TEXT PRIMARY KEY, at TEXT, n INTEGER DEFAULT 0)`),
     // which chat a bot message belongs to, so replying to it in Telegram answers that client
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS tg_map (tg_id INTEGER PRIMARY KEY, kind TEXT, ref TEXT, created TEXT)`),
   ]);
-  ready = true;
+  readyDbs.add(env.DB);
 }
 export async function tgSettings(env) {
   await ensureTg(env);
@@ -70,7 +86,7 @@ export async function tgSettings(env) {
   let ev = {}; try { ev = JSON.parse(s.events || "{}"); } catch { /* default */ }
   const events = Object.fromEntries(Object.keys(EVENTS).map((k) => [k, k in ev ? !!ev[k] : !DEFAULT_OFF.has(k)]));
   return { token: env.TELEGRAM_BOT_TOKEN || s.token || "", tokenFromEnv: !!env.TELEGRAM_BOT_TOKEN, chat: s.chat_id || "", chatName: s.chat_name || "",
-    mailboxes: (s.mail_boxes ? s.mail_boxes.split(/[\s,;]+/) : DEFAULT_MAILBOXES).map((x) => x.trim().toLowerCase()).filter(Boolean),
+    mailboxes: mailboxList(s.mail_boxes),
     bot: s.bot_username || "", code: s.link_code || "", hook: s.hook_secret || "", hookCurrent: !!s.hook_secret && s.hook_v === HOOK_V, events, raw: s };
 }
 export async function tgSet(env, k, v) {
@@ -212,10 +228,24 @@ async function chatOut(env, event, kind, ref, text) {
   } catch { return false; }
 }
 const REPLY_HINT = "↩️ Reply to this message to answer";
-export async function tgLiveChat(env, t, { text, where, fileId, voice, isNew }) {
+// WorkerPool chats keep the original first line. A job-board chat names the board, its info@ mailbox and the sender.
+export function liveChatHead(t, { isNew, voice } = {}) {
+  const portal = t && t.source && t.source !== "workerpool";
+  if (!portal) return `💬 ${(t && t.name) || "Visitor"} · website chat${isNew ? " (new)" : ""}${/^Intake form/.test((t && t.page) || "") ? `\n${t.page}` : ""}`;
+  const board = boardBySlug(t.source);
+  const label = t.source_name || (board && board.name) || chatSourceName(t.source);
+  const host = t.source_host || (board && board.host) || "";
+  const mailbox = (board && board.email) || "";
+  const from = [t.name || "Visitor", t.email || "", t.phone || ""].filter(Boolean).join(" · ");
+  const kind = voice ? "voice note" : "website chat";
+  return `💬 ${label}${host ? ` · ${host}` : ""}\n${mailbox ? mailbox + "\n" : ""}From: ${from}\n${kind}${isNew ? " (new)" : ""}`;
+}
+export async function liveChatText(env, t, { text, where, fileId, voice, isNew }) {
   const file = fileId ? `\n${voice ? "🎤 Listen" : "📎 Open file"} (24 h, admin key):\n${await docLink(env, "c", fileId)}` : "";
-  return chatOut(env, "chat_live", "live", t.id,
-    `💬 ${t.name || "Visitor"} · website chat${isNew ? " (new)" : ""}${/^Intake form/.test(t.page || "") ? `\n${t.page}` : ""}\n\n${String(text || "").slice(0, 3000)}${where ? `\n\n📍 ${where}` : ""}${file}\n\n${REPLY_HINT}`);
+  return `${liveChatHead(t, { isNew, voice })}\n\n${String(text || "").slice(0, 3000)}${where ? `\n\n📍 ${where}` : ""}${file}\n\n${REPLY_HINT}`;
+}
+export async function tgLiveChat(env, t, opts) {
+  return chatOut(env, "chat_live", "live", t.id, await liveChatText(env, t, opts || {}));
 }
 export async function tgClientChat(env, link, { text, fileMsg, fileName, voice, call }) {
   const head = `💬 ${link.name || "Client"} · client chat${link.about ? `\n${link.about}` : ""}`;
@@ -350,15 +380,38 @@ export async function tgInvoice(env, inv, type, headline, where) {
 }
 // A new email in one of the chosen mailboxes (not spam or trash). Shows sender, subject and a short preview;
 // the link opens the whole email (with attachments) in admin → Mail and needs the admin key.
+// WorkerPool mailboxes keep this exact wording. A job-board inbox adds the board name above the mailbox.
+export function formatMailAlert(env, m) {
+  const prev = String(m.snippet || "").replace(/\s+/g, " ").trim();
+  const from = m.fromName ? `${m.fromName} <${m.from}>` : m.from;
+  const subject = m.subject || "(no subject)";
+  const snippet = prev ? `\n\n${prev.slice(0, 280)}${prev.length > 280 ? "…" : ""}` : "";
+  const atts = m.atts ? `\n📎 ${m.atts} attachment${m.atts === 1 ? "" : "s"}` : "";
+  const link = `${site(env)}/admin/mail/#inbox/${m.mailbox}/${m.thread || ""}`;
+  const board = boardForMailbox(m.mailbox);
+  if (!board) return `📧 New email to ${m.mailbox}\nFrom: ${from}\nSubject: ${subject}${snippet}${atts}\n\n🔗 Open the full email (admin key):\n${link}`;
+  return `📧 New email · ${board.name}\nMailbox: ${m.mailbox}\nFrom: ${from}\nSubject: ${subject}${snippet}${atts}\n\n🔗 Admin → Mail (admin key):\n${link}`;
+}
 export async function tgMail(env, m) {
   try {
     const s = await tgSettings(env);
     if (!s.token || !s.chat || !s.events.mail) return false;
     if (m.folder === "spam" || m.folder === "trash") return false;
     if (!s.mailboxes.includes(String(m.mailbox || "").toLowerCase())) return false;
-    const prev = String(m.snippet || "").replace(/\s+/g, " ").trim();
-    return !!(await tgSend(env, `📧 New email to ${m.mailbox}\nFrom: ${m.fromName ? `${m.fromName} <${m.from}>` : m.from}\nSubject: ${m.subject || "(no subject)"}${prev ? `\n\n${prev.slice(0, 280)}${prev.length > 280 ? "…" : ""}` : ""}${m.atts ? `\n📎 ${m.atts} attachment${m.atts === 1 ? "" : "s"}` : ""}\n\n🔗 Open the full email (admin key):\n${site(env)}/admin/mail/#inbox/${m.mailbox}/${m.thread || ""}`, s));
+    return !!(await tgSend(env, formatMailAlert(env, m), s));
   } catch { return false; }
+}
+// Contact Us on a job board. The board name and its info@ address are in the first lines.
+export function formatInquiryAlert(env, row) {
+  const board = boardBySlug(row.portal) || { name: row.portal || "Job board", email: "", host: "" };
+  const prev = String(row.message || "").replace(/\s+/g, " ").trim();
+  const from = `${row.name || "Someone"}${row.email ? ` <${row.email}>` : ""}${row.phone ? ` · ${row.phone}` : ""}`;
+  const snippet = prev ? `\n\n${prev.slice(0, 280)}${prev.length > 280 ? "…" : ""}` : "";
+  return `✉️ Contact Us · ${board.name}\n${board.email || row.portal || ""}\nFrom: ${from}\nSubject: ${row.subject || "(no subject)"}${snippet}\n\n🔗 Admin → Job Network → Inquiries:\n${site(env)}/admin/  (Job Network tab)`;
+}
+export async function tgInquiry(env, row) {
+  try { return await alert(env, "inquiry", formatInquiryAlert(env, row)); }
+  catch { return false; }
 }
 
 /* ---- temporary forms (admin → Temporary forms) ---- */

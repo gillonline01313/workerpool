@@ -53,7 +53,7 @@ export async function onRequestPost({ request, env }) {
   await env.DB.prepare(`INSERT INTO chat_files (id, thread_id, msg_id, sender, name, size, type, r2_key, created) VALUES (?1, ?2, ?3, 'visitor', ?4, ?5, ?6, ?7, ?8)`)
     .bind(fid, t.id, ins.meta.last_row_id, name, buf.byteLength, k.type, key, now).run();
   await env.DB.prepare(`UPDATE chat_threads SET status = 'open', updated = ?1, visitor_seen = ?1 WHERE id = ?2`).bind(now, t.id).run();
-  await chatNotify(env, t, { open, isNew, voice: true, text: `[Left a ${len} voice note${phone ? `. Phone: ${phone}` : ""}]\nListen to it in the Live chat tab.`, where, fileId: fid, body: `🎤 Voice note · ${len}${phone ? ` · phone ${phone}` : ""}` });
+  await chatNotify(env, t, { open, isNew, voice: true, text: `[Left a ${len} voice note${phone ? `. Phone: ${phone}` : ""}]\nListen to it in the Live chat tab.`, where, fileId: fid, body: `🎤 Voice note · ${len}${phone ? ` · phone ${phone}` : ""}`, phone });
 
   const res = json({ ok: true, open });
   if (cookie) res.headers.append("set-cookie", cookie);

@@ -572,7 +572,7 @@ export function portalForVisit(request, body) {
 
 const VISIT_ID = /^[a-z0-9]{6,24}$/;
 
-export async function recordPortalVisit(env, request, body) {
+export async function recordPortalVisit(env, request, body, waitUntil) {
   const v = body || {};
   if (!VISIT_ID.test(v.id || "") || !VISIT_ID.test(v.vid || "")) return fail("Missing visit.", 400);
   const portal = portalForVisit(request, v);
@@ -583,6 +583,7 @@ export async function recordPortalVisit(env, request, body) {
   const dev = ["Mobile", "Tablet", "Desktop"].includes(v.dev) ? v.dev : (parsed.dev || "Desktop");
   const path = String(v.path || "/").slice(0, 120);
   const page = String(v.page || "page").slice(0, 30);
+  const dur = Math.min(86400, Math.max(0, parseInt(v.dur, 10) || 0));
   const sec = JSON.stringify((Array.isArray(v.sec) ? v.sec : []).slice(0, 40).map((s) => String(s).slice(0, 60)));
   const clk = JSON.stringify((Array.isArray(v.clk) ? v.clk : []).slice(0, 60)
     .map((c) => ({ l: String((c && c.l) || "").slice(0, 120), n: Math.min(999, Math.max(1, parseInt(c && c.n, 10) || 1)) }))
@@ -597,8 +598,15 @@ export async function recordPortalVisit(env, request, body) {
     String(v.tz || "").slice(0, 60), String(v.lang || "").slice(0, 16), String(v.src || "Direct").slice(0, 60),
     dev, String(parsed.browser || "").slice(0, 40),
     String(cf.country || "").slice(0, 4), String(cf.region || "").slice(0, 60), String(cf.city || "").slice(0, 60),
-    sec, clk, Math.min(86400, Math.max(0, parseInt(v.dur, 10) || 0)),
+    sec, clk, dur,
   ).run();
+  if (dur >= 60) {
+    const job = import("./_tg_analytics.js").then((m) => m.portalDwellAlert(env, {
+      portal, page, path, dur, vid: v.vid, visitId: v.id, cf, dev, src: String(v.src || "Direct").slice(0, 60),
+    })).catch(() => {});
+    if (typeof waitUntil === "function") waitUntil(job);
+    else await job;
+  }
   return ok({ portal });
 }
 
@@ -699,6 +707,13 @@ export async function adminRoute(env, request, route, method, body) {
     return ok({ orders });
   }
   if (route === "analytics" && method === "GET") return adminAnalytics(env, url);
+  if (route === "analytics-telegram" && method === "POST") {
+    const { pushAnalyticsReport } = await import("./_tg_analytics.js");
+    const days = Math.min(3650, Math.max(1, parseInt((body || {}).days, 10) || 7));
+    const r = await pushAnalyticsReport(env, { days, force: true });
+    if (!r.ok) return fail(r.error || "Telegram didn't send the report.");
+    return ok({ sent: true });
+  }
   if (method === "GET" && route.startsWith("export/")) {
     const kind = route.slice(7);
     if (kind === "jobs") return csvResponse("job-postings.csv", JOB_CSV, await queryJobs(env, url));

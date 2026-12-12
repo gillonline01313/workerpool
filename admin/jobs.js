@@ -385,7 +385,9 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <div class="wpa-seg">${portals.map(([id, label]) => `<button type="button" data-ap="${id}" aria-pressed="${anPortal === id}">${esc(label)}</button>`).join("")}</div>
         <div class="wpa-seg">${[[1, "Today"], [7, "7 days"], [30, "30 days"], [90, "90 days"], [3650, "All"]].map(([n, l]) => `<button type="button" data-ad="${n}" aria-pressed="${anDays === n}">${l}</button>`).join("")}</div>
+        <button type="button" class="dl" id="jnTg" style="background:var(--accent);color:var(--surface);border-color:var(--accent)">Send to Telegram</button>
       </div>
+      <p class="sub" id="jnTgNote">Sends WorkerPool plus all 4 boards for this period: hits, unique visitors, top pages and geography. Uses the same bot as Phone alerts.</p>
       <div class="wpa-kpis" style="margin-top:12px">
         <div class="wpa-kpi"><small>Visits</small><b>${s.visits || 0}</b><span>page loads</span></div>
         <div class="wpa-kpi"><small>Unique visitors</small><b>${s.visitors || 0}</b><span>browsers</span></div>
@@ -408,6 +410,16 @@
     </div>`;
     main.querySelectorAll("[data-ap]").forEach((b) => b.onclick = () => { anPortal = b.dataset.ap; refresh().catch(showErr); });
     main.querySelectorAll("[data-ad]").forEach((b) => b.onclick = () => { anDays = +b.dataset.ad; refresh().catch(showErr); });
+    const tg = main.querySelector("#jnTg");
+    if (tg) tg.onclick = async () => {
+      tg.disabled = true;
+      const note = main.querySelector("#jnTgNote");
+      try {
+        await call("analytics-telegram", { method: "POST", body: JSON.stringify({ days: anDays }) });
+        if (note) note.textContent = "Sent to Telegram. It includes WorkerPool and all 4 boards.";
+      } catch (e) { if (note) note.textContent = e.message; }
+      tg.disabled = false;
+    };
   }
 
   document.addEventListener("click", (e) => {
