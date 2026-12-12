@@ -624,6 +624,22 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
 #posterDialog .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}
 #posterClose{position:absolute;right:10px;top:10px;width:40px;height:40px;color:inherit}
 @media(max-width:360px){#posterLinks{gap:10px;font-size:.84rem}}
+#newsFlash{background:var(--surface);border-bottom:1px solid var(--line);color:var(--fg);font-size:.95rem}
+#newsFlash .in{display:flex;align-items:flex-start;gap:8px}
+#newsFlash details{flex:1;border:0;padding:0;margin:0}
+#newsFlash summary{display:flex;align-items:center;gap:10px;cursor:pointer;font:inherit;font-weight:700;min-height:48px;padding:10px 0;line-height:1.35;list-style:none}
+#newsFlash summary::-webkit-details-marker{display:none}
+#newsFlash summary:before{content:"";background:#dc9322;width:9px;height:9px;border-radius:50%;flex:none}
+#newsFlash summary:after{content:"";rotate:none;border:solid var(--accent);border-width:0 2px 2px 0;width:8px;height:8px;transform:rotate(45deg);margin-left:auto;flex:none}
+#newsFlash details[open] summary:after{rotate:none;transform:rotate(225deg)}
+#newsFlash button{font:1.45rem system-ui;background:none;border:0;color:var(--muted);cursor:pointer;width:44px;height:48px}
+#newsFlash p{margin:0;max-width:75ch}
+.newsActions,.newsHeading{display:flex;align-items:center;flex-wrap:wrap;gap:4px 18px}
+.newsActions a,.newsPanel a{color:var(--accent-deep);text-decoration:underline;text-underline-offset:3px;font-weight:650;padding:12px 0}
+.newsPanel{margin-bottom:24px}
+.newsHeading{justify-content:space-between}
+.newsHeading h2{margin:0;font-size:1.4rem}
+#newsList a{display:block;border-top:1px solid var(--line)}
 </style>
 </head>
 <body>
@@ -686,7 +702,16 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
   window.addEventListener("pagehide",()=>dialog.close());
   window.addEventListener("pageshow",event=>{ if (event.persisted) location.reload(); });
 </script>
-<div id="hn"></div>
+<aside id="newsFlash" aria-label="Important immigration update" hidden>
+  <div class="in">
+    <details>
+      <summary></summary>
+      <p></p>
+      <div class="newsActions"></div>
+    </details>
+    <button type="button" aria-label="Dismiss this update">×</button>
+  </div>
+</aside>
 
 <main id="top">
 
@@ -753,6 +778,10 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
 
   <section class="draws-sec" id="draws" data-sec="Latest draws">
     <div class="in">
+      <section class="dr-card newsPanel" aria-label="Immigration news">
+        <div class="newsHeading"><h2>Immigration news</h2><a href="/news/">All news →</a></div>
+        <div id="newsList"></div>
+      </section>
       <div class="dr-card">
         <div class="dr-head"><div>
           <span class="eyebrow">Updated daily · 8 am, 2 pm &amp; 8 pm Mountain time</span>
@@ -1108,7 +1137,7 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
 <script>window.WPA_PAGE="home";</script>
 <script src="/assets/wpa.js" defer></script>
 <script src="/assets/share.js?v=1" defer></script>
-<script src="/assets/ticker.js?v=3" defer></script>
+<script src="/assets/home-news.js" type="module"></script>
 <script src="/assets/draws.js?v=5" defer></script>
 <script src="/assets/chat.js?v=8" defer></script>
 
