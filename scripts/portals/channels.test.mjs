@@ -380,7 +380,7 @@ test("inbound mail for all five info@ addresses is stored, filtered, and send se
   assert.equal(kept.subject, "Hello info@workerpool.ca");
 });
 
-test("the four portal pages link Contact Us, the mailto address, the chat widget, and Canadian red", async () => {
+test("the four portal pages link Contact Us, the mailto address, the chat widget, and matching browser colours", async () => {
   for (const [slug, host, , email] of BOARDS) {
     const html = fs.readFileSync(path.join(root, "portals", slug, "index.html"), "utf8");
     assert.match(html, /href="#contact"/);
@@ -388,17 +388,19 @@ test("the four portal pages link Contact Us, the mailto address, the chat widget
     assert.match(html, /id="contact"/);
     assert.match(html, /id="contactForm"/);
     assert.match(html, /\/assets\/chat\.js/);
-    assert.match(html, /#D80621/);
+    const theme = html.match(/<meta name="theme-color" content="#[0-9a-f]{6}">/i)[0];
     assert.match(html, new RegExp('data-portal="' + slug + '"'));
     const job = await jobPageResponse(null, PORTALS[slug], "", "https://" + host + "/").text();
     assert.match(job, new RegExp("mailto:" + email.replace(/\./g, "\\.")));
     assert.match(job, /\/assets\/chat\.js/);
-    assert.match(job, /#D80621/);
+    assert.ok(job.includes(theme));
     assert.match(job, /#contact/);
   }
   const css = fs.readFileSync(path.join(root, "assets/job-portal.css"), "utf8");
-  assert.match(css, /body\[data-mode="portal"\][\s\S]*#D80621/);
-  assert.match(css, /#A50E22/);
+  assert.ok(css.includes("--accent:var(--ink)"));
+  const chat = fs.readFileSync(path.join(root, "assets/chat.js"), "utf8");
+  assert.ok(chat.includes("--voice:var(--accent)"));
+  assert.doesNotMatch(chat, /#D80621/i);
   const network = fs.readFileSync(path.join(root, "job-network/index.html"), "utf8");
   assert.match(network, /data-mode="network"/);
   assert.doesNotMatch(network, /#D80621/);

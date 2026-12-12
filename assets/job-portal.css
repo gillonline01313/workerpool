@@ -1,6 +1,6 @@
 /* Shared layout for the four job boards and workerpool.ca/job-network.
    Default colours are WorkerPool teal, used on /job-network/.
-   body[data-mode="portal"] and job pages (body.jp) use Canadian red. */
+   body[data-mode="portal"] and job pages (body.jp) use their own palette. */
 :root {
   --bg: #f3f6f5; --surface: #fff; --fg: #1b2628; --muted: #5a696b; --line: #d3dcda;
   --accent: #3f7a72; --deep: #2c5a54; --soft: #dcebe7; --sand: #efe7da; --fgacc: #fff;
@@ -96,23 +96,16 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .foot-brand a { color: var(--fg); text-decoration: none; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; }
 .foot-brand img, .about-wp img { display: block; border-radius: 6px; }
 
-/* Canadian flag red for the four standalone boards. /job-network/ keeps the teal variables above. */
-body[data-mode="portal"], body.jp {
-  --bg: #FAF7F7; --surface: #FFFFFF; --fg: #24181b; --muted: #5e5154; --line: #eadfe1;
-  --accent: #D80621; --deep: #A50E22; --soft: #FCE8EB; --fgacc: #ffffff;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) body[data-mode="portal"],
-  :root:not([data-theme="light"]) body.jp {
-    --bg: #161214; --surface: #22191c; --fg: #f7f1f2; --muted: #c3b4b7; --line: #3d2e32;
-    --accent: #D80621; --deep: #A50E22; --soft: #3a2228; --fgacc: #ffffff;
-    color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] body[data-mode="portal"],
-:root[data-theme="dark"] body.jp {
-  --bg: #161214; --surface: #22191c; --fg: #f7f1f2; --muted: #c3b4b7; --line: #3d2e32;
-  --accent: #D80621; --deep: #A50E22; --soft: #3a2228; --fgacc: #ffffff;
-  color-scheme: dark;
-}
+/* Use the same palette for standalone pages, forms and board previews. */
+body.jp[data-portal=youth],body[data-mode=portal][data-portal=youth] {--ink:#4932a5;--tint:#eeeaff;--mark:"Y";--tone:#c0b4ff}
+body.jp[data-portal=newcomer],body[data-mode=portal][data-portal=newcomer] {--ink:#00675e;--tint:#def6ef;--mark:"N";--tone:#85e6d6}
+body.jp[data-portal=aboriginal],body[data-mode=portal][data-portal=aboriginal] {--ink:#8b391a;--tint:#ffefde;--mark:"A";--tone:#ffc098}
+body.jp[data-portal=jobsforall],body[data-mode=portal][data-portal=jobsforall] {--ink:#154c93;--tint:#e5f0ff;--mark:"J";--tone:#a8cfff}
+html body.jp[data-portal],html body[data-mode=portal][data-portal] {--accent:var(--ink);--deep:var(--ink);--soft:var(--tint);--bg:#f6f8fa;--line:#dce2e9;--fg:#162334;--muted:#475769}
+html[data-theme=dark] body[data-portal][data-mode=portal] {--accent:var(--tone);--fgacc:#101822;--soft:#243244;--bg:#101822;--fg:#eef3fa;--surface:#192331;--muted:#c1ccd6;--line:#405068}
+@media(prefers-color-scheme:dark){html:not([data-theme=light]) body[data-portal][data-mode=portal]{--accent:var(--tone);--fgacc:#101822;--soft:#243244;--bg:#101822;--fg:#eef3fa;--surface:#192331;--muted:#c1ccd6;--line:#405068}}
+
+body[data-mode=portal] {accent-color:var(--accent); --deep:var(--accent)}
+body[data-mode=portal] :focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+body[data-mode=portal] .drop {background:var(--soft)}
 body[data-mode="portal"] .btn:hover, body.jp .btn:hover { background: var(--deep); border-color: var(--deep); }

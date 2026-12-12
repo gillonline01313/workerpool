@@ -45,7 +45,7 @@
 .wpc-dock{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:900;display:flex;align-items:center;gap:10px}
 .wpc-vbtn{display:flex;align-items:center;gap:8px;font:600 14px/1 var(--body,system-ui,sans-serif);background:var(--surface,#fff);color:var(--fg,#1b2628);border:1px solid var(--line,#d3dcda);border-radius:999px;padding:7px 14px 7px 7px;cursor:pointer;box-shadow:0 6px 22px rgba(0,0,0,.14)}
 .wpc-vbtn:hover{border-color:var(--accent,#3f7a72)}
-.wpc-vbtn i{width:32px;height:32px;border-radius:50%;background:#e0483a;color:#fff;display:grid;place-items:center;flex:none}
+.wpc-vbtn i{width:32px;height:32px;border-radius:50%;background:var(--voice,#e0483a);color:#fff;display:grid;place-items:center;flex:none}
 @media (max-width:520px){.wpc-vbtn{padding:7px}.wpc-vbtn span{display:none}}
 .wpc-btn{display:flex;align-items:center;gap:9px;font:600 15px/1 var(--body,system-ui,sans-serif);background:var(--accent,#3f7a72);color:var(--accent-fg,#fff);border:0;border-radius:999px;padding:13px 18px 13px 15px;cursor:pointer;box-shadow:0 6px 22px rgba(0,0,0,.18)}
 .wpc-btn:hover{filter:brightness(1.06)}
@@ -90,17 +90,17 @@
 .wpc-cbshot{border:1.5px dashed var(--accent,#3f7a72);background:var(--accent-soft,#e3efed);border-radius:10px;padding:9px 10px}
 .wpc-err{color:#c0532b;font-size:.82rem;padding:0 12px 6px;background:var(--surface,#fff)}
 .wpc-err:empty{display:none}
-.wpc-mic{flex:none;width:42px;height:42px;border-radius:50%;border:1px solid var(--line,#d3dcda);background:var(--surface,#fff);color:#e0483a;display:grid;place-items:center;cursor:pointer}
+.wpc-mic{flex:none;width:42px;height:42px;border-radius:50%;border:1px solid var(--line,#d3dcda);background:var(--surface,#fff);color:var(--voice,#e0483a);display:grid;place-items:center;cursor:pointer}
 .wpc-rec{display:flex;flex-direction:column;align-items:center;gap:10px;padding:18px 12px;background:var(--surface,#fff);border:1px solid var(--line,#d3dcda);border-radius:14px;text-align:center}
-.wpc-recbtn{width:72px;height:72px;border-radius:50%;border:0;background:#e0483a;color:#fff;display:grid;place-items:center;cursor:pointer;box-shadow:0 6px 18px rgba(224,72,58,.35);transition:transform .15s}
+.wpc-recbtn{width:72px;height:72px;border-radius:50%;border:0;background:var(--voice,#e0483a);color:#fff;display:grid;place-items:center;cursor:pointer;box-shadow:0 6px 18px var(--pulse,rgba(224,72,58,.35));transition:transform .15s}
 .wpc-recbtn:hover{transform:scale(1.04)}
 .wpc-recbtn.on{animation:wpcRec 1.3s ease-in-out infinite}
-@keyframes wpcRec{0%,100%{box-shadow:0 0 0 0 rgba(224,72,58,.5)}60%{box-shadow:0 0 0 14px rgba(224,72,58,0)}}
+@keyframes wpcRec{0%,100%{box-shadow:0 0 0 0 var(--pulse,rgba(224,72,58,.5))}60%{box-shadow:0 0 0 14px rgba(224,72,58,0)}}
 .wpc-rect{font:700 1.5rem/1 var(--display,inherit);font-variant-numeric:tabular-nums}
 .wpc-rect span{font-size:.9rem;font-weight:500;color:var(--muted,#5a696b)}
 .wpc-rech{font-size:.84rem;color:var(--muted,#5a696b)}
 .wpc-lvl{width:100%;max-width:220px;height:6px;border-radius:9px;background:var(--line,#d3dcda);overflow:hidden}
-.wpc-lvl i{display:block;height:100%;width:0;background:#e0483a;transition:width .08s}
+.wpc-lvl i{display:block;height:100%;width:0;background:var(--voice,#e0483a);transition:width .08s}
 .wpc-rec audio,.wpc-voice audio{width:100%;max-width:280px;height:40px}
 .wpc-recrow{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
 .wpc-ghost{font:600 14px/1 var(--body,system-ui,sans-serif);background:transparent;color:var(--fg,#1b2628);border:1px solid var(--line,#d3dcda);border-radius:999px;padding:11px 14px;cursor:pointer}
@@ -113,7 +113,9 @@
 .wpc-shot img{max-width:100%;max-height:260px;object-fit:contain;border:1px solid var(--line,#d3dcda);border-radius:9px;background:#fff}
 .wpc-shot .wpc-recrow{justify-content:flex-start}
 .wpc [hidden]{display:none!important}
-.wpc.wpc-portal{--accent:#D80621;--accent-fg:#fff;--accent-soft:#fde8eb}`;
+.wpc.wpc-portal{--accent:inherit;--accent-fg:var(--fgacc,#fff);--accent-soft:var(--soft);--voice:var(--accent);--pulse:color-mix(in srgb,var(--accent) 40%,transparent)}
+.wpc-portal .wpc-badge{background:var(--accent-fg);color:var(--accent)}
+.wpc-portal :is(.wpc-vbtn i,.wpc-recbtn){color:var(--accent-fg)}`;
   const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
 
   const root = document.createElement("div"); root.className = "wpc";

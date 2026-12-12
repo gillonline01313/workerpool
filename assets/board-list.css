@@ -7,7 +7,7 @@
 #jobs summary {cursor:pointer;font-weight:600}
 #jobs .listing {display:grid;grid-template-columns:1fr auto;gap:6px 12px;overflow-wrap:anywhere}
 .listing strong {font-size:1.15rem}
-.listing .rate {color:var(--good);font-weight:700}
+.listing .rate {color:var(--accent);font-weight:700}
 .listing span:not(.rate) {grid-column:1/-1}
 .listing .view {color:var(--accent);font-weight:600}
 .listing:hover,.listing:focus-visible {border-color:var(--accent)}
