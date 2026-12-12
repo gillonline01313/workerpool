@@ -437,3 +437,19 @@ test("board admin replaces the central sign-in only on custom hosts",async()=>{
     assert.equal(res.headers.get("x-robots-tag"),"noindex");
   }
 });
+
+test("poster logout clears the cookie and invalidates the employer session", async () => {
+  const e = env();
+  const json = {name:"Test Poster",email:"poster@example.com",password:"sample password"};
+  const signed = await call(e,"/api/jobs/employer/signup",{method:"POST",json});
+  const cookie = token(signed.cookie,"wp_jne");
+  const me = () => call(e,"/api/jobs/employer/me",{cookie});
+  const account = (await me()).body.employer;
+  assert.equal(account.name,json.name);
+  assert.equal(account.email,json.email);
+  const out = await call(e,"/api/jobs/employer/logout",{method:"POST",cookie});
+  assert.equal(out.body.ok,true);
+  assert.match(out.cookie,/Max-Age=0/i);
+  assert.equal((await me()).body.employer,null);
+  assert.equal((await call(e,"/api/jobs/mine",{cookie})).status,401);
+});

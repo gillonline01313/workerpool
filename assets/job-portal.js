@@ -312,7 +312,37 @@ async function showApps(id) {
   row.querySelector("td").innerHTML = list + `<p><a href="/api/jobs/certificate?job=${encodeURIComponent(id)}" target="_blank" rel="noopener">Download this board's recruitment record</a></p>`;
 }
 
+function showPosterAccount() {
+  const account = $("#posterAccount");
+  if (!account || !employer) return;
+  $("#posterName").textContent = employer.name || "";
+  $("#posterEmail").textContent = employer.email;
+  account.hidden = false;
+  const logout = $("#posterLogout");
+  logout.onclick = async () => {
+    logout.disabled = true;
+    $("#logoutError").textContent = "";
+    try {
+      const result = await api("/api/jobs/employer/logout", { method: "POST" });
+      if (!result.ok) throw new Error();
+      account.hidden = true;
+      $("#desk").replaceChildren();
+      location.replace("/job-network/");
+    } catch {
+      $("#logoutError").textContent = "Couldn’t log out. Please try again.";
+      logout.disabled = false;
+    }
+  };
+}
+
+if (MODE === "network") {
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) location.reload();
+  });
+}
+
 function wireDesk() {
+  showPosterAccount();
   const root = $("#desk");
   if (!root) return;
   root.hidden = false;
