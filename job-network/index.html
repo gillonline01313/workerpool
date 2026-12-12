@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#3f7a72">
 <script>try{var t=localStorage.getItem("jn-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Figtree:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="/assets/job-portal.css?v=1">
+<link rel="stylesheet" href="/assets/job-portal.css?v=2">
 </head>
 <body data-mode="network">
 <header class="bar">
@@ -31,10 +31,10 @@
     <article class="card">
       <h2>Prices</h2>
       <div class="prices">
-        <div><b>$6 CAD</b> — one job ad on one board, for the full 28 or 56 days</div>
-        <div><b>$12 CAD</b> — the same ad on all 4 boards ($3 a board)</div>
-        <div><b>$150 CAD / year</b> — unlimited ads on one board</div>
-        <div><b>$450 CAD / year</b> — unlimited ads on all 4 boards</div>
+        <div><b><span data-live="adOne">$6</span> CAD</b> — one job ad on one board, for the full 28 or 56 days</div>
+        <div><b><span data-live="adAll">$12</span> CAD</b> — the same ad on all 4 boards</div>
+        <div><b><span data-live="subOne">$150</span> CAD / year</b> — unlimited ads on one board</div>
+        <div><b><span data-live="subAll">$450</span> CAD / year</b> — unlimited ads on all 4 boards</div>
       </div>
       <p class="fine">Low-wage LMIA ads run 8 consecutive weeks (56 days). High-wage LMIA ads run 4 consecutive weeks (28 days). Card checkout is in Canadian dollars. Tax is added at Stripe when it is switched on.</p>
     </article>
@@ -57,6 +57,6 @@
   </article>
 </main>
 <footer class="foot"><div class="wrap"><p>Prices in CAD before tax. <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="/post-jobs/">Same page at /post-jobs</a></p></div></footer>
-<script type="module" src="/assets/job-portal.js?v=1"></script>
+<script type="module" src="/assets/job-portal.js?v=2"></script>
 </body>
 </html>
