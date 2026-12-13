@@ -9,9 +9,12 @@ export async function onRequest(context) {
   // Remove the retired ticker from every static and generated page, including old NOC pages.
   const headers = new Headers(response.headers);
   for (const key of ["content-length", "content-encoding", "etag", "last-modified"]) headers.delete(key);
+  const host = new URL(context.request.url).hostname;
+  const publicWorkerPool = /^(www\.)?workerpool\.ca$/.test(host);
   return new HTMLRewriter()
     .on("#hn", { element(element) { element.remove(); } })
     .on('script[src*="/assets/ticker.js"]', { element(element) { element.remove(); } })
+    .on("body", { element(element) { if (publicWorkerPool) element.append('<script src="/assets/walkthrough.js?v=2" defer></script>', { html: true }); } })
     .transform(new Response(response.body, { status: response.status, statusText: response.statusText, headers }));
 }
 
