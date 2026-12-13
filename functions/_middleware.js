@@ -14,7 +14,7 @@ export async function onRequest(context) {
   return new HTMLRewriter()
     .on("#hn", { element(element) { element.remove(); } })
     .on('script[src*="/assets/ticker.js"]', { element(element) { element.remove(); } })
-    .on("body", { element(element) { if (publicWorkerPool) element.append('<script src="/assets/walkthrough.js?v=2" defer></script>', { html: true }); } })
+    .on("body", { element(element) { if (publicWorkerPool) element.append('<script src="/assets/walkthrough.js?v=3" defer></script>', { html: true }); } })
     .transform(new Response(response.body, { status: response.status, statusText: response.statusText, headers }));
 }
 

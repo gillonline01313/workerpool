@@ -8,18 +8,18 @@
     var sentAt = Number(localStorage.getItem(sentKey) || 0);
     if (sessionStorage.getItem("wp_admin") || localStorage.getItem("wp_me") === "1" || (sentAt > 0 && Date.now() - sentAt < 30 * 86400000)) return;
     seen = !!sessionStorage.getItem(seenKey);
-    elapsed = Math.min(60000, Number(sessionStorage.getItem(timeKey) || 0)) || 0;
+    elapsed = Math.min(20000, Number(sessionStorage.getItem(timeKey) || 0)) || 0;
   } catch (e) {}
   var since = document.hidden ? null : Date.now(), started = false, timer;
   function active() { return elapsed + (since === null ? 0 : Date.now() - since); }
-  function saveTime() { try { sessionStorage.setItem(timeKey, String(Math.min(60000, active()))); } catch (e) {} }
+  function saveTime() { try { sessionStorage.setItem(timeKey, String(Math.min(20000, active()))); } catch (e) {} }
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) { elapsed = active(); since = null; saveTime(); }
     else { since = Date.now(); }
   });
   window.addEventListener("pagehide", saveTime);
   function ready() {
-    if (started || document.hidden || !document.body || (!seen && active() < 60000)) return;
+    if (started || document.hidden || !document.body || (!seen && active() < 20000)) return;
     if (document.activeElement && document.activeElement.matches('input,textarea,select,[contenteditable="true"]')) return;
     if (document.querySelector('dialog[open],[role="dialog"][aria-modal="true"]')) return;
     started = true; clearInterval(timer); mount();
