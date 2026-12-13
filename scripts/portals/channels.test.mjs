@@ -12,6 +12,7 @@ import { onRequestGet as mailGet, onRequestPost as mailPost } from "../../functi
 import { handleJobs, jobPageResponse } from "../../functions/_jobs.js";
 import { PORTALS } from "../../assets/job-check.js";
 import { infoMailboxes } from "../../functions/_portal_channels.js";
+import { validCallbackContact } from "../../functions/api/chat.js";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const db = new DatabaseSync(":memory:");
@@ -91,6 +92,25 @@ function chatReq(host, json, ip) {
     body: JSON.stringify(json),
   });
 }
+
+test("walkthrough requests accept either contact method with consent, including phone-only outside live hours", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-13T12:00:00Z") });
+  for (const contact of ["not a contact", "12", "x@", "+1 abc 7805550199", "1234567890123456"]) assert.equal(validCallbackContact(contact), false);
+  const post = async (fields, ip = "203.0.113.201") => read(await chatPost({ env, request: chatReq("workerpool.ca", { callback: true, contact: "+1 780 555 0199", consent: true, page: "Student Pool walkthrough", where: "/student-pool/ · Matches", sourceUrl: "https://workerpool.ca/student-pool/", visitId: "testvisit", ...fields }, ip) }));
+  assert.equal((await post({ consent: false })).status, 400);
+  assert.equal((await post({ contact: "invalid" })).status, 400);
+  assert.equal((await post({})).body.ok, true);
+  const phone = db.prepare("SELECT * FROM chat_threads WHERE phone = ?").get("+1 780 555 0199");
+  assert.ok(phone);
+  assert.equal(phone.email, null);
+  assert.equal(phone.page, "Student Pool walkthrough");
+  const message = db.prepare("SELECT * FROM chat_messages WHERE thread_id = ?").get(phone.id);
+  assert.match(message.body, /Consent recorded: 2026-12-13/);
+  assert.match(message.body, /testvisit/);
+  assert.equal(message.ctx, "/student-pool/ · Matches");
+  assert.equal((await post({ contact: "walkthrough@example.test" }, "203.0.113.202")).body.ok, true);
+  assert.ok(db.prepare("SELECT * FROM chat_threads WHERE email = 'walkthrough@example.test'").get());
+});
 
 test("portal chats and voice notes carry the board and the person, and the admin inbox can filter them", async () => {
   const denied = await read(await adminGet({ request: new Request("https://workerpool.ca/api/admin/chat"), env, params: { path: ["chat"] } }));
