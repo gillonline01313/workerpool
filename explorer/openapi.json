@@ -1,0 +1,285 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "WorkerPool Canada Explorer",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "https://workerpool.ca"
+    }
+  ],
+  "paths": {
+    "/api/explorer": {
+      "get": {
+        "operationId": "searchWorkerPool",
+        "summary": "Find public Canadian jobs, study programs or WorkerPool tools",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Search live postings, study catalogue or get tool links",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "jobs",
+                "study",
+                "tools"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Short job title, city, NOC, program keyword or school. Omit for latest. Never send personal data.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 70
+            }
+          },
+          {
+            "name": "province",
+            "in": "query",
+            "description": "Two-letter Canadian province or territory code",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "AB",
+                "BC",
+                "MB",
+                "NB",
+                "NL",
+                "NS",
+                "NT",
+                "NU",
+                "ON",
+                "PE",
+                "QC",
+                "SK",
+                "YT"
+              ]
+            }
+          },
+          {
+            "name": "board",
+            "in": "query",
+            "description": "Optional board for jobs only. Omit to deduplicate across boards.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "jobsforall",
+                "newcomer",
+                "youth",
+                "aboriginal"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Page number starting at one",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public results only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "checked": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "nextPage": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "company_name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "city": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "province": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "noc": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "wage_unit": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "employment_type": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "published_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "expires_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "promotion": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "board": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "url": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "school": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "program": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "field": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "campus": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "intakes": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "level": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "annualTuitionCAD": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "months": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "wage_amount": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "tools": {
+                      "type": "object",
+                      "properties": {
+                        "study": {
+                          "type": "string"
+                        },
+                        "occupation": {
+                          "type": "string"
+                        },
+                        "crs": {
+                          "type": "string"
+                        },
+                        "draws": {
+                          "type": "string"
+                        },
+                        "employers": {
+                          "type": "string"
+                        },
+                        "explorer": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Check filters"
+          },
+          "503": {
+            "description": "Unavailable. Do not invent results."
+          }
+        }
+      }
+    }
+  }
+}

@@ -611,6 +611,7 @@ function render(){
     <div class="wpa-card"><h3>Most clicked</h3><p class="sub">Buttons and links, with their section</p>${bars(clicks)}</div>
     <div class="wpa-card"><h3>Countries</h3>${bars(drill(grp(V,v=>v.country||"Unknown").slice(0,10),"Country"))}</div>
     <div class="wpa-card"><h3>Cities</h3>${bars(drill(grp(V,place).slice(0,10),"City"))}</div>
+    <div class="wpa-card"><h3>AI referrals</h3><p class="sub">Visits with a recognized source or WorkerPool GPT campaign tag</p>${bars(drill(grp(V.filter(v=>/^(workerpool_gpt|chatgpt(\.com)?|chat\.openai\.com|perplexity(\.ai)?|gemini(\.google\.com)?|claude(\.ai)?|copilot(\.microsoft\.com)?)$/i.test(v.src)),v=>v.src),"AI referrals"))}</div>
     <div class="wpa-card"><h3>How they arrived</h3>${bars(drill(grp(V,v=>v.src||"Direct").slice(0,8),"Arrived via"))}</div>
     <div class="wpa-card"><h3>Device</h3>${bars(drill(grp(V,v=>v.dev||"Unknown"),"Device"))}</div>
     <div class="wpa-card"><h3>Visit frequency</h3><p class="sub">Visitors by number of visits in this period</p>${bars(freq)}</div>
@@ -1668,7 +1669,7 @@ if(KEY) start();
 <script src="/admin/crm.js?v=12"></script>
 <script src="/admin/phones.js?v=1"></script>
 <script src="/admin/partners.js?v=3"></script>
-<script src="/admin/jobs.js?v=8"></script>
+<script src="/admin/jobs.js?v=9"></script>
 <script src="/admin/leads.js?v=3"></script>
 <script src="/admin/profile-scan.js?v=2"></script>
 <script src="/admin/smart-tool.js?v=2"></script>
