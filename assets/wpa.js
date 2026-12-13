@@ -19,6 +19,22 @@
   var activeMs = 0, visibleSince = document.hidden ? null : Date.now(), timer = null, curSec = "";
   function active() { return activeMs + (visibleSince ? Date.now() - visibleSince : 0); }
 
+  // Offer help after one minute of visible page time. Contact details are sent only on submission.
+  var helpLoaded = false;
+  var helpTimer = setInterval(function () {
+    if (helpLoaded || me || document.hidden || active() < 60000) return;
+    if (!/^(www\.)?workerpool\.ca$/.test(location.hostname) || /^\/(admin|api|leads|b2b|partners|esign|privacy|terms|unsubscribe)(\/|$)/.test(location.pathname)) {
+      clearInterval(helpTimer); return;
+    }
+    if (document.activeElement && document.activeElement.matches('input,textarea,select,[contenteditable="true"]')) return;
+    if (document.querySelector('dialog[open],[role="dialog"][aria-modal="true"]')) return;
+    helpLoaded = true;
+    clearInterval(helpTimer);
+    var script = document.createElement("script"); script.src = "/assets/walkthrough.js?v=1";
+    script.dataset.visit = visit.id; script.dataset.visitor = vid; script.dataset.section = curSec;
+    document.head.appendChild(script);
+  }, 1000);
+
   /* ---------- time on one section ----------
      Counts the visible time spent on each section (the one in view, [data-sec]; the whole page when it has none).
      When one passes 60 seconds the visit is sent with dw: [{ s: section, t: seconds }] and the admin gets a phone alert

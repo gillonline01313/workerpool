@@ -176,9 +176,9 @@ export function voiceCheck(buf) {
 
 /* ---------- start a visitor chat (shared by text messages and voice notes) ---------- */
 // Returns { t, cookie } for a new thread, or { error, status }.
-export async function chatStartThread(env, request, { name, email, page, open, source, sourceHost, sourceUrl, sourceName }) {
+export async function chatStartThread(env, request, { name, email, page, open, callbackPhone, source, sourceHost, sourceUrl, sourceName }) {
   if (!name) return { error: "Enter your name.", status: 400 };
-  if (!open && !email) return { error: "We're offline right now. Add your email so we can reply.", status: 400 };
+  if (!open && !email && !callbackPhone) return { error: "We're offline right now. Add your email so we can reply.", status: 400 };
   const portal = source && source !== "workerpool";
   if (portal && !email) return { error: "Add your email so we know who to reply to.", status: 400 };
   await chatSchema(env);
