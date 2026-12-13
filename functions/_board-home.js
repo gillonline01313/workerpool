@@ -1,3 +1,4 @@
+import { collection } from "./_explorer.js";
 import { toolbar, toolsHome } from "./_board-tools.js";
 import { listingCard } from "../assets/board-listings.js";
 import { PORTALS, searchJobs } from "./_jobs.js";
@@ -47,7 +48,12 @@ export async function boardHome(res, context, slug) {
     .replace('<h2>What this board is</h2>', '<h2>Before you post</h2><p>Include a full business address, public hiring contact, all work locations, pay increases, bonuses and benefits where applicable. Confirm every imported field before paying.</p>');
   try {
     const result = await searchJobs(env, new URL("/", url), request);
-    if (result.jobs.length) html = html.replace(/<noscript>.*?<\/noscript>/, () => result.jobs.map(listingCard).join(""));
+    if (result.jobs.length) {
+      const home = "https://" + PORTALS[slug].host + "/";
+      const links = result.jobs.map(job=>({name:[job.title,job.city,job.province].filter(Boolean).join(" · "),url:home+"jobs/"+encodeURIComponent(job.id)}));
+      html = html.replace(/<noscript>.*?<\/noscript>/, () => result.jobs.map(listingCard).join(""))
+        .replace("</head>",()=>collection(heading,home,links)+"</head>");
+    }
   } catch { /* The client can still load listings if the initial lookup fails. */ }
   const headers = new Headers(res.headers);
   for (const key of ["content-length", "content-encoding", "etag", "last-modified"]) headers.delete(key);

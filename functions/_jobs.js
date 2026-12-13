@@ -554,10 +554,10 @@ export async function sitemapResponse(env, request, slug, custom) {
   await expireJobs(env);
   const origin = custom ? `https://${PORTALS[slug].host}` : new URL(request.url).origin;
   const home = custom ? origin + "/" : `${origin}/portals/${slug}/`;
-  const rows = (await env.DB.prepare(`SELECT id, published_at FROM jn_jobs WHERE portal_slug = ?1 AND status = 'active' AND expires_at > ?2 ORDER BY published_at DESC LIMIT 5000`).bind(slug, nowIso()).all()).results || [];
+  const rows = (await env.DB.prepare(`SELECT id, published_at, updated FROM jn_jobs WHERE portal_slug = ?1 AND status = 'active' AND expires_at > ?2 ORDER BY published_at DESC LIMIT 5000`).bind(slug, nowIso()).all()).results || [];
   const urls = [{ loc: home, lastmod: nowIso().slice(0, 10) }, ...rows.map((r) => ({
     loc: custom ? `${origin}/jobs/${r.id}` : `${origin}/portals/${slug}/jobs/${r.id}`,
-    lastmod: String(r.published_at || "").slice(0, 10),
+    lastmod: String(r.updated || r.published_at || "").slice(0, 10),
   }))];
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
     urls.map((u) => `  <url><loc>${escapeXml(u.loc)}</loc>${u.lastmod ? `<lastmod>${escapeXml(u.lastmod)}</lastmod>` : ""}</url>`).join("\n") + `\n</urlset>\n`;

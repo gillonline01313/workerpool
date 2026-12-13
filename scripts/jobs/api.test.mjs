@@ -453,3 +453,35 @@ test("poster logout clears the cookie and invalidates the employer session", asy
   assert.equal((await me()).body.employer,null);
   assert.equal((await call(e,"/api/jobs/mine",{cookie})).status,401);
 });
+
+test("Explorer groups network postings, excludes private and stale records and links back to the board",async()=>{
+  const {onRequestGet}=await import("../../functions/api/explorer.js");
+  const {onRequestGet:page}=await import("../../functions/explore/index.js");
+  const e=env();
+  await call(e,"/api/jobs/list?portal=youth");
+  const ctx=path=>({env:e,request:new Request("https://workerpool.ca/"+path)});
+  const query=async suffix=>(await onRequestGet(ctx("api/explorer?"+suffix))).json();
+  for(const [id,slug,status,end] of [["a","jobsforall","active","2099"],["b","youth","active","2099"],["c","newcomer","draft","2099"],["d","youth","active","2010"]]){
+    await e.DB.prepare("INSERT INTO jn_jobs(id,group_id,employer_id,portal_slug,title,city,province,status,created,updated,stream,duration_days,expires_at,contact_email) VALUES (?,?,?,?,?,'Calgary','AB',?,'2026','2026','low',56,?,'secret@test.invalid')").bind(id,id==="b"?"a":id,"emp",slug,"Cook <test>",status,end+"-01-01").run();
+  }
+  const jobs=await query("kind=jobs&q=cook+calgary&province=AB");
+  assert.equal(jobs.items.length,1);
+  assert.equal(jobs.items[0].url,"https://jobsforallpool.ca/jobs/a");
+  assert.doesNotMatch(JSON.stringify(jobs),/secret|employer_id|group_id/);
+  assert.equal((await query("board=youth")).items[0].url,"https://youthjobspool.ca/jobs/b");
+  assert.equal((await query("kind=jobs&province=BC")).items.length,0);
+  assert.equal((await onRequestGet(ctx("api/explorer?kind=private"))).status,400);
+  const html=await (await page(ctx("explore/"))).text();
+  assert.match(html,/Cook &lt;test&gt;/);
+  assert.match(html,/ItemList/);
+  assert.doesNotMatch(html,/Cook <test>/);
+  await e.DB.prepare("CREATE TABLE study_schools(id,name,city,province,applyboard,website)").run();
+  await e.DB.prepare("CREATE TABLE study_programs(id,school_id,name,level,field,campus,intakes,tuition,months,link,active)").run();
+  await e.DB.prepare("INSERT INTO study_schools VALUES(1,'Academy','London','ON',1,'https://school.example/'),(2,'Other','London','ON',0,'')").run();
+  for(const [school,active] of [[1,1],[1,0],[2,1]]) await e.DB.prepare("INSERT INTO study_programs VALUES(1,?,'Accounting','diploma','accounting',NULL,NULL,12000,24,'javascript:alert(1)',?)").bind(school,active).run();
+  const programs=await query("kind=study&q=accounting");
+  assert.equal(programs.items.length,1);
+  assert.equal(programs.items[0].url,"https://school.example/");
+  assert.equal(programs.items[0].annualTuitionCAD,12000);
+  assert.ok((await query("kind=tools")).tools.occupation.endsWith("/noc-scanner/"));
+});

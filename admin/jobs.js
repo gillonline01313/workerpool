@@ -604,6 +604,7 @@
       <div class="wpa-card"><h3>Countries</h3>${bars(s.countries,"country")}</div>
       <div class="wpa-card"><h3>Regions</h3>${bars(s.regions,"region")}</div>
       <div class="wpa-card"><h3>Cities</h3>${bars(s.cities,"city")}</div>
+      <div class="wpa-card"><h3>AI referrals</h3><p class="sub">Visits with a recognized source or WorkerPool GPT campaign tag</p>${bars((s.referrers||[]).filter(r=>/^(workerpool_gpt|chatgpt(\.com)?|chat\.openai\.com|perplexity(\.ai)?|gemini(\.google\.com)?|claude(\.ai)?|copilot(\.microsoft\.com)?)$/i.test(r.name)),"src")}</div>
       <div class="wpa-card"><h3>Referrers</h3>${bars(s.referrers,"src")}</div>
       <div class="wpa-card"><h3>Device</h3>${bars(s.devices,"dev")}</div>
       <div class="wpa-card"><h3>Browser</h3>${bars(s.browsers,"browser")}</div>
