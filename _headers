@@ -65,3 +65,6 @@
   Cache-Control: no-cache
 /portals/*
   Cache-Control: no-cache
+
+/assets/ticker.js
+  Cache-Control: no-store
