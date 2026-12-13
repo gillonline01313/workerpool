@@ -22,8 +22,8 @@ function browser({ host = "workerpool.ca", path = "/student-pool/", admin = fals
   return { appended, nodes, form, document, boxEvents, session, advance(ms) { now += ms; [...intervals.values()].forEach(fn => fn()); for (const [id,t] of [...timeouts]) if (t.due <= now) { timeouts.delete(id); t.fn(); } }, hidden(value) { document.hidden=value; events.visibilitychange?.(); }, focus(value) { focused=value; }, modal(value) { modal=value; }, leave() { windowEvents.pagehide?.(); }, outside };
 }
 
-test("help waits for sixty visible seconds, defers while typing, and never steals focus", () => {
-  const b=browser(); b.advance(59000); assert.equal(b.appended.length,0);
+test("help waits for twenty visible seconds, defers while typing, and never steals focus", () => {
+  const b=browser(); b.advance(19000); assert.equal(b.appended.length,0);
   b.hidden(true); b.advance(120000); assert.equal(b.appended.length,0);
   b.hidden(false); b.focus(true); b.advance(1000); assert.equal(b.appended.length,0);
   b.focus(false); b.modal(true); b.advance(1000); assert.equal(b.appended.length,0);
@@ -36,17 +36,17 @@ test("help waits for sixty visible seconds, defers while typing, and never steal
 });
 
 test("visitors can reopen the tab and edit contact details without automatic minimisation", () => {
-  const b=browser(); b.advance(60000); b.advance(12000);
+  const b=browser(); b.advance(20000); b.advance(12000);
   b.nodes["#wp-help-tab"].onclick(); assert.equal(b.nodes["#wp-help-panel"].hidden,false);
   b.nodes["#wp-help-open"].onclick(); b.form.elements.contact.value="person@example.test";
-  b.advance(60000); assert.equal(b.form.hidden,false); assert.equal(b.nodes["#wp-help-panel"].hidden,false);
+  b.advance(20000); assert.equal(b.form.hidden,false); assert.equal(b.nodes["#wp-help-panel"].hidden,false);
   b.nodes[".wp-help-min"].onclick(); assert.equal(b.nodes["#wp-help-panel"].hidden,true);
   b.nodes["#wp-help-tab"].onclick(); assert.equal(b.form.elements.contact.value,"person@example.test");
 });
 
 test("visible time carries across pages and subsequent pages show only the minimised tab", () => {
-  const session=new Map(); const a=browser({session}); a.advance(30000); a.leave();
-  const b=browser({session,path:"/tools/"}); b.advance(29000); assert.equal(b.appended.length,0);
+  const session=new Map(); const a=browser({session}); a.advance(10000); a.leave();
+  const b=browser({session,path:"/tools/"}); b.advance(9000); assert.equal(b.appended.length,0);
   b.advance(1000); assert.equal(b.appended.length,1);
   const c=browser({session,path:"/tools/noc-scanner/"}); assert.equal(c.appended.length,1); assert.equal(c.nodes["#wp-help-panel"].hidden,true);
 });
@@ -60,6 +60,6 @@ test("private pages, admin sessions, other domains and recently submitted reques
 
 test("help is available on public information and business pages as well as tools", () => {
   for (const path of ["/privacy/", "/terms/", "/partners/", "/b2b/", "/esign/", "/student-pool/", "/tools/", "/forum/"]) {
-    const b=browser({path}); b.advance(60000); assert.equal(b.appended.length,1,path);
+    const b=browser({path}); b.advance(20000); assert.equal(b.appended.length,1,path);
   }
 });
