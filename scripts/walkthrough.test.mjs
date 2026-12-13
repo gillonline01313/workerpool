@@ -52,7 +52,14 @@ test("visible time carries across pages and subsequent pages show only the minim
 });
 
 test("private pages, admin sessions, other domains and recently submitted requests are excluded", () => {
-  for (const config of [{ admin:true },{ path:"/admin/" },{ path:"/leads/" },{ path:"/privacy/" },{ host:"youthjobspool.ca" },{saved:new Map([["wp_walkthrough_sent","999999"]])}]) {
+  for (const config of [{ admin:true },{ path:"/admin/" },{ path:"/leads/" },{ path:"/review/" },{ host:"youthjobspool.ca" },{saved:new Map([["wp_walkthrough_sent","999999"]])}]) {
     const b=browser(config); b.advance(61000); assert.equal(b.appended.length,0);
+  }
+});
+
+
+test("help is available on public information and business pages as well as tools", () => {
+  for (const path of ["/privacy/", "/terms/", "/partners/", "/b2b/", "/esign/", "/student-pool/", "/tools/", "/forum/"]) {
+    const b=browser({path}); b.advance(60000); assert.equal(b.appended.length,1,path);
   }
 });

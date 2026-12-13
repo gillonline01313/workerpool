@@ -1,6 +1,6 @@
 /* Optional, non-blocking tools help. Available on every public WorkerPool page. */
 (function () {
-  if (window.__wpHelpLoaded || !/^(www\.)?workerpool\.ca$/.test(location.hostname) || /^\/(admin|api|leads|b2b|partners|esign|review|quick|card|invoice|privacy|terms|unsubscribe)(\/|$)/.test(location.pathname)) return;
+  if (window.__wpHelpLoaded || !/^(www\.)?workerpool\.ca$/.test(location.hostname) || /^\/(admin|api|leads|review|quick|card|invoice)(\/|$)/.test(location.pathname)) return;
   window.__wpHelpLoaded = true;
   var seenKey = "wp_walkthrough_seen", sentKey = "wp_walkthrough_sent", timeKey = "wp_help_visible_ms";
   var seen = false, elapsed = 0;
