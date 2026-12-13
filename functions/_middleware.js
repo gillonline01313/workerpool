@@ -4,6 +4,18 @@ import { boardHome } from "./_board-home.js";
 import { dispatchPortal } from "./_jobs.js";
 
 export async function onRequest(context) {
+  const response = await route(context);
+  if (!response.headers.get("content-type")?.includes("text/html") || typeof HTMLRewriter === "undefined") return response;
+  // Remove the retired ticker from every static and generated page, including old NOC pages.
+  const headers = new Headers(response.headers);
+  for (const key of ["content-length", "content-encoding", "etag", "last-modified"]) headers.delete(key);
+  return new HTMLRewriter()
+    .on("#hn", { element(element) { element.remove(); } })
+    .on('script[src*="/assets/ticker.js"]', { element(element) { element.remove(); } })
+    .transform(new Response(response.body, { status: response.status, statusText: response.statusText, headers }));
+}
+
+async function route(context) {
   if (context.request.method === "POST" && context.env?.JOB_ALERT_ADDRESS && context.waitUntil) {
     const url = new URL(context.request.url);
     if (url.hostname === "workerpool.ca" && ["/api/esign/tick","/api/flights/check"].includes(url.pathname)) {

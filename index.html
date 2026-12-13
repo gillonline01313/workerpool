@@ -596,6 +596,14 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
 .work-scenes img:first-child{grid-row:span 2;border-radius:120px 120px 20px 20px}
 .work-scenes img:nth-child(3){object-position:right}
 .work-gallery{min-width:0}
+.study-spotlight{display:block;padding:22px;margin-bottom:20px;border:1px solid var(--accent);border-radius:20px;background:var(--bg);color:var(--fg);text-decoration:none;box-shadow:0 8px 24px #164e3b12}
+.study-spotlight .study-tag{display:inline-block;padding:4px 9px;border-radius:30px;background:var(--accent);color:var(--accent-fg);font-size:.72rem;font-weight:750;letter-spacing:.07em;text-transform:uppercase}
+.study-spotlight h2{font-size:1.5rem;line-height:1.15;margin:12px 0 8px;letter-spacing:-.02em}
+.study-spotlight p{font-size:.94rem;line-height:1.5;margin:0 0 12px;color:var(--muted)}
+.study-spotlight strong{color:var(--accent);font-size:.95rem}
+.study-spotlight:hover strong{text-decoration:underline}
+.study-spotlight:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
+@media(max-width:880px){.study-spotlight{margin:18px 0 8px;padding:18px}.study-spotlight h2{font-size:1.3rem}}
 .work-gallery summary{cursor:pointer;text-align:center;margin-top:14px;color:var(--accent);font-weight:650}
 .work-gallery .hv{display:block;margin:16px auto 0;padding:75px 0 95px}
 .work-gallery .hv .pcard{display:block}
@@ -653,6 +661,7 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
       <div class="dd"><button type="button" aria-expanded="false">Tools <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="ddp"><a href="/tools/calculators/"><b>Immigration calculators</b><small>CRS, every PNP, RCIP and FCIP</small></a><a href="/tools/profile-scanner/"><b>Profile Scanner <em class="ptag" data-p="scan">$9.99</em></b><small>Your CRS straight from your documents</small></a><a href="/tools/bc/"><b>BC, Alberta &amp; Manitoba checks</b><small>Provincial pathway scores in minutes</small></a><a href="/tools/noc/"><b>NOC Requirements Checker</b><small>What each job code asks for</small></a><a href="/noc/"><b>NOC codes A to Z</b><small>Wages, requirements and outlook for every NOC</small></a><a href="/tools/wages/"><b>Median Wage Checker</b><small>Job Bank wages by city</small></a><a href="/tools/noc-scanner/"><b>NOC Scanner <em class="ptag" data-p="noc">$4.99</em></b><small>Every program for your job, live</small></a><a href="/express-entry-2026/"><b>Express Entry 2026 points</b><small>How the new rules score you</small></a><a class="all" href="/tools/">See all tools →</a></div></div>
       <a href="#pricing">Free vs paid</a>
       <a href="#hero-check">Free job check</a>
+      <a href="/student-pool/">Study options</a>
       <a href="#draws">Latest draws</a>
       <a href="/forum/">Forum</a>
       <div class="dd"><button type="button" aria-expanded="false">For business <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="ddp"><a href="/business/"><b>WorkerPool for business</b><small>Everything for firms and employers, with prices</small></a><a href="/business/#employers"><b>For employers</b><small>Search consented candidates</small></a><a href="/partners/"><b>Intake forms for RCICs &amp; lawyers</b><small>Client forms, document uploads, CRM</small></a><a href="/b2b/"><b>B2B data entry</b><small>Application info sheets and documents</small></a><a href="/esign/"><b>WorkerPool eSign</b><small>Send documents for e-signature</small></a><a href="/job-network/"><b>Post jobs</b><small>Four Canadian boards, one upload, from $6</small></a></div></div>
@@ -743,6 +752,12 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
         </div>
       </div>
       <div class="work-gallery">
+        <a class="study-spotlight" href="/student-pool/" data-sec="Home Student Pool" data-track="Home: explore study options">
+          <span class="study-tag">Student Pool · 100% free</span>
+          <h2>Thinking of studying in Canada?</h2>
+          <p>Find colleges and programs that fit your education, English score and budget.</p>
+          <strong>Explore my study options →</strong>
+        </a>
         <div class="work-scenes">
           <img src="/assets/home/6205508.webp" alt="" fetchpriority="high">
           <img src="/assets/home/8961146.webp" alt="">

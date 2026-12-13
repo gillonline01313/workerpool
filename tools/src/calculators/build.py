@@ -128,7 +128,6 @@ def head(title, desc, url, ld, faqs=None, crumbs=None, extra=""):
     <a class="btn sm" href="/apply/">Create free profile</a>
   </div>
 </header>
-<div id="hn"></div>
 """
 
 FOOT = f"""<footer class="site">
@@ -138,7 +137,6 @@ FOOT = f"""<footer class="site">
   </div>
 </footer>
 <script src="/assets/wpa.js" defer></script>
-<script src="/assets/ticker.js?v=3" defer></script>
 <script src="/assets/chat.js?v=7" defer></script>
 </body>
 </html>
