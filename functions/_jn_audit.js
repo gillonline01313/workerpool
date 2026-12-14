@@ -1,9 +1,8 @@
-import { extras, storedExtras } from "../assets/ad-extras.js";
 /* Job network audit trail: every change to an ad, with what changed (field, before, after), when, and who.
    Table jn_job_log (created automatically). Entries are never edited, and they stay after an ad is deleted.
    Who: the poster's account email, "Admin" for the WorkerPool admin console, or the system (payment, promo, expiry).
    Writers take a snapshot of the affected rows before and after the change and call logChanges(). */
-import { PDFDocument, StandardFonts, rgb } from "./_vendor/pdf-lib.js";
+import { adProofPdf } from "./_ad_pdf.js";
 
 export const AUDIT_FIELDS = {
   title: "Job title", company_name: "Company", business_address: "Business address", duties: "Duties", employment_type: "Full/part-time",
@@ -97,71 +96,7 @@ export function logCsvRows(entries) {
   return out;
 }
 
-/* ---- PDF of one or many ads, each with its full details and change history ---- */
-const latin = (s) => String(s ?? "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/…/g, "...")
-  .replace(/[^\x0a\x20-\x7e\xa0-\xff]/g, "");
-export async function adsPdf(ads, logsByJob, boardName) {
-  const doc = await PDFDocument.create();
-  const F = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
-  const W = 612, H = 792, M = 48, GREY = rgb(0.35, 0.38, 0.4);
-  let page, y;
-  const newPage = () => { page = doc.addPage([W, H]); y = H - M; };
-  const wrap = (text, font, size, width) => {
-    const lines = [];
-    for (const para of latin(text).split("\n")) {
-      let line = "";
-      for (let word of para.split(/\s+/)) {
-        while (font.widthOfTextAtSize(word,size)>width) {
-          if (line) { lines.push(line); line=""; }
-          const n=Math.max(1,Math.floor(width/(size*1.1)));
-          lines.push(word.slice(0,n));
-          word=word.slice(n);
-        }
-        const t = line ? line + " " + word : word;
-        if (font.widthOfTextAtSize(t, size) > width && line) { lines.push(line); line = word; } else line = t;
-      }
-      lines.push(line);
-    }
-    return lines;
-  };
-  const write = (text, { font = F, size = 10, color = rgb(0, 0, 0), x = M, width = W - 2 * M, gap = 2 } = {}) => {
-    for (const l of wrap(text, font, size, width)) {
-      if (y < M + size) newPage();
-      page.drawText(l, { x, y: y - size, size, font, color });
-      y -= size + gap;
-    }
-  };
-  for (const ad of ads) {
-    newPage();
-    write(`${boardName(ad.portal_slug)} · Ad ID ${ad.id}`, { size: 8, color: GREY });
-    y -= 4;
-    write(ad.title || "Untitled", { font: B, size: 16 });
-    write(`${ad.company_name || ""} · ${[ad.city, ad.province].filter(Boolean).join(", ")}`, { size: 11, color: GREY });
-    y -= 6;
-    write(`Status: ${ad.status}   Published: ${(ad.published_at || "-").slice(0, 10)}   Expires: ${(ad.expires_at || "-").slice(0, 10)}${ad.ended_at ? "   Ended: " + ad.ended_at.slice(0, 10) : ""}${logsByJob ? "   Poster: "+(ad.employer_email || "-") : ""}`, { size: 9 });
-    y -= 6;
-    for (const [k, label] of Object.entries(AUDIT_FIELDS)) {
-      if (["title", "status", "published_at", "expires_at", "ended_at"].includes(k) || ad[k] === null || ad[k] === undefined || ad[k] === "") continue;
-      if (k === "extras_json") {
-        const fields = storedExtras(ad);
-        for (const [key,name] of extras) if (fields[key]) write(name + ": " + fields[key]);
-        continue;
-      }
-      write(label, { font: B, size: 9, gap: 1 });
-      write(String(ad[k]), { size: 9.5 });
-      y -= 3;
-    }
-    if (!logsByJob) continue;
-    const log = logsByJob.get(ad.id) || [];
-    y -= 6;
-    write(`Change history (${log.length})`, { font: B, size: 12 });
-    if (!log.length) write("No recorded changes. Changes are recorded from December 12, 2026.", { size: 9, color: GREY });
-    for (const e of log.slice().reverse()) {
-      write(`${e.at.replace("T", " ").slice(0, 19)} UTC · ${e.action} · by ${e.actor || e.actor_kind}`, { font: B, size: 9, gap: 1 });
-      for (const c of e.changes) write(`${c.label}: "${String(c.from).slice(0, 300)}" -> "${String(c.to).slice(0, 300)}"`, { size: 8.5, x: M + 10, width: W - 2 * M - 10 });
-      y -= 3;
-    }
-  }
-  if (!ads.length) { newPage(); write("No ads match.", { size: 12 }); }
-  return doc.save();
+/* ---- PDF of one or many ads: the branded ad pages (functions/_ad_pdf.js), plus each ad's change history when logsByJob is given ---- */
+export function adsPdf(ads, logsByJob, ctx) {
+  return adProofPdf(ads, { logsByJob, ctx: ctx || {} });
 }

@@ -1,4 +1,5 @@
 import { snapshot, logChanges, queryLog, logCsvRows, adsPdf, ensureAudit } from "./_jn_audit.js";
+import { pdfContext } from "./_ad_pdf.js";
 // Job Network admin, live prices, promo codes, CSV exports and the four portal analytics tables.
 // Created on first use from ensureJobs(). Nothing here writes to the WorkerPool `visits` table.
 import { json as libJson, isEmail, fileResponse, parseUA } from "./_lib.js";
@@ -746,7 +747,7 @@ export async function adminRoute(env, request, route, method, body, scope = "", 
     const logs = await scopedRows(env, `SELECT * FROM jn_job_log`, scope, undefined, "ORDER BY at DESC, id DESC LIMIT 20000");
     const byJob = new Map();
     for (const e of logs) { let c = []; try { c = JSON.parse(e.changes || "[]"); } catch { /* bad row */ } (byJob.get(e.job_id) || byJob.set(e.job_id, []).get(e.job_id)).push({ ...e, changes: c }); }
-    const bytes = await adsPdf(ads, byJob, (slug) => (PORTALS[slug] && PORTALS[slug].name) || slug || "");
+    const bytes = await adsPdf(ads, byJob, pdfContext(env, request));
     const name = id ? `job-ad-${id.replace(/[^a-zA-Z0-9_-]/g,"").slice(0, 8)}.pdf` : `job-ads-${new Date().toISOString().slice(0, 10)}.pdf`;
     return new Response(bytes, { headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" } });
   }
