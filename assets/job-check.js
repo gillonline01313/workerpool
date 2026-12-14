@@ -47,7 +47,7 @@ export const PORTALS = {
   },
 };
 
-export const PRICES = { adOne: 600, adAll: 1200, subOne: 15000, subAll: 45000 };
+export const PRICES = { adOne: 999, adAll: 1999, subOne: 15000, subAll: 45000 };
 // How long an ad runs. The poster picks one; 1 year unless they choose 6 or 3 months. Even the shortest (13 weeks)
 // is longer than the 8 weeks (low-wage) or 4 weeks (high-wage) of consecutive advertising the boards used to run.
 export const AD_LENGTHS = [[365, "1 year"], [182, "6 months"], [91, "3 months"]];
@@ -283,7 +283,7 @@ export function checkJob(input, ctx = {}) {
     if (f.stream === "low" && portals.length === 1 && portals[0] === "jobsforall") {
       items.push(item("boards", 0, "Boards for this stream", "warning", "This low-wage ad is only on Jobs For All Pool.", "Low-wage LMIA recruitment is normally advertised for 8 consecutive weeks to the underrepresented groups (youth, newcomers, and Indigenous / Aboriginal peoples) as well as on a general board. Add the other three boards. The $12 bundle includes all four."));
     } else if (f.stream === "high" && !portals.includes("jobsforall")) {
-      items.push(item("boards", 0, "Boards for this stream", "warning", "This high-wage ad is not on Jobs For All Pool (" + names + ").", "High-wage LMIA recruitment is national in scope. Include Jobs For All Pool, the national board. You can add the other boards in the same $12 bundle."));
+      items.push(item("boards", 0, "Boards for this stream", "warning", "This high-wage ad is not on Jobs For All Pool (" + names + ").", "High-wage LMIA recruitment is national in scope. Include Jobs For All Pool, the national board. You can add the other boards in the same all-boards bundle."));
     } else {
       items.push(item("boards", 0, "Boards for this stream", "pass", (f.stream === "low" ? "Low-wage" : "High-wage") + " on " + names + ".", ""));
     }

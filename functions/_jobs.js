@@ -1,5 +1,7 @@
 import { adminSchema, boardAdminPage, boardAllowed, setPassword, boardLogin, boardSession } from "./_board-admin.js";
 import { companyPage } from "./_board-tools.js";
+import { matchBrowse, browsePage, browseSitemapUrls, slugify } from "./_browse.js";
+import { resumesRoute, deleteProfile } from "./_resumes.js";
 import { alertSchema, alertRequest, digest, deliveryCheck } from "./_board-alerts.js";
 import { cleanExtras, storedExtras, extraDetails } from "../assets/ad-extras.js";
 import { boardAdIssue } from "../assets/board-listings.js";
@@ -489,7 +491,7 @@ export function jobPageResponse(job, portal, pageUrl, homeUrl) {
   const loc = [job.city, PROVINCES[job.province] || job.province].filter(Boolean).join(", ");
   const desc = escapeHtml(String(job.duties || "").replace(/\s+/g, " ").slice(0, 180));
   const body = `<main class="wrap job">
-    <p class="crumb"><a href="${escapeHtml(homeUrl)}">${escapeHtml(portal.name)}</a></p>
+    <p class="crumb"><a href="${escapeHtml(homeUrl)}">${escapeHtml(portal.name)}</a>${board && PROVINCES[String(job.province || "").toUpperCase()] ? ` › <a href="/jobs-in/${slugify(PROVINCES[String(job.province).toUpperCase()])}/">${escapeHtml(PROVINCES[String(job.province).toUpperCase()])}</a>${job.city ? ` › <a href="/jobs-in/${slugify(PROVINCES[String(job.province).toUpperCase()])}/${slugify(job.city)}/">${escapeHtml(job.city)}</a>` : ""}` : ""}${board && /^\d{5}$/.test(job.noc || "") ? ` · <a href="/occupation/${job.noc}/">More ${escapeHtml(job.title)} jobs</a>` : ""}</p>
     <article>
       ${board && job.promotion ? `<p class="promo">${escapeHtml(job.promotion)}</p>` : ""}
       <h1>${escapeHtml(job.title)}</h1>
@@ -566,6 +568,8 @@ export async function sitemapResponse(env, request, slug, custom) {
     loc: custom ? `${origin}/jobs/${r.id}` : `${origin}/portals/${slug}/jobs/${r.id}`,
     lastmod: String(r.updated || r.published_at || "").slice(0, 10),
   }))];
+  // Browse pages with current ads (board domains only)
+  if (custom) for (const loc of await browseSitemapUrls(env, slug)) urls.push({ loc, lastmod: nowIso().slice(0, 10) });
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
     urls.map((u) => `  <url><loc>${escapeXml(u.loc)}</loc>${u.lastmod ? `<lastmod>${escapeXml(u.lastmod)}</lastmod>` : ""}</url>`).join("\n") + `\n</urlset>\n`;
   return new Response(xml, { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=300" } });
@@ -652,6 +656,9 @@ export async function handleJobs(request, env, ctx) {
   const route = url.pathname.replace(/^\/api\/jobs\/?/, "").replace(/\/$/, "");
   const method = request.method;
   if (route === "webhook" && method === "POST") return webhook(request, env);
+  // Resume database (functions/_resumes.js): seeker profiles, and posters browsing them
+  const resumeRes = await resumesRoute(route, method, env, request, url, { getSeeker, getEmployer, activeSubs, resumeCheck, ok, fail, hostSlug });
+  if (resumeRes) return resumeRes;
 
   let body = {};
   const ctype = request.headers.get("content-type") || "";
@@ -841,6 +848,7 @@ async function seekerDelete(env, request, b) {
   }
   await env.DB.prepare(`DELETE FROM jn_seeker_sessions WHERE seeker_id = ?1`).bind(u.id).run();
   await env.DB.prepare("DELETE FROM jn_alerts WHERE seeker=?1").bind(u.id).run();
+  await deleteProfile(env, u.id);
   await env.DB.prepare(`DELETE FROM jn_seekers WHERE id = ?1`).bind(u.id).run();
   return ok({ deleted: true }, 200, clearCookie(SEEKER));
 }
@@ -1359,6 +1367,13 @@ export async function dispatchPortal(context) {
     if (match) {
       await ensureJobs(context.env);
       return companyPage(context.env,action.slug,match[1],layout);
+    }
+    // Browse pages (functions/_browse.js): /browse/, /jobs-in/<province>/<city>/, /job-type/<type>/, /occupation/<noc>/
+    const browse = matchBrowse(new URL(context.request.url).pathname);
+    if (browse) {
+      await ensureJobs(context.env);
+      await expireJobs(context.env);
+      return browsePage(context.env, action.slug, browse, layout);
     }
   }
   if (action.type === "sitemap") return sitemapResponse(context.env, context.request, action.slug, action.custom);
