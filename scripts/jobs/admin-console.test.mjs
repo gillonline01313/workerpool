@@ -70,7 +70,8 @@ function env() {
 }
 
 async function call(e, path, { method = "GET", json, cookie, host = "workerpool.ca", admin = false, cf } = {}) {
-  const headers = {};
+  // A normal phone browser, so analytics count these visits as people (functions/_bots.js).
+  const headers = { "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1" };
   if (cookie) headers.cookie = cookie;
   if (admin) headers["x-admin-key"] = "test-admin-key";
   if (json) headers["content-type"] = "application/json";
