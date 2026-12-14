@@ -52,6 +52,9 @@ export async function explore(env, params) {
     throw new RangeError("Check the category, province, board and page. Use keywords only.");
   const checked=new Date().toISOString();
   if (kind==="tools") return {checked,kind,tools};
+  // Study programs are no longer listed publicly: students send their profile to /student-pool/ and a consultant replies within 1 working hour.
+  if (kind==="study") return {checked,kind,items:[],nextPage:null,tools,
+    note:"Send your education details through the Student Pool and an education consultant gets back to you with study options within 1 working hour (Monday to Friday, 9 am to 5 pm Mountain Time)."};
   const jobs=kind==="jobs";
   if (!jobs && env.ASSETS) {
     const table=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='study_programs'").first();
@@ -117,7 +120,7 @@ export function directory(data,params) {
   nav,form{display:flex;gap:14px;flex-wrap:wrap;align-items:center}nav{margin-bottom:24px}nav a:first-child{margin-right:auto}h1{line-height:1.1;font-size:clamp(32px,6vw,52px)}
   form,article{padding:18px;background:white;border-radius:18px;border:1px solid #d4e3de;margin:14px 0}h2,p{margin:6px 0}h2{font-size:20px}
   input,select,button{max-width:100%;min-width:0;box-sizing:border-box;padding:13px;font:inherit;border-radius:12px;border:1px solid #a2b9b6;background:white}input{flex:1 1 225px}button{background:#27675f;color:white;cursor:pointer}article{overflow-wrap:anywhere}</style></head>
-  <body><nav><a href="/">WorkerPool</a><a href="/explore/">Find jobs</a><a href="?kind=study">Study</a><a href="/tools/noc-scanner/">NOC Scanner</a></nav>
+  <body><nav><a href="/">WorkerPool</a><a href="/explore/">Find jobs</a><a href="/student-pool/">Study</a><a href="/tools/noc-scanner/">NOC Scanner</a></nav>
   <main><h1>${title}</h1><p>${study?'Explore the WorkerPool catalogue. Check current fees, availability and admission requirements with the school. <a href="/student-pool/">Find a study match</a>':'Search four job boards together. Each network posting appears once. <a href="/job-network/">Post a job</a>'}</p>
   <form action="/explore/"><input type="hidden" name="kind" value="${data.kind}"><input type="search" name="q" maxlength="70" aria-label="Search keywords" placeholder="${study?"Subject or school":"Title, city or NOC"}" value="${esc(query)}">
   <select aria-label="Province" name="province"><option value="">All provinces and territories</option>${Object.keys(PROVINCES).map(code=>`<option ${code===params.get("province")?"selected":""}>${code}</option>`).join("")}</select>

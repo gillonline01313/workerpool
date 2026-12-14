@@ -4,7 +4,7 @@
       one document per request. The server reads it in memory and returns facts; reading stores nothing.
    3. The facts become an editable student profile. The student confirms it, adds study plans and contact
       details, and chooses whether WorkerPool may keep their documents. /api/student/submit saves the profile
-      and emails the student. Matching programs show right away; the student shortlists some and a consultant follows up.
+      and emails the student. A consultant gets back to the student with study options within 1 working hour (no program list is shown to students).
    4. Only with that permission are the original files uploaded (/api/student/doc) for the education team.
       Without it, this page drops the files and nothing but the typed profile is kept. */
 (function () {
@@ -254,35 +254,16 @@ function gather() {
   const english = { test: ENG.test, overall: ENG.overall || "", listening: ENG.listening || "", reading: ENG.reading || "", writing: ENG.writing || "", speaking: ENG.speaking || "", date: ENG.date || "", planned: ENG.planned || "" };
   return { edu, plans, english };
 }
-let OPTIONS = [];
-const picked = () => [...document.querySelectorAll("#matchBox [data-sl]:checked")].map((x) => x.dataset.sl).filter(Boolean);
-function syncSend() {
-  const n = picked().length, b = $("submit");
-  b.textContent = n ? `Send my shortlist (${n}) · Free` : "Send my profile · Free";
+// No program list for students any more: a consultant gets back with options within 1 working hour (assets/reply-window.js).
+const picked = () => [];
+function syncSend() { $("submit").textContent = "Send my profile · Free"; }
+function replyText() {
+  const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; } })();
+  return window.wpReply ? window.wpReply.replyPromise(Date.now(), tz) : { within: true, text: "within 1 working hour" };
 }
-async function seeMatches() {
-  const err = $("mErr"); err.textContent = "";
-  const { edu, plans, english } = gather();
-  if (!edu.length) { err.textContent = "Add at least one qualification (for example your 12th)."; alert(err.textContent); return; }
-  const b = $("seeMatches"); b.disabled = true; b.textContent = "Finding programs…";
-  try {
-    const r = await fetch("/api/student/match", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ education: edu, english, plans }) });
-    const j = await r.json().catch(() => ({}));
-    if (!j.ok) throw new Error(j.error || "Couldn't load programs. Please try again.");
-    OPTIONS = j.options || [];
-    track("matches");
-    $("matchBox").innerHTML = optionsHtml(OPTIONS, true);
-    $("matchBox").hidden = false; $("sendBox").hidden = false;
-    $("matchBox").querySelectorAll("[data-sl]").forEach((cb) => cb.onchange = syncSend);
-    syncSend();
-    b.textContent = "Update my matches";
-    $("matchBox").scrollIntoView({ behavior: "smooth", block: "start" });
-  } catch (e) {
-    const msg = e && e.name === "TypeError" ? "Couldn't reach WorkerPool. Check your internet connection and try again." : e.message;
-    err.textContent = msg; b.textContent = "See my matching programs";
-    err.scrollIntoView({ behavior: "smooth", block: "center" }); alert(msg);
-  }
-  b.disabled = false;
+function paintReply() {
+  const r = replyText();
+  if ($("replyWhen")) $("replyWhen").textContent = r.text;
 }
 
 /* ---------------- submit ---------------- */
@@ -326,10 +307,11 @@ function renderDone(c, edu, eng, plans, options) {
   const sorted = [...edu].sort((a, b) => ORDER.indexOf(a.level) - ORDER.indexOf(b.level));
   const top = [...sorted].reverse().find((e) => e.level !== "other") || sorted[sorted.length - 1];
   const g = gapYears();
-  $("doneSub").innerHTML = options && options.length ? `Your shortlist of ${options.length} program${options.length > 1 ? "s" : ""} is with our education team. One of our consultants will get in touch to finalize your options. We've emailed a copy to <b>${esc(c.email)}</b>.` : `We've emailed <b>${esc(c.email)}</b>. One of our education consultants will get in touch with study options that fit your profile. It's free.`;
+  const when = replyText();
+  $("doneSub").innerHTML = `One of our education consultants will get back to you with study options <b>${esc(when.text)}</b>, by email, phone or WhatsApp. ${when.within ? "" : esc(window.wpReply ? window.wpReply.hoursLine() : "") + " "}We've emailed a copy of your profile to <b>${esc(c.email)}</b>. It's free.`;
   $("pcard").innerHTML = `<div class="pcard">
     <div class="pc-h"><div><small>Student profile${REF ? " · " + esc(REF) : ""}</small><b>${esc(c.name)}</b></div>
-      <div class="pc-free"><span>Free service</span><span class="t">${options && options.length ? options.length + " shortlisted" : "Profile saved"}</span></div></div>
+      <div class="pc-free"><span>Free service</span><span class="t">Profile saved</span></div></div>
     <div class="pc-stats">
       <div><small>Highest</small><b>${esc(LEVEL_NAME[top.level])}${top.credential ? `<br><span style="font-size:.85rem;font-weight:600">${esc(top.credential)}</span>` : ""}</b></div>
       <div><small>Result</small><b>${esc(top.result || "–")}</b></div>
@@ -341,27 +323,8 @@ function renderDone(c, edu, eng, plans, options) {
       <li><span class="lv">English</span><span class="dt"><b>${esc(engLine(eng))}</b>${esc(eng.date ? "Taken " + eng.date : "")}</span></li>
       ${plans.level || plans.field || plans.intake ? `<li><span class="lv">Looking for</span><span class="dt"><b>${esc([plans.level, plans.field].filter(Boolean).join(" · ") || "Study options")}</b>${esc([plans.country, plans.intake, plans.budget].filter(Boolean).join(" · "))}</span></li>` : ""}
     </ul>
-    ${shortlistHtml(options || [])}
     <div class="pc-foot">An education consultant is working on your credentials. ${KEPT ? `${KEPT} document${KEPT > 1 ? "s were" : " was"} shared privately with our education team, as you allowed.` : "Your documents were not saved; only this profile is kept."}</div>
   </div>`;
-}
-
-// Programs that fit the profile, shown right away; the consultant confirms requirements, fees and intakes
-function optionsHtml(list, pick) {
-  if (!list.length) return `<div class="pc-opts"><h4>Your study options</h4><p class="pc-note">We couldn't find a close match in our list yet. Send your profile and one of our education consultants will get in touch with options that fit you.</p></div>`;
-  return `<div class="pc-opts" id="slBox"><h4>${list.length} programs that fit your profile</h4>
-    <p class="pc-note">Based on your education, English score and plans. Tick <b>Shortlist</b> on the ones you like, then send your shortlist below.</p>
-    <ol class="pc-optlist">${list.map((o) => `<li>${pick ? `<label class="pc-pick"><input type="checkbox" data-sl="${esc(o.id || "")}"> Shortlist</label>` : ""}<b>${esc(o.name)}</b>
-      <span>${esc([o.school, [o.city, o.province].filter(Boolean).join(", ")].filter(Boolean).join(" · "))}</span>
-      <span class="pc-tags"><em>${esc(o.level)}</em>${o.pgwp ? "<em>PGWP-eligible</em>" : ""}${o.intakes ? `<em>${esc(o.intakes)}</em>` : ""}${o.tuition ? `<em>~$${Number(o.tuition).toLocaleString("en-CA")}/yr</em>` : ""}${o.fit === "good" ? '<em class="ok">Good fit</em>' : ""}</span>
-      ${o.todo && o.todo.length ? `<small>To check: ${esc(o.todo.join("; "))}</small>` : ""}
-      ${o.link ? `<a href="${esc(o.link)}" target="_blank" rel="noopener">College page ↗</a>` : ""}</li>`).join("")}</ol>
-    ${pick ? `<label class="pc-slnote">Anything our consultant should know? (optional)<textarea id="slNote" rows="2" maxlength="1000" placeholder="e.g. I prefer Ontario, or I want a co-op program"></textarea></label>` : ""}</div>`;
-}
-function shortlistHtml(list) {
-  if (!list.length) return "";
-  return `<div class="pc-opts"><h4>Your shortlist</h4><p class="pc-note">Sent to our education team. A consultant will get in touch to finalize these with you.</p>
-    <ol class="pc-optlist">${list.map((o) => `<li><b>${esc(o.name)}</b><span>${esc([o.school, [o.city, o.province].filter(Boolean).join(", ")].filter(Boolean).join(" · "))}</span>${o.link ? `<a href="${esc(o.link)}" target="_blank" rel="noopener">College page ↗</a>` : ""}</li>`).join("")}</ol></div>`;
 }
 
 /* ---------------- steps ---------------- */
@@ -375,7 +338,8 @@ $("readBtn").onclick = runRead;
 $("manual").onclick = () => { track("manual"); buildProfile([]); if (NO_TEST) ENG = { test: "none" }; show("p2"); };
 $("back").onclick = () => { renderSlots(); show("p1"); };
 $("submit").onclick = submit;
-$("seeMatches").onclick = seeMatches;
+paintReply();
+setInterval(paintReply, 60000);
 $("print").onclick = () => window.print();
 intakes();
 renderSlots();
