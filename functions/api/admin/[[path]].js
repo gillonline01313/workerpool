@@ -8,6 +8,7 @@ import { autoDraws, edits as drawEdits, merge as mergeDraws, FIELDS as DRAW_FIEL
 import { audience, GROUPS, FROM, MAX_RECIPIENTS, ensureMailTables, buildMessage, sendBatch, cleanSender, logSend, stripPixel } from "../../_mail.js";
 import { TEMPLATES, CARE_TEAM } from "../../_templates.js";
 import { chatSourceName } from "../../_portal_channels.js";
+import { botSql, ensureVisitBotCols } from "../../_bots.js";
 function same(a, b) {
   if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
   let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0;
@@ -19,7 +20,9 @@ export async function onRequestGet({ request, env, params }) {
   const days = Math.min(3650, Math.max(1, parseInt(url.searchParams.get("days")) || 30));
   const since = new Date(Date.now() - days * 864e5).toISOString();
   if (route === "visits") {
-    const r = await env.DB.prepare(`SELECT * FROM visits WHERE t >= ?1 ORDER BY t DESC LIMIT 20000`).bind(since).all();
+    await ensureVisitBotCols(env);
+    // is_bot: cloud servers, crawlers and link previews (see functions/_bots.js). Admin hides them unless "Show bots" is on.
+    const r = await env.DB.prepare(`SELECT *, CASE WHEN ${botSql()} THEN 1 ELSE 0 END AS is_bot FROM visits WHERE t >= ?1 ORDER BY t DESC LIMIT 20000`).bind(since).all();
     return json({ ok: true, rows: r.results });
   }
   if (route === "questionnaire") {

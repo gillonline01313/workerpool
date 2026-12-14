@@ -5,6 +5,7 @@
 import { PORTAL_ORDER, PORTALS } from "../assets/job-check.js";
 import { boardBySlug } from "./_portal_channels.js";
 import { alert, ensureTg, tgSend, tgSettings } from "./_telegram.js";
+import { humanSql } from "./_bots.js";
 
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
 const mins = (t) => (t >= 120 ? `${Math.floor(t / 60)} min ${t % 60 ? (t % 60) + " s" : ""}`.trim() : t >= 60 ? `1 min${t % 60 ? " " + (t % 60) + " s" : ""}` : `${t} s`);
@@ -55,7 +56,8 @@ async function rows(env, sql, since) {
 export async function loadAnalyticsReport(env, days) {
   const span = Math.min(3650, Math.max(1, parseInt(days, 10) || 1));
   const since = new Date(Date.now() - span * 864e5).toISOString();
-  const wpRows = await rows(env, `SELECT vid, page, country, region, city FROM visits WHERE t >= ?1 AND (page IS NULL OR page <> 'admin')`, since);
+  try { const { ensureVisitBotCols } = await import("./_bots.js"); await ensureVisitBotCols(env); } catch { /* counted as before */ }
+  const wpRows = await rows(env, `SELECT vid, page, country, region, city FROM visits WHERE t >= ?1 AND (page IS NULL OR page <> 'admin') AND ${humanSql()}`, since);
   let jn = [];
   try {
     const { ensureJobs } = await import("./_jobs.js");
