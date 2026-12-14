@@ -10,7 +10,8 @@ Website for **workerpool.ca**: free candidate profiles for temporary residents i
 | `apply/index.html` | Candidate questionnaire (`/apply/`, `/apply/#signin`) |
 | `admin/index.html` | Admin dashboard (`/admin/`): analytics, candidates, employer interest |
 | `assets/wpa.js` | First-party visit tracking |
-| `functions/api/collect.js` | Saves page visits |
+| `functions/api/collect.js` | Saves page visits. Each visit is marked `bot` (1 or 0, with the network's `asn`) by `functions/_bots.js`: cloud and crawler networks (AWS, Azure, Google Cloud, Meta, DigitalOcean and similar), crawler and link-preview user agents. Admin → Analytics shows **People only** by default (switch to **Include bots**), and the visitor counts and Telegram reports leave bots out. Visits saved before this have no flag; a few seconds from a US data-centre town (Moses Lake, Boardman, Ashburn…) counts as a bot for those |
+| `assets/next-step.js` | **Next step** box under a free tool's result: NOC Scanner (pre-filled with the job and province) and Profile Scanner, at the live prices. On the Median Wage Checker, the NOC Requirements Checker and the questionnaire's finish screen. Clicks show in Analytics as `Next step (wages|noc-checker|questionnaire): …` |
 | `functions/api/interest.js` | Saves employer and partner interest |
 | `functions/api/submit.js` | Saves candidate profiles |
 | `functions/api/noc-pay/[[path]].js` | NOC Scanner payments. **Upgrade credit:** when a NOC scan payment is first claimed, a one-use personal offer (`scan_offers`, same as Telegram `/scan`) is made at the Profile Scanner price minus what was paid, valid 30 days, and remembered in `noc_scans.upgrade`; the scan result shows it as "Scan my documents for $5.00" (`?offer=CODE`) next to a consultant-call link |

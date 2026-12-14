@@ -156,6 +156,7 @@ footer{font-size:.78rem;color:var(--muted);text-align:center}
   <footer>WorkerPool collects and processes candidate information. We are not immigration representatives and do not give immigration advice. Your details are shared only with your consent. <a href="/privacy/">Privacy policy</a> · <a href="/terms/">Terms of use</a></footer>
 </div>
 
+<script src="/assets/next-step.js?v=1"></script>
 <script>window.wpaSection=function(n){(window.__wpaq=window.__wpaq||[]).push(n)};</script>
 <script>
 (function(){
@@ -605,6 +606,9 @@ function done(){
     <div class="done-ic"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
     <h2>You're all set, ${esc(me.name.split(" ")[0])}</h2>
     ${lines.join("")}
+    ${window.wpNextStep ? (() => { const j = (!p.noWork && (p.jobs || []).find((x) => x && x.title)) || null;
+      return wpNextStep({ from: "questionnaire", title: j ? j.title : "", geo: p.country === "Canada" ? p.province : "",
+        heading: j ? "While you wait: check if " + j.title + " can get you PR" : "While you wait: find out which PR programs take your job" }); })() : ""}
     <div class="actions"><button class="btn ghost" id="edit" type="button">Edit my answers</button></div>
   </div>`;
   $("#edit").onclick=()=>go("basics");

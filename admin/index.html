@@ -293,7 +293,7 @@ const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&g
 const fmtDur=s=>!s?"–":s<60?s+"s":Math.floor(s/60)+"m "+String(s%60).padStart(2,"0")+"s";
 const when=t=>new Date(t).toLocaleString("en-CA",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
 let KEY=""; try{KEY=sessionStorage.getItem("wp_admin")||"";}catch(e){}
-let soF="programs", soQ="", soAb=false, soEdit=null, smId=null, smData=null, smPick=new Set(), stF="open", stQ="", stOpen=null, anView="visits", qF="left", qQ="", qShown=100, suF="all", suQ="", suOpen=null, suShown=100, drF="all", drQ="", drEdit=null, fvTopic=null, forumF="reports", tab="analytics", range=7, pageF="all", data={}, newsF="live", newsEdit=null;
+let soF="programs", soQ="", soAb=false, soEdit=null, smId=null, smData=null, smPick=new Set(), stF="open", stQ="", stOpen=null, anView="visits", anBots=false, qF="left", qQ="", qShown=100, suF="all", suQ="", suOpen=null, suShown=100, drF="all", drQ="", drEdit=null, fvTopic=null, forumF="reports", tab="analytics", range=7, pageF="all", data={}, newsF="live", newsEdit=null;
 async function api(path){
   const r=await fetch("/api/admin/"+path,{headers:{"x-admin-key":KEY}});
   if(r.status===401) throw new Error("auth");
@@ -397,7 +397,7 @@ function controls(){
       ?seg("qf",[["left","Left without submitting"],["done","Submitted"],["all","Everyone"]],qF)+`<input id="qQ" type="search" placeholder="Search name, email, step…" value="${esc(qQ)}" style="font:inherit;font-size:.85rem;padding:7px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--fg);min-width:200px"><button class="dl" type="button" id="qCsv">Download CSV</button>`
       :anView==="signups"
       ?seg("suf",[["all","Everything"],["success","Signed up"],["failed","Turned down"],["blocked","Stopped by form"],["opened","Didn't finish"]],suF)+`<input id="suQ" type="search" placeholder="Search name, email, city…" value="${esc(suQ)}" style="font:inherit;font-size:.85rem;padding:7px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--fg);min-width:200px"><button class="dl" type="button" id="suCsv">Download CSV</button>`
-      :seg("page",[["all","All pages"],["home","Home"],["questionnaire","Questionnaire"]],pageF));
+      :seg("page",[["all","All pages"],["home","Home"],["questionnaire","Questionnaire"]],pageF)+seg("bots",[["0","People only"],["1","Include bots"]],anBots?"1":"0"));
     c.querySelectorAll('[data-seg="anv"] button').forEach(b=>b.onclick=()=>{anView=b.dataset.v; suOpen=null; controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load();});
     c.querySelectorAll('[data-seg="suf"] button').forEach(b=>b.onclick=()=>{suF=b.dataset.v; suOpen=null; suShown=100; controls(); render();});
     if($("#suQ")) $("#suQ").oninput=e=>{ suQ=e.target.value; suShown=100; render(); };
@@ -407,6 +407,7 @@ function controls(){
     if($("#qCsv")) $("#qCsv").onclick=qCsv;
     c.querySelectorAll('[data-seg="range"] button').forEach(b=>b.onclick=()=>{range=+b.dataset.v; controls(); load();});
     c.querySelectorAll('[data-seg="page"] button').forEach(b=>b.onclick=()=>{pageF=b.dataset.v; controls(); render();});
+    c.querySelectorAll('[data-seg="bots"] button').forEach(b=>b.onclick=()=>{anBots=b.dataset.v==="1"; controls(); render();});
   } else if(tab==="study"){
     c.innerHTML=seg("sof",[["programs","Programs"],["schools","Schools"],["import","Import"]],soF)+`<input id="soQ" type="search" placeholder="Search school, program, city" value="${esc(soQ)}" style="font:inherit;font-size:.85rem;padding:7px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--fg);min-width:200px"><label style="font-size:.85rem;display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="soAb"${soAb?" checked":""}> ApplyBoard only</label><button class="dl" type="button" id="soAddP">+ Add program</button><button class="dl" type="button" id="soAddS">+ Add school</button>`;
     c.querySelectorAll('[data-seg="sof"] button').forEach(b=>b.onclick=()=>{ soF=b.dataset.v; soEdit=null; controls(); render(); });
@@ -575,7 +576,9 @@ function render(){
   if(tab==="analytics"&&anView==="questionnaire") return renderQuest(body);
   const now=new Date(), startDay=new Date(now.getFullYear(),now.getMonth(),now.getDate());
   const from=range===0?0:range===1?startDay.getTime():startDay.getTime()-(range-1)*864e5;
-  const V=(data.visits||[]).map(v=>({...v,ts:Date.parse(v.t),sec:J(v.sec),clk:J(v.clk),ev:J(v.ev)})).filter(v=>v.ts>=from&&(pageF==="all"||v.page===pageF)).sort((a,b)=>b.ts-a.ts);
+  const V0=(data.visits||[]).map(v=>({...v,ts:Date.parse(v.t),sec:J(v.sec),clk:J(v.clk),ev:J(v.ev)})).filter(v=>v.ts>=from&&(pageF==="all"||v.page===pageF)).sort((a,b)=>b.ts-a.ts);
+  // Bots: cloud servers, crawlers and link previews, marked by the server (functions/_bots.js). Hidden unless "Include bots" is on.
+  const botN=V0.filter(v=>+v.is_bot).length, V=anBots?V0:V0.filter(v=>!+v.is_bot);
   if(!V.length){ body.innerHTML=`<div class="wpa-empty">No visits in this period yet.</div>`; return; }
   const uids=new Set(V.map(v=>v.vid)), perUser=count(V.map(v=>v.vid));
   const wd=V.filter(v=>v.dur>0), avg=wd.length?Math.round(wd.reduce((s,v)=>s+v.dur,0)/wd.length):0;
@@ -599,7 +602,7 @@ function render(){
   body.innerHTML=`
   <div class="wpa-kpis">
     <div class="wpa-kpi"${drAttr(kAll)}><small>Visits</small><b>${V.length}</b><span>page loads · click for details</span></div>
-    <div class="wpa-kpi"${drAttr(kVis)}><small>Unique visitors</small><b>${uids.size}</b><span>${(V.length/uids.size).toFixed(1)} visits each</span></div>
+    <div class="wpa-kpi"${drAttr(kVis)}><small>Unique visitors</small><b>${uids.size}</b><span>${(V.length/uids.size).toFixed(1)} visits each${!anBots&&botN?` · ${botN} bot visit${botN===1?"":"s"} hidden`:""}</span></div>
     <div class="wpa-kpi"${drAttr(kDur)}><small>Avg. time on page</small><b>${fmtDur(avg)}</b><span>active time</span></div>
     <div class="wpa-kpi"${drAttr(kRet)}><small>Returning</small><b>${Math.round(ret/uids.size*100)}%</b><span>visited more than once</span></div>
   </div>
