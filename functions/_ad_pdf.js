@@ -3,7 +3,7 @@
    Used for the employer's "Download PDF" (proof of advertising) and, with the change history added, the admin and board-admin exports.
 
    ctx (all optional, so the PDF still builds offline or in tests):
-     loadImage(slug) -> Uint8Array of the board's JPEG photo (assets/boards/pdf/<slug>.jpg), or null
+     loadImage(slug) -> Uint8Array of the board's JPEG photo (built in from assets/boards/pdf/<slug>.jpg), or null
      geocode(city, province) -> {lat, lng} or null
      adUrl(ad) -> the live ad's address
    The map is drawn from bundled province outlines (functions/_canada_map.js), not map tiles. The pin comes from geocode(). */
@@ -12,6 +12,7 @@ import { CANADA } from "./_canada_map.js";
 import { PORTALS } from "../assets/job-check.js";
 import { extras, storedExtras } from "../assets/ad-extras.js";
 import { geocodePlace } from "./_geo.js";
+import { BOARD_PHOTOS } from "./_board_photos.js";
 
 const hex = (h) => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
 // Same colours as the boards' pages (assets/job-portal.css: --ink, --tint, --tone).
@@ -326,10 +327,10 @@ export async function adProofPdf(ads, { logsByJob = null, ctx = {} } = {}) {
 export function pdfContext(env, request, { geocodeImpl } = {}) {
   let fresh = 0, last = 0;
   return {
+    // Built into the code (functions/_board_photos.js), so the photo is always there.
     async loadImage(slug) {
-      if (!env?.ASSETS || !BOARD_THEME[slug]) return null;
-      const r = await env.ASSETS.fetch(new Request(new URL(`/assets/boards/pdf/${slug}.jpg`, request.url)));
-      return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+      if (!BOARD_THEME[slug] || !BOARD_PHOTOS[slug]) return null;
+      return Uint8Array.from(atob(BOARD_PHOTOS[slug]), (c) => c.charCodeAt(0));
     },
     async geocode(city, province) {
       const lookup = geocodeImpl || geocodePlace;

@@ -71,10 +71,12 @@ test("places are looked up once, kept, and a failed lookup is not kept", async (
   assert.deepEqual(await geocodePlace(env, "Timmins", "ON", { fetchImpl: async () => new Response(JSON.stringify([{ lat: "48.48", lon: "-81.33" }])) }), { lat: 48.48, lng: -81.33 });
 });
 
-test("pdfContext loads the board photo from the site and builds the live ad address", async () => {
-  const env = { ASSETS: { fetch: async (req) => new Response(fs.readFileSync(path.join(root, new URL(req.url).pathname))) } };
-  const ctx = pdfContext(env, new Request("https://youthjobspool.ca/api/jobs/postings.pdf"), { geocodeImpl: async () => null });
-  assert.ok((await ctx.loadImage("youth")).length > 1000);
+test("pdfContext has every board photo built in (no file fetch) and builds the live ad address", async () => {
+  const ctx = pdfContext({}, new Request("https://youthjobspool.ca/api/jobs/postings.pdf"), { geocodeImpl: async () => null });
+  for (const slug of ["youth", "newcomer", "aboriginal", "jobsforall"]) {
+    const built = await ctx.loadImage(slug);
+    assert.deepEqual(Buffer.from(built), fs.readFileSync(path.join(root, "assets/boards/pdf", slug + ".jpg")), slug); // same as the file
+  }
   assert.equal(await ctx.loadImage("../secret"), null);
   assert.equal(ctx.adUrl({ portal_slug: "newcomer", id: "abc" }), "https://newcomerjobspool.ca/jobs/abc");
 });

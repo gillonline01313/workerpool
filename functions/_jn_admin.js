@@ -3,7 +3,7 @@ import { pdfContext } from "./_ad_pdf.js";
 // Job Network admin, live prices, promo codes, CSV exports and the four portal analytics tables.
 // Created on first use from ensureJobs(). Nothing here writes to the WorkerPool `visits` table.
 import { json as libJson, isEmail, fileResponse, parseUA } from "./_lib.js";
-import { isBotRequest } from "./_bots.js";
+import { isBotRequest, botSql, humanSql } from "./_bots.js";
 import {
   PORTALS, PORTAL_ORDER, PRICES, PROVINCES, cleanJobFields, hourlyCents, durationFor, portalFromHost,
 } from "../assets/job-check.js";
@@ -37,6 +37,9 @@ const ALTERS = [
   `ALTER TABLE jn_orders ADD COLUMN promo_code TEXT`,
   // What Stripe actually charged (tax included, when Stripe Tax is on), for the poster's receipt.
   `ALTER TABLE jn_orders ADD COLUMN total_cents INTEGER`,
+  // Board visits: bot (1/0) and network ASN, set when the visit is saved (functions/_bots.js)
+  `ALTER TABLE jn_visits ADD COLUMN bot INTEGER`,
+  `ALTER TABLE jn_visits ADD COLUMN asn INTEGER`,
   `ALTER TABLE jn_orders ADD COLUMN tax_cents INTEGER`,
   `ALTER TABLE jn_applications ADD COLUMN status TEXT NOT NULL DEFAULT 'received'`,
   `ALTER TABLE jn_applications ADD COLUMN admin_notes TEXT`,
@@ -624,17 +627,19 @@ export async function recordPortalVisit(env, request, body, waitUntil) {
     .filter((c) => c.l));
   let hostname = "";
   try { hostname = new URL(request.url).hostname.slice(0, 80); } catch { hostname = ""; }
-  await env.DB.prepare(`INSERT INTO jn_visits (id, vid, portal, host, page, path, t, tz, lang, src, dev, browser, country, region, city, sec, clk, dur)
-    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)
+  const bot = isBotRequest(request) ? 1 : 0;
+  await ensureVisitBotColumns(env);
+  await env.DB.prepare(`INSERT INTO jn_visits (id, vid, portal, host, page, path, t, tz, lang, src, dev, browser, country, region, city, sec, clk, dur, bot, asn)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)
     ON CONFLICT(id) DO UPDATE SET sec = excluded.sec, clk = excluded.clk, dur = excluded.dur, path = excluded.path, page = excluded.page
     WHERE jn_visits.vid = excluded.vid`).bind(
     v.id, v.vid, portal, hostname, page, path, nowIso(),
     String(v.tz || "").slice(0, 60), String(v.lang || "").slice(0, 16), String(v.src || "Direct").slice(0, 60),
     dev, String(parsed.browser || "").slice(0, 40),
     String(cf.country || "").slice(0, 4), String(cf.region || "").slice(0, 60), String(cf.city || "").slice(0, 60),
-    sec, clk, dur,
+    sec, clk, dur, bot, Number(cf.asn) || null,
   ).run();
-  if (dur >= 60 && !isBotRequest(request)) {
+  if (dur >= 60 && !bot) {
     const job = import("./_tg_analytics.js").then((m) => m.portalDwellAlert(env, {
       portal, page, path, dur, vid: v.vid, visitId: v.id, cf, dev, src: String(v.src || "Direct").slice(0, 60),
     })).catch(() => {});
@@ -693,16 +698,30 @@ export function aggregateVisits(rows) {
   };
 }
 
+// Columns botSql() reads on jn_visits (bot, asn), added once per database. Older visits keep bot NULL and are judged by place and time.
+const visitColsReady = new WeakSet();
+async function ensureVisitBotColumns(env) {
+  if (visitColsReady.has(env.DB)) return;
+  for (const c of ["bot INTEGER", "asn INTEGER"]) { try { await env.DB.prepare(`ALTER TABLE jn_visits ADD COLUMN ${c}`).run(); } catch { /* already there */ } }
+  visitColsReady.add(env.DB);
+}
+export { ensureVisitBotColumns };
+
 async function adminAnalytics(env, url, scope) {
   const days = Math.min(3650, Math.max(1, parseInt(url.searchParams.get("days"), 10) || 30));
   const since = new Date(Date.now() - days * 864e5).toISOString();
   const asked = url.searchParams.get("portal") || "all";
   const portal = asked === "all" || PORTALS[asked] ? asked : "all";
-  const all = rowsOf(await env.DB.prepare(`SELECT * FROM jn_visits WHERE t >= ?1 AND (?2='' OR portal=?2) ORDER BY t DESC LIMIT 20000`).bind(since,scope || "").all());
+  // People only unless ?bots=1: cloud servers, crawlers and link previews are left out (functions/_bots.js), as on WorkerPool's own analytics.
+  const includeBots = url.searchParams.get("bots") === "1";
+  await ensureVisitBotColumns(env);
+  const raw = rowsOf(await env.DB.prepare(`SELECT *, CASE WHEN ${botSql()} THEN 1 ELSE 0 END AS is_bot FROM jn_visits WHERE t >= ?1 AND (?2='' OR portal=?2) ORDER BY t DESC LIMIT 20000`).bind(since,scope || "").all());
+  const all = includeBots ? raw : raw.filter((r) => !r.is_bot);
   const filtered = portal === "all" ? all : all.filter((r) => r.portal === portal);
+  const botsHidden = includeBots ? 0 : raw.filter((r) => r.is_bot && (portal === "all" || r.portal === portal)).length;
   const summary = aggregateVisits(filtered);
   summary.byPortal = scope ? { [scope]: summary.byPortal[scope] } : aggregateVisits(all).byPortal;
-  return ok({ portal, days, since, summary, rows: filtered });
+  return ok({ portal, days, since, includeBots, botsHidden, summary, rows: filtered });
 }
 
 // The full ad, every field, for "Export these jobs (CSV)" and the all-ads PDF (same filters as the Jobs list).

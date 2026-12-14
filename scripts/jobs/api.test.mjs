@@ -65,7 +65,8 @@ function env() {
 }
 
 async function call(env, path, { method = "GET", json, cookie, host = "workerpool.ca" } = {}) {
-  const headers = {};
+  // A normal phone browser, so analytics count these visits as people (functions/_bots.js).
+  const headers = { "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1" };
   if (cookie) headers.cookie = cookie;
   if (json) headers["content-type"] = "application/json";
   const res = await handleJobs(new Request("https://" + host + path, { method, headers, body: json ? JSON.stringify(json) : undefined }), env);

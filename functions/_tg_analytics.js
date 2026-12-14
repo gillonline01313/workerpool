@@ -62,7 +62,8 @@ export async function loadAnalyticsReport(env, days) {
   try {
     const { ensureJobs } = await import("./_jobs.js");
     await ensureJobs(env);
-    jn = await rows(env, `SELECT vid, portal, page, path, country, region, city FROM jn_visits WHERE t >= ?1`, since);
+    try { const { ensureVisitBotColumns } = await import("./_jn_admin.js"); await ensureVisitBotColumns(env); } catch { /* counted as before */ }
+    jn = await rows(env, `SELECT vid, portal, page, path, country, region, city FROM jn_visits WHERE t >= ?1 AND ${humanSql()}`, since);
   } catch { jn = []; }
   const portals = PORTAL_ORDER.map((slug) => {
     const p = PORTALS[slug];
