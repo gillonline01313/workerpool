@@ -34,6 +34,9 @@ const ALTERS = [
   `ALTER TABLE jn_orders ADD COLUMN discount_cents INTEGER`,
   `ALTER TABLE jn_orders ADD COLUMN promo_id TEXT`,
   `ALTER TABLE jn_orders ADD COLUMN promo_code TEXT`,
+  // What Stripe actually charged (tax included, when Stripe Tax is on), for the poster's receipt.
+  `ALTER TABLE jn_orders ADD COLUMN total_cents INTEGER`,
+  `ALTER TABLE jn_orders ADD COLUMN tax_cents INTEGER`,
   `ALTER TABLE jn_applications ADD COLUMN status TEXT NOT NULL DEFAULT 'received'`,
   `ALTER TABLE jn_applications ADD COLUMN admin_notes TEXT`,
 ];
