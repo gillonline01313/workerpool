@@ -3,8 +3,8 @@ import { extras, extraInputs, cleanExtras } from "./ad-extras.js";
 // Job board UI for the four portals and for workerpool.ca/job-network.
 import {
   PORTALS, PORTAL_ORDER, PRICES, PROVINCES, CONSENT_TEXT, checkJob, parseJobBankText,
-  money, subscriptionCovers,
-} from "./job-check.js?v=2";
+  money, subscriptionCovers, AD_LENGTHS, DEFAULT_AD_DAYS,
+} from "./job-check.js?v=3";
 
 const MODE = document.body.dataset.mode || "portal";
 const SLUG = document.body.dataset.portal || "";
@@ -80,6 +80,7 @@ function readFields() {
     wage_amount: g("f-wage"), wage_unit: g("f-unit"), benefits: g("f-benefits"), city: g("f-city"), province: g("f-province"),
     locations: g("f-locations"), contact_name: g("f-cname"), contact_email: g("f-cemail"), contact_phone: g("f-cphone"),
     apply_method: g("f-apply"), education: g("f-edu"), experience: g("f-exp"), noc: g("f-noc"), teer: g("f-teer"), stream: g("f-stream"),
+    duration_days: g("f-length") || String(DEFAULT_AD_DAYS),
   };
 }
 
@@ -185,8 +186,8 @@ async function readPdf(file) {
 
 function deskHtml() {
   const boards = MODE === "network" ? `<fieldset class="wide boards"><legend>Where it runs</legend>
-    <label><input type="radio" name="spread" value="all" checked> <span><b>All 4 boards — ${money(priceOf("adAll"))}</b><br><span class="meta">Youth, Newcomers, Indigenous / Aboriginal, and Jobs For All. This is the low-wage default (56 days).</span></span></label>
-    <label><input type="radio" name="spread" value="one"> <span><b>One board — ${money(priceOf("adOne"))}</b><br><span class="meta">High-wage default is Jobs For All Pool only (28 days). You can pick a different board.</span></span></label>
+    <label><input type="radio" name="spread" value="all" checked> <span><b>All 4 boards — ${money(priceOf("adAll"))}</b><br><span class="meta">Youth, Newcomers, Indigenous / Aboriginal, and Jobs For All. This is the low-wage default.</span></span></label>
+    <label><input type="radio" name="spread" value="one"> <span><b>One board — ${money(priceOf("adOne"))}</b><br><span class="meta">High-wage default is Jobs For All Pool only. You can pick a different board.</span></span></label>
     <label>Board, if you chose one<select id="oneBoard">${PORTAL_ORDER.map((s) => `<option value="${s}"${s === "jobsforall" ? " selected" : ""}>${esc(PORTALS[s].name)}</option>`).join("")}</select></label>
   </fieldset>` : `<p class="fine wide">This ad is posted on ${esc(PORTALS[SLUG].name)} only. To run it on all 4 boards, use <a href="https://workerpool.ca/job-network/">workerpool.ca/job-network</a>.</p>`;
   return `<h2>${MODE === "network" ? "Post one ad across the boards" : "Post a job"}</h2>
@@ -199,7 +200,8 @@ function deskHtml() {
         <p id="pdfMsg" class="msg"></p>
       </div>
       <form id="ad" class="form-grid">
-        <label>LMIA stream<select id="f-stream"><option value="low">Low-wage · 56 days</option><option value="high">High-wage · 28 days</option></select></label>
+        <label>LMIA stream<select id="f-stream"><option value="low">Low-wage</option><option value="high">High-wage</option></select></label>
+        <label>How long the ad runs<select id="f-length">${AD_LENGTHS.map(([d, label]) => `<option value="${d}"${d === DEFAULT_AD_DAYS ? " selected" : ""}>${label}</option>`).join("")}</select></label>
         <p class="meta" id="priceNow"></p>
         ${boards}
         <label>Company operating name<input id="f-company" required></label>
@@ -401,6 +403,7 @@ async function startEdit(group) {
   const j = await api("/api/jobs/ad?group=" + encodeURIComponent(group));
   fillAdFields(j.fields);
   if (j.stream && $("#f-stream")) $("#f-stream").value = j.stream;
+  if ($("#f-length")) { $("#f-length").value = String(AD_LENGTHS.some(([d]) => d === j.duration_days) ? j.duration_days : DEFAULT_AD_DAYS); $("#f-length").disabled = j.portals.some((p) => p.status === "active" || p.status === "expired"); }
   groupId = j.group_id;
   const live = j.portals.some((p) => p.status === "active" || p.status === "expired");
   editing = { group: j.group_id, live };
@@ -433,6 +436,7 @@ function stopEdit() {
   const btn = $("#ad").querySelector('button[type="submit"]');
   if (btn && btn.dataset.label) btn.textContent = btn.dataset.label;
   $("#ad").reset();
+  if ($("#f-length")) $("#f-length").disabled = false;
 }
 
 async function publish() {

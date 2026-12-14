@@ -16,7 +16,7 @@ import {
 import {
   PORTALS, PORTAL_ORDER, PRICES, PROVINCES, CONSENT_TEXT, CONSENT_V, WAGE_THRESHOLDS,
   cleanJobFields, checkJob, normalizeAdPortals, subQuote, subscriptionCovers, durationFor,
-  hourlyCents, jobPostingJsonLd, jsonLdScript, escapeHtml, classifyPortalRequest, portalFromHost, money,
+  hourlyCents, jobPostingJsonLd, jsonLdScript, escapeHtml, classifyPortalRequest, portalFromHost, money, AD_LENGTHS, lengthLabel,
 } from "../assets/job-check.js";
 
 export { classifyPortalRequest, portalFromHost, PORTALS, checkJob, money };
@@ -226,7 +226,8 @@ export async function saveAds(env, employer, body, request) {
   for (const slug of portals) {
     const prev = byPortal.get(slug);
     const stream = prev && (prev.status === "active" || prev.status === "expired") ? prev.stream : fields.stream;
-    const days = prev && (prev.status === "active" || prev.status === "expired") ? prev.duration_days : durationFor(stream);
+    // Length: kept once live; otherwise the poster's choice (1 year, 6 months or 3 months), 1 year by default.
+    const days = prev && (prev.status === "active" || prev.status === "expired") ? prev.duration_days : durationFor(stream, (body.fields || body).duration_days ?? prev?.duration_days);
     const binds = jobBinds(fields);
     if (prev) {
       await env.DB.prepare(`UPDATE jn_jobs SET company_name=?1, business_address=?2, title=?3, duties=?4, employment_type=?5, permanence=?6, hours_week=?7, language=?8,
@@ -264,7 +265,7 @@ async function adRoute(env, request, url) {
   if (!rows.length) return fail("That ad wasn't found on your account.", 404);
   const here = hostSlug(request);
   const row = rows.find((r) => r.portal_slug === here) || rows[0];
-  return ok({ group_id: row.group_id, fields: { ...cleanJobFields(row), extras: storedExtras(row) }, stream: row.stream, portals: rows.map((r) => ({ slug: r.portal_slug, status: r.status, expires_at: r.expires_at })) });
+  return ok({ group_id: row.group_id, fields: { ...cleanJobFields(row), extras: storedExtras(row) }, stream: row.stream, duration_days: row.duration_days, portals: rows.map((r) => ({ slug: r.portal_slug, status: r.status, expires_at: r.expires_at })) });
 }
 
 export async function loadOwnedGroup(env, employerId, groupId) {
@@ -597,7 +598,7 @@ export async function certificateHtml(env, employerId, { jobId, groupId }) {
         <tr><th>Status</th><td>${escapeHtml(job.status)}${job.ended_at ? " · ended " + escapeHtml(whenMT(job.ended_at)) : ""}</td></tr>
         <tr><th>Published</th><td>${escapeHtml(whenMT(job.published_at))} <span class="iso">${escapeHtml(job.published_at || "not published")}</span></td></tr>
         <tr><th>Scheduled expiry</th><td>${escapeHtml(whenMT(job.expires_at))} <span class="iso">${escapeHtml(job.expires_at || "—")}</span></td></tr>
-        <tr><th>Active duration</th><td>${job.duration_days} days (${job.stream === "high" ? "4 consecutive weeks, high-wage LMIA" : "8 consecutive weeks, low-wage LMIA"})</td></tr>
+        <tr><th>Active duration</th><td>${job.duration_days} consecutive days${AD_LENGTHS.some(([d]) => d === job.duration_days) ? " (" + lengthLabel(job.duration_days) + ")" : ""}, ${job.stream === "high" ? "high-wage" : "low-wage"} LMIA stream</td></tr>
         <tr><th>Applicants</th><td>${apps.length}</td></tr>
       </table>
       <h3>Applicant log</h3>

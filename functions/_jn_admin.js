@@ -39,7 +39,7 @@ const ALTERS = [
 ];
 
 const PLAN_SEED = [
-  ["ad_one", "ad", "one", "One board", "One job ad on a single board, for the full 28 or 56 days.", 600, null],
+  ["ad_one", "ad", "one", "One board", "One job ad on a single board, for 1 year (or 6 or 3 months).", 600, null],
   ["ad_all", "ad", "all", "All 4 boards", "The same ad on all 4 boards.", 1200, null],
   ["sub_one", "sub", "one", "Yearly, one board", "Unlimited ads on one board for a year.", 15000, 365],
   ["sub_all", "sub", "all", "Yearly, all 4 boards", "Unlimited ads on all 4 boards for a year.", 45000, 365],
