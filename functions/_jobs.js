@@ -7,6 +7,7 @@ import { boardAdIssue } from "../assets/board-listings.js";
 // Tables are created on first use (schema-jobs.sql is the same statements, for the D1 console).
 import { adsPdf, snapshot, logChanges, audited } from "./_jn_audit.js";
 import { pdfContext } from "./_ad_pdf.js";
+import { receiptPdf, sellerInfo, receiptNumber } from "./_receipt_pdf.js";
 import { json, isEmail, sha256hex, randomToken, hashPassword, checkPassword, sendEmail, fileResponse, str, toBase64 } from "./_lib.js";
 import { sendMail } from "./_webmail.js";
 import { stripe } from "./_scanpass.js";
@@ -334,6 +335,10 @@ export async function applyCheckout(env, session) {
   }
   const stripeId = typeof session.id === "string" && session.id.startsWith("cs_") ? session.id : null;
   await env.DB.prepare(`UPDATE jn_orders SET status = 'paid', paid_at = ?1, stripe_session = COALESCE(stripe_session, ?2) WHERE id = ?3`).bind(t, stripeId, order.id).run();
+  // Kept for the receipt: the total charged and the tax in it, as Stripe reports them.
+  const charged = Number.isFinite(Number(session.amount_total)) ? Number(session.amount_total) : null;
+  const tax = Number.isFinite(Number(session.total_details?.amount_tax)) ? Number(session.total_details.amount_tax) : null;
+  try { await env.DB.prepare(`UPDATE jn_orders SET total_cents = ?1, tax_cents = ?2 WHERE id = ?3`).bind(charged, tax, order.id).run(); } catch { /* older table: receipt uses amount_cents */ }
   const emp = await env.DB.prepare(`SELECT email, name FROM jn_employers WHERE id = ?1`).bind(order.employer_id).first();
   if (emp) await sendEmail(env, env.ADMIN_EMAIL, `Job network payment ${money(order.amount_cents)}`,
     `${emp.name} (${emp.email}) paid ${money(order.amount_cents)} CAD for a ${order.kind === "sub" ? "yearly plan" : "job ad"}.\nOrder ${order.id}\nBoards: ${order.portals || ""}`);
@@ -733,6 +738,7 @@ export async function handleJobs(request, env, ctx) {
   if (route === "certificate" && method === "GET") return certificateRoute(env, request, url);
   if (route === "end" && method === "POST") return endRoute(env, request, body);
   if (route === "contact" && method === "POST") return contactRoute(env, request, body);
+  if (route === "receipt.pdf" && method === "GET") return receiptRoute(env, request, url);
   if (route === "postings.pdf" && method === "GET") {
     const employer = await getEmployer(request,env);
     if (!employer) return fail("Sign in.",401);
@@ -1121,10 +1127,29 @@ async function mineRoute(env, request) {
     for (const a of apps) counts[a.job_id] = a.n;
   }
   const subs = await activeSubs(env, e.id);
+  // Paid orders, newest first, each with a receipt the poster can download.
+  const orders = ((await env.DB.prepare(`SELECT id, kind, group_id, portals, amount_cents, COALESCE(total_cents, amount_cents) AS total_cents, promo_code, paid_at
+    FROM jn_orders WHERE employer_id = ?1 AND status = 'paid' ORDER BY paid_at DESC LIMIT 200`).bind(e.id).all()).results || [])
+    .map((o) => ({ ...o, number: receiptNumber(o) }));
   return ok({
+    orders,
     jobs: rows.map((r) => ({ ...r, applicants: counts[r.id] || 0, urls: r.status === "active" ? liveUrls(r.portal_slug, r.id) : null })),
     subs,
   });
+}
+
+// The receipt for one paid order, for the poster who paid it (to keep, or to pass to the employer for reimbursement).
+async function receiptRoute(env, request, url) {
+  const e = await getEmployer(request, env);
+  if (!e) return fail("Sign in.", 401);
+  const order = await env.DB.prepare(`SELECT * FROM jn_orders WHERE id = ?1 AND employer_id = ?2`).bind(url.searchParams.get("order") || "", e.id).first();
+  if (!order) return fail("That payment wasn't found on your account.", 404);
+  if (order.status !== "paid") return fail("That order hasn't been paid, so there's no receipt yet.", 409);
+  const ads = order.group_id ? ((await env.DB.prepare(`SELECT * FROM jn_jobs WHERE group_id = ?1 AND employer_id = ?2 ORDER BY portal_slug`).bind(order.group_id, e.id).all()).results || []) : [];
+  const sub = order.kind === "sub" ? await env.DB.prepare(`SELECT * FROM jn_subs WHERE employer_id = ?1 AND created >= ?2 ORDER BY created LIMIT 1`).bind(e.id, order.paid_at || order.created).first() : null;
+  const bytes = await receiptPdf({ order, employer: e, ads, sub, seller: await sellerInfo(env) });
+  return new Response(bytes, { headers: { "content-type": "application/pdf", "cache-control": "private, no-store",
+    "content-disposition": `attachment; filename="receipt-${receiptNumber(order)}.pdf"` } });
 }
 
 async function applicantsRoute(env, request, url) {

@@ -265,7 +265,19 @@ async function loadMine() {
   if (!box || !employer) return;
   const j = await api("/api/jobs/mine");
   subs = j.subs || subs;
-  if (!j.jobs.length) { box.innerHTML = `<h3>Your ads</h3><p class="meta">No ads yet.</p>`; return; }
+  // Receipts: one per paid order (an ad on one or more boards, or a yearly plan), to keep or give to the employer.
+  const orders = j.orders || [];
+  const receiptFor = (group) => orders.find((o) => o.kind === "ad" && o.group_id === group);
+  const receiptLink = (o) => `<a class="ghost" download href="/api/jobs/receipt.pdf?order=${encodeURIComponent(o.id)}">Receipt</a>`;
+  const payments = orders.length ? `<h3>Payments and receipts</h3>
+    <p class="meta">Download a receipt to keep, or to give to the employer for reimbursement.</p>
+    <table class="plain"><thead><tr><th>Date</th><th>For</th><th>Paid</th><th></th></tr></thead><tbody>
+    ${orders.map((o) => { const ad = o.group_id && j.jobs.find((x) => x.group_id === o.group_id);
+      const what = o.kind === "sub" ? "Yearly plan" : "Job ad" + (ad ? ": " + ad.title : "");
+      return `<tr><td>${esc((o.paid_at || "").slice(0, 10))}<br><span class="meta">${esc(o.number)}</span></td><td>${esc(what)}</td>
+        <td>${esc(money(o.total_cents))}${o.promo_code ? `<br><span class="meta">code ${esc(o.promo_code)}</span>` : ""}</td><td>${receiptLink(o)}</td></tr>`; }).join("")}
+    </tbody></table>` : "";
+  if (!j.jobs.length) { box.innerHTML = `<h3>Your ads</h3><p class="meta">No ads yet.</p>` + payments; return; }
   box.innerHTML = `<h3>Your ads</h3>
     ${MODE === "network" ? '<p><a class="btn" download href="/api/jobs/postings.pdf">Download all ads in one PDF</a></p>' : ""}
     <table class="plain"><thead><tr><th>Job</th><th>Board</th><th>Status</th><th>Applicants</th><th></th></tr></thead><tbody>
@@ -277,9 +289,10 @@ async function loadMine() {
         ${MODE === "network" && job.group_id && j.jobs.some(copy=>copy.group_id===job.group_id && copy.id!==job.id) ? `<a class="ghost" download href="/api/jobs/postings.pdf?group=${encodeURIComponent(job.group_id)}">All boards PDF</a>` : ""}
         <a class="ghost" download href="/api/jobs/postings.pdf?id=${encodeURIComponent(job.id)}">Download PDF</a>
         <a class="ghost" href="/api/jobs/certificate?group=${encodeURIComponent(job.group_id)}" target="_blank" rel="noopener">Record</a>
+        ${receiptFor(job.group_id) ? receiptLink(receiptFor(job.group_id)) : ""}
         ${job.status === "active" ? `<button type="button" class="ghost" data-end="${esc(job.id)}">End ad</button>` : ""}</td></tr>
       <tr hidden id="apps-${esc(job.id)}"><td colspan="5"></td></tr>`).join("")}
-  </tbody></table>`;
+  </tbody></table>${payments}`;
   box.querySelectorAll("[data-apps]").forEach((b) => b.onclick = () => showApps(b.dataset.apps));
   box.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => startEdit(b.dataset.edit).catch((e) => { $("#adMsg").textContent = e.message; }));
   box.querySelectorAll("[data-end]").forEach((b) => b.onclick = async () => {

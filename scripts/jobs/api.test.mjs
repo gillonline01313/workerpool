@@ -495,3 +495,28 @@ test("Explorer groups network postings, excludes private and stale records and l
   assert.equal(programs.items[0].annualTuitionCAD,12000);
   assert.ok((await query("kind=tools")).tools.occupation.endsWith("/noc-scanner/"));
 });
+
+test("posters download a receipt for each paid order, and only their own", async () => {
+  const e = env();
+  const {PDFDocument}=await import("../../functions/_vendor/pdf-lib.js");
+  const up = await call(e, "/api/jobs/employer/signup", { method: "POST", json: { name: "Ada Poster", email: "ada@cafe.example", password: "correct horse" } });
+  const cookie = token(up.cookie, "wp_jne");
+  const other = token((await call(e, "/api/jobs/employer/signup", { method: "POST", json: { name: "Bo", email: "bo@cafe.example", password: "correct horse" } })).cookie, "wp_jne");
+  const id = up.body.employer.id;
+  await e.DB.prepare("INSERT INTO jn_jobs(id,group_id,portal_slug,employer_id,title,company_name,city,province,status,created,updated,stream,duration_days,published_at,expires_at) VALUES ('j1','g1','youth',?1,'Cook','Harbour Cafe','Halifax','NS','active','2026','2026','low',365,'2026-12-12T00:00:00Z','2027-12-12T00:00:00Z')").bind(id).run();
+  for (const [oid, status, amt] of [["paid-order-1", "paid", 600], ["open-order-2", "pending", 600]])
+    await e.DB.prepare("INSERT INTO jn_orders (id, employer_id, kind, amount_cents, currency, portals, group_id, status, created, paid_at, list_cents) VALUES (?1,?2,'ad',?3,'cad','[\"youth\"]','g1',?4,'2026-12-12T00:00:00Z','2026-12-12T00:00:00Z',?3)").bind(oid, id, amt, status).run();
+  const mine = await call(e, "/api/jobs/mine", { cookie });
+  assert.deepEqual(mine.body.orders.map((o) => [o.id, o.number, o.total_cents]), [["paid-order-1", "JN-PAIDORDE", 600]]);
+  const get = (order, c = cookie) => handleJobs(new Request("https://workerpool.ca/api/jobs/receipt.pdf?order=" + order, { headers: { cookie: c } }), e);
+  const res = await get("paid-order-1");
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "application/pdf");
+  assert.match(res.headers.get("content-disposition"), /receipt-JN-PAIDORDE\.pdf/);
+  const doc = await PDFDocument.load(await res.arrayBuffer());
+  assert.equal(doc.getPageCount(), 1);
+  assert.match(doc.getTitle(), /Receipt JN-PAIDORDE - Youth Jobs Pool/);
+  assert.equal((await get("paid-order-1", other)).status, 404); // someone else's
+  assert.equal((await get("paid-order-1", "")).status, 401);
+  assert.equal((await get("open-order-2")).status, 409); // not paid
+});
