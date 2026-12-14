@@ -40,7 +40,7 @@ export async function boardHome(res, context, slug) {
     .replace("</head>", '<link rel="stylesheet" href="/assets/board-list.css?v=2"></head>')
     .replace("</head>", '<link rel="stylesheet" href="/assets/board-tools.css?v=3"></head>')
     .replace("</footer>", '<a href="/admin/" rel="nofollow">Board admin</a></footer>')
-    .replace("job-portal.js?v=8", "job-portal.js?v=14")
+    .replace("job-portal.js?v=8", "job-portal.js?v=15")
     .replace('<div class="filters">', '<div class="refine"><details><summary>More filters</summary><div class="filters">')
     .replace('</form>', '</details><button type="reset" class="ghost">Clear filters</button></div></form>')
     .replace("Post on this board", "Hiring? Post a job")

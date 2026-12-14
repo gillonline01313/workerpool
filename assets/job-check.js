@@ -48,7 +48,11 @@ export const PORTALS = {
 };
 
 export const PRICES = { adOne: 600, adAll: 1200, subOne: 15000, subAll: 45000 };
-export const DURATION = { low: 56, high: 28 };
+// How long an ad runs. The poster picks one; 1 year unless they choose 6 or 3 months. Even the shortest (13 weeks)
+// is longer than the 8 weeks (low-wage) or 4 weeks (high-wage) of consecutive advertising the boards used to run.
+export const AD_LENGTHS = [[365, "1 year"], [182, "6 months"], [91, "3 months"]];
+export const DEFAULT_AD_DAYS = 365;
+export const lengthLabel = (days) => (AD_LENGTHS.find(([d]) => d === Number(days)) || [0, `${Number(days) || DEFAULT_AD_DAYS} days`])[1];
 
 // ESDC hourly wage threshold = provincial/territorial median hourly wage + 20%.
 // At or above the threshold the position is high-wage; below it, low-wage.
@@ -136,8 +140,10 @@ export function subscriptionCovers(subs, portals, nowIso = new Date().toISOStrin
   return portals.every((p) => have.has(p));
 }
 
-export function durationFor(stream) {
-  return stream === "high" ? DURATION.high : DURATION.low;
+// The ad's length in days: the poster's choice if it is one of AD_LENGTHS, otherwise 1 year. (stream no longer sets it.)
+export function durationFor(stream, chosen) {
+  const d = parseInt(chosen, 10);
+  return AD_LENGTHS.some(([days]) => days === d) ? d : DEFAULT_AD_DAYS;
 }
 
 export function cleanJobFields(b) {
@@ -279,7 +285,7 @@ export function checkJob(input, ctx = {}) {
     } else if (f.stream === "high" && !portals.includes("jobsforall")) {
       items.push(item("boards", 0, "Boards for this stream", "warning", "This high-wage ad is not on Jobs For All Pool (" + names + ").", "High-wage LMIA recruitment is national in scope. Include Jobs For All Pool, the national board. You can add the other boards in the same $12 bundle."));
     } else {
-      items.push(item("boards", 0, "Boards for this stream", "pass", (f.stream === "low" ? "Low-wage, 56 days" : "High-wage, 28 days") + " on " + names + ".", ""));
+      items.push(item("boards", 0, "Boards for this stream", "pass", (f.stream === "low" ? "Low-wage" : "High-wage") + " on " + names + ".", ""));
     }
   }
 

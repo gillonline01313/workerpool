@@ -108,6 +108,12 @@ test("employer can save, is blocked until the ad is complete, and a paid session
   });
   assert.equal(done.ok, true);
   const published = (await e.DB.prepare("SELECT portal_slug, published_at, status FROM jn_jobs WHERE group_id=?1").bind(saved.body.group_id).all()).results;
+  // Ads run 1 year unless the poster picks 6 or 3 months.
+  const lengths = (await e.DB.prepare("SELECT duration_days, published_at, expires_at FROM jn_jobs WHERE group_id=?1").bind(saved.body.group_id).all()).results;
+  for (const r of lengths) {
+    assert.equal(r.duration_days, 365);
+    assert.equal(Math.round((Date.parse(r.expires_at) - Date.parse(r.published_at)) / 864e5), 365);
+  }
   assert.deepEqual(published.map(j => j.portal_slug).sort(), ["aboriginal","jobsforall","newcomer","youth"]);
   assert.ok(published.every(j => j.status === "active" && j.published_at === published[0].published_at));
   const list = await call(e, "/api/jobs/list?portal=youth");
@@ -158,7 +164,7 @@ test("applying stores the resume and the recruitment record lists it", async () 
   const html = await cert.text();
   assert.equal(cert.status, 200);
   assert.match(html, /https:\/\/youthjobspool\.ca\/jobs\//);
-  assert.match(html, /56 days/);
+  assert.match(html, /365 consecutive days \(1 year\)/);
   assert.match(html, /Jules Applicant/);
   assert.match(html, /not an LMIA/);
   const page = await onRequest({
@@ -183,6 +189,10 @@ test("admin sees distinct company names and can remove an ad", async () => {
   const up = await call(e, "/api/jobs/employer/signup", { method: "POST", json: { name: "Ada", email: "ada3@cafe.example", password: "correct horse" } });
   const cookie = token(up.cookie, "wp_jne");
   await call(e, "/api/jobs/save", { method: "POST", cookie, json: { portals: ["jobsforall"], fields: { ...good, stream: "high", wage_amount: 40, company_name: "Harbour Cafe Ltd." } } });
+  for (const [chosen, days] of [["91", 91], ["182", 182], ["999", 365], [undefined, 365]]) {
+    const r = await call(e, "/api/jobs/save", { method: "POST", cookie, json: { portals: ["jobsforall"], fields: { ...good, stream: "high", wage_amount: 40, duration_days: chosen } } });
+    assert.equal((await e.DB.prepare("SELECT duration_days FROM jn_jobs WHERE group_id=?1").bind(r.body.group_id).first()).duration_days, days, String(chosen));
+  }
   await call(e, "/api/jobs/save", { method: "POST", cookie, json: { portals: ["jobsforall"], fields: { ...good, stream: "high", wage_amount: 40, company_name: "Northline Logistics Inc." } } });
   const no = await call(e, "/api/jobs/admin/overview");
   assert.equal(no.status, 401);
