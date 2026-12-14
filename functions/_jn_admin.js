@@ -3,6 +3,7 @@ import { pdfContext } from "./_ad_pdf.js";
 // Job Network admin, live prices, promo codes, CSV exports and the four portal analytics tables.
 // Created on first use from ensureJobs(). Nothing here writes to the WorkerPool `visits` table.
 import { json as libJson, isEmail, fileResponse, parseUA } from "./_lib.js";
+import { isBotRequest } from "./_bots.js";
 import {
   PORTALS, PORTAL_ORDER, PRICES, PROVINCES, cleanJobFields, hourlyCents, durationFor, portalFromHost,
 } from "../assets/job-check.js";
@@ -633,7 +634,7 @@ export async function recordPortalVisit(env, request, body, waitUntil) {
     String(cf.country || "").slice(0, 4), String(cf.region || "").slice(0, 60), String(cf.city || "").slice(0, 60),
     sec, clk, dur,
   ).run();
-  if (dur >= 60) {
+  if (dur >= 60 && !isBotRequest(request)) {
     const job = import("./_tg_analytics.js").then((m) => m.portalDwellAlert(env, {
       portal, page, path, dur, vid: v.vid, visitId: v.id, cf, dev, src: String(v.src || "Direct").slice(0, 60),
     })).catch(() => {});
