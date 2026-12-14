@@ -184,6 +184,15 @@ async function readPdf(file) {
   return text.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
 }
 
+// "Open my account on …": one click signs the poster in on another of the five sites (functions/_jobs.js employerGo / employerClaim).
+function otherSitesHtml() {
+  if (!employer) return "";
+  const here = MODE === "network" ? "network" : SLUG;
+  const sites = [["network", "WorkerPool job network"], ...PORTAL_ORDER.map((s) => [s, PORTALS[s].name])].filter(([k]) => k !== here);
+  return `<div class="wide othersites"><p class="meta">Your account works on WorkerPool and all four boards. Open it on another site, already signed in:</p>
+    <p class="row">${sites.map(([k, name]) => `<a class="ghost" href="/api/jobs/employer/go?to=${encodeURIComponent(k)}" data-track="Open account on ${esc(name)}">${esc(name)}</a>`).join("")}</p></div>`;
+}
+
 function deskHtml() {
   const boards = MODE === "network" ? `<fieldset class="wide boards"><legend>Where it runs</legend>
     <label><input type="radio" name="spread" value="all" checked> <span><b>All 4 boards — ${money(priceOf("adAll"))}</b><br><span class="meta">Youth, Newcomers, Indigenous / Aboriginal, and Jobs For All. This is the low-wage default.</span></span></label>
@@ -193,6 +202,7 @@ function deskHtml() {
   return `<h2>${MODE === "network" ? "Post one ad across the boards" : "Post a job"}</h2>
     <p class="meta">One poster account can post for more than one company. We don't ask whether you are an employer or a representative.</p>
     <div id="authSlot"></div>
+    ${otherSitesHtml()}
     <div id="composer" hidden>
       <div class="drop wide" id="drop"><b>Job Bank PDF</b>
         <p class="meta">Drop the PDF here or choose a file. We read the text in your browser and fill the form. You can also type the ad with no PDF.</p>

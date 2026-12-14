@@ -520,3 +520,33 @@ test("posters download a receipt for each paid order, and only their own", async
   assert.equal((await get("paid-order-1", "")).status, 401);
   assert.equal((await get("open-order-2")).status, 409); // not paid
 });
+
+test("one-click sign-in carries a poster to another board once, on that board only", async () => {
+  const e = env();
+  const up = await call(e, "/api/jobs/employer/signup", { method: "POST", json: { name: "Ada Poster", email: "ada@cafe.example", password: "correct horse" } });
+  const cookie = token(up.cookie, "wp_jne");
+  const get = (url, c = "") => handleJobs(new Request(url, { headers: c ? { cookie: c } : {} }), e);
+  const go = await get("https://workerpool.ca/api/jobs/employer/go?to=youth", cookie);
+  assert.equal(go.status, 302);
+  const link = new URL(go.headers.get("location"));
+  assert.equal(link.origin + link.pathname, "https://youthjobspool.ca/api/jobs/employer/claim");
+  const t = link.searchParams.get("t");
+  assert.equal(await e.DB.prepare("SELECT COUNT(*) AS n FROM jn_handoffs WHERE token_hash = ?1").bind(t).first().then((r) => r.n), 0); // stored hashed
+  assert.equal((await get("https://newcomerjobspool.ca/api/jobs/employer/claim?t=" + t)).headers.get("set-cookie"), null); // wrong board
+  const claim = await get("https://youthjobspool.ca/api/jobs/employer/claim?t=" + t);
+  assert.equal(claim.status, 302);
+  assert.equal(claim.headers.get("location"), "/#post");
+  const there = token(claim.headers.get("set-cookie"), "wp_jne");
+  assert.ok(there && there !== cookie);
+  const me = await call(e, "/api/jobs/employer/me", { cookie: there, host: "youthjobspool.ca" });
+  assert.equal(me.body.employer.email, "ada@cafe.example");
+  assert.equal((await get("https://youthjobspool.ca/api/jobs/employer/claim?t=" + t)).headers.get("set-cookie"), null); // used once
+  // Expired codes don't work; not signed in just opens the site; the same site needs no code.
+  const late = new URL((await get("https://workerpool.ca/api/jobs/employer/go?to=jobsforall", cookie)).headers.get("location")).searchParams.get("t");
+  await e.DB.prepare("UPDATE jn_handoffs SET expires = '2000-01-01T00:00:00Z'").run();
+  assert.equal((await get("https://jobsforallpool.ca/api/jobs/employer/claim?t=" + late)).headers.get("set-cookie"), null);
+  assert.equal((await get("https://workerpool.ca/api/jobs/employer/go?to=aboriginal")).headers.get("location"), "https://aboriginaljobspool.ca/#post");
+  assert.match((await get("https://youthjobspool.ca/api/jobs/employer/go?to=network", there)).headers.get("location"), /^https:\/\/workerpool\.ca\/api\/jobs\/employer\/claim\?t=[A-Za-z0-9_-]{40,}$/);
+  assert.equal((await get("https://youthjobspool.ca/api/jobs/employer/go?to=youth", there)).headers.get("location"), "/#post");
+  assert.equal((await get("https://workerpool.ca/api/jobs/employer/go?to=elsewhere.example", cookie)).status, 400);
+});
