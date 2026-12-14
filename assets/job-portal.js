@@ -488,7 +488,9 @@ async function publish() {
     const pay = await api("/api/jobs/checkout", { method: "POST", json: { group_id: groupId, acknowledgeWarnings: $("#ack").checked, return_path: RETURN_PATH, promo_code: promoCode() } });
     if (pay.url) { location.href = pay.url; return; }
     msg.textContent = pay.free ? "Published with the promotional offer. No card charge." : (pay.published ? "Published. It is live on the boards included in your plan." : "Saved.");
+    const published = groupId;
     await loadMine();
+    if (pay.published || pay.free) await showPublished(published, pay.free ? "Published with your promotional code. No card charge." : "Published under your yearly plan.");
   } catch (e) {
     if (e.check) paintCheck(e.check);
     msg.textContent = e.message;
@@ -765,6 +767,7 @@ async function boot() {
       const j = await api("/api/jobs/paid?session_id=" + encodeURIComponent(paid));
       const note = $("#paidNote");
       if (note) note.hidden = false, note.textContent = j.kind === "sub" ? "Yearly plan is active." : "Payment received. The ad is live for the length you chose.";
+      if (j.kind !== "sub" && j.group_id) await showPublished(j.group_id, "Payment received.");
     } catch (e) {
       const note = $("#paidNote");
       if (note) note.hidden = false, note.textContent = e.message;
@@ -909,4 +912,71 @@ async function viewProfile(id) {
         ${p.resume ? `<p><a class="btn" href="/api/jobs/resumes/file?board=${encodeURIComponent(resumeBoard)}&id=${encodeURIComponent(id)}">Download resume</a></p>` : ""}`
         : `<p class="meta">${esc(j.locked)}</p>`}`;
   } catch (e) { box.innerHTML = `<p>${esc(e.message)}</p>`; }
+}
+
+
+/* ---------------- "Your ad is live" pop-up, right after publishing (card payment, promo code or yearly plan) ---------------- */
+const BOARD_INK = { youth: "#4932a5", newcomer: "#00675e", aboriginal: "#8b391a", jobsforall: "#154c93" };
+async function showPublished(group, how) {
+  if (!group) return;
+  let j;
+  try { j = await api("/api/jobs/mine"); } catch { return; }
+  const ads = (j.jobs || []).filter((x) => x.group_id === group && x.status === "active")
+    .sort((a, b) => PORTAL_ORDER.indexOf(a.portal_slug) - PORTAL_ORDER.indexOf(b.portal_slug));
+  if (!ads.length) return;
+  const first = ads[0];
+  const order = (j.orders || []).find((o) => o.group_id === group);
+  const until = (first.expires_at || "").slice(0, 10);
+  const untilText = until ? new Date(until + "T12:00:00Z").toLocaleDateString("en-CA", { year: "numeric", month: "long", day: "numeric" }) : "";
+  const boardName = (a) => (PORTALS[a.portal_slug] ? PORTALS[a.portal_slug].name : a.portal_slug);
+  const headline = ads.length === 4 ? "Your ad is live on all 4 job boards" : ads.length === 1 ? `Your ad is live on ${boardName(ads[0])}` : `Your ad is live on ${ads.length} job boards`;
+  if (!document.getElementById("pubStyle")) {
+    const st = document.createElement("style"); st.id = "pubStyle";
+    st.textContent = `#pubDlg{border:0;border-radius:22px;padding:0;max-width:min(620px,94vw);width:100%;box-shadow:0 30px 80px rgba(0,0,0,.35);color:inherit;background:var(--surface,#fff)}
+#pubDlg::backdrop{background:rgba(10,20,20,.55)}
+#pubDlg .pub-top{padding:26px 26px 18px;text-align:center;background:var(--accent-soft,#e6f2f0);border-radius:22px 22px 0 0}
+#pubDlg .pub-tick{width:58px;height:58px;border-radius:50%;background:#1f7a4a;color:#fff;display:inline-flex;align-items:center;justify-content:center;margin-bottom:10px}
+#pubDlg h2{margin:0 0 6px;font-size:1.45rem;line-height:1.25}
+#pubDlg .pub-sub{margin:0;color:var(--muted,#55625f);font-size:.95rem}
+#pubDlg .pub-body{padding:18px 22px 22px;display:flex;flex-direction:column;gap:12px}
+#pubDlg .pub-ad{margin:0;font-size:.95rem}
+#pubDlg .pub-ad b{font-size:1.05rem}
+#pubDlg .pub-board{border:1px solid var(--line,#d5dedb);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+#pubDlg .pub-name{display:flex;align-items:center;gap:8px;font-weight:700}
+#pubDlg .pub-dot{width:12px;height:12px;border-radius:50%;flex:none}
+#pubDlg .pub-url{font-size:.85rem;overflow-wrap:anywhere;color:var(--muted,#55625f)}
+#pubDlg .pub-row{display:flex;flex-wrap:wrap;gap:8px}
+#pubDlg .pub-row a,#pubDlg .pub-row button{font:inherit;font-size:.9rem;font-weight:600;padding:9px 14px;border-radius:999px;border:1px solid var(--accent,#3f7a72);background:transparent;color:inherit;text-decoration:none;cursor:pointer;min-height:40px}
+#pubDlg .pub-row .pri{background:var(--accent,#3f7a72);border-color:var(--accent,#3f7a72);color:var(--accent-fg,#fff)}
+#pubDlg .pub-all{border-top:1px solid var(--line,#d5dedb);padding-top:12px}`;
+    document.head.appendChild(st);
+  }
+  let d = document.getElementById("pubDlg");
+  if (!d) {
+    d = document.createElement("dialog"); d.id = "pubDlg"; d.setAttribute("aria-labelledby", "pubTitle");
+    document.body.appendChild(d);
+    d.addEventListener("click", (ev) => { if (ev.target === d) d.close(); });
+  }
+  const url = (a) => (a.urls && a.urls.primary) || jobHref(a.id);
+  const allLinks = ads.map((a) => boardName(a) + ": " + url(a)).join("\n");
+  d.innerHTML = `<div class="pub-top"><span class="pub-tick"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg></span>
+      <h2 id="pubTitle">${esc(headline)}</h2><p class="pub-sub">${esc(how || "")}${untilText ? ` It runs until ${esc(untilText)}.` : ""}</p></div>
+    <div class="pub-body">
+      <p class="pub-ad"><b>${esc(first.title || "")}</b><br>${esc([first.company_name, [first.city, first.province].filter(Boolean).join(", ")].filter(Boolean).join(" · "))}</p>
+      ${ads.map((a) => `<div class="pub-board"><span class="pub-name"><span class="pub-dot" style="background:${BOARD_INK[a.portal_slug] || "#3f7a72"}"></span>${esc(boardName(a))}</span>
+        <span class="pub-url">${esc(url(a))}</span>
+        <span class="pub-row"><a class="pri" href="${esc(url(a))}" target="_blank" rel="noopener">View ad</a><a href="/api/jobs/postings.pdf?id=${encodeURIComponent(a.id)}" download>Save as PDF</a><button type="button" data-copy="${esc(url(a))}">Copy link</button></span></div>`).join("")}
+      <div class="pub-all pub-row">
+        ${ads.length > 1 ? `<a class="pri" href="/api/jobs/postings.pdf?group=${encodeURIComponent(group)}" download>All boards in one PDF</a><button type="button" data-copy="${esc(allLinks)}">Copy all links</button>` : ""}
+        ${order ? `<a href="/api/jobs/receipt.pdf?order=${encodeURIComponent(order.id)}" download>Receipt</a>` : ""}
+        <a href="/api/jobs/certificate?group=${encodeURIComponent(group)}" target="_blank" rel="noopener">Recruitment record</a>
+      </div>
+      <div class="pub-row" style="justify-content:flex-end"><button type="button" id="pubClose" class="pri">Done</button></div>
+    </div>`;
+  d.querySelectorAll("[data-copy]").forEach((b) => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); const t = b.textContent; b.textContent = "Copied"; setTimeout(() => (b.textContent = t), 1500); }
+    catch { prompt("Copy this:", b.dataset.copy); }
+  });
+  d.querySelector("#pubClose").onclick = () => d.close();
+  if (!d.open) d.showModal();
 }
