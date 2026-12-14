@@ -6,6 +6,7 @@ import { boardAdIssue } from "../assets/board-listings.js";
 // Job network storage, accounts, Stripe fulfilment, sitemaps and the HTML Google reads.
 // Tables are created on first use (schema-jobs.sql is the same statements, for the D1 console).
 import { adsPdf, snapshot, logChanges, audited } from "./_jn_audit.js";
+import { pdfContext } from "./_ad_pdf.js";
 import { json, isEmail, sha256hex, randomToken, hashPassword, checkPassword, sendEmail, fileResponse, str, toBase64 } from "./_lib.js";
 import { sendMail } from "./_webmail.js";
 import { stripe } from "./_scanpass.js";
@@ -747,7 +748,7 @@ export async function handleJobs(request, env, ctx) {
       ${slug ? "AND portal_slug=?" : ""} ${id ? "AND id=?" : ""} ${group ? "AND group_id=?" : ""}
       ORDER BY created DESC,group_id,portal_slug`).bind(...args).all()).results;
     if (!ads.length) return fail("No matching ads.",404);
-    const bytes = await adsPdf(ads,null,k=>PORTALS[k].name+" - "+PORTALS[k].host);
+    const bytes = await adsPdf(ads,null,pdfContext(env,request));
     return new Response(bytes,{headers:{"content-type":"application/pdf","cache-control":"private, no-store",
       "content-disposition":`attachment; filename="workerpool-${id ? "ad-"+id.replace(/[^a-zA-Z0-9_-]/g,"") : group ? "package" : "all-ads"}.pdf"`}});
   }
