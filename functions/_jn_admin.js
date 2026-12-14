@@ -1,6 +1,9 @@
+import { snapshot, logChanges, queryLog, logCsvRows, adsPdf, ensureAudit } from "./_jn_audit.js";
+import { pdfContext } from "./_ad_pdf.js";
 // Job Network admin, live prices, promo codes, CSV exports and the four portal analytics tables.
 // Created on first use from ensureJobs(). Nothing here writes to the WorkerPool `visits` table.
 import { json as libJson, isEmail, fileResponse, parseUA } from "./_lib.js";
+import { isBotRequest } from "./_bots.js";
 import {
   PORTALS, PORTAL_ORDER, PRICES, PROVINCES, cleanJobFields, hourlyCents, durationFor, portalFromHost,
 } from "../assets/job-check.js";
@@ -26,17 +29,22 @@ export const EXTRA_SCHEMA = [
 ];
 
 const ALTERS = [
+  `ALTER TABLE jn_jobs ADD COLUMN promotion TEXT`,
+  `ALTER TABLE jn_jobs ADD COLUMN extras_json TEXT`,
   `ALTER TABLE jn_orders ADD COLUMN list_cents INTEGER`,
   `ALTER TABLE jn_orders ADD COLUMN discount_cents INTEGER`,
   `ALTER TABLE jn_orders ADD COLUMN promo_id TEXT`,
   `ALTER TABLE jn_orders ADD COLUMN promo_code TEXT`,
+  // What Stripe actually charged (tax included, when Stripe Tax is on), for the poster's receipt.
+  `ALTER TABLE jn_orders ADD COLUMN total_cents INTEGER`,
+  `ALTER TABLE jn_orders ADD COLUMN tax_cents INTEGER`,
   `ALTER TABLE jn_applications ADD COLUMN status TEXT NOT NULL DEFAULT 'received'`,
   `ALTER TABLE jn_applications ADD COLUMN admin_notes TEXT`,
 ];
 
 const PLAN_SEED = [
-  ["ad_one", "ad", "one", "One board", "One job ad on a single board, for the full 28 or 56 days.", 600, null],
-  ["ad_all", "ad", "all", "All 4 boards", "The same ad on all 4 boards.", 1200, null],
+  ["ad_one", "ad", "one", "One board", "One job ad on a single board, for 1 year (or 6 or 3 months).", 999, null],
+  ["ad_all", "ad", "all", "All 4 boards", "The same ad on all 4 boards.", 1999, null],
   ["sub_one", "sub", "one", "Yearly, one board", "Unlimited ads on one board for a year.", 15000, 365],
   ["sub_all", "sub", "all", "Yearly, all 4 boards", "Unlimited ads on all 4 boards for a year.", 45000, 365],
 ];
@@ -213,11 +221,18 @@ function csvResponse(filename, headers, records) {
   });
 }
 
-async function posterRows(env) {
-  const jobs = rowsOf(await env.DB.prepare(`SELECT employer_id, company_name FROM jn_jobs`).all());
-  const employers = rowsOf(await env.DB.prepare(`SELECT id, email, name, phone, created, last_login FROM jn_employers ORDER BY created DESC`).all());
+// Attribute single-board payments only. Bundles are accounted for once in WorkerPool.
+function scopedRows(env, sql, scope, condition="portal_slug=?", suffix="") {
+  const query = env.DB.prepare(sql + (scope ? " WHERE "+condition : "") + " "+suffix);
+  return (scope ? query.bind(scope) : query).all().then(rowsOf);
+}
+const singleOrder = "portals = json_array(?)";
+
+async function posterRows(env, scope) {
+  const jobs = await scopedRows(env, `SELECT employer_id, company_name FROM jn_jobs`, scope, undefined, "");
+  const employers = await scopedRows(env, `SELECT id, email, name, phone, created, last_login FROM jn_employers`, scope, "id IN (SELECT employer_id FROM jn_jobs WHERE portal_slug=?)", "ORDER BY created DESC");
   const subs = rowsOf(await env.DB.prepare(`SELECT employer_id, scope, portal_slug, status, period_end FROM jn_subs WHERE status IN ('active','trialing','past_due')`).all());
-  const orders = rowsOf(await env.DB.prepare(`SELECT employer_id, amount_cents, status FROM jn_orders`).all());
+  const orders = await scopedRows(env, `SELECT employer_id, amount_cents, status FROM jn_orders`, scope, singleOrder, "");
   const byEmployer = new Map();
   for (const e of employers) byEmployer.set(e.id, { ...e, companies: new Map(), ads: 0, paid: 0 });
   for (const j of jobs) {
@@ -229,7 +244,7 @@ async function posterRows(env) {
   }
   for (const o of orders) if (o.status === "paid" && byEmployer.has(o.employer_id)) byEmployer.get(o.employer_id).paid += o.amount_cents || 0;
   return [...byEmployer.values()].map((e) => {
-    const mine = subs.filter((s) => s.employer_id === e.id && (s.status === "active" || s.status === "trialing"));
+    const mine = subs.filter((s) => (!scope || s.scope === "network" || s.portal_slug === scope) && s.employer_id === e.id && (s.status === "active" || s.status === "trialing"));
     const plan = mine.map((s) => s.scope === "network" ? "All 4 boards" : (PORTALS[s.portal_slug] ? PORTALS[s.portal_slug].name : s.portal_slug)).join(", ") || "Pay per ad";
     const companies = [...e.companies.values()].sort((a, b) => a.localeCompare(b));
     return {
@@ -239,14 +254,14 @@ async function posterRows(env) {
   });
 }
 
-export async function adminOverview(env) {
-  const jobs = rowsOf(await env.DB.prepare(`SELECT id, group_id, portal_slug, employer_id, company_name, title, city, province, stream, status, published_at, expires_at, pay_via, created FROM jn_jobs ORDER BY created DESC LIMIT 500`).all());
-  const orders = rowsOf(await env.DB.prepare(`SELECT employer_id, kind, amount_cents, status, created FROM jn_orders`).all());
-  const appCounts = rowsOf(await env.DB.prepare(`SELECT portal_slug, COUNT(*) AS n FROM jn_applications GROUP BY portal_slug`).all());
-  const posters = await posterRows(env);
+export async function adminOverview(env, scope) {
+  const jobs = await scopedRows(env, `SELECT id, group_id, portal_slug, employer_id, company_name, title, city, province, stream, status, published_at, expires_at, pay_via, created FROM jn_jobs`, scope, undefined, "ORDER BY created DESC LIMIT 500");
+  const orders = await scopedRows(env, `SELECT employer_id, kind, amount_cents, status, created FROM jn_orders`, scope, singleOrder, "");
+  const appCounts = await scopedRows(env, `SELECT portal_slug, COUNT(*) AS n FROM jn_applications`, scope, undefined, "GROUP BY portal_slug");
+  const posters = await posterRows(env, scope);
   const revenue = orders.filter((o) => o.status === "paid").reduce((sum, o) => sum + (o.amount_cents || 0), 0);
   const byPortal = {};
-  for (const slug of PORTAL_ORDER) byPortal[slug] = { active: 0, draft: 0, expired: 0, removed: 0, pending: 0, paused: 0, archived: 0, rejected: 0 };
+  for (const slug of (scope ? [scope] : PORTAL_ORDER)) byPortal[slug] = { active: 0, draft: 0, expired: 0, removed: 0, pending: 0, paused: 0, archived: 0, rejected: 0 };
   for (const j of jobs) if (byPortal[j.portal_slug]) byPortal[j.portal_slug][j.status] = (byPortal[j.portal_slug][j.status] || 0) + 1;
   return ok({
     revenue_cents: revenue,
@@ -343,6 +358,15 @@ async function writeJobContent(env, id, fields, extra) {
 
 async function adminSaveJob(env, body) {
   const id = String(body.id || "");
+  const job0 = await env.DB.prepare(`SELECT group_id FROM jn_jobs WHERE id = ?1`).bind(id).first();
+  if (!job0) return fail("Job not found.", 404);
+  const before = await snapshot(env, `group_id = ?1`, [job0.group_id]);
+  const res = await adminSaveJobNow(env, body);
+  await logChanges(env, before, await snapshot(env, `group_id = ?1`, [job0.group_id]), { kind: "admin", who: "Admin (WorkerPool admin console)" }, "edited");
+  return res;
+}
+async function adminSaveJobNow(env, body) {
+  const id = String(body.id || "");
   const job = await env.DB.prepare(`SELECT * FROM jn_jobs WHERE id = ?1`).bind(id).first();
   if (!job) return fail("Job not found.", 404);
   const fields = mergedFields(job, body);
@@ -383,11 +407,11 @@ async function adminSaveJob(env, body) {
         const t = nowIso();
         await env.DB.prepare(`INSERT INTO jn_jobs (id, group_id, portal_slug, employer_id, company_name, business_address, title, duties, employment_type, permanence, hours_week, language,
           wage_amount, wage_unit, hourly_cents, benefits, city, province, locations, contact_name, contact_email, contact_phone, apply_method, education, experience, noc, teer,
-          stream, duration_days, status, published_at, expires_at, ended_at, pay_via, created, updated)
-          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?35)`).bind(
+          stream, duration_days, status, published_at, expires_at, ended_at, pay_via, created, updated, extras_json)
+          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?35,?36)`).bind(
           nid, job.group_id, slug, job.employer_id, fields.company_name, fields.business_address, fields.title, fields.duties, fields.employment_type, fields.permanence, fields.hours_week, fields.language,
           fields.wage_amount, fields.wage_unit, hourlyCents(fields), fields.benefits, fields.city, fields.province, fields.locations, fields.contact_name, fields.contact_email, fields.contact_phone,
-          fields.apply_method, fields.education, fields.experience, fields.noc, fields.teer, fields.stream, days, status, published, expires, ended, job.pay_via, t,
+          fields.apply_method, fields.education, fields.experience, fields.noc, fields.teer, fields.stream, days, status, published, expires, ended, job.pay_via, t, job.extras_json || null,
         ).run();
       }
     }
@@ -398,6 +422,13 @@ async function adminSaveJob(env, body) {
 
 async function adminModerate(env, body) {
   if (body.action === "delete") return adminDeleteJob(env, body);
+  const id0 = String(body.id || "");
+  const before = await snapshot(env, `id = ?1`, [id0]);
+  const res = await adminModerateNow(env, body);
+  await logChanges(env, before, await snapshot(env, `id = ?1`, [id0]), { kind: "admin", who: "Admin (WorkerPool admin console)" }, "status");
+  return res;
+}
+async function adminModerateNow(env, body) {
   const id = String(body.id || "");
   const job = await env.DB.prepare(`SELECT * FROM jn_jobs WHERE id = ?1`).bind(id).first();
   if (!job) return fail("Job not found.", 404);
@@ -430,8 +461,10 @@ async function adminModerate(env, body) {
 
 async function adminDeleteJob(env, body) {
   const id = String(body.id || "");
+  const before = await snapshot(env, `id = ?1`, [id]);
   const r = await env.DB.prepare(`DELETE FROM jn_jobs WHERE id = ?1`).bind(id).run();
   if (!changed(r)) return fail("Job not found.", 404);
+  await logChanges(env, before, new Map(), { kind: "admin", who: "Admin (WorkerPool admin console)" }, "deleted");
   return ok({ deleted: id });
 }
 
@@ -512,9 +545,10 @@ async function adminSavePromo(env, body) {
   const amount = Math.round(rawAmount);
   if (kind === "percent" && (amount < 1 || amount > 100)) return fail("Percent off has to be between 1 and 100.");
   if (kind === "fixed" && (amount < 1 || amount > 100000000)) return fail("Enter the fixed discount in cents.");
-  const label = String(body.label ?? (existing && existing.label) ?? "").trim().slice(0, 120);
-  if (!label) return fail("Enter a label.");
   const description = String(body.description ?? (existing && existing.description) ?? "").slice(0, 500);
+  // Label is optional: blank uses the description, otherwise "10% off" / "$25 off".
+  const label = (String(body.label ?? (existing && existing.label) ?? "").trim()
+    || description.trim() || (kind === "percent" ? `${amount}% off` : `$${(amount / 100).toFixed(amount % 100 ? 2 : 0)} off`)).slice(0, 120);
   const auto = body.auto != null ? (body.auto ? 1 : 0) : (existing && existing.auto ? 1 : 0);
   let code = body.code != null ? String(body.code).trim().toUpperCase() : (existing && existing.code ? String(existing.code) : "");
   if (code && !/^[A-Z0-9-]{2,32}$/.test(code)) return fail("Use 2 to 32 letters, numbers or hyphens for the code.");
@@ -600,7 +634,7 @@ export async function recordPortalVisit(env, request, body, waitUntil) {
     String(cf.country || "").slice(0, 4), String(cf.region || "").slice(0, 60), String(cf.city || "").slice(0, 60),
     sec, clk, dur,
   ).run();
-  if (dur >= 60) {
+  if (dur >= 60 && !isBotRequest(request)) {
     const job = import("./_tg_analytics.js").then((m) => m.portalDwellAlert(env, {
       portal, page, path, dur, vid: v.vid, visitId: v.id, cf, dev, src: String(v.src || "Direct").slice(0, 60),
     })).catch(() => {});
@@ -659,25 +693,68 @@ export function aggregateVisits(rows) {
   };
 }
 
-async function adminAnalytics(env, url) {
+async function adminAnalytics(env, url, scope) {
   const days = Math.min(3650, Math.max(1, parseInt(url.searchParams.get("days"), 10) || 30));
   const since = new Date(Date.now() - days * 864e5).toISOString();
   const asked = url.searchParams.get("portal") || "all";
   const portal = asked === "all" || PORTALS[asked] ? asked : "all";
-  const all = rowsOf(await env.DB.prepare(`SELECT * FROM jn_visits WHERE t >= ?1 ORDER BY t DESC LIMIT 20000`).bind(since).all());
+  const all = rowsOf(await env.DB.prepare(`SELECT * FROM jn_visits WHERE t >= ?1 AND (?2='' OR portal=?2) ORDER BY t DESC LIMIT 20000`).bind(since,scope || "").all());
   const filtered = portal === "all" ? all : all.filter((r) => r.portal === portal);
   const summary = aggregateVisits(filtered);
-  summary.byPortal = aggregateVisits(all).byPortal;
-  return ok({ portal, days, since, summary, rows: filtered.slice(0, 5000) });
+  summary.byPortal = scope ? { [scope]: summary.byPortal[scope] } : aggregateVisits(all).byPortal;
+  return ok({ portal, days, since, summary, rows: filtered });
 }
 
+// The full ad, every field, for "Export these jobs (CSV)" and the all-ads PDF (same filters as the Jobs list).
+const JOB_CSV_FULL = ["id", "group_id", "portal_slug", "status", "title", "company_name", "business_address", "city", "province", "locations", "noc", "teer", "stream",
+  "wage_amount", "wage_unit", "hours_week", "employment_type", "permanence", "language", "education", "experience", "benefits", "duties", "contact_name", "contact_email",
+  "contact_phone", "apply_method", "duration_days", "published_at", "expires_at", "ended_at", "pay_via", "created", "updated", "employer_email", "employer_name"];
+async function fullJobs(env, url) {
+  const list = await queryJobs(env, url);
+  if (!list.length) return [];
+  const out = [];
+  for (let i = 0; i < list.length; i += 90) {
+    const ids = list.slice(i, i + 90).map((j) => j.id);
+    const r = rowsOf(await env.DB.prepare(`SELECT j.*, e.email AS employer_email, e.name AS employer_name FROM jn_jobs j LEFT JOIN jn_employers e ON e.id = j.employer_id
+      WHERE j.id IN (${ids.map((_, k) => "?" + (k + 1)).join(",")})`).bind(...ids).all());
+    const m = new Map(r.map((x) => [x.id, x]));
+    for (const id of ids) if (m.has(id)) out.push(m.get(id));
+  }
+  return out;
+}
 const JOB_CSV = ["id", "portal_slug", "status", "title", "company_name", "city", "province", "noc", "wage_amount", "wage_unit", "stream", "duration_days", "published_at", "expires_at", "created", "employer_email", "employer_name"];
 const APP_CSV = ["id", "portal_slug", "status", "name", "email", "phone", "job_title", "company_name", "job_id", "resume_name", "admin_notes", "note", "created"];
 
-export async function adminRoute(env, request, route, method, body) {
-  const url = new URL(request.url);
-  if (route === "overview" && method === "GET") return adminOverview(env);
+export async function adminRoute(env, request, route, method, body, scope = "", url = new URL(request.url)) {
+  if (route === "placement" && method === "POST") {
+    if (!["","Featured","Sponsored"].includes(body.promotion)) return fail("Unknown placement.");
+    const updated = await env.DB.prepare("UPDATE jn_jobs SET promotion=?1 WHERE id=?2 RETURNING id")
+      .bind(body.promotion || null,body.id).first();
+    return updated ? ok({}) : fail("Unknown listing.",404);
+  }
+  if (route === "overview" && method === "GET") return adminOverview(env, scope);
   if (route === "jobs" && method === "GET") return ok({ jobs: await queryJobs(env, url) });
+  if (route === "log" && method === "GET") return ok({ log: await queryLog(env, url) });
+  if (route === "ad" && method === "GET") {
+    const ad = await env.DB.prepare(`SELECT j.*, e.email AS employer_email, e.name AS employer_name FROM jn_jobs j LEFT JOIN jn_employers e ON e.id = j.employer_id WHERE j.id = ?1`).bind(url.searchParams.get("id") || "").first();
+    if (!ad) return fail("Ad not found.", 404);
+    const u = new URL(url); u.search = "?job=" + encodeURIComponent(ad.id);
+    if (scope) u.searchParams.set("portal",scope);
+    return ok({ ad, log: await queryLog(env, u) });
+  }
+  if (route === "ads-pdf" && method === "GET") {
+    const id = url.searchParams.get("id");
+    const ads = id
+      ? rowsOf(await env.DB.prepare(`SELECT j.*, e.email AS employer_email FROM jn_jobs j LEFT JOIN jn_employers e ON e.id = j.employer_id WHERE j.id = ?1`).bind(id).all())
+      : await fullJobs(env, url);
+    await ensureAudit(env);
+    const logs = await scopedRows(env, `SELECT * FROM jn_job_log`, scope, undefined, "ORDER BY at DESC, id DESC LIMIT 20000");
+    const byJob = new Map();
+    for (const e of logs) { let c = []; try { c = JSON.parse(e.changes || "[]"); } catch { /* bad row */ } (byJob.get(e.job_id) || byJob.set(e.job_id, []).get(e.job_id)).push({ ...e, changes: c }); }
+    const bytes = await adsPdf(ads, byJob, pdfContext(env, request));
+    const name = id ? `job-ad-${id.replace(/[^a-zA-Z0-9_-]/g,"").slice(0, 8)}.pdf` : `job-ads-${new Date().toISOString().slice(0, 10)}.pdf`;
+    return new Response(bytes, { headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" } });
+  }
   if (route === "job" && method === "POST") return adminSaveJob(env, body || {});
   if (route === "job/delete" && method === "POST") return adminDeleteJob(env, body || {});
   if (route === "moderate" && method === "POST") return adminModerate(env, body || {});
@@ -686,6 +763,7 @@ export async function adminRoute(env, request, route, method, body) {
   if (route === "application/delete" && method === "POST") return adminDeleteApp(env, body || {});
   if (route === "resume" && method === "GET") return adminResume(env, url);
   if (route === "plans" && method === "GET") {
+    if (scope) return publicPricing(env);
     const prices = await loadPlanPrices(env);
     return ok({ plans: prices.plans.map(publicPlan), prices: { adOne: prices.adOne, adAll: prices.adAll, subOne: prices.subOne, subAll: prices.subAll } });
   }
@@ -706,7 +784,7 @@ export async function adminRoute(env, request, route, method, body) {
       FROM jn_orders o LEFT JOIN jn_employers e ON e.id = o.employer_id ORDER BY o.created DESC LIMIT 5000`).all());
     return ok({ orders });
   }
-  if (route === "analytics" && method === "GET") return adminAnalytics(env, url);
+  if (route === "analytics" && method === "GET") return adminAnalytics(env, url, scope);
   if (route === "analytics-telegram" && method === "POST") {
     const { pushAnalyticsReport } = await import("./_tg_analytics.js");
     const days = Math.min(3650, Math.max(1, parseInt((body || {}).days, 10) || 7));
@@ -716,19 +794,20 @@ export async function adminRoute(env, request, route, method, body) {
   }
   if (method === "GET" && route.startsWith("export/")) {
     const kind = route.slice(7);
-    if (kind === "jobs") return csvResponse("job-postings.csv", JOB_CSV, await queryJobs(env, url));
+    if (kind === "jobs") return csvResponse("job-postings.csv", JOB_CSV_FULL, await fullJobs(env, url));
+    if (kind === "log") return csvResponse("job-ad-audit-log.csv", ["at", "board", "job_id", "title", "company", "action", "who", "actor_kind", "field", "before", "after"], logCsvRows(await queryLog(env, url)));
     if (kind === "applications") return csvResponse("applications.csv", APP_CSV, await queryApps(env, url));
     if (kind === "employers") {
-      const posters = await posterRows(env);
+      const posters = await posterRows(env, scope);
       return csvResponse("employers.csv", ["name", "email", "phone", "plan", "ads", "paid_cents", "distinct_companies", "companies", "created", "last_login"], posters.map((p) => ({ ...p, companies: (p.companies || []).join("; ") })));
     }
     if (kind === "seekers") {
-      const seekers = rowsOf(await env.DB.prepare(`SELECT id, portal_slug, name, email, phone, created, last_login FROM jn_seekers ORDER BY created DESC`).all());
+      const seekers = await scopedRows(env, `SELECT id, portal_slug, name, email, phone, created, last_login FROM jn_seekers`, scope, undefined, "ORDER BY created DESC");
       return csvResponse("job-seekers.csv", ["id", "portal_slug", "name", "email", "phone", "created", "last_login"], seekers);
     }
     if (kind === "orders") {
       const orders = rowsOf(await env.DB.prepare(`SELECT o.id, e.email AS employer_email, e.name AS employer_name, o.kind, o.amount_cents, o.list_cents, o.discount_cents, o.promo_code, o.status, o.portals, o.created, o.paid_at
-        FROM jn_orders o LEFT JOIN jn_employers e ON e.id = o.employer_id ORDER BY o.created DESC`).all());
+        FROM jn_orders o LEFT JOIN jn_employers e ON e.id = o.employer_id WHERE (?1 = '' OR o.portals=json_array(?1)) ORDER BY o.created DESC`).bind(scope).all());
       return csvResponse("orders.csv", ["id", "employer_email", "employer_name", "kind", "amount_cents", "list_cents", "discount_cents", "promo_code", "status", "portals", "created", "paid_at"], orders);
     }
   }

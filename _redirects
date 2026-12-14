@@ -1,5 +1,6 @@
 /tools/src/*  /  302
 /q/:token  /quick/?t=:token  302
+/pc/:token  /card/?t=:token  302
 /c/:token  /chat/?t=:token  302
 /consult/:code  /consult/?c=:code  302
 /r/:token  /review/?t=:token  302

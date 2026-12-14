@@ -256,6 +256,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
       <button type="button" data-t="phones" aria-pressed="false">Numbers</button>
       <button type="button" data-t="leads" aria-pressed="false" id="ldTab">Lead Desk</button>
       <button type="button" data-t="quick" aria-pressed="false" id="qkTab">Temporary forms</button>
+      <button type="button" data-t="cards" aria-pressed="false" id="crTab">Card requests</button>
       <button type="button" data-t="intake" aria-pressed="false" id="inTab">Intake forms</button>
       <button type="button" data-t="partners" aria-pressed="false" id="ptTab">Partners</button>
       <button type="button" data-t="jobs" aria-pressed="false" id="jnTab">Job Network</button>
@@ -292,7 +293,7 @@ const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&g
 const fmtDur=s=>!s?"–":s<60?s+"s":Math.floor(s/60)+"m "+String(s%60).padStart(2,"0")+"s";
 const when=t=>new Date(t).toLocaleString("en-CA",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
 let KEY=""; try{KEY=sessionStorage.getItem("wp_admin")||"";}catch(e){}
-let soF="programs", soQ="", soAb=false, soEdit=null, smId=null, smData=null, smPick=new Set(), stF="open", stQ="", stOpen=null, anView="visits", qF="left", qQ="", qShown=100, suF="all", suQ="", suOpen=null, suShown=100, drF="all", drQ="", drEdit=null, fvTopic=null, forumF="reports", tab="analytics", range=7, pageF="all", data={}, newsF="live", newsEdit=null;
+let soF="programs", soQ="", soAb=false, soEdit=null, smId=null, smData=null, smPick=new Set(), stF="open", stQ="", stOpen=null, anView="visits", anBots=false, qF="left", qQ="", qShown=100, suF="all", suQ="", suOpen=null, suShown=100, drF="all", drQ="", drEdit=null, fvTopic=null, forumF="reports", tab="analytics", range=7, pageF="all", data={}, newsF="live", newsEdit=null;
 async function api(path){
   const r=await fetch("/api/admin/"+path,{headers:{"x-admin-key":KEY}});
   if(r.status===401) throw new Error("auth");
@@ -308,6 +309,7 @@ async function load(){
     if(tab==="crm"){ if(window.WPCrm) await window.WPCrm.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">CRM didn't load. Refresh the page.</div>`; return; }
     if(tab==="phones"){ if(window.WPPhones) await window.WPPhones.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Numbers didn't load. Refresh the page.</div>`; return; }
     if(tab==="quick"){ if(window.WPQuick) await window.WPQuick.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Temporary forms didn't load. Refresh the page.</div>`; return; }
+    if(tab==="cards"){ if(window.WPCards) await window.WPCards.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Card requests didn't load. Refresh the page.</div>`; return; }
     if(tab==="intake"){ if(window.WPIntake) await window.WPIntake.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Intake forms didn't load. Refresh the page.</div>`; return; }
     if(tab==="linksum"){ if(window.WPLinkSum) await window.WPLinkSum.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Link summary didn't load. Refresh the page.</div>`; return; }
     if(tab==="docsum"){ if(window.WPDocSum) await window.WPDocSum.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Doc summary didn't load. Refresh the page.</div>`; return; }
@@ -357,21 +359,21 @@ async function load(){
     $("#wpaBody").innerHTML=`<div class="wpa-empty">Couldn't load data: ${esc(e.message)}</div>`;
   }
 }
-function lock(msg){ KEY=""; if(window.WPHistory) window.WPHistory.leave(); if(window.WPReview) window.WPReview.leave(); if(window.WPClientChat) window.WPClientChat.leave(); if(window.WPScan) window.WPScan.leave(); if(window.WPSmart) window.WPSmart.leave(); if(window.WPDocSum) window.WPDocSum.leave(); if(window.WPLinkSum) window.WPLinkSum.leave(); if(window.WPAiText) window.WPAiText.leave(); if(window.WPPdfTools) window.WPPdfTools.leave(); if(window.WPXfaEditor) window.WPXfaEditor.leave(); if(window.WPMarkets) window.WPMarkets.leave(); if(window.WPPayAttempts) window.WPPayAttempts.leave(); if(window.WPAlerts) window.WPAlerts.leave(); if(window.WPCrm) window.WPCrm.leave(); if(window.WPLeads) window.WPLeads.leave(); if(window.WPQuick) window.WPQuick.leave(); try{sessionStorage.removeItem("wp_admin");}catch(e){} $("#app").hidden=true; $("#gate").hidden=false; $("#gErr").textContent=msg||""; }
+function lock(msg){ KEY=""; if(window.WPHistory) window.WPHistory.leave(); if(window.WPReview) window.WPReview.leave(); if(window.WPClientChat) window.WPClientChat.leave(); if(window.WPScan) window.WPScan.leave(); if(window.WPSmart) window.WPSmart.leave(); if(window.WPDocSum) window.WPDocSum.leave(); if(window.WPLinkSum) window.WPLinkSum.leave(); if(window.WPAiText) window.WPAiText.leave(); if(window.WPPdfTools) window.WPPdfTools.leave(); if(window.WPXfaEditor) window.WPXfaEditor.leave(); if(window.WPMarkets) window.WPMarkets.leave(); if(window.WPPayAttempts) window.WPPayAttempts.leave(); if(window.WPAlerts) window.WPAlerts.leave(); if(window.WPCrm) window.WPCrm.leave(); if(window.WPLeads) window.WPLeads.leave(); if(window.WPQuick) window.WPQuick.leave(); if(window.WPCards) window.WPCards.leave(); try{sessionStorage.removeItem("wp_admin");}catch(e){} $("#app").hidden=true; $("#gate").hidden=false; $("#gErr").textContent=msg||""; }
 $("#gate").onsubmit=e=>{ e.preventDefault(); KEY=$("#key").value.trim(); if(!KEY) return; try{sessionStorage.setItem("wp_admin",KEY);localStorage.setItem("wp_me","1");}catch(x){} start(); };   // wp_me: no "visitor reading" alerts for the admin's own browsing
 $("#out").onclick=()=>lock("");
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{ tab=b.dataset.t; newsEdit=null; drEdit=null; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x===b)); controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load(); });
 let iv=null;
 // Direct links from phone alerts: /admin/#intake=<id> intake form, #crm=<id> CRM contact, #quick=<id> temporary form, #leads=<id> lead.
 function intakeHash(){ if(location.hash==="#jobs"){ tab="jobs"; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t==="jobs")); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){} return true; }
-  const h=location.hash.match(/^#(intake|crm|quick|leads|review)=([\w-]{8,64})$/); if(!h) return false;
-  const t=h[1], id=h[2], mod=()=>({crm:window.WPCrm,quick:window.WPQuick,leads:window.WPLeads,intake:window.WPIntake,review:window.WPReview})[t];
+  const h=location.hash.match(/^#(intake|crm|quick|cards|leads|review)=([\w-]{8,64})$/); if(!h) return false;
+  const t=h[1], id=h[2], mod=()=>({crm:window.WPCrm,quick:window.WPQuick,cards:window.WPCards,leads:window.WPLeads,intake:window.WPIntake,review:window.WPReview})[t];
   tab=t; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t===t)); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){}
   if(mod()&&mod().focus) mod().focus(id);
   else addEventListener("DOMContentLoaded",()=>{ if(!mod()||!mod().focus) return; mod().focus(id); $("#wpaBody").innerHTML=`<div class="wpa-empty">Opening…</div>`; load(); },{once:true}); // tab scripts load after this one
   return true; }
 addEventListener("hashchange",()=>{ if(KEY&&intakeHash()){ controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load(); } });
-function start(){ $("#gate").hidden=true; $("#app").hidden=false; intakeHash(); controls(); load(); clearInterval(iv); iv=setInterval(load,60000); chatStart(); vsStart(); if(window.WPIntake) window.WPIntake.badge(KEY); if(window.WPQuick) window.WPQuick.badge(KEY); if(window.WPCrm) window.WPCrm.badge(KEY); if(window.WPPartners) window.WPPartners.badge(KEY); if(window.WPLeads) window.WPLeads.badge(KEY); if(window.WPClientChat) window.WPClientChat.badge(KEY); if(window.WPHistory) window.WPHistory.badge(KEY); if(window.WPReview) window.WPReview.badge(KEY); }
+function start(){ $("#gate").hidden=true; $("#app").hidden=false; intakeHash(); controls(); load(); clearInterval(iv); iv=setInterval(load,60000); chatStart(); vsStart(); if(window.WPIntake) window.WPIntake.badge(KEY); if(window.WPQuick) window.WPQuick.badge(KEY); if(window.WPCards) window.WPCards.badge(KEY); if(window.WPCrm) window.WPCrm.badge(KEY); if(window.WPPartners) window.WPPartners.badge(KEY); if(window.WPLeads) window.WPLeads.badge(KEY); if(window.WPClientChat) window.WPClientChat.badge(KEY); if(window.WPHistory) window.WPHistory.badge(KEY); if(window.WPReview) window.WPReview.badge(KEY); }
 /* ---------- Live visitors (unique visitors, Edmonton time; refreshed every 30 seconds) ---------- */
 let vsIv=null; const vsShown={};
 function vsAnim(el,to){ const from=vsShown[el.dataset.k]??0; vsShown[el.dataset.k]=to; const f0=n=>Number(n||0).toLocaleString("en-CA");
@@ -395,7 +397,7 @@ function controls(){
       ?seg("qf",[["left","Left without submitting"],["done","Submitted"],["all","Everyone"]],qF)+`<input id="qQ" type="search" placeholder="Search name, email, step…" value="${esc(qQ)}" style="font:inherit;font-size:.85rem;padding:7px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--fg);min-width:200px"><button class="dl" type="button" id="qCsv">Download CSV</button>`
       :anView==="signups"
       ?seg("suf",[["all","Everything"],["success","Signed up"],["failed","Turned down"],["blocked","Stopped by form"],["opened","Didn't finish"]],suF)+`<input id="suQ" type="search" placeholder="Search name, email, city…" value="${esc(suQ)}" style="font:inherit;font-size:.85rem;padding:7px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--fg);min-width:200px"><button class="dl" type="button" id="suCsv">Download CSV</button>`
-      :seg("page",[["all","All pages"],["home","Home"],["questionnaire","Questionnaire"]],pageF));
+      :seg("page",[["all","All pages"],["home","Home"],["questionnaire","Questionnaire"]],pageF)+seg("bots",[["0","People only"],["1","Include bots"]],anBots?"1":"0"));
     c.querySelectorAll('[data-seg="anv"] button').forEach(b=>b.onclick=()=>{anView=b.dataset.v; suOpen=null; controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load();});
     c.querySelectorAll('[data-seg="suf"] button').forEach(b=>b.onclick=()=>{suF=b.dataset.v; suOpen=null; suShown=100; controls(); render();});
     if($("#suQ")) $("#suQ").oninput=e=>{ suQ=e.target.value; suShown=100; render(); };
@@ -405,6 +407,7 @@ function controls(){
     if($("#qCsv")) $("#qCsv").onclick=qCsv;
     c.querySelectorAll('[data-seg="range"] button').forEach(b=>b.onclick=()=>{range=+b.dataset.v; controls(); load();});
     c.querySelectorAll('[data-seg="page"] button').forEach(b=>b.onclick=()=>{pageF=b.dataset.v; controls(); render();});
+    c.querySelectorAll('[data-seg="bots"] button').forEach(b=>b.onclick=()=>{anBots=b.dataset.v==="1"; controls(); render();});
   } else if(tab==="study"){
     c.innerHTML=seg("sof",[["programs","Programs"],["schools","Schools"],["import","Import"]],soF)+`<input id="soQ" type="search" placeholder="Search school, program, city" value="${esc(soQ)}" style="font:inherit;font-size:.85rem;padding:7px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--fg);min-width:200px"><label style="font-size:.85rem;display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="soAb"${soAb?" checked":""}> ApplyBoard only</label><button class="dl" type="button" id="soAddP">+ Add program</button><button class="dl" type="button" id="soAddS">+ Add school</button>`;
     c.querySelectorAll('[data-seg="sof"] button').forEach(b=>b.onclick=()=>{ soF=b.dataset.v; soEdit=null; controls(); render(); });
@@ -436,7 +439,7 @@ function controls(){
   } else if(tab==="mail"){
     c.innerHTML=`<button class="dl" type="button" id="mlRefresh">Refresh list</button>`;
     $("#mlRefresh").onclick=()=>{ ml.reload=true; load(); };
-  } else if(tab==="history"||tab==="review"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="leads"||tab==="quick"||tab==="intake"||tab==="partners"||tab==="jobs"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="xfa"||tab==="markets"||tab==="esign"||tab==="payatt"||tab==="alerts"){
+  } else if(tab==="history"||tab==="review"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="leads"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="jobs"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="xfa"||tab==="markets"||tab==="esign"||tab==="payatt"||tab==="alerts"){
     c.innerHTML="";
   } else if(tab==="chat"){
     c.innerHTML=`<span class="chat-live"><i id="chatDot"></i><span id="chatHrs"></span></span>`; chatStatus();
@@ -556,7 +559,7 @@ const place=v=>v.city?`${v.city}, ${v.country||"?"}`:(v.country||(v.tz&&v.tz.spl
 
 function render(){
   const body=$("#wpaBody");
-  if(tab==="history"||tab==="review"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="quick"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="xfa"||tab==="markets"||tab==="esign"||tab==="payatt"||tab==="alerts") return;
+  if(tab==="history"||tab==="review"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="xfa"||tab==="markets"||tab==="esign"||tab==="payatt"||tab==="alerts") return;
   if(tab==="interest") return renderInterest(body);
   if(tab==="submissions") return renderSubs(body);
   if(tab==="b2b") return renderB2B(body);
@@ -573,7 +576,9 @@ function render(){
   if(tab==="analytics"&&anView==="questionnaire") return renderQuest(body);
   const now=new Date(), startDay=new Date(now.getFullYear(),now.getMonth(),now.getDate());
   const from=range===0?0:range===1?startDay.getTime():startDay.getTime()-(range-1)*864e5;
-  const V=(data.visits||[]).map(v=>({...v,ts:Date.parse(v.t),sec:J(v.sec),clk:J(v.clk),ev:J(v.ev)})).filter(v=>v.ts>=from&&(pageF==="all"||v.page===pageF)).sort((a,b)=>b.ts-a.ts);
+  const V0=(data.visits||[]).map(v=>({...v,ts:Date.parse(v.t),sec:J(v.sec),clk:J(v.clk),ev:J(v.ev)})).filter(v=>v.ts>=from&&(pageF==="all"||v.page===pageF)).sort((a,b)=>b.ts-a.ts);
+  // Bots: cloud servers, crawlers and link previews, marked by the server (functions/_bots.js). Hidden unless "Include bots" is on.
+  const botN=V0.filter(v=>+v.is_bot).length, V=anBots?V0:V0.filter(v=>!+v.is_bot);
   if(!V.length){ body.innerHTML=`<div class="wpa-empty">No visits in this period yet.</div>`; return; }
   const uids=new Set(V.map(v=>v.vid)), perUser=count(V.map(v=>v.vid));
   const wd=V.filter(v=>v.dur>0), avg=wd.length?Math.round(wd.reduce((s,v)=>s+v.dur,0)/wd.length):0;
@@ -597,7 +602,7 @@ function render(){
   body.innerHTML=`
   <div class="wpa-kpis">
     <div class="wpa-kpi"${drAttr(kAll)}><small>Visits</small><b>${V.length}</b><span>page loads · click for details</span></div>
-    <div class="wpa-kpi"${drAttr(kVis)}><small>Unique visitors</small><b>${uids.size}</b><span>${(V.length/uids.size).toFixed(1)} visits each</span></div>
+    <div class="wpa-kpi"${drAttr(kVis)}><small>Unique visitors</small><b>${uids.size}</b><span>${(V.length/uids.size).toFixed(1)} visits each${!anBots&&botN?` · ${botN} bot visit${botN===1?"":"s"} hidden`:""}</span></div>
     <div class="wpa-kpi"${drAttr(kDur)}><small>Avg. time on page</small><b>${fmtDur(avg)}</b><span>active time</span></div>
     <div class="wpa-kpi"${drAttr(kRet)}><small>Returning</small><b>${Math.round(ret/uids.size*100)}%</b><span>visited more than once</span></div>
   </div>
@@ -609,6 +614,7 @@ function render(){
     <div class="wpa-card"><h3>Most clicked</h3><p class="sub">Buttons and links, with their section</p>${bars(clicks)}</div>
     <div class="wpa-card"><h3>Countries</h3>${bars(drill(grp(V,v=>v.country||"Unknown").slice(0,10),"Country"))}</div>
     <div class="wpa-card"><h3>Cities</h3>${bars(drill(grp(V,place).slice(0,10),"City"))}</div>
+    <div class="wpa-card"><h3>AI referrals</h3><p class="sub">Visits with a recognized source or WorkerPool GPT campaign tag</p>${bars(drill(grp(V.filter(v=>/^(workerpool_gpt|chatgpt(\.com)?|chat\.openai\.com|perplexity(\.ai)?|gemini(\.google\.com)?|claude(\.ai)?|copilot(\.microsoft\.com)?)$/i.test(v.src)),v=>v.src),"AI referrals"))}</div>
     <div class="wpa-card"><h3>How they arrived</h3>${bars(drill(grp(V,v=>v.src||"Direct").slice(0,8),"Arrived via"))}</div>
     <div class="wpa-card"><h3>Device</h3>${bars(drill(grp(V,v=>v.dev||"Unknown"),"Device"))}</div>
     <div class="wpa-card"><h3>Visit frequency</h3><p class="sub">Visitors by number of visits in this period</p>${bars(freq)}</div>
@@ -1660,12 +1666,13 @@ if(KEY) start();
 <script src="/admin/history.js?v=3"></script>
 <script src="/admin/review.js?v=3"></script>
 <script src="/admin/quick.js?v=2"></script>
+<script src="/admin/cards.js?v=1"></script>
 <script src="/admin/assemble.js?v=2"></script>
 <script src="/admin/intake.js?v=16"></script>
 <script src="/admin/crm.js?v=12"></script>
 <script src="/admin/phones.js?v=1"></script>
 <script src="/admin/partners.js?v=3"></script>
-<script src="/admin/jobs.js?v=3"></script>
+<script src="/admin/jobs.js?v=9"></script>
 <script src="/admin/leads.js?v=3"></script>
 <script src="/admin/profile-scan.js?v=2"></script>
 <script src="/admin/smart-tool.js?v=2"></script>

@@ -166,7 +166,7 @@ async function applyEvidence(env) {
 
 // Starter list of well-known public colleges, polytechnics and universities (name, type, city, province only).
 // None is marked "On ApplyBoard": the admin ticks the ones they can see in their ApplyBoard account.
-const SEED = {
+export const SEED = {
   BC: [["Douglas College", "college", "New Westminster"], ["Langara College", "college", "Vancouver"], ["Vancouver Community College", "college", "Vancouver"],
     ["British Columbia Institute of Technology (BCIT)", "polytechnic", "Burnaby"], ["Camosun College", "college", "Victoria"], ["Okanagan College", "college", "Kelowna"],
     ["Selkirk College", "college", "Castlegar"], ["College of New Caledonia", "college", "Prince George"], ["North Island College", "college", "Courtenay"],

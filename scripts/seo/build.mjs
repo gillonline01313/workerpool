@@ -153,6 +153,7 @@ const STATIC = [
   ["/tools/profile-scanner/", "2026-12-11", "monthly", "0.9"], ["/tools/noc-scanner/", "2026-12-11", "weekly", "0.8"],
   ["/tools/noc/", "2026-12-11", "monthly", "0.8"], ["/tools/wages/", "2026-12-11", "monthly", "0.8"], ["/tools/flights/", "2026-12-11", "weekly", "0.7"],
   ["/express-entry-2026/", "2026-10-25", "weekly", "0.9"], ["/student-pool/", "2026-11-02", "monthly", "0.8"],
+  ["/explore/", null, "daily", "0.9"], ["/explore/?kind=study", null, "weekly", "0.8"],
   ["/forum/", null, "daily", "0.7"], ["/news/", null, "daily", "0.7"],
   ["/partners/", "2026-12-11", "monthly", "0.6"], ["/esign/", "2026-12-11", "monthly", "0.5"], ["/esign/verify/", "2026-12-11", "yearly", "0.3"],
   ["/b2b/", "2026-10-25", "monthly", "0.5"], ["/privacy/", "2026-10-25", "yearly", "0.3"], ["/terms/", "2026-10-25", "yearly", "0.3"],

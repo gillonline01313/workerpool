@@ -32,6 +32,11 @@ async function esignTick(env) {
   const r = await fetch(site(env) + "/api/esign/tick", { method: "POST", headers: { "user-agent": "WorkerPool eSign tick" } });
   return { status: r.status, body: (await r.text()).slice(0, 200) };
 }
+async function jobAlerts(env) {
+  if (!env.JOB_ALERT_SECRET) return { skipped: true };
+  const r = await fetch(site(env)+"/api/jobs/alert-tick",{method:"POST",headers:{authorization:"Bearer "+env.JOB_ALERT_SECRET}});
+  return {alerts:r.status};
+}
 async function flights(env) {
   const r = await fetch(site(env) + "/api/flights/check", { method: "POST", headers: { "user-agent": "WorkerPool flight alerts" } });
   return { status: r.status, body: (await r.text()).slice(0, 300) };
@@ -39,7 +44,7 @@ async function flights(env) {
 
 export default {
   async scheduled(event, env, ctx) {
-    const job = event.cron === "17 */3 * * *" ? Promise.all([flights(env), esignTick(env).catch((e) => ({ esign: String(e) }))]) : drawsBatch(env, event.scheduledTime);
+    const job = event.cron === "17 */3 * * *" ? Promise.all([jobAlerts(env), flights(env), esignTick(env).catch((e) => ({ esign: String(e) }))]) : drawsBatch(env, event.scheduledTime);
     ctx.waitUntil(job.then((r) => console.log(event.cron, JSON.stringify(r)), (e) => console.error(event.cron, e && e.stack || e)));
   },
   // Visiting the Worker's own address shows what it does; ?run=draws&batch=0&key=ADMIN_KEY runs a batch now (for testing).

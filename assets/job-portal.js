@@ -1,12 +1,16 @@
+import { posterForm } from "./poster-auth.js";
+import { extras, extraInputs, cleanExtras } from "./ad-extras.js";
 // Job board UI for the four portals and for workerpool.ca/job-network.
 import {
   PORTALS, PORTAL_ORDER, PRICES, PROVINCES, CONSENT_TEXT, checkJob, parseJobBankText,
-  money, subscriptionCovers,
-} from "./job-check.js?v=1";
+  money, subscriptionCovers, AD_LENGTHS, DEFAULT_AD_DAYS,
+} from "./job-check.js?v=3";
 
 const MODE = document.body.dataset.mode || "portal";
 const SLUG = document.body.dataset.portal || "";
-const PREVIEW = location.pathname.startsWith("/portals/");
+// Preview paths exist only on workerpool.ca. On a board's own domain, links are always /jobs/<id>.
+const ON_BOARD = Object.values(PORTALS).some((p) => location.hostname.replace(/^www\./, "") === p.host);
+const PREVIEW = !ON_BOARD && location.pathname.startsWith("/portals/");
 const RETURN_PATH = MODE === "network" ? "/job-network/" : (PREVIEW ? `/portals/${SLUG}/` : "/");
 const HOME = MODE === "network" ? "/job-network/" : (PREVIEW ? `/portals/${SLUG}/` : "/");
 const $ = (s, r = document) => r.querySelector(s);
@@ -15,6 +19,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 let employer = null;
 let subs = [];
 let groupId = "";
+let editing = null; // { group, portals } while changing an ad that is already saved or live
 let sourceText = "";
 let seeker = null;
 let pricing = null;
@@ -69,12 +74,25 @@ function provOptions(selected) {
 function readFields() {
   const g = (id) => { const el = document.getElementById(id); return el ? el.value : ""; };
   return {
+    extras: Object.fromEntries(extras.map(([key]) => [key, g("extra-" + key)])),
     company_name: g("f-company"), business_address: g("f-address"), title: g("f-title"), duties: g("f-duties"),
     employment_type: g("f-type"), permanence: g("f-perm"), hours_week: g("f-hours"), language: g("f-language"),
     wage_amount: g("f-wage"), wage_unit: g("f-unit"), benefits: g("f-benefits"), city: g("f-city"), province: g("f-province"),
     locations: g("f-locations"), contact_name: g("f-cname"), contact_email: g("f-cemail"), contact_phone: g("f-cphone"),
     apply_method: g("f-apply"), education: g("f-edu"), experience: g("f-exp"), noc: g("f-noc"), teer: g("f-teer"), stream: g("f-stream"),
+    duration_days: g("f-length") || String(DEFAULT_AD_DAYS),
   };
+}
+
+const FIELD_IDS = { company_name: "f-company", business_address: "f-address", title: "f-title", duties: "f-duties", employment_type: "f-type",
+  permanence: "f-perm", hours_week: "f-hours", language: "f-language", wage_amount: "f-wage", wage_unit: "f-unit", benefits: "f-benefits",
+  city: "f-city", province: "f-province", locations: "f-locations", contact_name: "f-cname", contact_email: "f-cemail", contact_phone: "f-cphone",
+  apply_method: "f-apply", education: "f-edu", experience: "f-exp", noc: "f-noc", teer: "f-teer", stream: "f-stream" };
+function fillAdFields(f) {
+  const panel = $("#extraPanel");
+  panel.open = !!Object.keys(f.extras || {}).length;
+  for (const [key] of extras) $("#extra-" + key).value = f.extras?.[key] || "";
+  for (const [k, id] of Object.entries(FIELD_IDS)) { const el = document.getElementById(id); if (el && f[k] != null) el.value = f[k]; }
 }
 
 function chosenPortals() {
@@ -139,6 +157,19 @@ function fillFields(fields) {
   refreshCheck();
 }
 
+// Job Bank titles are NOC 2021 example titles ("early childhood educator (ECE)" -> 42202), so an exact match is reliable.
+let nocData = null;
+async function guessNoc(title) {
+  const t = String(title || "").toLowerCase().replace(/\s+/g, " ").trim();
+  if (!t) return null;
+  nocData = nocData || await fetch("/tools/noc/noc-2021.json").then((r) => r.json());
+  const norm = (x) => String(x || "").toLowerCase().replace(/\s+/g, " ").trim();
+  for (const g of nocData) if (norm(g.t) === t || (g.ex || []).some((e) => norm(e) === t)) return g;
+  const bare = t.replace(/\s*\([^)]*\)\s*/g, " ").trim();
+  for (const g of nocData) if ((g.ex || []).some((e) => norm(e).replace(/\s*\([^)]*\)\s*/g, " ").trim() === bare)) return g;
+  return null;
+}
+
 async function readPdf(file) {
   const pdfjs = await import("/assets/vendor/pdfjs/pdf.min.js");
   pdfjs.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdfjs/pdf.worker.min.js";
@@ -153,15 +184,25 @@ async function readPdf(file) {
   return text.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
 }
 
+// "Open my account on …": one click signs the poster in on another of the five sites (functions/_jobs.js employerGo / employerClaim).
+function otherSitesHtml() {
+  if (!employer) return "";
+  const here = MODE === "network" ? "network" : SLUG;
+  const sites = [["network", "WorkerPool job network"], ...PORTAL_ORDER.map((s) => [s, PORTALS[s].name])].filter(([k]) => k !== here);
+  return `<div class="wide othersites"><p class="meta">Your account works on WorkerPool and all four boards. Open it on another site, already signed in:</p>
+    <p class="row">${sites.map(([k, name]) => `<a class="ghost" href="/api/jobs/employer/go?to=${encodeURIComponent(k)}" data-track="Open account on ${esc(name)}">${esc(name)}</a>`).join("")}</p></div>`;
+}
+
 function deskHtml() {
   const boards = MODE === "network" ? `<fieldset class="wide boards"><legend>Where it runs</legend>
-    <label><input type="radio" name="spread" value="all" checked> <span><b>All 4 boards — ${money(priceOf("adAll"))}</b><br><span class="meta">Youth, Newcomers, Indigenous / Aboriginal, and Jobs For All. This is the low-wage default (56 days).</span></span></label>
-    <label><input type="radio" name="spread" value="one"> <span><b>One board — ${money(priceOf("adOne"))}</b><br><span class="meta">High-wage default is Jobs For All Pool only (28 days). You can pick a different board.</span></span></label>
+    <label><input type="radio" name="spread" value="all" checked> <span><b>All 4 boards — ${money(priceOf("adAll"))}</b><br><span class="meta">Youth, Newcomers, Indigenous / Aboriginal, and Jobs For All. This is the low-wage default.</span></span></label>
+    <label><input type="radio" name="spread" value="one"> <span><b>One board — ${money(priceOf("adOne"))}</b><br><span class="meta">High-wage default is Jobs For All Pool only. You can pick a different board.</span></span></label>
     <label>Board, if you chose one<select id="oneBoard">${PORTAL_ORDER.map((s) => `<option value="${s}"${s === "jobsforall" ? " selected" : ""}>${esc(PORTALS[s].name)}</option>`).join("")}</select></label>
   </fieldset>` : `<p class="fine wide">This ad is posted on ${esc(PORTALS[SLUG].name)} only. To run it on all 4 boards, use <a href="https://workerpool.ca/job-network/">workerpool.ca/job-network</a>.</p>`;
   return `<h2>${MODE === "network" ? "Post one ad across the boards" : "Post a job"}</h2>
     <p class="meta">One poster account can post for more than one company. We don't ask whether you are an employer or a representative.</p>
     <div id="authSlot"></div>
+    ${otherSitesHtml()}
     <div id="composer" hidden>
       <div class="drop wide" id="drop"><b>Job Bank PDF</b>
         <p class="meta">Drop the PDF here or choose a file. We read the text in your browser and fill the form. You can also type the ad with no PDF.</p>
@@ -169,7 +210,8 @@ function deskHtml() {
         <p id="pdfMsg" class="msg"></p>
       </div>
       <form id="ad" class="form-grid">
-        <label>LMIA stream<select id="f-stream"><option value="low">Low-wage · 56 days</option><option value="high">High-wage · 28 days</option></select></label>
+        <label>LMIA stream<select id="f-stream"><option value="low">Low-wage</option><option value="high">High-wage</option></select></label>
+        <label>How long the ad runs<select id="f-length">${AD_LENGTHS.map(([d, label]) => `<option value="${d}"${d === DEFAULT_AD_DAYS ? " selected" : ""}>${label}</option>`).join("")}</select></label>
         <p class="meta" id="priceNow"></p>
         ${boards}
         <label>Company operating name<input id="f-company" required></label>
@@ -187,13 +229,18 @@ function deskHtml() {
         <label>Province or territory<select id="f-province">${provOptions("")}</select></label>
         <label class="wide">Other work locations <span class="meta">optional</span><input id="f-locations"></label>
         <label>Contact name<input id="f-cname"></label>
-        <label>Contact email<input id="f-cemail" type="email"></label>
+        <label>Contact email${ON_BOARD ? " (public email or phone required)" : ""}<input id="f-cemail" type="email"></label>
         <label>Contact phone<input id="f-cphone"></label>
         <label>How to apply <span class="meta">as well as applying on this board</span><input id="f-apply"></label>
         <label class="wide">Education<textarea id="f-edu" rows="2"></textarea></label>
         <label class="wide">Experience<textarea id="f-exp" rows="2"></textarea></label>
         <label>NOC 2021 code<input id="f-noc" inputmode="numeric" maxlength="5"></label>
         <label>TEER<input id="f-teer" inputmode="numeric" maxlength="1"></label>
+        <details id="extraPanel" class="wide">
+          <summary style="cursor:pointer;font-weight:700">Additional job details (optional)</summary>
+          <p class="meta">Skip any or all fields. Completed details appear on every selected board. Use public HTTPS links for the website and logo image. The deadline is for applicants and does not change the ad duration.</p>
+          <div class="form-grid">${extraInputs()}</div>
+        </details>
         <div class="wide"><h3>ESDC checklist</h3><p class="meta" id="checkSum"></p><ul class="check" id="check"></ul>
           <label class="row"><input type="checkbox" id="ack"> I have read the warnings. Warnings do not make a posting compliant. Missing items have to be filled in before payment.</label>
         </div>
@@ -206,24 +253,9 @@ function deskHtml() {
         <p class="wide msg" id="adMsg" role="status"></p>
       </form>
       <div id="mine"></div>
+      <div id="resumesBox"></div>
       <div id="plan"></div>
     </div>`;
-}
-
-function authHtml() {
-  if (employer) return "";
-  return `<form class="auth" id="empAuth">
-    <h3>Poster sign in</h3>
-    <p class="meta">Use this for one company or many. Recruiters can post for the employers they work with.</p>
-    <div class="form-grid">
-      <label>Name<input id="e-name" autocomplete="name"></label>
-      <label>Email<input id="e-email" type="email" autocomplete="username" required></label>
-      <label>Phone <span class="meta">optional</span><input id="e-phone" autocomplete="tel"></label>
-      <label>Password<input id="e-pass" type="password" autocomplete="current-password" required></label>
-    </div>
-    <div class="row" style="margin-top:10px"><button class="btn" type="submit" id="e-in">Sign in</button><button class="ghost" type="button" id="e-up">Create account</button></div>
-    <p class="msg" id="e-msg"></p>
-  </form>`;
 }
 
 function planHtml() {
@@ -244,18 +276,36 @@ async function loadMine() {
   if (!box || !employer) return;
   const j = await api("/api/jobs/mine");
   subs = j.subs || subs;
-  if (!j.jobs.length) { box.innerHTML = `<h3>Your ads</h3><p class="meta">No ads yet.</p>`; return; }
-  box.innerHTML = `<h3>Your ads</h3><table class="plain"><thead><tr><th>Job</th><th>Board</th><th>Status</th><th>Applicants</th><th></th></tr></thead><tbody>
+  // Receipts: one per paid order (an ad on one or more boards, or a yearly plan), to keep or give to the employer.
+  const orders = j.orders || [];
+  const receiptFor = (group) => orders.find((o) => o.kind === "ad" && o.group_id === group);
+  const receiptLink = (o) => `<a class="ghost" download href="/api/jobs/receipt.pdf?order=${encodeURIComponent(o.id)}">Receipt</a>`;
+  const payments = orders.length ? `<h3>Payments and receipts</h3>
+    <p class="meta">Download a receipt to keep, or to give to the employer for reimbursement.</p>
+    <table class="plain"><thead><tr><th>Date</th><th>For</th><th>Paid</th><th></th></tr></thead><tbody>
+    ${orders.map((o) => { const ad = o.group_id && j.jobs.find((x) => x.group_id === o.group_id);
+      const what = o.kind === "sub" ? "Yearly plan" : "Job ad" + (ad ? ": " + ad.title : "");
+      return `<tr><td>${esc((o.paid_at || "").slice(0, 10))}<br><span class="meta">${esc(o.number)}</span></td><td>${esc(what)}</td>
+        <td>${esc(money(o.total_cents))}${o.promo_code ? `<br><span class="meta">code ${esc(o.promo_code)}</span>` : ""}</td><td>${receiptLink(o)}</td></tr>`; }).join("")}
+    </tbody></table>` : "";
+  if (!j.jobs.length) { box.innerHTML = `<h3>Your ads</h3><p class="meta">No ads yet.</p>` + payments; return; }
+  box.innerHTML = `<h3>Your ads</h3>
+    ${MODE === "network" ? '<p><a class="btn" download href="/api/jobs/postings.pdf">Download all ads in one PDF</a></p>' : ""}
+    <table class="plain"><thead><tr><th>Job</th><th>Board</th><th>Status</th><th>Applicants</th><th></th></tr></thead><tbody>
     ${j.jobs.map((job) => `<tr><td><b>${esc(job.title || "Untitled")}</b><br><span class="meta">${esc(job.company_name || "")}</span></td>
       <td>${esc(PORTALS[job.portal_slug] ? PORTALS[job.portal_slug].name : job.portal_slug)}</td>
       <td>${esc(job.status)}${job.expires_at && job.status === "active" ? `<br><span class="meta">until ${esc(job.expires_at.slice(0, 10))}</span>` : ""}</td>
-      <td>${job.applicants}</td>
-      <td class="row"><button type="button" class="ghost" data-apps="${esc(job.id)}">Applicants</button>
+      <td>${job.applicants} applications<br><span class="meta">${job.views || 0} views · ${job.visitors || 0} browsers<br>${job.views ? (job.applicants*100/job.views).toFixed(1)+"% applications per view" : "No view data"}</span></td>
+      <td class="row"><button type="button" class="ghost" data-edit="${esc(job.group_id)}">Edit</button><button type="button" class="ghost" data-apps="${esc(job.id)}">Applicants</button>
+        ${MODE === "network" && job.group_id && j.jobs.some(copy=>copy.group_id===job.group_id && copy.id!==job.id) ? `<a class="ghost" download href="/api/jobs/postings.pdf?group=${encodeURIComponent(job.group_id)}">All boards PDF</a>` : ""}
+        <a class="ghost" download href="/api/jobs/postings.pdf?id=${encodeURIComponent(job.id)}">Download PDF</a>
         <a class="ghost" href="/api/jobs/certificate?group=${encodeURIComponent(job.group_id)}" target="_blank" rel="noopener">Record</a>
+        ${receiptFor(job.group_id) ? receiptLink(receiptFor(job.group_id)) : ""}
         ${job.status === "active" ? `<button type="button" class="ghost" data-end="${esc(job.id)}">End ad</button>` : ""}</td></tr>
       <tr hidden id="apps-${esc(job.id)}"><td colspan="5"></td></tr>`).join("")}
-  </tbody></table>`;
+  </tbody></table>${payments}`;
   box.querySelectorAll("[data-apps]").forEach((b) => b.onclick = () => showApps(b.dataset.apps));
+  box.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => startEdit(b.dataset.edit).catch((e) => { $("#adMsg").textContent = e.message; }));
   box.querySelectorAll("[data-end]").forEach((b) => b.onclick = async () => {
     if (!confirm("End this ad now? The recruitment record will show that it ended early.")) return;
     await api("/api/jobs/end", { method: "POST", json: { id: b.dataset.end } });
@@ -273,7 +323,37 @@ async function showApps(id) {
   row.querySelector("td").innerHTML = list + `<p><a href="/api/jobs/certificate?job=${encodeURIComponent(id)}" target="_blank" rel="noopener">Download this board's recruitment record</a></p>`;
 }
 
+function showPosterAccount() {
+  const account = $("#posterAccount");
+  if (!account || !employer) return;
+  $("#posterName").textContent = employer.name || "";
+  $("#posterEmail").textContent = employer.email;
+  account.hidden = false;
+  const logout = $("#posterLogout");
+  logout.onclick = async () => {
+    logout.disabled = true;
+    $("#logoutError").textContent = "";
+    try {
+      const result = await api("/api/jobs/employer/logout", { method: "POST" });
+      if (!result.ok) throw new Error();
+      account.hidden = true;
+      $("#desk").replaceChildren();
+      location.replace("/job-network/");
+    } catch {
+      $("#logoutError").textContent = "Couldn’t log out. Please try again.";
+      logout.disabled = false;
+    }
+  };
+}
+
+if (MODE === "network") {
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) location.reload();
+  });
+}
+
 function wireDesk() {
+  showPosterAccount();
   const root = $("#desk");
   if (!root) return;
   root.hidden = false;
@@ -281,11 +361,12 @@ function wireDesk() {
   if (root.dataset.built === state) return;
   root.dataset.built = state;
   root.innerHTML = deskHtml();
-  $("#authSlot").innerHTML = authHtml();
   if (!employer) {
-    $("#e-in").onclick = (e) => { e.preventDefault(); employerAuth(false); };
-    $("#empAuth").onsubmit = (e) => { e.preventDefault(); employerAuth(false); };
-    $("#e-up").onclick = () => employerAuth(true);
+    posterForm($("#authSlot"), location.hash === "#signup", async account => {
+      employer = account;
+      try { subs = (await api("/api/jobs/employer/me")).subs || []; } catch { subs = []; }
+      wireDesk();
+    });
     return;
   }
   $("#composer").hidden = false;
@@ -314,7 +395,13 @@ function wireDesk() {
       const server = await api("/api/jobs/parse", { method: "POST", json: { text: sourceText, portals: chosenPortals() } });
       fillFields(server.fields);
       paintCheck(server.check);
-      msg.textContent = server.notes && server.notes.length ? server.notes.join(" ") : "Fields filled from the PDF. Check every line before you pay.";
+      const notes = (server.notes || []).slice();
+      if (!$("#f-noc").value) {
+        const g = await guessNoc($("#f-title").value).catch(() => null);
+        if (g) { $("#f-noc").value = g.c; $("#f-teer").value = g.c[1]; notes.push(`NOC ${g.c} (${g.t}) was matched from the job title. Check it against the Job Bank ad.`); refreshCheck(); }
+        else notes.push("The PDF has no NOC code and the title didn't match one. Enter the 5-digit NOC from your LMIA or Job Bank ad.");
+      }
+      msg.textContent = notes.length ? notes.join(" ") : "Fields filled from the PDF. Check every line before you pay.";
     } catch (e) {
       msg.textContent = e.message || "We couldn't read that PDF. Type the fields in.";
     }
@@ -334,30 +421,66 @@ function wireDesk() {
   if (subAll) subAll.onclick = () => subscribe("network", "");
   refreshCheck();
   loadMine().catch((e) => { $("#mine").innerHTML = `<p>${esc(e.message)}</p>`; });
+  resumesPanel();
 }
 
-async function employerAuth(create) {
-  const msg = $("#e-msg");
-  msg.textContent = "Working…";
+async function startEdit(group) {
+  const j = await api("/api/jobs/ad?group=" + encodeURIComponent(group));
+  fillAdFields(j.fields);
+  if (j.stream && $("#f-stream")) $("#f-stream").value = j.stream;
+  if ($("#f-length")) { $("#f-length").value = String(AD_LENGTHS.some(([d]) => d === j.duration_days) ? j.duration_days : DEFAULT_AD_DAYS); $("#f-length").disabled = j.portals.some((p) => p.status === "active" || p.status === "expired"); }
+  groupId = j.group_id;
+  const live = j.portals.some((p) => p.status === "active" || p.status === "expired");
+  editing = { group: j.group_id, live };
+  const names = j.portals.map((p) => PORTALS[p.slug] ? PORTALS[p.slug].name : p.slug).join(", ");
+  let bar = $("#editBar");
+  if (!bar) { bar = document.createElement("p"); bar.id = "editBar"; bar.style.cssText = "grid-column:1/-1;margin:0 0 6px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,currentColor 8%,transparent)"; $("#ad").prepend(bar); }
+  bar.innerHTML = `<b>Editing your ad.</b> ${live ? "Saving updates it right away on" : "Changes apply to"} ${esc(names)}. ${live ? "No new charge, and the posting dates stay the same." : ""} <button type="button" class="ghost" id="editCancel">Stop editing</button>`;
+  $("#editCancel").onclick = stopEdit;
+  const btn = $("#ad").querySelector('button[type="submit"]');
+  if (btn) { btn.dataset.label = btn.dataset.label || btn.textContent; if (live) btn.textContent = "Save changes"; }
+  refreshCheck && refreshCheck();
+  $("#ad").scrollIntoView({ behavior: "smooth" });
+}
+async function saveEdit(msg) {
+  const local = checkJob(readFields(), { portals: PORTAL_ORDER, source_text: sourceText });
+  paintCheck(local);
+  if (!local.canPublish) { msg.textContent = "Fill in every missing item before saving."; return; }
+  msg.textContent = "Saving…";
   try {
-    const payload = { email: $("#e-email").value, password: $("#e-pass").value, name: $("#e-name").value, phone: $("#e-phone").value };
-    const j = await api(create ? "/api/jobs/employer/signup" : "/api/jobs/employer/login", { method: "POST", json: payload });
-    employer = j.employer;
-    const me = await api("/api/jobs/employer/me");
-    subs = me.subs || [];
-    wireDesk();
-  } catch (e) { msg.textContent = e.message; }
+    const saved = await api("/api/jobs/save", { method: "POST", json: { edit: true, group_id: editing.group, fields: readFields(), source_text: sourceText, acknowledgeWarnings: !!($("#ack") && $("#ack").checked) } });
+    paintCheck(saved.check);
+    stopEdit();
+    msg.textContent = "Changes saved. The ad is updated on every board it's on.";
+    await loadMine();
+  } catch (e) { if (e.check) paintCheck(e.check); msg.textContent = e.message; }
+}
+function stopEdit() {
+  editing = null; groupId = "";
+  const bar = $("#editBar"); if (bar) bar.remove();
+  const btn = $("#ad").querySelector('button[type="submit"]');
+  if (btn && btn.dataset.label) btn.textContent = btn.dataset.label;
+  $("#ad").reset();
+  if ($("#f-length")) $("#f-length").disabled = false;
 }
 
 async function publish() {
   const msg = $("#adMsg");
+  try { cleanExtras(readFields().extras); }
+  catch (e) { $("#extraPanel").open = true; msg.textContent = e.message; return; }
+  if (ON_BOARD) {
+    const { boardAdIssue } = await import("./board-listings.js?v=2");
+    const issue = boardAdIssue(readFields());
+    if (issue) { msg.textContent = issue; return; }
+  }
+  if (editing && editing.live) return saveEdit(msg);
   msg.textContent = "Saving…";
   const local = checkJob(readFields(), { portals: chosenPortals(), source_text: sourceText });
   paintCheck(local);
   if (!local.canPublish) { msg.textContent = "Fill in every missing item before payment."; return; }
   if (local.warning && !$("#ack").checked) { msg.textContent = "Tick the box once you have read the warnings."; return; }
   try {
-    const saved = await api("/api/jobs/save", { method: "POST", json: { group_id: groupId, portals: chosenPortals(), fields: readFields(), source_text: sourceText, acknowledgeWarnings: $("#ack").checked, return_path: RETURN_PATH } });
+    const saved = await api("/api/jobs/save", { method: "POST", json: { edit: !!editing, group_id: groupId, portals: chosenPortals(), fields: readFields(), source_text: sourceText, acknowledgeWarnings: $("#ack").checked, return_path: RETURN_PATH } });
     groupId = saved.group_id;
     paintCheck(saved.check);
     if (saved.notice) msg.textContent = saved.notice;
@@ -383,20 +506,46 @@ function jobHref(id) {
   return HOME.replace(/\/$/, "") + "/jobs/" + id;
 }
 
-async function search(ev) {
+let searchVersion = 0;
+async function search(ev, offset = 0) {
+  const version = ++searchVersion;
   if (ev) ev.preventDefault();
   const box = $("#results");
   const count = $("#count");
   if (!box) return;
   const q = new URLSearchParams(new FormData($("#find")));
   q.set("portal", SLUG);
+  if (ON_BOARD) q.set("offset", String(offset));
   try {
     const j = await api("/api/jobs/list?" + q.toString());
+    if (version !== searchVersion) return;
+    if (ON_BOARD) {
+      const { listingCard } = await import("./board-listings.js?v=2");
+      if (version !== searchVersion) return;
+      const end = offset + j.jobs.length;
+      count.textContent = j.total ? (offset + 1) + "–" + end + " of " + j.total + (j.total === 1 ? " job" : " jobs") : "No matching jobs";
+      box.innerHTML = j.jobs.map(listingCard).join("") || "<p>Try a nearby city or clear your filters to see all openings.</p>";
+      for (const [label, next] of [["Previous jobs", offset - 20], ["Next jobs", offset + 20]]) {
+        if (next < 0 || next >= j.total || next > 2000) continue;
+        const button = document.createElement("button");
+        button.className = "btn";
+        button.textContent = label;
+        button.onclick = () => search(null, next);
+        box.append(button);
+      }
+      if (ev || offset) count.scrollIntoView({block:"center"});
+      return;
+    }
     if (count) count.textContent = j.total === 1 ? "1 live job" : j.total + " live jobs";
     box.innerHTML = j.jobs.length ? j.jobs.map((job) => `<a class="jobcard" href="${esc(jobHref(job.id))}"><b>${esc(job.title)}</b>
       <div class="meta">${esc(job.company_name)} · ${esc([job.city, job.province].filter(Boolean).join(", "))} · ${esc(job.wage_amount ? "$" + job.wage_amount + "/" + job.wage_unit : "")} · NOC ${esc(job.noc || "—")}</div></a>`).join("")
       : `<p>No live jobs match. Ads appear here after an employer publishes one.</p>`;
   } catch (e) {
+    if (version !== searchVersion) return;
+    if (ON_BOARD && box.querySelector(".listing")) {
+      count.textContent = "Could not refresh. Showing previous results.";
+      return;
+    }
     box.innerHTML = `<p>${esc(e.message)}</p>`;
   }
 }
@@ -416,6 +565,7 @@ async function seekerAuth(create) {
   try {
     const j = await api(create ? "/api/jobs/seeker/signup" : "/api/jobs/seeker/login", { method: "POST", json: { portal: SLUG, name: $("#s-name").value, email: $("#s-email").value, password: $("#s-pass").value } });
     seeker = j.seeker;
+    syncResumeButton();
     syncChat();
     prefillContact();
     msg.textContent = "Signed in.";
@@ -538,19 +688,64 @@ async function loadPricing() {
   paintStaticPrices();
 }
 
+/* ---- forgot password: email a one-use link that comes back here as #reset=TOKEN&k=emp|seek ---- */
+async function forgot(kind, email, msg) {
+  email = String(email || "").trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { msg.textContent = "Type your email above first, then tap Forgot password."; return; }
+  msg.textContent = "Sending…";
+  try {
+    await api(kind === "emp" ? "/api/jobs/employer/forgot" : "/api/jobs/seeker/forgot", { method: "POST", json: { email, portal: SLUG, return_path: location.pathname } });
+    msg.textContent = `If ${email} has an account, a reset link is on its way. Check your inbox and spam folder. The link works for 1 hour.`;
+  } catch (e) { msg.textContent = e.message; }
+}
+function resetFromLink() {
+  const m = location.hash.match(/^#reset=([A-Za-z0-9_-]+)&k=(emp|seek)$/);
+  if (!m) return false;
+  const [, token, kind] = m;
+  const d = document.createElement("dialog");
+  d.innerHTML = `<form class="auth" method="dialog"><h3>Set a new password</h3>
+    <p class="meta">${kind === "emp" ? "For your poster account. It works on workerpool.ca and all 4 job boards." : "For your job seeker account on this board."}</p>
+    <label>New password <span class="meta">at least 8 characters</span><input type="password" id="r-pass" autocomplete="new-password" minlength="8" required></label>
+    <div class="row"><button class="btn" type="submit" id="r-go">Save and sign in</button><button class="ghost" type="button" id="r-close">Close</button></div>
+    <p class="msg" id="r-msg"></p></form>`;
+  document.body.appendChild(d);
+  const close = () => { d.close(); history.replaceState(null, "", location.pathname + location.search); };
+  d.querySelector("#r-close").onclick = close;
+  d.querySelector("form").onsubmit = async (e) => {
+    e.preventDefault();
+    const msg = d.querySelector("#r-msg");
+    msg.textContent = "Saving…";
+    try {
+      const j = await api(kind === "emp" ? "/api/jobs/employer/reset" : "/api/jobs/seeker/reset", { method: "POST", json: { token, password: d.querySelector("#r-pass").value } });
+      if (j.employer) { employer = j.employer; try { subs = (await api("/api/jobs/employer/me")).subs || []; } catch { /* ok */ } wireDesk(); }
+      if (j.seeker) { seeker = j.seeker; syncChat(); prefillContact(); }
+      msg.textContent = "Password saved. You're signed in.";
+      setTimeout(close, 1200);
+    } catch (err) { msg.textContent = err.message; }
+  };
+  d.showModal();
+  return true;
+}
+
 async function boot() {
   themeInit();
   await loadPricing();
   const paid = new URLSearchParams(location.search).get("paid");
   if (MODE === "portal") {
     $("#find") && $("#find").addEventListener("submit", search);
+    if (ON_BOARD) $("#find")?.addEventListener("reset", () => setTimeout(() => search(), 0));
     search();
     $("#seekerIn") && ($("#seekerIn").onclick = () => openSeeker("in"));
     $("#seekerUp") && ($("#seekerUp").onclick = () => openSeeker("up"));
     $("#s-go") && ($("#s-go").onclick = (e) => { e.preventDefault(); seekerAuth(false); });
     $("#s-up") && ($("#s-up").onclick = () => seekerAuth(true));
+    if ($("#s-go") && !$("#s-forgot")) {
+      const f = document.createElement("button"); f.type = "button"; f.className = "ghost"; f.id = "s-forgot"; f.textContent = "Forgot password?";
+      $("#s-go").after(f); f.onclick = () => forgot("seek", $("#s-email").value, $("#s-msg"));
+    }
     $("#applyForm") && ($("#applyForm").onsubmit = sendApplication);
     try { const me = await api("/api/jobs/seeker/me?portal=" + SLUG); seeker = me.seeker; } catch { /* stay signed out */ }
+    syncResumeButton();
     syncChat();
     prefillContact();
     wireContact();
@@ -569,7 +764,7 @@ async function boot() {
     try {
       const j = await api("/api/jobs/paid?session_id=" + encodeURIComponent(paid));
       const note = $("#paidNote");
-      if (note) note.hidden = false, note.textContent = j.kind === "sub" ? "Yearly plan is active." : "Payment received. The ad is live for its 28-day or 56-day window.";
+      if (note) note.hidden = false, note.textContent = j.kind === "sub" ? "Yearly plan is active." : "Payment received. The ad is live for the length you chose.";
     } catch (e) {
       const note = $("#paidNote");
       if (note) note.hidden = false, note.textContent = e.message;
@@ -578,6 +773,140 @@ async function boot() {
   const post = $("#openPost");
   if (post) post.onclick = () => { wireDesk(); $("#desk").scrollIntoView({ behavior: "smooth" }); };
   if (MODE === "network" || location.hash === "#post") wireDesk();
+  if (MODE === "network" && ["#signin","#signup","#desk"].includes(location.hash)) $("#desk").scrollIntoView();
+  resetFromLink();
 }
 
 boot();
+
+
+/* ---------------- Resume database (functions/_resumes.js) ---------------- */
+const YEARS_OPTS = ["Less than 1 year", "1 to 2 years", "3 to 5 years", "6 to 10 years", "More than 10 years"];
+const AVAIL_OPTS = ["Now", "Within 2 weeks", "Within a month", "Later"];
+const TYPE_OPTS = ["Full-time", "Part-time", "Permanent", "Temporary", "Seasonal"];
+// Layout for the resume form and the resume search (the board stylesheets don't cover these).
+(() => {
+  const st = document.createElement("style");
+  st.textContent = `#resumesBox form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+#resumesBox form input,#resumesBox form select,#resumeDlg select{font:inherit;padding:10px 12px;border-radius:10px;border:1px solid var(--line,#c9d3d1);background:var(--surface,#fff);color:inherit;min-width:0;max-width:100%}
+#resumesBox form input{flex:1 1 200px}
+#resumesBox .rcard{display:flex;flex-direction:column;gap:4px;align-items:flex-start;text-align:left}
+#resumesBox .rcard>span,#resumesBox .rcard>strong{display:block}
+#resumesBox .rcard button{margin-top:6px}
+#resumesBox .rcard>div{width:100%;border-top:1px solid var(--line,#d5dedb);margin-top:8px;padding-top:8px}
+#resumeDlg .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#resumeDlg .two label{display:flex;flex-direction:column;gap:4px}
+#resumeDlg .two select{width:100%}
+#resumeDlg fieldset{border:1px solid var(--line,#d5dedb);border-radius:12px;padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px 16px}
+#resumeDlg fieldset label{display:inline-flex;flex-direction:row;align-items:center;gap:6px;font-weight:500;margin:0;white-space:nowrap;width:auto}
+#resumeDlg fieldset input,#resumeDlg .consent input{width:auto;min-width:0;flex:none;margin:0}
+#resumeDlg .consent{display:flex;flex-direction:row;gap:10px;align-items:flex-start;margin:8px 0}
+#resumeDlg .consent label{display:block;font-weight:400;font-size:.92rem;line-height:1.45}
+#resumeDlg .consent input{margin-top:4px}`;
+  document.head.appendChild(st);
+})();
+const opts = (list, sel, blank) => (blank ? `<option value="">${blank}</option>` : "") + list.map((v) => `<option${v === sel ? " selected" : ""}>${esc(v)}</option>`).join("");
+
+// Job seekers: a "My resume" button once signed in, opening the profile form.
+function syncResumeButton() {
+  if (MODE === "network" || !SLUG) return;
+  let b = $("#myResume");
+  if (!b && $("#seekerIn")) { b = document.createElement("button"); b.type = "button"; b.className = "ghost"; b.id = "myResume"; b.textContent = "My resume"; $("#seekerIn").after(b); b.onclick = openResumeForm; }
+  if (b) b.hidden = !seeker;
+}
+async function openResumeForm() {
+  let d = $("#resumeDlg");
+  if (!d) {
+    d = document.createElement("dialog"); d.id = "resumeDlg";
+    document.body.appendChild(d);
+  }
+  d.innerHTML = `<form class="auth" id="resumeForm"><h3>My resume profile</h3><p class="meta">Loading…</p></form>`;
+  d.showModal();
+  let j;
+  try { j = await api(`/api/jobs/seeker/profile?portal=${encodeURIComponent(SLUG)}`); }
+  catch (e) { d.querySelector("p").textContent = e.message; return; }
+  const p = j.profile || {};
+  const types = String(p.work_types || "").split(", ");
+  d.innerHTML = `<form class="auth" id="resumeForm" style="max-width:560px">
+    <h3>My resume profile</h3>
+    <p class="meta">Employers on ${esc(PORTALS[SLUG].name)} can find you and contact you about jobs, once you choose to show your profile. ${j.views ? `<b>${j.views} employer${j.views === 1 ? " has" : "s have"} viewed your profile.</b>` : ""}</p>
+    <label>Headline<input name="headline" maxlength="120" required value="${esc(p.headline || "")}" placeholder="e.g. Line cook with 3 years in busy kitchens"></label>
+    <label>Work you want<input name="desired" maxlength="160" required value="${esc(p.desired || "")}" placeholder="e.g. Cook, kitchen helper, food counter attendant"></label>
+    <div class="two"><label>City<input name="city" maxlength="80" value="${esc(p.city || "")}"></label><label>Province<select name="province">${provOptions(p.province || "")}</select></label></div>
+    <div class="two"><label>Experience<select name="years">${opts(YEARS_OPTS, p.years, "Choose…")}</select></label><label>Available<select name="availability">${opts(AVAIL_OPTS, p.availability, "Choose…")}</select></label></div>
+    <fieldset><legend>Job types</legend>${TYPE_OPTS.map((t) => `<label><input type="checkbox" name="work_types" value="${t}"${types.includes(t) ? " checked" : ""}> ${t}</label>`).join("")}</fieldset>
+    <label>Skills <span class="meta">comma separated</span><input name="skills" maxlength="400" value="${esc(p.skills || "")}" placeholder="e.g. Food safe certified, grill, prep, inventory"></label>
+    <label>About you <span class="meta">optional</span><textarea name="summary" rows="4" maxlength="1500">${esc(p.summary || "")}</textarea></label>
+    <label>Resume, PDF, DOC or DOCX, up to 5 MB ${p.resume_name ? `<span class="meta">now: ${esc(p.resume_name)}</span>` : ""}<input name="resume" type="file" accept=".pdf,.doc,.docx,application/pdf"></label>
+    <div class="consent"><input type="checkbox" id="rVisible" name="visible" value="yes"${p.visible ? " checked" : ""}><label for="rVisible">${esc(j.consent)}</label></div>
+    <div class="row"><button class="btn" type="submit">Save</button>${j.profile ? '<button class="ghost" type="button" id="resumeDelete">Delete profile</button>' : ""}<button class="ghost" type="button" id="resumeClose">Close</button></div>
+    <p class="msg" id="resumeMsg" role="status">${j.profile ? (p.visible ? "Your profile is visible to employers on this board." : "Your profile is hidden. Tick the box above to show it to employers.") : ""}</p>
+  </form>`;
+  $("#resumeClose").onclick = () => d.close();
+  if ($("#resumeDelete")) $("#resumeDelete").onclick = async () => {
+    if (!confirm("Delete your resume profile and file? Employers won't see it any more.")) return;
+    try { await api(`/api/jobs/seeker/profile/delete?portal=${encodeURIComponent(SLUG)}`, { method: "POST" }); d.close(); } catch (e) { $("#resumeMsg").textContent = e.message; }
+  };
+  $("#resumeForm").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.target);
+    if (fd.get("visible") === "yes") fd.set("consent", "yes");
+    const file = fd.get("resume"); if (file && !file.size) fd.delete("resume");
+    $("#resumeMsg").textContent = "Saving…";
+    try {
+      const r = await api(`/api/jobs/seeker/profile?portal=${encodeURIComponent(SLUG)}`, { method: "POST", body: fd });
+      $("#resumeMsg").textContent = r.profile.visible ? "Saved. Employers on this board can now find your profile." : "Saved. Your profile is hidden from employers.";
+    } catch (e) { $("#resumeMsg").textContent = e.message; }
+  };
+}
+
+// Posters: search the resume database on a board.
+let resumeBoard = "";
+function resumesPanel() {
+  const box = $("#resumesBox");
+  if (!box || !employer) return;
+  resumeBoard = MODE === "network" ? (resumeBoard || PORTAL_ORDER[0]) : SLUG;
+  box.innerHTML = `<h3>Browse resumes</h3>
+    <p class="meta">Job seekers who chose to show their profile to employers. Contact details and resume files are shown when you have a live ad or a yearly plan on that board.</p>
+    <form id="resumeSearch" role="search">
+      ${MODE === "network" ? `<select id="rBoard" aria-label="Board">${PORTAL_ORDER.map((s) => `<option value="${s}"${s === resumeBoard ? " selected" : ""}>${esc(PORTALS[s].name)}</option>`).join("")}</select>` : ""}
+      <input id="rQ" type="search" placeholder="Job, skill or city" aria-label="Search resumes">
+      <select id="rProv" aria-label="Province">${provOptions("")}</select>
+      <select id="rType" aria-label="Job type">${opts(TYPE_OPTS, "", "Any job type")}</select>
+      <button class="btn" type="submit">Search</button>
+    </form>
+    <div id="resumeResults"></div>`;
+  $("#resumeSearch").onsubmit = (ev) => { ev.preventDefault(); searchResumes(); };
+  if ($("#rBoard")) $("#rBoard").onchange = () => { resumeBoard = $("#rBoard").value; searchResumes(); };
+  searchResumes();
+}
+async function searchResumes() {
+  const out = $("#resumeResults");
+  if (!out) return;
+  out.innerHTML = `<p class="meta">Searching…</p>`;
+  const q = new URLSearchParams({ board: resumeBoard, q: $("#rQ").value.trim(), province: $("#rProv").value, type: $("#rType").value });
+  try {
+    const j = await api("/api/jobs/resumes?" + q);
+    out.innerHTML = (j.access ? "" : `<p class="warnbox">You can see summaries. Post an ad on ${esc(PORTALS[j.board].name)} (or get a yearly plan) to see contact details and download resumes.</p>`) +
+      (j.profiles.length ? `<p class="meta">${j.total} profile${j.total === 1 ? "" : "s"}</p><div class="cards">${j.profiles.map((p) => `<article class="jobcard rcard">
+        <strong>${esc(p.headline)}</strong><span>${esc(p.short_name)} · ${esc([p.city, p.province].filter(Boolean).join(", "))}</span>
+        <span class="meta">Wants: ${esc(p.desired)}${p.years ? " · " + esc(p.years) : ""}${p.availability ? " · available " + esc(p.availability.toLowerCase()) : ""}</span>
+        ${p.skills ? `<span class="meta">Skills: ${esc(p.skills)}</span>` : ""}
+        <button type="button" class="ghost" data-profile="${esc(p.id)}">View profile</button><div hidden id="prof-${esc(p.id)}"></div></article>`).join("")}</div>`
+        : `<p>No profiles match yet. Job seekers are adding them as they join ${esc(PORTALS[j.board].name)}.</p>`);
+    out.querySelectorAll("[data-profile]").forEach((b) => b.onclick = () => viewProfile(b.dataset.profile));
+  } catch (e) { out.innerHTML = `<p>${esc(e.message)}</p>`; }
+}
+async function viewProfile(id) {
+  const box = document.getElementById("prof-" + id);
+  if (!box) return;
+  box.hidden = false; box.innerHTML = `<p class="meta">Loading…</p>`;
+  try {
+    const j = await api(`/api/jobs/resumes/view?board=${encodeURIComponent(resumeBoard)}&id=${encodeURIComponent(id)}`);
+    const p = j.profile;
+    box.innerHTML = `${p.summary ? `<p>${esc(p.summary)}</p>` : ""}${p.work_types ? `<p class="meta">Job types: ${esc(p.work_types)}</p>` : ""}
+      ${j.access ? `<p><b>${esc(p.name)}</b> · <a href="mailto:${esc(p.email)}">${esc(p.email)}</a>${p.phone ? " · " + esc(p.phone) : ""}</p>
+        ${p.resume ? `<p><a class="btn" href="/api/jobs/resumes/file?board=${encodeURIComponent(resumeBoard)}&id=${encodeURIComponent(id)}">Download resume</a></p>` : ""}`
+        : `<p class="meta">${esc(j.locked)}</p>`}`;
+  } catch (e) { box.innerHTML = `<p>${esc(e.message)}</p>`; }
+}

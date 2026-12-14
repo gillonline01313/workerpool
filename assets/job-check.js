@@ -47,8 +47,12 @@ export const PORTALS = {
   },
 };
 
-export const PRICES = { adOne: 600, adAll: 1200, subOne: 15000, subAll: 45000 };
-export const DURATION = { low: 56, high: 28 };
+export const PRICES = { adOne: 999, adAll: 1999, subOne: 15000, subAll: 45000 };
+// How long an ad runs. The poster picks one; 1 year unless they choose 6 or 3 months. Even the shortest (13 weeks)
+// is longer than the 8 weeks (low-wage) or 4 weeks (high-wage) of consecutive advertising the boards used to run.
+export const AD_LENGTHS = [[365, "1 year"], [182, "6 months"], [91, "3 months"]];
+export const DEFAULT_AD_DAYS = 365;
+export const lengthLabel = (days) => (AD_LENGTHS.find(([d]) => d === Number(days)) || [0, `${Number(days) || DEFAULT_AD_DAYS} days`])[1];
 
 // ESDC hourly wage threshold = provincial/territorial median hourly wage + 20%.
 // At or above the threshold the position is high-wage; below it, low-wage.
@@ -136,8 +140,10 @@ export function subscriptionCovers(subs, portals, nowIso = new Date().toISOStrin
   return portals.every((p) => have.has(p));
 }
 
-export function durationFor(stream) {
-  return stream === "high" ? DURATION.high : DURATION.low;
+// The ad's length in days: the poster's choice if it is one of AD_LENGTHS, otherwise 1 year. (stream no longer sets it.)
+export function durationFor(stream, chosen) {
+  const d = parseInt(chosen, 10);
+  return AD_LENGTHS.some(([days]) => days === d) ? d : DEFAULT_AD_DAYS;
 }
 
 export function cleanJobFields(b) {
@@ -277,9 +283,9 @@ export function checkJob(input, ctx = {}) {
     if (f.stream === "low" && portals.length === 1 && portals[0] === "jobsforall") {
       items.push(item("boards", 0, "Boards for this stream", "warning", "This low-wage ad is only on Jobs For All Pool.", "Low-wage LMIA recruitment is normally advertised for 8 consecutive weeks to the underrepresented groups (youth, newcomers, and Indigenous / Aboriginal peoples) as well as on a general board. Add the other three boards. The $12 bundle includes all four."));
     } else if (f.stream === "high" && !portals.includes("jobsforall")) {
-      items.push(item("boards", 0, "Boards for this stream", "warning", "This high-wage ad is not on Jobs For All Pool (" + names + ").", "High-wage LMIA recruitment is national in scope. Include Jobs For All Pool, the national board. You can add the other boards in the same $12 bundle."));
+      items.push(item("boards", 0, "Boards for this stream", "warning", "This high-wage ad is not on Jobs For All Pool (" + names + ").", "High-wage LMIA recruitment is national in scope. Include Jobs For All Pool, the national board. You can add the other boards in the same all-boards bundle."));
     } else {
-      items.push(item("boards", 0, "Boards for this stream", "pass", (f.stream === "low" ? "Low-wage, 56 days" : "High-wage, 28 days") + " on " + names + ".", ""));
+      items.push(item("boards", 0, "Boards for this stream", "pass", (f.stream === "low" ? "Low-wage" : "High-wage") + " on " + names + ".", ""));
     }
   }
 
@@ -453,11 +459,75 @@ function sectionAfter(text, names) {
   return m ? m[1].replace(/\n{3,}/g, "\n\n").trim() : "";
 }
 
+// Lines a printed Job Bank page adds that are not part of the ad (browser header/footer, page URL, buttons).
+const NOISE = [/^\d{1,2}\/\d{1,2}\/\d{2,4},? \d{1,2}:\d{2}\s*[AP]M\b/i, /^https?:\/\//i, /^job bank( employer dashboard.*)?$/i,
+  /^(close|edit|copy|cancel|extend)(\s+(close|edit|copy|cancel|extend))*$/i, /^date modified:?$/i, /^\d{4}-\d{2}-\d{2}$/];
+const PROV_RE = /\b(AB|BC|MB|NB|NL|NS|NT|NU|ON|PE|QC|SK|YT)\b/;
+
+/* Job Bank employer dashboard print ("Job posting details - Employer Module"): no "Employer:" or "Salary:" labels.
+   The employer is in "Posted on <date> by <name>", the title follows "JOB POSTING ADVERTISED", and the lines under
+   "Job details" are location, postal code, work setting, "24.00 hourly / 80 hours per bi-weekly", terms and so on. */
+function parseDashboard(lines, fields, notes) {
+  const by = lines.map((l) => l.match(/^posted on .+? by (.+)$/i)).find(Boolean);
+  if (by && !fields.company_name) fields.company_name = by[1].trim();
+  const adv = lines.findIndex((l) => /^job posting advertised$/i.test(l));
+  if (adv >= 0 && lines[adv + 1]) fields.title = lines[adv + 1].replace(/\s+verified$/i, "").trim();
+  const jd = lines.findIndex((l) => /^job details$/i.test(l));
+  if (jd >= 0) {
+    const block = lines.slice(jd + 1, jd + 14);
+    const locIdx = block.findIndex((l) => PROV_RE.test(l) && /,/.test(l) && l.length < 80);
+    if (locIdx >= 0) {
+      const loc = block[locIdx].replace(/\s+,/g, ",").trim();
+      const post = (block[locIdx + 1] || "").match(/^[A-Z]\d[A-Z]\s?\d[A-Z]\d$/i) ? block[locIdx + 1].toUpperCase() : "";
+      fields.city = loc.split(",")[0].trim();
+      const pv = loc.match(PROV_RE); if (pv) fields.province = pv[1].toUpperCase();
+      if (!fields.business_address) {
+        fields.business_address = [loc, post].filter(Boolean).join(" ");
+        notes.push("Job Bank shows the work location, so it was used as the business address. Change it if the business is somewhere else.");
+      }
+    }
+    const pay = block.find((l) => /\d.*\b(hourly|annually|yearly|monthly|weekly)\b/i.test(l));
+    if (pay) {
+      const m = pay.match(/([\d,]+(?:\.\d{1,2})?)\s*(hourly|annually|yearly|monthly|weekly)/i);
+      if (m) {
+        fields.wage_amount = m[1].replace(/,/g, "");
+        fields.wage_unit = { hourly: "hour", annually: "year", yearly: "year", monthly: "month", weekly: "week" }[m[2].toLowerCase()];
+      }
+      const h = pay.match(/(\d{1,3}(?:\.\d+)?)\s*hours?\s*per\s*(bi-?weekly|week|weekly|month|monthly|day)/i);
+      if (h) {
+        const n = Number(h[1]), per = h[2].toLowerCase();
+        const week = /bi/.test(per) ? n / 2 : /month/.test(per) ? n * 12 / 52 : /day/.test(per) ? n * 5 : n;
+        fields.hours_week = String(Math.round(week * 10) / 10);
+        if (!/^week/.test(per)) notes.push(`Job Bank lists ${n} hours ${/bi/.test(per) ? "every two weeks" : "per " + per.replace(/ly$/, "")}; that is ${fields.hours_week} hours per week.`);
+      }
+    }
+  }
+  const apply = lines.findIndex((l) => /^how to apply$/i.test(l));
+  if (apply >= 0 && lines[apply + 1]) fields.apply_method = lines[apply + 1];
+  const bens = lines.findIndex((l) => /^benefits$/i.test(l));
+  if (bens >= 0) {
+    const out = [];
+    for (const l of lines.slice(bens + 1, bens + 25)) { if (/^(employment groups|who can apply|how to apply|languages?|education|experience)\b/i.test(l)) break; out.push(l); }
+    if (out.length) fields.benefits = out.join("\n");
+  }
+  const exp = lines.findIndex((l) => /^experience$/i.test(l));
+  if (exp >= 0 && lines[exp + 1]) fields.experience = lines[exp + 1];
+  const edu = lines.findIndex((l) => /^education$/i.test(l));
+  if (edu >= 0 && lines[edu + 1]) fields.education = lines[edu + 1];
+  const tasks = lines.findIndex((l) => /^tasks$/i.test(l));
+  if (tasks >= 0) {
+    const out = [];
+    for (const l of lines.slice(tasks + 1)) { if (/^(benefits|employment groups|who can apply|how to apply|work conditions|personal suitability|screening questions)\b/i.test(l)) break; out.push(l); }
+    if (out.length) fields.duties = out.join("\n").replace(/([^.\n])\n(?=[a-z])/g, "$1 ");
+  }
+}
+
 export function parseJobBankText(raw) {
   const text = String(raw || "").replace(/\u00a0/g, " ").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
-  const lines = text.split(/\n/).map((l) => l.trim()).filter(Boolean);
+  const lines = text.split(/\n/).map((l) => l.replace(/[\u200b-\u200f\u2060\ufeff\ue000-\uf8ff]/g, "").trim()).filter((l) => l && !NOISE.some((re) => re.test(l)));
   const fields = {};
   const notes = [];
+  const dashboard = /employer module|job posting advertised|^posted on .+ by /im.test(text);
   const company = grabLabel(lines, LABELS.company_name);
   const title = grabLabel(lines, LABELS.title);
   if (company) fields.company_name = company;
@@ -519,6 +589,13 @@ export function parseJobBankText(raw) {
   if (email) fields.contact_email = email[0];
   const phone = text.match(/(?:\+?1[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}/);
   if (phone) fields.contact_phone = phone[0];
+  if (dashboard) {
+    // Generic label matching above can grab the wrong line on this layout (e.g. "Benefits: ..." summary, "On site"); the dashboard reader wins.
+    for (const k of ["company_name", "title", "city", "province", "business_address", "locations", "wage_amount", "wage_unit", "hours_week", "apply_method", "benefits", "experience", "education", "duties"]) {
+      if (k in fields && !["company_name"].includes(k)) delete fields[k];
+    }
+    parseDashboard(lines, fields, notes);
+  }
   if (!fields.title && lines[0] && lines[0].length < 120 && !/:/.test(lines[0])) {
     fields.title = lines[0];
     notes.push("The first line was used as the job title. Change it if that is wrong.");
@@ -625,6 +702,9 @@ export function classifyPortalRequest(href) {
     if (trimmed === "/robots.txt") return { type: "robots", slug: portal.slug, custom: true };
     const job = trimmed.match(/^\/jobs\/([A-Za-z0-9_-]{8,80})$/);
     if (job) return { type: "job", slug: portal.slug, id: job[1], custom: true };
+    // The board's own domain never shows the /portals/<slug>/ preview path: send it to the clean address.
+    const pre = path.match(/^\/portals\/(newcomer|youth|aboriginal|jobsforall)(\/.*)?$/);
+    if (pre) return { type: "redirect", slug: portal.slug, location: (pre[2] && pre[2] !== "/index.html" ? pre[2] : "/") + url.search };
     const assetPath = path === "/" ? `/portals/${portal.slug}/index.html` : `/portals/${portal.slug}${path}`;
     return { type: "asset", slug: portal.slug, path: assetPath };
   }

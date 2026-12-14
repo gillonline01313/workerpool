@@ -18,6 +18,7 @@
     path: location.pathname.slice(0, 120), dw: [] };
   var activeMs = 0, visibleSince = document.hidden ? null : Date.now(), timer = null, curSec = "";
   function active() { return activeMs + (visibleSince ? Date.now() - visibleSince : 0); }
+  window.wpHelpContext = function () { return { visitId: visit.id, visitorId: vid, section: curSec }; };
 
   /* ---------- time on one section ----------
      Counts the visible time spent on each section (the one in view, [data-sec]; the whole page when it has none).

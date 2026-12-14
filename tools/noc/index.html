@@ -205,6 +205,7 @@ mark{background:var(--mark);color:inherit;padding:0 2px;border-radius:3px}
     <p>WorkerPool is a data processing company. We are not immigration representatives and do not provide immigration advice or representation. This tool shows Statistics Canada's published NOC employment requirements and isn't a substitute for advice from a licensed immigration consultant (CICC) or lawyer, or for an employer's own job requirements. <a href="/">Home</a> · <a href="/news/">Hot &amp; New</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></p>
   </div>
 </footer>
+<script src="/assets/next-step.js?v=1"></script>
 <script>
 (function(){
 let D = [], BY = {}, IDX = [];
@@ -306,6 +307,7 @@ function open(code, via){
     <div class="meta"><span><b>TEER ${t}</b> · ${TEER[t]}</span><span><b>Category ${code[0]}</b> · ${BOC[code[0]]}</span></div>
     ${via?`<div class="matched">You searched for <b>${esc(via)}</b>, which is listed under this unit group.</div>`:''}
     ${summaryFor(cur)}
+    ${window.wpNextStep ? wpNextStep({ from: "noc-checker", noc: code }) : ""}
     <div class="meta" style="margin-top:14px"><span>${cur.ex.length} job titles in this group</span><a class="ext" href="https://noc.esdc.gc.ca/Structure/NOCProfile?GocTemplateCulture=en-CA&code=${code}&version=2021.0" target="_blank" rel="noopener">Open official NOC profile ↗</a></div>`;
   qEl.value = '';
   try{ history.replaceState(null,'','#'+code); document.title = code+' '+BY[code].t+' – NOC Requirements | WorkerPool'; }catch(e){}

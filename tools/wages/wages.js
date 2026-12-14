@@ -158,7 +158,7 @@ async function show() {
         return `<tr${me ? ' class="me"' : ""}><td>${esc(label)}${w && w[5] ? ' <span title="Raised to the current minimum wage, as Job Bank does" style="color:var(--muted);font-size:.8rem">· min. wage</span>' : ""}</td><td class="n">${cell(w && w[0])}</td><td class="n">${cell(w && w[1])}</td><td class="n">${cell(w && w[2])}</td><td>${esc(w ? w[3] : "Not published")}</td><td><a class="ext" href="${esc(u)}" target="_blank" rel="noopener">Open</a></td></tr>`; }).join("")}
     </tbody></table></div>
     <p class="foot">Regional rows link to Job Bank's ${prov ? esc(prov[1]) : "national"} page for this occupation, which lists every region. "–" means Job Bank doesn't publish that figure.</p>
-  </div>`;
+  </div>` + (window.wpNextStep ? wpNextStep({ from: "wages", noc: n.c, geo: prov ? prov[1] : "" }) : "");
   $("chosen").hidden = true;
 }
 

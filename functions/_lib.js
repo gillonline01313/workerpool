@@ -69,14 +69,18 @@ export const publicUser = (u) => ({ name: u.name, email: u.email, phone: u.phone
 /* ---------- email (Resend) ---------- */
 // Replies never go back to the noreply sender: by default they reach REPLY_TO (or ADMIN_EMAIL).
 // Admin alerts pass the candidate's own email as replyTo, so hitting Reply answers them directly.
-export async function sendEmail(env, to, subject, text, replyTo) {
+// opts.fromName shows another sender name (e.g. a job board) on the same verified sending address.
+// opts.attachments: [{ filename, content (base64) }], passed to Resend as is.
+export async function sendEmail(env, to, subject, text, replyTo, opts = {}) {
   if (!env.RESEND_API_KEY || !to) return false;
   const reply = [replyTo, env.REPLY_TO, env.ADMIN_EMAIL].find((e) => e && isEmail(e) && e !== to) || env.REPLY_TO || env.ADMIN_EMAIL;
+  let from = env.MAIL_FROM || "WorkerPool <noreply@workerpool.ca>";
+  if (opts.fromName) { const addr = (from.match(/<([^>]+)>/) || [, from])[1]; from = `${String(opts.fromName).replace(/[<>"\r\n]/g, "")} <${addr}>`; }
   try {
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: env.MAIL_FROM || "WorkerPool <noreply@workerpool.ca>", to: [to], subject, text, ...(reply ? { reply_to: reply } : {}) }),
+      body: JSON.stringify({ from, to: [to], ...(opts.attachments && opts.attachments.length ? { attachments: opts.attachments } : {}), subject, text, ...(reply ? { reply_to: reply } : {}) }),
     });
     return r.ok;
   } catch { return false; }
@@ -172,9 +176,9 @@ export function voiceCheck(buf) {
 
 /* ---------- start a visitor chat (shared by text messages and voice notes) ---------- */
 // Returns { t, cookie } for a new thread, or { error, status }.
-export async function chatStartThread(env, request, { name, email, page, open, source, sourceHost, sourceUrl, sourceName }) {
+export async function chatStartThread(env, request, { name, email, page, open, callbackPhone, source, sourceHost, sourceUrl, sourceName }) {
   if (!name) return { error: "Enter your name.", status: 400 };
-  if (!open && !email) return { error: "We're offline right now. Add your email so we can reply.", status: 400 };
+  if (!open && !email && !callbackPhone) return { error: "We're offline right now. Add your email so we can reply.", status: 400 };
   const portal = source && source !== "workerpool";
   if (portal && !email) return { error: "Add your email so we know who to reply to.", status: 400 };
   await chatSchema(env);
@@ -232,4 +236,12 @@ export async function logSignup(request, env, e) {
       str(cf.country, 4) || null, str(cf.region, 60) || null, str(cf.city, 60) || null, str(e.tz || cf.timezone || "", 60) || null,
       d.dev, d.os, d.browser, str((request.headers.get("accept-language") || "").split(",")[0], 16) || null, str(ref, 200) || null, str(ua, 300) || null).run();
   } catch (x) { console.warn("signup log", x.message); }
+}
+
+// ArrayBuffer -> base64, in chunks so large files don't overflow the call stack.
+export function toBase64(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
 }

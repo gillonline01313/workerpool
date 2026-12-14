@@ -1,6 +1,16 @@
+import { adminSchema, boardAdminPage, boardAllowed, setPassword, boardLogin, boardSession } from "./_board-admin.js";
+import { companyPage } from "./_board-tools.js";
+import { matchBrowse, browsePage, browseSitemapUrls, slugify } from "./_browse.js";
+import { resumesRoute, deleteProfile } from "./_resumes.js";
+import { alertSchema, alertRequest, digest, deliveryCheck } from "./_board-alerts.js";
+import { cleanExtras, storedExtras, extraDetails } from "../assets/ad-extras.js";
+import { boardAdIssue } from "../assets/board-listings.js";
 // Job network storage, accounts, Stripe fulfilment, sitemaps and the HTML Google reads.
 // Tables are created on first use (schema-jobs.sql is the same statements, for the D1 console).
-import { json, isEmail, sha256hex, randomToken, hashPassword, checkPassword, sendEmail, fileResponse, str } from "./_lib.js";
+import { adsPdf, snapshot, logChanges, audited } from "./_jn_audit.js";
+import { pdfContext } from "./_ad_pdf.js";
+import { receiptPdf, sellerInfo, receiptNumber } from "./_receipt_pdf.js";
+import { json, isEmail, sha256hex, randomToken, hashPassword, checkPassword, sendEmail, fileResponse, str, toBase64 } from "./_lib.js";
 import { sendMail } from "./_webmail.js";
 import { stripe } from "./_scanpass.js";
 import {
@@ -9,7 +19,7 @@ import {
 import {
   PORTALS, PORTAL_ORDER, PRICES, PROVINCES, CONSENT_TEXT, CONSENT_V, WAGE_THRESHOLDS,
   cleanJobFields, checkJob, normalizeAdPortals, subQuote, subscriptionCovers, durationFor,
-  hourlyCents, jobPostingJsonLd, jsonLdScript, escapeHtml, classifyPortalRequest, portalFromHost, money,
+  hourlyCents, jobPostingJsonLd, jsonLdScript, escapeHtml, classifyPortalRequest, portalFromHost, money, AD_LENGTHS, lengthLabel,
 } from "../assets/job-check.js";
 
 export { classifyPortalRequest, portalFromHost, PORTALS, checkJob, money };
@@ -21,6 +31,7 @@ const SESSION_DAYS = 30;
 const RESUME_MAX = 5 * 1024 * 1024;
 
 const SCHEMA = [
+  alertSchema,
   `CREATE TABLE IF NOT EXISTS jn_employers (
     id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, phone TEXT, pass_hash TEXT NOT NULL,
     stripe_customer TEXT, ip_hash TEXT, created TEXT NOT NULL, last_login TEXT)`,
@@ -58,7 +69,7 @@ const SCHEMA = [
     reply TEXT, replied_at TEXT, reply_from TEXT, reply_status TEXT, reply_notice TEXT)`,
   `CREATE INDEX IF NOT EXISTS portal_inquiries_created ON portal_inquiries (created)`,
   `CREATE INDEX IF NOT EXISTS portal_inquiries_portal ON portal_inquiries (portal, created)`,
-  ...EXTRA_SCHEMA,
+  ...EXTRA_SCHEMA, ...adminSchema,
 ];
 
 export async function ensureJobs(env) {
@@ -70,13 +81,19 @@ export async function ensureJobs(env) {
   if (readyDbs.has(env.DB)) return;
   for (const sql of SCHEMA) await env.DB.prepare(sql).run();
   await migrateJobs(env);
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS jn_visit_path ON jn_visits(portal,path)").run();
   await seedPlans(env);
   readyDbs.add(env.DB);
 }
 
 export async function expireJobs(env) {
-  await env.DB.prepare(`UPDATE jn_jobs SET status = 'expired', updated = ?1 WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at <= ?1`)
-    .bind(new Date().toISOString()).run();
+  const now = new Date().toISOString();
+  const due = await snapshot(env, `status = 'active' AND expires_at IS NOT NULL AND expires_at <= ?1`, [now]);
+  if (!due.size) return;
+  await env.DB.prepare(`UPDATE jn_jobs SET status = 'expired', updated = ?1 WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at <= ?1`).bind(now).run();
+  const ids = [...due.keys()];
+  const after = await snapshot(env, `id IN (${ids.map((_, i) => "?" + (i + 1)).join(",")})`, ids);
+  await logChanges(env, due, after, { kind: "system", who: "System (advertising period ended)" }, "expired");
 }
 
 const nowIso = () => new Date().toISOString();
@@ -180,13 +197,27 @@ function jobBinds(f) {
 
 export async function saveAds(env, employer, body, request) {
   const fields = cleanJobFields(body.fields || body);
-  const chosen = portalsFor(request, body.portals || []);
+  const issue = hostSlug(request) && boardAdIssue(fields);
+  if (issue) return { error: issue, status: 400 };
+  // Editing an ad you already have: the changes go to every board it is on, from workerpool.ca or any board,
+  // with no new charge. Status, posting dates and stream stay as they are.
+  let editRows = [];
+  if (body.edit && /^[A-Za-z0-9-]{8,80}$/.test(body.group_id || "")) {
+    editRows = (await env.DB.prepare(`SELECT * FROM jn_jobs WHERE group_id = ?1 AND employer_id = ?2`).bind(body.group_id, employer.id).all()).results || [];
+    if (!editRows.length) return { error: "That ad wasn't found on your account.", status: 404 };
+  }
+  const chosen = editRows.length ? { portals: [...new Set(editRows.map((r) => r.portal_slug))], locked: true } : portalsFor(request, body.portals || []);
   if (!chosen.portals.length) return { error: "Choose at least one job board.", status: 400 };
-  const quote = await adQuote(env, request, chosen);
+  const quote = editRows.length ? { portals: chosen.portals, cents: 0, bundle: false } : await adQuote(env, request, chosen);
   if (quote.error) return quote;
   const check = checkJob(fields, { portals: quote.portals, source_text: body.source_text || "" });
   const groupId = /^[A-Za-z0-9-]{8,80}$/.test(body.group_id || "") ? body.group_id : crypto.randomUUID();
   const existing = (await env.DB.prepare(`SELECT * FROM jn_jobs WHERE group_id = ?1 AND employer_id = ?2`).bind(groupId, employer.id).all()).results || [];
+  let extraValues;
+  try { extraValues = cleanExtras((body.fields || body).extras ?? storedExtras(existing[0])); }
+  catch (err) { return { error: err.message, status: 400 }; }
+  const extraJson = Object.keys(extraValues).length ? JSON.stringify(extraValues) : null;
+  const auditBefore = new Map(existing.map((r) => [r.id, r]));
   if (body.group_id && !existing.length) return { error: "That ad wasn't found on your account.", status: 404 };
   const t = nowIso();
   const summary = JSON.stringify({ pass: check.pass, warning: check.warning, missing: check.missing, items: check.items });
@@ -198,21 +229,22 @@ export async function saveAds(env, employer, body, request) {
   for (const slug of portals) {
     const prev = byPortal.get(slug);
     const stream = prev && (prev.status === "active" || prev.status === "expired") ? prev.stream : fields.stream;
-    const days = prev && (prev.status === "active" || prev.status === "expired") ? prev.duration_days : durationFor(stream);
+    // Length: kept once live; otherwise the poster's choice (1 year, 6 months or 3 months), 1 year by default.
+    const days = prev && (prev.status === "active" || prev.status === "expired") ? prev.duration_days : durationFor(stream, (body.fields || body).duration_days ?? prev?.duration_days);
     const binds = jobBinds(fields);
     if (prev) {
       await env.DB.prepare(`UPDATE jn_jobs SET company_name=?1, business_address=?2, title=?3, duties=?4, employment_type=?5, permanence=?6, hours_week=?7, language=?8,
         wage_amount=?9, wage_unit=?10, hourly_cents=?11, benefits=?12, city=?13, province=?14, locations=?15, contact_name=?16, contact_email=?17, contact_phone=?18, apply_method=?19,
-        education=?20, experience=?21, noc=?22, teer=?23, stream=?24, duration_days=?25, ack_warnings=?26, checker_json=?27, source_text=CASE WHEN ?28 = '' THEN source_text ELSE ?28 END, updated=?29 WHERE id=?30`)
-        .bind(...binds, stream, days, ack, summary, source, t, prev.id).run();
+        education=?20, experience=?21, noc=?22, teer=?23, stream=?24, duration_days=?25, ack_warnings=?26, checker_json=?27, source_text=CASE WHEN ?28 = '' THEN source_text ELSE ?28 END, updated=?29, extras_json=?31 WHERE id=?30`)
+        .bind(...binds, stream, days, ack, summary, source, t, prev.id, extraJson).run();
       ids[slug] = prev.id;
     } else {
       const id = crypto.randomUUID();
       await env.DB.prepare(`INSERT INTO jn_jobs (id, group_id, portal_slug, employer_id, company_name, business_address, title, duties, employment_type, permanence, hours_week, language,
         wage_amount, wage_unit, hourly_cents, benefits, city, province, locations, contact_name, contact_email, contact_phone, apply_method, education, experience, noc, teer,
-        stream, duration_days, status, ack_warnings, checker_json, source_text, created, updated)
-        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,'draft',?30,?31,?32,?33,?33)`)
-        .bind(id, groupId, slug, employer.id, ...binds, stream, days, ack, summary, source, t).run();
+        stream, duration_days, status, ack_warnings, checker_json, source_text, created, updated, extras_json)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,'draft',?30,?31,?32,?33,?33,?34)`)
+        .bind(id, groupId, slug, employer.id, ...binds, stream, days, ack, summary, source, t, extraJson).run();
       ids[slug] = id;
     }
   }
@@ -221,10 +253,22 @@ export async function saveAds(env, employer, body, request) {
       await env.DB.prepare(`DELETE FROM jn_jobs WHERE id = ?1`).bind(prev.id).run();
     }
   }
+  await logChanges(env, auditBefore, await snapshot(env, `group_id = ?1 AND employer_id = ?2`, [groupId, employer.id]), { kind: "poster", who: employer.email }, "edited");
   const notice = !chosen.locked && quote.bundle && chosen.portals.length < PORTAL_ORDER.length
     ? `The ${money(quote.cents)} price includes all 4 boards, so this ad is set up on each of them.`
     : "";
   return { group_id: groupId, ids, quote, check, notice, fields };
+}
+
+// One ad (all boards it is on) with every field, for the Edit button in "Your ads".
+async function adRoute(env, request, url) {
+  const e = await getEmployer(request, env);
+  if (!e) return fail("Sign in.", 401);
+  const rows = await loadOwnedGroup(env, e.id, String(url.searchParams.get("group") || ""));
+  if (!rows.length) return fail("That ad wasn't found on your account.", 404);
+  const here = hostSlug(request);
+  const row = rows.find((r) => r.portal_slug === here) || rows[0];
+  return ok({ group_id: row.group_id, fields: { ...cleanJobFields(row), extras: storedExtras(row) }, stream: row.stream, duration_days: row.duration_days, portals: rows.map((r) => ({ slug: r.portal_slug, status: r.status, expires_at: r.expires_at })) });
 }
 
 export async function loadOwnedGroup(env, employerId, groupId) {
@@ -238,6 +282,10 @@ export function quoteForRows(rows) {
 }
 
 export async function publishGroup(env, groupId, payVia) {
+  const who = { promo: "System (published with a promotional offer)", sub: "System (published under a yearly plan)" }[payVia] || "System (published at checkout: card payment or promotional offer)";
+  return audited(env, `group_id = ?1`, [groupId], { kind: "system", who }, "published", () => publishGroupNow(env, groupId, payVia));
+}
+async function publishGroupNow(env, groupId, payVia) {
   const t = nowIso();
   const rows = (await env.DB.prepare(`SELECT id, stream, duration_days, status FROM jn_jobs WHERE group_id = ?1`).bind(groupId).all()).results || [];
   let n = 0;
@@ -289,6 +337,10 @@ export async function applyCheckout(env, session) {
   }
   const stripeId = typeof session.id === "string" && session.id.startsWith("cs_") ? session.id : null;
   await env.DB.prepare(`UPDATE jn_orders SET status = 'paid', paid_at = ?1, stripe_session = COALESCE(stripe_session, ?2) WHERE id = ?3`).bind(t, stripeId, order.id).run();
+  // Kept for the receipt: the total charged and the tax in it, as Stripe reports them.
+  const charged = Number.isFinite(Number(session.amount_total)) ? Number(session.amount_total) : null;
+  const tax = Number.isFinite(Number(session.total_details?.amount_tax)) ? Number(session.total_details.amount_tax) : null;
+  try { await env.DB.prepare(`UPDATE jn_orders SET total_cents = ?1, tax_cents = ?2 WHERE id = ?3`).bind(charged, tax, order.id).run(); } catch { /* older table: receipt uses amount_cents */ }
   const emp = await env.DB.prepare(`SELECT email, name FROM jn_employers WHERE id = ?1`).bind(order.employer_id).first();
   if (emp) await sendEmail(env, env.ADMIN_EMAIL, `Job network payment ${money(order.amount_cents)}`,
     `${emp.name} (${emp.email}) paid ${money(order.amount_cents)} CAD for a ${order.kind === "sub" ? "yearly plan" : "job ad"}.\nOrder ${order.id}\nBoards: ${order.portals || ""}`);
@@ -352,7 +404,7 @@ export function homeUrlFor(request, slug, custom) {
   return custom ? `${origin}/` : `${origin}/portals/${slug}/`;
 }
 
-const PUBLIC_COLS = `id, portal_slug, company_name, business_address, title, duties, employment_type, permanence, hours_week, language, wage_amount, wage_unit, hourly_cents, benefits, city, province, locations, contact_name, contact_email, contact_phone, apply_method, education, experience, noc, teer, stream, duration_days, status, published_at, expires_at, ended_at`;
+const PUBLIC_COLS = `id, promotion, extras_json, portal_slug, company_name, business_address, title, duties, employment_type, permanence, hours_week, language, wage_amount, wage_unit, hourly_cents, benefits, city, province, locations, contact_name, contact_email, contact_phone, apply_method, education, experience, noc, teer, status, published_at, expires_at, ended_at`; // no stream or duration_days: the LMIA wage stream is internal only
 
 export async function publicJob(env, id, slug) {
   await expireJobs(env);
@@ -374,7 +426,7 @@ export async function searchJobs(env, url, request) {
   const city = (p.get("city") || "").trim().slice(0, 60).replace(/[%_]/g, "");
   const noc = (p.get("noc") || "").replace(/\D/g, "").slice(0, 5);
   const teer = (p.get("teer") || "").replace(/\D/g, "").slice(0, 1);
-  const stream = p.get("stream") === "high" || p.get("stream") === "low" ? p.get("stream") : "";
+  const stream = ""; // the wage stream is not a public filter
   const jobType = p.get("job_type") || "";
   const wageMin = Number(p.get("wage_min"));
   const where = ["portal_slug = ?1", "status = 'active'", "expires_at > ?2"];
@@ -398,7 +450,7 @@ export async function searchJobs(env, url, request) {
   const whereSql = where.join(" AND ");
   const total = await env.DB.prepare(`SELECT COUNT(*) AS n FROM jn_jobs WHERE ${whereSql}`).bind(...binds).first();
   binds.push(limit, offset);
-  const rows = await env.DB.prepare(`SELECT id, title, company_name, city, province, noc, teer, employment_type, permanence, hours_week, wage_amount, wage_unit, hourly_cents, stream, language, published_at, expires_at FROM jn_jobs WHERE ${whereSql} ORDER BY published_at DESC LIMIT ?${binds.length - 1} OFFSET ?${binds.length}`).bind(...binds).all();
+  const rows = await env.DB.prepare(`SELECT id, promotion, title, company_name, city, province, noc, teer, employment_type, permanence, hours_week, wage_amount, wage_unit, hourly_cents, language, published_at, expires_at FROM jn_jobs WHERE ${whereSql} ORDER BY CASE WHEN promotion IN ('Featured','Sponsored') THEN 0 ELSE 1 END, published_at DESC,id LIMIT ?${binds.length - 1} OFFSET ?${binds.length}`).bind(...binds).all();
   return { portal, jobs: rows.results || [], total: total ? total.n : 0 };
 }
 
@@ -414,34 +466,61 @@ export function jobPageResponse(job, portal, pageUrl, homeUrl) {
     return new Response(html, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
   const ld = jobPostingJsonLd(job, portal, pageUrl);
+  const extra = storedExtras(job);
+  if (extra.vacancies) ld.totalJobOpenings = Number(extra.vacancies);
+  if (extra.start_date) ld.jobStartDate = extra.start_date;
+  if (extra.schedule) ld.workHours = extra.schedule;
+  if (extra.incentives) ld.incentiveCompensation = extra.incentives;
+  if (extra.licences) ld.qualifications = extra.licences;
+  if (extra.logo) ld.hiringOrganization.logo = extra.logo;
+  if (extra.website) ld.hiringOrganization.sameAs = extra.website;
+  if (extra.workplace === "Remote") {
+    ld.jobLocationType = "TELECOMMUTE";
+    ld.applicantLocationRequirements = { "@type": "Country", name: "Canada" };
+  } else if (extra.workplace) {
+    delete ld.jobLocationType;
+    delete ld.applicantLocationRequirements;
+  }
+  const board = portalFromHost(new URL(pageUrl).hostname);
+  if (board) {
+    // A registered business address need not be the work site.
+    delete ld.jobLocation.address.streetAddress;
+    delete ld.directApply;
+    if (ld.baseSalary) ld.baseSalary.value.value = Number(job.wage_amount);
+  }
   const loc = [job.city, PROVINCES[job.province] || job.province].filter(Boolean).join(", ");
   const desc = escapeHtml(String(job.duties || "").replace(/\s+/g, " ").slice(0, 180));
   const body = `<main class="wrap job">
-    <p class="crumb"><a href="${escapeHtml(homeUrl)}">${escapeHtml(portal.name)}</a></p>
+    <p class="crumb"><a href="${escapeHtml(homeUrl)}">${escapeHtml(portal.name)}</a>${board && PROVINCES[String(job.province || "").toUpperCase()] ? ` › <a href="/jobs-in/${slugify(PROVINCES[String(job.province).toUpperCase()])}/">${escapeHtml(PROVINCES[String(job.province).toUpperCase()])}</a>${job.city ? ` › <a href="/jobs-in/${slugify(PROVINCES[String(job.province).toUpperCase()])}/${slugify(job.city)}/">${escapeHtml(job.city)}</a>` : ""}` : ""}${board && /^\d{5}$/.test(job.noc || "") ? ` · <a href="/occupation/${job.noc}/">More ${escapeHtml(job.title)} jobs</a>` : ""}</p>
     <article>
+      ${board && job.promotion ? `<p class="promo">${escapeHtml(job.promotion)}</p>` : ""}
       <h1>${escapeHtml(job.title)}</h1>
+      ${board ? `<div class="toolActions"><button class="saveJob" data-job="${escapeHtml(job.id)}">Save job</button>
+      <a href="/employers/${encodeURIComponent(job.id)}">Employer profile and openings</a><a href="/#resources">Career resources</a></div>` : ""}
       <p class="lead">${escapeHtml(job.company_name)} · ${escapeHtml(loc)}</p>
       <ul class="facts">
         <li>${escapeHtml(labelWork(job))}</li>
         <li>${escapeHtml(wageLabel(job))}</li>
-        <li>${escapeHtml(job.stream === "high" ? "High-wage LMIA · 28 days" : "Low-wage LMIA · 56 days")}</li>
         <li>NOC ${escapeHtml(job.noc || "—")} · TEER ${escapeHtml(job.teer || "—")}</li>
         <li>Language: ${escapeHtml(job.language || "—")}</li>
       </ul>
+      ${board ? `<p><strong>Business address</strong> ${nl(job.business_address)}</p>
+      <p><strong>Work location</strong> ${nl(job.locations || loc)}</p>` : ""}
       <h2>Duties</h2><div class="prose">${nl(job.duties)}</div>
       <h2>Requirements</h2><div class="prose"><p><strong>Education.</strong> ${nl(job.education)}</p><p><strong>Experience.</strong> ${nl(job.experience)}</p></div>
       <h2>Benefits</h2><div class="prose">${nl(job.benefits)}</div>
+      ${extraDetails(extra, escapeHtml)}
       <h2>How to apply</h2>
       <div class="prose"><p>Apply on this board with your resume. ${escapeHtml([job.apply_method, job.contact_name, job.contact_email, job.contact_phone].filter(Boolean).join(" · "))}</p></div>
       <p><a class="btn" href="${escapeHtml(homeUrl)}#apply=${escapeHtml(job.id)}">Apply with your resume</a></p>
-      <p class="fine">Posted ${escapeHtml(whenMT(job.published_at))}. Scheduled to stay up until ${escapeHtml(whenMT(job.expires_at))} (${job.duration_days} days).</p>
+      <p class="fine">Posted ${escapeHtml(whenMT(job.published_at))}. Scheduled to stay up until ${escapeHtml(whenMT(job.expires_at))}.</p>
     </article>
     <aside class="note">
-      <p><strong>${escapeHtml(portal.name)}</strong> is for ${escapeHtml(portal.audience)}. ${escapeHtml(portal.esdc)}.</p>
+      <p><strong>${escapeHtml(portal.name)}</strong> is for ${escapeHtml(portal.audience)}. </p>
       <p>A posting here is a recruitment record. It is not an LMIA decision. Who operates this board is on the <a href="${escapeHtml(homeUrl)}#about">About</a> page.</p>
     </aside>
   </main>`;
-  const html = layout(portal, homeUrl, `${job.title} at ${job.company_name}`, body, jsonLdScript(ld), false, desc, pageUrl);
+  const html = layout(portal, homeUrl, `${job.title}${board && loc ? " in " + loc : ""} at ${job.company_name}`, body, jsonLdScript(ld), false, desc, pageUrl);
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=120" } });
 }
 
@@ -458,20 +537,23 @@ export function whenMT(iso) {
   catch { return iso; }
 }
 
+const boardColors = {'youth': '#4932a5', 'newcomer': '#00675e', 'aboriginal': '#8b391a', 'jobsforall': '#154c93'};
+
 function layout(portal, homeUrl, title, main, ld, noindex, description, canonical) {
   const desc = description || portal.audience + ". " + portal.name + ", operated by WorkerPool.";
+  const tools = portalFromHost(new URL(homeUrl, "https://workerpool.ca").hostname) ? '<link rel="stylesheet" href="/assets/board-list.css?v=2"><link rel="stylesheet" href="/assets/board-tools.css?v=3"><script type="module" src="/assets/board-tools.js?v=4"></script>' : "";
   return `<!doctype html><html lang="en-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)} · ${escapeHtml(portal.name)}</title>
 <meta name="description" content="${escapeHtml(desc)}">
 ${canonical ? `<link rel="canonical" href="${escapeHtml(canonical)}">` : ""}
-<meta name="theme-color" content="#D80621">
+<meta name="theme-color" content="${boardColors[portal.slug]}">
 ${noindex ? `<meta name="robots" content="noindex">` : ""}
-<link rel="stylesheet" href="/assets/job-portal.css?v=2">
-${ld || ""}</head><body class="jp" data-mode="portal" data-portal="${escapeHtml(portal.slug)}" data-page="job">
-<header class="bar"><a class="brand" href="${escapeHtml(homeUrl)}">${escapeHtml(portal.name)}</a><a class="ghost" href="${escapeHtml(homeUrl)}#about">About</a><a class="ghost" href="${escapeHtml(homeUrl)}#contact">Contact</a></header>
+<link rel="stylesheet" href="/assets/job-portal.css?v=3">
+${tools}${ld || ""}</head><body class="jp" data-mode="portal" data-portal="${escapeHtml(portal.slug)}" data-page="job">
+<header class="bar"><a class="brand" href="${escapeHtml(homeUrl)}"><img src="/assets/boards/workerpool.webp" width="44" height="44" alt=""><span>${escapeHtml(portal.name)}<small>by WorkerPool</small></span></a><a class="ghost" href="${escapeHtml(homeUrl)}#about">About</a><a class="ghost" href="${escapeHtml(homeUrl)}#contact">Contact</a></header>
 ${main}
 <footer class="foot"><div class="wrap"><p class="foot-brand"><a href="${escapeHtml(homeUrl)}#about"><img src="/assets/wp-mark.svg" width="22" height="22" alt="WorkerPool"></a> <a href="${escapeHtml(homeUrl)}#about">About</a></p><p>${escapeHtml(portal.name)} lists Canadian jobs. Resumes stay private. <a href="${escapeHtml(homeUrl)}#contact">Contact us</a> · <a href="mailto:${escapeHtml(portal.email)}">${escapeHtml(portal.email)}</a> · <a href="https://workerpool.ca/privacy/">Privacy</a> · <a href="https://workerpool.ca/terms/">Terms</a></p></div></footer>
-<script src="/assets/chat.js?v=9" defer></script>
+<script src="/assets/chat.js?v=10" defer></script>
 <script src="/assets/jn-analytics.js?v=1" defer></script>
 </body></html>`;
 }
@@ -481,11 +563,13 @@ export async function sitemapResponse(env, request, slug, custom) {
   await expireJobs(env);
   const origin = custom ? `https://${PORTALS[slug].host}` : new URL(request.url).origin;
   const home = custom ? origin + "/" : `${origin}/portals/${slug}/`;
-  const rows = (await env.DB.prepare(`SELECT id, published_at FROM jn_jobs WHERE portal_slug = ?1 AND status = 'active' AND expires_at > ?2 ORDER BY published_at DESC LIMIT 5000`).bind(slug, nowIso()).all()).results || [];
+  const rows = (await env.DB.prepare(`SELECT id, published_at, updated FROM jn_jobs WHERE portal_slug = ?1 AND status = 'active' AND expires_at > ?2 ORDER BY published_at DESC LIMIT 5000`).bind(slug, nowIso()).all()).results || [];
   const urls = [{ loc: home, lastmod: nowIso().slice(0, 10) }, ...rows.map((r) => ({
     loc: custom ? `${origin}/jobs/${r.id}` : `${origin}/portals/${slug}/jobs/${r.id}`,
-    lastmod: String(r.published_at || "").slice(0, 10),
+    lastmod: String(r.updated || r.published_at || "").slice(0, 10),
   }))];
+  // Browse pages with current ads (board domains only)
+  if (custom) for (const loc of await browseSitemapUrls(env, slug)) urls.push({ loc, lastmod: nowIso().slice(0, 10) });
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
     urls.map((u) => `  <url><loc>${escapeXml(u.loc)}</loc>${u.lastmod ? `<lastmod>${escapeXml(u.lastmod)}</lastmod>` : ""}</url>`).join("\n") + `\n</urlset>\n`;
   return new Response(xml, { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=300" } });
@@ -523,7 +607,7 @@ export async function certificateHtml(env, employerId, { jobId, groupId }) {
         <tr><th>Status</th><td>${escapeHtml(job.status)}${job.ended_at ? " · ended " + escapeHtml(whenMT(job.ended_at)) : ""}</td></tr>
         <tr><th>Published</th><td>${escapeHtml(whenMT(job.published_at))} <span class="iso">${escapeHtml(job.published_at || "not published")}</span></td></tr>
         <tr><th>Scheduled expiry</th><td>${escapeHtml(whenMT(job.expires_at))} <span class="iso">${escapeHtml(job.expires_at || "—")}</span></td></tr>
-        <tr><th>Active duration</th><td>${job.duration_days} days (${job.stream === "high" ? "4 consecutive weeks, high-wage LMIA" : "8 consecutive weeks, low-wage LMIA"})</td></tr>
+        <tr><th>Active duration</th><td>${job.duration_days} consecutive days${AD_LENGTHS.some(([d]) => d === job.duration_days) ? " (" + lengthLabel(job.duration_days) + ")" : ""}, ${job.stream === "high" ? "high-wage" : "low-wage"} LMIA stream</td></tr>
         <tr><th>Applicants</th><td>${apps.length}</td></tr>
       </table>
       <h3>Applicant log</h3>
@@ -572,6 +656,9 @@ export async function handleJobs(request, env, ctx) {
   const route = url.pathname.replace(/^\/api\/jobs\/?/, "").replace(/\/$/, "");
   const method = request.method;
   if (route === "webhook" && method === "POST") return webhook(request, env);
+  // Resume database (functions/_resumes.js): seeker profiles, and posters browsing them
+  const resumeRes = await resumesRoute(route, method, env, request, url, { getSeeker, getEmployer, activeSubs, resumeCheck, ok, fail, hostSlug });
+  if (resumeRes) return resumeRes;
 
   let body = {};
   const ctype = request.headers.get("content-type") || "";
@@ -581,6 +668,16 @@ export async function handleJobs(request, env, ctx) {
     try { body = raw ? JSON.parse(raw) : {}; } catch { return fail("The form couldn't be read."); }
   }
 
+  if (route === "alerts/check" && method === "GET" && hostSlug(request)) return ok({ready:Boolean(env.RESEND_API_KEY && env.JOB_ALERT_ADDRESS)});
+  if (route === "alerts/check" && method === "POST" && hostSlug(request))
+    return ok(await deliveryCheck(env, hostSlug(request)));
+  if (route === "alerts" && method === "POST" && hostSlug(request)) {
+    const slug = hostSlug(request);
+    if (!ctype.includes("application/json") || !body || (request.headers.has("origin") && request.headers.get("origin") !== url.origin)) return fail("Invalid request.",403);
+    return alertRequest(env,slug,await getSeeker(request,env,slug),body,ok,fail);
+  }
+  if (route === "alert-tick" && method === "POST" && env.JOB_ALERT_SECRET && request.headers.get("authorization") === "Bearer "+env.JOB_ALERT_SECRET)
+    return ok({sent:await digest(env)});
   if (route === "portals" && method === "GET") {
     const live = await loadPlanPrices(env);
     return ok({
@@ -633,23 +730,69 @@ export async function handleJobs(request, env, ctx) {
   if (route === "employer/login" && method === "POST") return employerLogin(env, request, body);
   if (route === "employer/logout" && method === "POST") return employerLogout(env, request);
   if (route === "employer/me" && method === "GET") return employerMe(env, request);
+  if (route === "employer/go" && method === "GET") return employerGo(env, request, url);
+  if (route === "employer/claim" && method === "GET") return employerClaim(env, request, url);
+  if (route === "employer/forgot" && method === "POST") return forgotPassword(env, request, body, "emp");
+  if (route === "employer/reset" && method === "POST") return resetPassword(env, request, body, "emp");
+  if (route === "seeker/forgot" && method === "POST") return forgotPassword(env, request, body, "seek");
+  if (route === "seeker/reset" && method === "POST") return resetPassword(env, request, body, "seek");
   if (route === "save" && method === "POST") return saveRoute(env, request, body);
   if (route === "checkout" && method === "POST") return checkoutRoute(env, request, body);
   if (route === "subscribe" && method === "POST") return subscribeRoute(env, request, body);
   if ((route === "paid" && method === "GET") || (route === "paid" && method === "POST")) return paidRoute(env, request, url);
   if (route === "mine" && method === "GET") return mineRoute(env, request);
+  if (route === "ad" && method === "GET") return adRoute(env, request, url);
   if (route === "applicants" && method === "GET") return applicantsRoute(env, request, url);
   if (route === "resume" && method === "GET") return resumeRoute(env, request, url);
   if (route === "certificate" && method === "GET") return certificateRoute(env, request, url);
   if (route === "end" && method === "POST") return endRoute(env, request, body);
   if (route === "contact" && method === "POST") return contactRoute(env, request, body);
-  if (route.startsWith("admin/")) {
-    if (!adminOk(request, env)) return fail("Wrong admin key.", 401);
+  if (route === "receipt.pdf" && method === "GET") return receiptRoute(env, request, url);
+  if (route === "postings.pdf" && method === "GET") {
+    const employer = await getEmployer(request,env);
+    if (!employer) return fail("Sign in.",401);
+    const slug = hostSlug(request);
+    const id = url.searchParams.get("id");
+    const group = slug ? "" : url.searchParams.get("group");
+    if ((slug || url.searchParams.has("id")) && !id) return fail("Select an ad.");
     await expireJobs(env);
+    const args = [employer.id];
+    if (slug) args.push(slug);
+    if (id) args.push(id);
+    if (group) args.push(group);
+    const ads = (await env.DB.prepare(`SELECT * FROM jn_jobs WHERE employer_id=?
+      ${slug ? "AND portal_slug=?" : ""} ${id ? "AND id=?" : ""} ${group ? "AND group_id=?" : ""}
+      ORDER BY created DESC,group_id,portal_slug`).bind(...args).all()).results;
+    if (!ads.length) return fail("No matching ads.",404);
+    const bytes = await adsPdf(ads,null,pdfContext(env,request));
+    return new Response(bytes,{headers:{"content-type":"application/pdf","cache-control":"private, no-store",
+      "content-disposition":`attachment; filename="workerpool-${id ? "ad-"+id.replace(/[^a-zA-Z0-9_-]/g,"") : group ? "package" : "all-ads"}.pdf"`}});
+  }
+  if (route.startsWith("admin/")) {
     const sub = route.slice(6);
+    const slug = hostSlug(request);
+    if (slug) {
+      if (sub === "login" && method === "POST") {
+        const result = await boardLogin(env,slug,request,body?.password);
+        if (result.limited) return fail("Try again in 15 minutes.",429);
+        return result.token ? ok(result) : fail("Check your board password or ask WorkerPool to set it.",401);
+      }
+      const logout = sub === "logout" && method === "POST";
+      if (!await boardSession(env,slug,request,logout)) return fail("Sign in to this board.",401);
+      if (logout) return ok({});
+      if (!await boardAllowed(env,slug,sub,method,url,body)) return fail("Unavailable on this board.",403);
+    } else {
+      if (!adminOk(request,env)) return fail("Wrong admin key.",401);
+      if (sub === "board-password" && method === "POST") {
+        if (!Object.hasOwn(PORTALS,body.portal)) return fail("Choose a job board.");
+        const error = await setPassword(env,body.portal,body.password);
+        return error ? fail(error) : ok({});
+      }
+    }
+    await expireJobs(env);
     if (sub === "inquiries" && method === "GET") return adminInquiries(env, request, url);
     if (sub === "inquiry-reply" && method === "POST") return adminInquiryReply(env, request, body);
-    return adminRoute(env, request, sub, method, body);
+    return adminRoute(env, request, sub, method, body, slug, url);
   }
   return fail("Not found.", 404);
 }
@@ -704,6 +847,8 @@ async function seekerDelete(env, request, b) {
     await env.DB.prepare(`UPDATE jn_applications SET seeker_id = NULL, name = 'Deleted account', email = '', phone = '', note = '', resume_key = NULL, resume_name = NULL WHERE id = ?1`).bind(a.id).run();
   }
   await env.DB.prepare(`DELETE FROM jn_seeker_sessions WHERE seeker_id = ?1`).bind(u.id).run();
+  await env.DB.prepare("DELETE FROM jn_alerts WHERE seeker=?1").bind(u.id).run();
+  await deleteProfile(env, u.id);
   await env.DB.prepare(`DELETE FROM jn_seekers WHERE id = ?1`).bind(u.id).run();
   return ok({ deleted: true }, 200, clearCookie(SEEKER));
 }
@@ -739,10 +884,19 @@ async function apply(env, request) {
   await env.DB.prepare(`INSERT INTO jn_applications (id, job_id, portal_slug, seeker_id, name, email, phone, note, resume_key, resume_name, resume_type, consent_at, consent_text, consent_v, created)
     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?12)`)
     .bind(id, job.id, portal, seeker.id, seeker.name, seeker.email, phone, note, key, safeName, checked.mime, t, CONSENT_TEXT, CONSENT_V).run();
+  // Emails about a board come from that board: its name as sender, its info@ address for replies.
+  const B = PORTALS[portal];
   await sendEmail(env, seeker.email, `Application sent: ${job.title}`,
-    `You applied to ${job.title} at ${job.company_name} on ${PORTALS[portal].name}.\n\nThe employer can see your name, email, phone and resume. WorkerPool does not decide who is hired.\n\nIf you want your account and resume deleted, sign in on the board and delete the account, or email hello@workerpool.ca.`);
-  if (job.contact_email && isEmail(job.contact_email)) await sendEmail(env, job.contact_email, `New application: ${job.title}`,
-    `${seeker.name} applied to ${job.title} on ${PORTALS[portal].name}.\n\nSign in at the board (or at https://workerpool.ca/job-network/) to read the application and download the resume.\n\nThis notice is about an ad you posted. It is not a marketing email.`);
+    `You applied to ${job.title} at ${job.company_name} on ${B.name}.\n\nThe employer can see your name, email, phone and resume. ${B.name} does not decide who is hired.\n\nIf you want your account and resume deleted, sign in at https://${B.host} and delete the account, or email ${B.email}.\n\n${B.name} · https://${B.host} · ${B.email}`, B.email, { fromName: B.name });
+  // The poster's account email always gets the application with the resume attached; the ad's contact email too, if different.
+  const poster = await env.DB.prepare(`SELECT email FROM jn_employers WHERE id = ?1`).bind(job.employer_id).first();
+  const to = [...new Set([poster && poster.email, job.contact_email].filter((e) => e && isEmail(e)).map((e) => e.toLowerCase()))];
+  const body = `${seeker.name} applied to ${job.title} (${job.company_name}) on ${B.name}.\n\n`
+    + `Name: ${seeker.name}\nEmail: ${seeker.email}\nPhone: ${phone || "not given"}\nResume: ${safeName} (attached)${note ? `\n\nMessage from the applicant:\n${note}` : ""}\n\n`
+    + `You can also see every applicant by signing in at https://${B.host} or https://workerpool.ca/job-network/ → Your ads → Applicants.\n\n`
+    + `The applicant agreed to share this with the employer for this job only. This notice is about an ad you posted. It is not a marketing email. Questions: ${B.email}`;
+  const attachments = buf.byteLength <= RESUME_MAX ? [{ filename: safeName, content: toBase64(buf) }] : [];
+  for (const addr of to) await sendEmail(env, addr, `New application: ${job.title} · ${seeker.name}`, body, B.email, { fromName: B.name, attachments });
   return ok({ application_id: id });
 }
 
@@ -770,6 +924,104 @@ async function employerLogin(env, request, b) {
   if (!row || !(await checkPassword(String(b.password || ""), row.pass_hash))) return fail("Email or password isn't right.", 401);
   return ok({ employer: pubEmployer(row) }, 200, await openEmployerSession(env, row.id));
 }
+/* Forgot password, for posters (one account for workerpool.ca and all 4 boards) and for job seekers (one per board).
+   The emailed link opens the page the person was on with #reset=TOKEN; tokens are one-use and last 1 hour.
+   The answer is the same whether or not the email has an account. */
+async function resetTable(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS jn_resets (token_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, account_id TEXT NOT NULL,
+    portal TEXT, expires TEXT NOT NULL, used TEXT, created TEXT NOT NULL)`).run();
+}
+async function forgotPassword(env, request, b, kind) {
+  const email = String(b.email || "").trim().toLowerCase();
+  if (!isEmail(email)) return fail("Enter the email you signed up with.");
+  await resetTable(env);
+  const portal = kind === "seek" ? (hostSlug(request) || (PORTALS[b.portal] ? b.portal : "")) : "";
+  if (kind === "seek" && !portal) return fail("Choose a job board.");
+  const row = kind === "emp"
+    ? await env.DB.prepare(`SELECT id, name FROM jn_employers WHERE email = ?1`).bind(email).first()
+    : await env.DB.prepare(`SELECT id, name FROM jn_seekers WHERE portal_slug = ?1 AND email = ?2`).bind(portal, email).first();
+  const since = new Date(Date.now() - 3600e3).toISOString();
+  if (row) {
+    const recent = await env.DB.prepare(`SELECT COUNT(*) AS n FROM jn_resets WHERE account_id = ?1 AND created > ?2`).bind(row.id, since).first();
+    if (!recent || recent.n < 5) {
+      const token = randomToken();
+      await env.DB.prepare(`INSERT INTO jn_resets (token_hash, kind, account_id, portal, expires, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`)
+        .bind(await sha256hex(token), kind, row.id, portal || null, new Date(Date.now() + 3600e3).toISOString(), nowIso()).run();
+      const u = new URL(request.url);
+      let back = SAFE_RETURN.has(String(b.return_path || "")) ? b.return_path : (kind === "emp" && !hostSlug(request) ? "/job-network/" : "/");
+      if (hostSlug(request) && back !== "/") back = "/";
+      const link = `${u.origin}${back}#reset=${token}&k=${kind}`;
+      const where = kind === "emp" ? "your WorkerPool poster account (the same login for workerpool.ca and all 4 job boards)" : `your job seeker account on ${PORTALS[portal].name}`;
+      const B = PORTALS[portal || hostSlug(request)];
+      await sendEmail(env, email, "Reset your password",
+        `Hi ${row.name || ""},\n\nSomeone asked to reset the password for ${where}.\n\nSet a new password here (the link works once, for 1 hour):\n${link}\n\nIf this wasn't you, ignore this email. Your password stays the same.${B ? `\n\n${B.name} · ${B.email}` : ""}`,
+        B ? B.email : undefined, B ? { fromName: B.name } : {});
+    }
+  }
+  return ok({ sent: true });
+}
+async function resetPassword(env, request, b, kind) {
+  const token = String(b.token || "");
+  const pass = String(b.password || "");
+  if (pass.length < 8) return fail("Use at least 8 characters for the password.");
+  await resetTable(env);
+  const r = await env.DB.prepare(`SELECT * FROM jn_resets WHERE token_hash = ?1 AND kind = ?2`).bind(await sha256hex(token), kind).first();
+  if (!r || r.used || r.expires < nowIso()) return fail("This reset link has expired or was already used. Ask for a new one.", 400);
+  await env.DB.prepare(`UPDATE jn_resets SET used = ?1 WHERE token_hash = ?2`).bind(nowIso(), r.token_hash).run();
+  const hash = await hashPassword(pass);
+  if (kind === "emp") {
+    await env.DB.prepare(`UPDATE jn_employers SET pass_hash = ?1 WHERE id = ?2`).bind(hash, r.account_id).run();
+    await env.DB.prepare(`DELETE FROM jn_employer_sessions WHERE employer_id = ?1`).bind(r.account_id).run();
+    const row = await env.DB.prepare(`SELECT * FROM jn_employers WHERE id = ?1`).bind(r.account_id).first();
+    return ok({ employer: pubEmployer(row) }, 200, await openEmployerSession(env, row.id));
+  }
+  await env.DB.prepare(`UPDATE jn_seekers SET pass_hash = ?1 WHERE id = ?2`).bind(hash, r.account_id).run();
+  await env.DB.prepare(`DELETE FROM jn_seeker_sessions WHERE seeker_id = ?1`).bind(r.account_id).run();
+  const row = await env.DB.prepare(`SELECT * FROM jn_seekers WHERE id = ?1`).bind(r.account_id).first();
+  return ok({ seeker: pubSeeker(row) }, 200, await openSeekerSession(env, row.id, row.portal_slug));
+}
+/* One-click sign-in across the five sites. Each site keeps its own sign-in (browsers don't share them between domains),
+   so a signed-in poster's "Open my account on …" link goes to employer/go here, which makes a one-use code that lasts 60 seconds
+   and only works on the site it was made for, then sends the browser to employer/claim on that site, which signs them in there.
+   The code is stored hashed (table jn_handoffs); the password never leaves the site it was typed on. */
+const HANDOFF_SECONDS = 60;
+const siteHost = (to) => (to === "network" ? "workerpool.ca" : PORTALS[to] ? PORTALS[to].host : "");
+const landingFor = (host) => (host === "workerpool.ca" ? "/job-network/" : "/#post");
+const bareHost = (request) => new URL(request.url).hostname.replace(/^www\./, "");
+async function handoffTable(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS jn_handoffs (token_hash TEXT PRIMARY KEY, employer_id TEXT NOT NULL, host TEXT NOT NULL,
+    expires TEXT NOT NULL, used TEXT, created TEXT NOT NULL)`).run();
+}
+const redirect = (to, cookie) => new Response(null, { status: 302, headers: { location: to, "cache-control": "no-store", "referrer-policy": "no-referrer", ...(cookie ? { "set-cookie": cookie } : {}) } });
+async function employerGo(env, request, url) {
+  const host = siteHost(url.searchParams.get("to") || "");
+  if (!host) return fail("Choose a site.", 400);
+  const e = await getEmployer(request, env);
+  if (!e) return redirect(`https://${host}${landingFor(host)}`); // not signed in here: just open the site
+  if (host === bareHost(request)) return redirect(landingFor(host));
+  await handoffTable(env);
+  const token = randomToken(), now = Date.now();
+  await env.DB.prepare(`DELETE FROM jn_handoffs WHERE expires < ?1`).bind(new Date(now - 864e5).toISOString()).run();
+  await env.DB.prepare(`INSERT INTO jn_handoffs (token_hash, employer_id, host, expires, created) VALUES (?1,?2,?3,?4,?5)`)
+    .bind(await sha256hex(token), e.id, host, new Date(now + HANDOFF_SECONDS * 1000).toISOString(), new Date(now).toISOString()).run();
+  return redirect(`https://${host}/api/jobs/employer/claim?t=${token}`);
+}
+async function employerClaim(env, request, url) {
+  const host = bareHost(request);
+  const landing = landingFor(host);
+  const t = url.searchParams.get("t") || "";
+  if (!/^[A-Za-z0-9_-]{20,200}$/.test(t)) return redirect(landing);
+  await handoffTable(env);
+  const hash = await sha256hex(t), now = nowIso();
+  // Used once, on the site it was made for, within 60 seconds.
+  const res = await env.DB.prepare(`UPDATE jn_handoffs SET used = ?1 WHERE token_hash = ?2 AND host = ?3 AND used IS NULL AND expires > ?1`).bind(now, hash, host).run();
+  if (!res?.meta?.changes) return redirect(landing);
+  const row = await env.DB.prepare(`SELECT employer_id FROM jn_handoffs WHERE token_hash = ?1`).bind(hash).first();
+  const exists = row && await env.DB.prepare(`SELECT id FROM jn_employers WHERE id = ?1`).bind(row.employer_id).first();
+  if (!exists) return redirect(landing);
+  return redirect(landing, await openEmployerSession(env, row.employer_id));
+}
+
 async function employerLogout(env, request) {
   const token = readCookie(request, EMP);
   if (token) await env.DB.prepare(`DELETE FROM jn_employer_sessions WHERE token_hash = ?1`).bind(await sha256hex(token)).run();
@@ -915,7 +1167,9 @@ async function mineRoute(env, request) {
   if (!e) return fail("Sign in.", 401);
   await expireJobs(env);
   const locked = hostSlug(request);
-  const rows = (await env.DB.prepare(`SELECT id, group_id, portal_slug, company_name, title, city, province, stream, duration_days, status, published_at, expires_at, ended_at, pay_via, noc, wage_amount, wage_unit, created, updated
+  const rows = (await env.DB.prepare(`SELECT id, group_id, portal_slug, company_name, title, city, province, stream, duration_days, status, published_at, expires_at, ended_at, pay_via, noc, wage_amount, wage_unit, created, updated,
+    (SELECT COUNT(*) FROM jn_visits v WHERE v.portal=jn_jobs.portal_slug AND v.path='/jobs/'||jn_jobs.id) AS views,
+    (SELECT COUNT(DISTINCT v.vid) FROM jn_visits v WHERE v.portal=jn_jobs.portal_slug AND v.path='/jobs/'||jn_jobs.id) AS visitors
     FROM jn_jobs WHERE employer_id = ?1 ${locked ? "AND portal_slug = ?2" : ""} ORDER BY created DESC LIMIT 300`).bind(...(locked ? [e.id, locked] : [e.id])).all()).results || [];
   const counts = {};
   if (rows.length) {
@@ -925,10 +1179,29 @@ async function mineRoute(env, request) {
     for (const a of apps) counts[a.job_id] = a.n;
   }
   const subs = await activeSubs(env, e.id);
+  // Paid orders, newest first, each with a receipt the poster can download.
+  const orders = ((await env.DB.prepare(`SELECT id, kind, group_id, portals, amount_cents, COALESCE(total_cents, amount_cents) AS total_cents, promo_code, paid_at
+    FROM jn_orders WHERE employer_id = ?1 AND status = 'paid' ORDER BY paid_at DESC LIMIT 200`).bind(e.id).all()).results || [])
+    .map((o) => ({ ...o, number: receiptNumber(o) }));
   return ok({
+    orders,
     jobs: rows.map((r) => ({ ...r, applicants: counts[r.id] || 0, urls: r.status === "active" ? liveUrls(r.portal_slug, r.id) : null })),
     subs,
   });
+}
+
+// The receipt for one paid order, for the poster who paid it (to keep, or to pass to the employer for reimbursement).
+async function receiptRoute(env, request, url) {
+  const e = await getEmployer(request, env);
+  if (!e) return fail("Sign in.", 401);
+  const order = await env.DB.prepare(`SELECT * FROM jn_orders WHERE id = ?1 AND employer_id = ?2`).bind(url.searchParams.get("order") || "", e.id).first();
+  if (!order) return fail("That payment wasn't found on your account.", 404);
+  if (order.status !== "paid") return fail("That order hasn't been paid, so there's no receipt yet.", 409);
+  const ads = order.group_id ? ((await env.DB.prepare(`SELECT * FROM jn_jobs WHERE group_id = ?1 AND employer_id = ?2 ORDER BY portal_slug`).bind(order.group_id, e.id).all()).results || []) : [];
+  const sub = order.kind === "sub" ? await env.DB.prepare(`SELECT * FROM jn_subs WHERE employer_id = ?1 AND created >= ?2 ORDER BY created LIMIT 1`).bind(e.id, order.paid_at || order.created).first() : null;
+  const bytes = await receiptPdf({ order, employer: e, ads, sub, seller: await sellerInfo(env) });
+  return new Response(bytes, { headers: { "content-type": "application/pdf", "cache-control": "private, no-store",
+    "content-disposition": `attachment; filename="receipt-${receiptNumber(order)}.pdf"` } });
 }
 
 async function applicantsRoute(env, request, url) {
@@ -973,7 +1246,8 @@ async function endRoute(env, request, body) {
   const job = await env.DB.prepare(`SELECT id, status FROM jn_jobs WHERE id = ?1 AND employer_id = ?2`).bind(id, e.id).first();
   if (!job) return fail("That ad wasn't found.", 404);
   const t = nowIso();
-  await env.DB.prepare(`UPDATE jn_jobs SET status = 'removed', ended_at = ?1, updated = ?1 WHERE id = ?2`).bind(t, id).run();
+  await audited(env, `id = ?1`, [id], { kind: "poster", who: e.email }, "ended",
+    () => env.DB.prepare(`UPDATE jn_jobs SET status = 'removed', ended_at = ?1, updated = ?1 WHERE id = ?2`).bind(t, id).run());
   return ok({ ended: true });
 }
 
@@ -1020,7 +1294,6 @@ async function contactRoute(env, request, b) {
 }
 
 async function adminInquiries(env, request, url) {
-  if (!adminOk(request, env)) return fail("Wrong admin key.", 401);
   const portal = url.searchParams.get("portal") || "";
   if (portal && !PORTALS[portal]) return fail("Unknown job board.");
   const rows = portal
@@ -1030,7 +1303,6 @@ async function adminInquiries(env, request, url) {
 }
 
 async function adminInquiryReply(env, request, b) {
-  if (!adminOk(request, env)) return fail("Wrong admin key.", 401);
   const id = str(b.id, 80);
   const text = str(b.reply || b.body, 8000);
   if (!text) return fail("Write a reply first.");
@@ -1082,8 +1354,28 @@ async function webhook(request, env) {
 }
 
 export async function dispatchPortal(context) {
+  const slug = hostSlug(context.request);
+  const path = new URL(context.request.url).pathname;
+  if (slug && /^\/admin(?:\/|\/index.html)?$/.test(path)) {
+    return boardAdminPage(PORTALS[slug]);
+  }
+  if (slug && path === "/admin/jobs.js") return null;
   const action = classifyPortalRequest(context.request.url);
   if (!action) return null;
+  if (action.type === "asset" && action.slug) {
+    const match = new URL(context.request.url).pathname.match(/^\/employers\/([a-zA-Z0-9_-]{8,80})\/?$/);
+    if (match) {
+      await ensureJobs(context.env);
+      return companyPage(context.env,action.slug,match[1],layout);
+    }
+    // Browse pages (functions/_browse.js): /browse/, /jobs-in/<province>/<city>/, /job-type/<type>/, /occupation/<noc>/
+    const browse = matchBrowse(new URL(context.request.url).pathname);
+    if (browse) {
+      await ensureJobs(context.env);
+      await expireJobs(context.env);
+      return browsePage(context.env, action.slug, browse, layout);
+    }
+  }
   if (action.type === "sitemap") return sitemapResponse(context.env, context.request, action.slug, action.custom);
   if (action.type === "robots") return robotsResponse(context.request, action.slug, action.custom);
   if (action.type === "job") {
@@ -1091,6 +1383,7 @@ export async function dispatchPortal(context) {
     const job = await publicJob(context.env, action.id, action.slug);
     return jobPageResponse(job, PORTALS[action.slug], pageUrlFor(context.request, action.slug, action.id, action.custom), homeUrlFor(context.request, action.slug, action.custom));
   }
+  if (action.type === "redirect") return new Response(null, { status: 301, headers: { location: action.location, "cache-control": "no-store" } });
   if (action.type === "asset") return { asset: action };
   return null;
 }

@@ -6,13 +6,13 @@
 <title>Newcomer Jobs Pool · Jobs for newcomers and immigrants in Canada</title>
 <link rel="canonical" href="https://newcomerjobspool.ca/">
 <meta name="description" content="Newcomer Jobs Pool is a Canadian job board for newcomers and immigrants. Employers use it as an ESDC low-wage LMIA underrepresented-group recruitment place. Operated by WorkerPool.">
-<meta name="theme-color" content="#D80621">
+<meta name="theme-color" content="#00675e">
 <meta property="og:title" content="Newcomer Jobs Pool">
 <meta property="og:description" content="A Canadian job board for newcomers and immigrants, operated by WorkerPool.">
 <meta property="og:url" content="https://newcomerjobspool.ca/">
 <script>try{var t=localStorage.getItem("jn-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Figtree:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="/assets/job-portal.css?v=2">
+<link rel="stylesheet" href="/assets/job-portal.css?v=3">
 </head>
 <body data-mode="portal" data-portal="newcomer">
 <header class="bar">
@@ -48,7 +48,6 @@
       <div class="filters">
         <label>NOC<input name="noc" inputmode="numeric" maxlength="5"></label>
         <label>TEER<select name="teer"><option value="">Any</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
-        <label>LMIA stream<select name="stream"><option value="">Any</option><option value="low">Low-wage</option><option value="high">High-wage</option></select></label>
         <label>Job type<select name="job_type"><option value="">Any</option><option value="full-time">Full-time</option><option value="part-time">Part-time</option><option value="permanent">Permanent</option><option value="seasonal">Seasonal</option><option value="temporary">Temporary</option><option value="contract">Contract</option></select></label>
         <label>Minimum hourly wage<input name="wage_min" inputmode="decimal" placeholder="20"></label>
       </div>
@@ -59,8 +58,8 @@
   <div class="grid">
     <article class="card">
       <h2>Post on this board</h2>
-      <div class="prices"><div><b><span data-live="adOne">$6</span> CAD</b> — one job ad, for the full 28-day high-wage or 56-day low-wage window</div><div><b><span data-live="subOne">$150</span> CAD / year</b> — unlimited ads on Newcomer Jobs Pool</div></div>
-      <p>To put the same ad on all 4 boards, use the <a href="https://workerpool.ca/job-network/">job network</a> (<span data-live="adAll">$12</span> for one ad, or <span data-live="subAll">$450</span> a year). One poster account can post for more than one company. We never ask you to choose employer or RCIC.</p>
+      <div class="prices"><div><b><span data-live="adOne">$9.99</span> CAD</b> — one job ad, for 1 year (or 6 or 3 months, if you choose)</div><div><b><span data-live="subOne">$150</span> CAD / year</b> — unlimited ads on Newcomer Jobs Pool</div></div>
+      <p>To put the same ad on all 4 boards, use the <a href="https://workerpool.ca/job-network/">job network</a> (<span data-live="adAll">$19.99</span> for one ad, or <span data-live="subAll">$450</span> a year). One poster account can post for more than one company. We never ask you to choose employer or RCIC.</p>
       <p><button type="button" class="btn" id="openPost2">Post a job on this board</button></p>
     </article>
     <article class="card">
@@ -115,8 +114,8 @@
   <div class="row"><button class="btn" type="submit">Send application</button><button class="ghost" type="button" id="a-close">Close</button></div>
   <p id="a-msg" class="msg"></p>
 </form></dialog>
-<script src="/assets/chat.js?v=9" defer></script>
-<script type="module" src="/assets/job-portal.js?v=3"></script>
+<script src="/assets/chat.js?v=10" defer></script>
+<script type="module" src="/assets/job-portal.js?v=8"></script>
 <script src="/assets/jn-analytics.js?v=1" defer></script>
 <script>document.getElementById("openPost2").onclick=function(){document.getElementById("openPost").click()};document.getElementById("s-close").onclick=function(){document.getElementById("seekerDlg").close()};document.getElementById("a-close").onclick=function(){document.getElementById("applyDlg").close()};</script>
 </body>
