@@ -88,7 +88,7 @@ test("employer can save, is blocked until the ad is complete, and a paid session
   const bad = await call(e, "/api/jobs/save", { method: "POST", cookie, json: { portals: ["youth", "newcomer"], fields: { title: "Cook", stream: "low" } } });
   assert.equal(bad.body.ok, true);
   assert.equal(bad.body.check.canPublish, false);
-  assert.equal(bad.body.quote.cents, 1200);
+  assert.equal(bad.body.quote.cents, 1999);
   assert.equal(bad.body.quote.portals.length, 4);
   const payBlocked = await call(e, "/api/jobs/checkout", { method: "POST", cookie, json: { group_id: bad.body.group_id, acknowledgeWarnings: true, return_path: "/job-network/" } });
   assert.equal(payBlocked.status, 400);
@@ -129,7 +129,7 @@ test("a portal host can only post on that board, and seeker accounts are separat
   const cookie = token(up.cookie, "wp_jne");
   const saved = await call(e, "/api/jobs/save", { method: "POST", host: "youthjobspool.ca", cookie, json: { portals: ["youth", "newcomer", "jobsforall"], fields: good } });
   assert.deepEqual(saved.body.quote.portals, ["youth"]);
-  assert.equal(saved.body.quote.cents, 600);
+  assert.equal(saved.body.quote.cents, 999);
   const s1 = await call(e, "/api/jobs/seeker/signup", { method: "POST", host: "youthjobspool.ca", json: { portal: "youth", name: "Jules", email: "jules@example.com", password: "correct horse" } });
   const s2 = await call(e, "/api/jobs/seeker/signup", { method: "POST", host: "newcomerjobspool.ca", json: { portal: "newcomer", name: "Jules", email: "jules@example.com", password: "correct horse" } });
   assert.equal(s1.body.ok, true, s1.body.error);
@@ -552,4 +552,74 @@ test("one-click sign-in carries a poster to another board once, on that board on
   assert.match((await get("https://youthjobspool.ca/api/jobs/employer/go?to=network", there)).headers.get("location"), /^https:\/\/workerpool\.ca\/api\/jobs\/employer\/claim\?t=[A-Za-z0-9_-]{40,}$/);
   assert.equal((await get("https://youthjobspool.ca/api/jobs/employer/go?to=youth", there)).headers.get("location"), "/#post");
   assert.equal((await get("https://workerpool.ca/api/jobs/employer/go?to=elsewhere.example", cookie)).status, 400);
+});
+
+test("browse pages list a board's current jobs by province, city, type and occupation, and go in the sitemap", async () => {
+  const e = env();
+  await call(e, "/api/jobs/list?portal=youth");
+  const add = (id, city, prov, noc, title, type, status = "active") => e.DB.prepare("INSERT INTO jn_jobs(id,group_id,employer_id,portal_slug,title,company_name,city,province,noc,employment_type,permanence,status,created,updated,stream,duration_days,published_at,expires_at) VALUES (?,'g','emp','youth',?,'Cafe',?,?,?,?,'permanent',?,'2026','2026','low',365,'2026-12-01','2099-01-01')").bind(id, title, city, prov, noc, type, status).run();
+  await add("job-aaaa-1", "Calgary", "AB", "63200", "Cook", "full-time");
+  await add("job-aaaa-2", "St. John's", "NL", "63200", "Cook", "part-time");
+  await add("job-aaaa-3", "Calgary", "AB", "65201", "Food counter attendant", "part-time", "draft"); // not live
+  const page = async (path) => { const r = await onRequest({ env: e, request: new Request("https://youthjobspool.ca" + path), next: () => new Response("asset", { status: 404 }) }); return { status: r.status, robots: r.headers.get("x-robots-tag"), html: await r.text() }; };
+  const ab = await page("/jobs-in/alberta/");
+  assert.equal(ab.status, 200); assert.equal(ab.robots, null);
+  assert.match(ab.html, /<h1>Jobs in Alberta<\/h1>/);
+  assert.match(ab.html, /\/jobs\/job-aaaa-1/); assert.doesNotMatch(ab.html, /job-aaaa-3|job-aaaa-2/);
+  assert.match(ab.html, /BreadcrumbList/); assert.match(ab.html, /href="\/jobs-in\/alberta\/calgary\/"/);
+  assert.match((await page("/jobs-in/newfoundland-and-labrador/st-john-s/")).html, /job-aaaa-2/);
+  assert.match((await page("/job-type/part-time/")).html, /job-aaaa-2/);
+  const occ = await page("/occupation/63200/");
+  assert.match(occ.html, /<h1>Cook jobs<\/h1>/); assert.match(occ.html, /job-aaaa-1/);
+  const empty = await page("/jobs-in/quebec/");
+  assert.equal(empty.status, 200); assert.equal(empty.robots, "noindex"); assert.match(empty.html, /noindex/);
+  const hub = await page("/browse/");
+  assert.match(hub.html, /href="\/occupation\/63200\/"/); assert.doesNotMatch(hub.html, /65201/);
+  const map = await (await onRequest({ env: e, request: new Request("https://youthjobspool.ca/sitemap.xml") })).text();
+  for (const u of ["/browse/", "/jobs-in/alberta/", "/jobs-in/alberta/calgary/", "/job-type/full-time/", "/occupation/63200/"]) assert.ok(map.includes("https://youthjobspool.ca" + u), u);
+  assert.ok(!map.includes("/jobs-in/quebec/"));
+  const job = await page("/jobs/job-aaaa-1");
+  assert.match(job.html, /href="\/jobs-in\/alberta\/calgary\/"/);
+});
+
+test("job seekers add a resume profile; posters with a live ad on the board see contact details and the file", async () => {
+  const e = env();
+  const host = "youthjobspool.ca";
+  const seek = await call(e, "/api/jobs/seeker/signup", { method: "POST", host, json: { portal: "youth", name: "Mia Lopez", email: "mia@example.com", password: "correct horse" } });
+  const sc = token(seek.cookie, "wp_jns");
+  const form = (fields, file) => { const fd = new FormData(); for (const [k, v] of Object.entries(fields)) for (const x of [].concat(v)) fd.append(k, x); if (file) fd.set("resume", new File([file], "mia.pdf", { type: "application/pdf" })); return fd; };
+  const post = (fd) => handleJobs(new Request(`https://${host}/api/jobs/seeker/profile`, { method: "POST", headers: { cookie: sc }, body: fd }), e).then((r) => r.json());
+  const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a]);
+  assert.match((await post(form({ headline: "Line cook", desired: "Cook", visible: "yes" }, pdf))).error, /consent/);
+  assert.match((await post(form({ headline: "Line cook", desired: "Cook", visible: "yes", consent: "yes" }))).error, /resume file/);
+  const saved = await post(form({ headline: "Line cook, 3 years", desired: "Cook", city: "Calgary", province: "AB", years: "3 to 5 years", work_types: ["Full-time", "Bogus"], skills: "grill, prep", visible: "yes", consent: "yes" }, pdf));
+  assert.equal(saved.ok, true, saved.error); assert.equal(saved.profile.visible, true); assert.equal(saved.profile.work_types, "Full-time");
+  const row = await e.DB.prepare("SELECT consent_text, consent_at FROM jn_profiles").first();
+  assert.match(row.consent_text, /Youth Jobs Pool/); assert.ok(row.consent_at);
+
+  const up = await call(e, "/api/jobs/employer/signup", { method: "POST", json: { name: "Ada", email: "ada@cafe.example", password: "correct horse" } });
+  const ec = token(up.cookie, "wp_jne");
+  const get = (path) => handleJobs(new Request(`https://${host}/api/jobs/${path}`, { headers: { cookie: ec } }), e);
+  let list = await (await get("resumes?q=cook")).json();
+  assert.equal(list.total, 1); assert.equal(list.access, false);
+  assert.equal(list.profiles[0].short_name, "Mia L."); assert.equal(list.profiles[0].email, undefined);
+  let view = await (await get("resumes/view?id=" + list.profiles[0].id)).json();
+  assert.equal(view.profile.email, undefined); assert.match(view.locked, /live ad/);
+  assert.equal((await get("resumes/file?id=" + list.profiles[0].id)).status, 403);
+  assert.equal((await handleJobs(new Request(`https://${host}/api/jobs/resumes`), e)).status, 401); // not signed in
+
+  await e.DB.prepare("INSERT INTO jn_jobs(id,group_id,employer_id,portal_slug,title,status,created,updated,stream,duration_days,expires_at) VALUES ('live-ad-1','g',?1,'youth','Cook','active','2026','2026','low',365,'2099-01-01')").bind(up.body.employer.id).run();
+  view = await (await get("resumes/view?id=" + list.profiles[0].id)).json();
+  assert.equal(view.access, true); assert.equal(view.profile.email, "mia@example.com"); assert.equal(view.profile.name, "Mia Lopez");
+  const file = await get("resumes/file?id=" + list.profiles[0].id);
+  assert.equal(file.status, 200); assert.match(file.headers.get("content-disposition"), /mia\.pdf/);
+  const mine = await (await handleJobs(new Request(`https://${host}/api/jobs/seeker/profile`, { headers: { cookie: sc } }), e)).json();
+  assert.equal(mine.views, 1);
+  // Other boards don't see it; hiding removes it; deleting the account deletes it
+  assert.equal((await (await handleJobs(new Request(`https://newcomerjobspool.ca/api/jobs/resumes`, { headers: { cookie: ec } }), e)).json()).total, 0);
+  await post(form({ headline: "Line cook, 3 years", desired: "Cook" }));
+  assert.equal((await (await get("resumes")).json()).total, 0);
+  await call(e, "/api/jobs/seeker/delete", { method: "POST", host, cookie: sc, json: { portal: "youth", password: "correct horse" } });
+  assert.equal((await e.DB.prepare("SELECT COUNT(*) AS n FROM jn_profiles").first()).n, 0);
+  assert.equal([...e.RESUMES.files.keys()].filter((k) => k.startsWith("profiles/")).length, 0);
 });

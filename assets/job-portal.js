@@ -253,6 +253,7 @@ function deskHtml() {
         <p class="wide msg" id="adMsg" role="status"></p>
       </form>
       <div id="mine"></div>
+      <div id="resumesBox"></div>
       <div id="plan"></div>
     </div>`;
 }
@@ -420,6 +421,7 @@ function wireDesk() {
   if (subAll) subAll.onclick = () => subscribe("network", "");
   refreshCheck();
   loadMine().catch((e) => { $("#mine").innerHTML = `<p>${esc(e.message)}</p>`; });
+  resumesPanel();
 }
 
 async function startEdit(group) {
@@ -563,6 +565,7 @@ async function seekerAuth(create) {
   try {
     const j = await api(create ? "/api/jobs/seeker/signup" : "/api/jobs/seeker/login", { method: "POST", json: { portal: SLUG, name: $("#s-name").value, email: $("#s-email").value, password: $("#s-pass").value } });
     seeker = j.seeker;
+    syncResumeButton();
     syncChat();
     prefillContact();
     msg.textContent = "Signed in.";
@@ -742,6 +745,7 @@ async function boot() {
     }
     $("#applyForm") && ($("#applyForm").onsubmit = sendApplication);
     try { const me = await api("/api/jobs/seeker/me?portal=" + SLUG); seeker = me.seeker; } catch { /* stay signed out */ }
+    syncResumeButton();
     syncChat();
     prefillContact();
     wireContact();
@@ -760,7 +764,7 @@ async function boot() {
     try {
       const j = await api("/api/jobs/paid?session_id=" + encodeURIComponent(paid));
       const note = $("#paidNote");
-      if (note) note.hidden = false, note.textContent = j.kind === "sub" ? "Yearly plan is active." : "Payment received. The ad is live for its 28-day or 56-day window.";
+      if (note) note.hidden = false, note.textContent = j.kind === "sub" ? "Yearly plan is active." : "Payment received. The ad is live for the length you chose.";
     } catch (e) {
       const note = $("#paidNote");
       if (note) note.hidden = false, note.textContent = e.message;
@@ -774,3 +778,135 @@ async function boot() {
 }
 
 boot();
+
+
+/* ---------------- Resume database (functions/_resumes.js) ---------------- */
+const YEARS_OPTS = ["Less than 1 year", "1 to 2 years", "3 to 5 years", "6 to 10 years", "More than 10 years"];
+const AVAIL_OPTS = ["Now", "Within 2 weeks", "Within a month", "Later"];
+const TYPE_OPTS = ["Full-time", "Part-time", "Permanent", "Temporary", "Seasonal"];
+// Layout for the resume form and the resume search (the board stylesheets don't cover these).
+(() => {
+  const st = document.createElement("style");
+  st.textContent = `#resumesBox form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+#resumesBox form input,#resumesBox form select,#resumeDlg select{font:inherit;padding:10px 12px;border-radius:10px;border:1px solid var(--line,#c9d3d1);background:var(--surface,#fff);color:inherit;min-width:0;max-width:100%}
+#resumesBox form input{flex:1 1 200px}
+#resumesBox .rcard{display:flex;flex-direction:column;gap:4px;align-items:flex-start;text-align:left}
+#resumesBox .rcard>span,#resumesBox .rcard>strong{display:block}
+#resumesBox .rcard button{margin-top:6px}
+#resumesBox .rcard>div{width:100%;border-top:1px solid var(--line,#d5dedb);margin-top:8px;padding-top:8px}
+#resumeDlg .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#resumeDlg .two label{display:flex;flex-direction:column;gap:4px}
+#resumeDlg .two select{width:100%}
+#resumeDlg fieldset{border:1px solid var(--line,#d5dedb);border-radius:12px;padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px 16px}
+#resumeDlg fieldset label{display:inline-flex;flex-direction:row;align-items:center;gap:6px;font-weight:500;margin:0;white-space:nowrap;width:auto}
+#resumeDlg fieldset input,#resumeDlg .consent input{width:auto;min-width:0;flex:none;margin:0}
+#resumeDlg .consent{display:flex;flex-direction:row;gap:10px;align-items:flex-start;margin:8px 0}
+#resumeDlg .consent label{display:block;font-weight:400;font-size:.92rem;line-height:1.45}
+#resumeDlg .consent input{margin-top:4px}`;
+  document.head.appendChild(st);
+})();
+const opts = (list, sel, blank) => (blank ? `<option value="">${blank}</option>` : "") + list.map((v) => `<option${v === sel ? " selected" : ""}>${esc(v)}</option>`).join("");
+
+// Job seekers: a "My resume" button once signed in, opening the profile form.
+function syncResumeButton() {
+  if (MODE === "network" || !SLUG) return;
+  let b = $("#myResume");
+  if (!b && $("#seekerIn")) { b = document.createElement("button"); b.type = "button"; b.className = "ghost"; b.id = "myResume"; b.textContent = "My resume"; $("#seekerIn").after(b); b.onclick = openResumeForm; }
+  if (b) b.hidden = !seeker;
+}
+async function openResumeForm() {
+  let d = $("#resumeDlg");
+  if (!d) {
+    d = document.createElement("dialog"); d.id = "resumeDlg";
+    document.body.appendChild(d);
+  }
+  d.innerHTML = `<form class="auth" id="resumeForm"><h3>My resume profile</h3><p class="meta">Loading…</p></form>`;
+  d.showModal();
+  let j;
+  try { j = await api(`/api/jobs/seeker/profile?portal=${encodeURIComponent(SLUG)}`); }
+  catch (e) { d.querySelector("p").textContent = e.message; return; }
+  const p = j.profile || {};
+  const types = String(p.work_types || "").split(", ");
+  d.innerHTML = `<form class="auth" id="resumeForm" style="max-width:560px">
+    <h3>My resume profile</h3>
+    <p class="meta">Employers on ${esc(PORTALS[SLUG].name)} can find you and contact you about jobs, once you choose to show your profile. ${j.views ? `<b>${j.views} employer${j.views === 1 ? " has" : "s have"} viewed your profile.</b>` : ""}</p>
+    <label>Headline<input name="headline" maxlength="120" required value="${esc(p.headline || "")}" placeholder="e.g. Line cook with 3 years in busy kitchens"></label>
+    <label>Work you want<input name="desired" maxlength="160" required value="${esc(p.desired || "")}" placeholder="e.g. Cook, kitchen helper, food counter attendant"></label>
+    <div class="two"><label>City<input name="city" maxlength="80" value="${esc(p.city || "")}"></label><label>Province<select name="province">${provOptions(p.province || "")}</select></label></div>
+    <div class="two"><label>Experience<select name="years">${opts(YEARS_OPTS, p.years, "Choose…")}</select></label><label>Available<select name="availability">${opts(AVAIL_OPTS, p.availability, "Choose…")}</select></label></div>
+    <fieldset><legend>Job types</legend>${TYPE_OPTS.map((t) => `<label><input type="checkbox" name="work_types" value="${t}"${types.includes(t) ? " checked" : ""}> ${t}</label>`).join("")}</fieldset>
+    <label>Skills <span class="meta">comma separated</span><input name="skills" maxlength="400" value="${esc(p.skills || "")}" placeholder="e.g. Food safe certified, grill, prep, inventory"></label>
+    <label>About you <span class="meta">optional</span><textarea name="summary" rows="4" maxlength="1500">${esc(p.summary || "")}</textarea></label>
+    <label>Resume, PDF, DOC or DOCX, up to 5 MB ${p.resume_name ? `<span class="meta">now: ${esc(p.resume_name)}</span>` : ""}<input name="resume" type="file" accept=".pdf,.doc,.docx,application/pdf"></label>
+    <div class="consent"><input type="checkbox" id="rVisible" name="visible" value="yes"${p.visible ? " checked" : ""}><label for="rVisible">${esc(j.consent)}</label></div>
+    <div class="row"><button class="btn" type="submit">Save</button>${j.profile ? '<button class="ghost" type="button" id="resumeDelete">Delete profile</button>' : ""}<button class="ghost" type="button" id="resumeClose">Close</button></div>
+    <p class="msg" id="resumeMsg" role="status">${j.profile ? (p.visible ? "Your profile is visible to employers on this board." : "Your profile is hidden. Tick the box above to show it to employers.") : ""}</p>
+  </form>`;
+  $("#resumeClose").onclick = () => d.close();
+  if ($("#resumeDelete")) $("#resumeDelete").onclick = async () => {
+    if (!confirm("Delete your resume profile and file? Employers won't see it any more.")) return;
+    try { await api(`/api/jobs/seeker/profile/delete?portal=${encodeURIComponent(SLUG)}`, { method: "POST" }); d.close(); } catch (e) { $("#resumeMsg").textContent = e.message; }
+  };
+  $("#resumeForm").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.target);
+    if (fd.get("visible") === "yes") fd.set("consent", "yes");
+    const file = fd.get("resume"); if (file && !file.size) fd.delete("resume");
+    $("#resumeMsg").textContent = "Saving…";
+    try {
+      const r = await api(`/api/jobs/seeker/profile?portal=${encodeURIComponent(SLUG)}`, { method: "POST", body: fd });
+      $("#resumeMsg").textContent = r.profile.visible ? "Saved. Employers on this board can now find your profile." : "Saved. Your profile is hidden from employers.";
+    } catch (e) { $("#resumeMsg").textContent = e.message; }
+  };
+}
+
+// Posters: search the resume database on a board.
+let resumeBoard = "";
+function resumesPanel() {
+  const box = $("#resumesBox");
+  if (!box || !employer) return;
+  resumeBoard = MODE === "network" ? (resumeBoard || PORTAL_ORDER[0]) : SLUG;
+  box.innerHTML = `<h3>Browse resumes</h3>
+    <p class="meta">Job seekers who chose to show their profile to employers. Contact details and resume files are shown when you have a live ad or a yearly plan on that board.</p>
+    <form id="resumeSearch" role="search">
+      ${MODE === "network" ? `<select id="rBoard" aria-label="Board">${PORTAL_ORDER.map((s) => `<option value="${s}"${s === resumeBoard ? " selected" : ""}>${esc(PORTALS[s].name)}</option>`).join("")}</select>` : ""}
+      <input id="rQ" type="search" placeholder="Job, skill or city" aria-label="Search resumes">
+      <select id="rProv" aria-label="Province">${provOptions("")}</select>
+      <select id="rType" aria-label="Job type">${opts(TYPE_OPTS, "", "Any job type")}</select>
+      <button class="btn" type="submit">Search</button>
+    </form>
+    <div id="resumeResults"></div>`;
+  $("#resumeSearch").onsubmit = (ev) => { ev.preventDefault(); searchResumes(); };
+  if ($("#rBoard")) $("#rBoard").onchange = () => { resumeBoard = $("#rBoard").value; searchResumes(); };
+  searchResumes();
+}
+async function searchResumes() {
+  const out = $("#resumeResults");
+  if (!out) return;
+  out.innerHTML = `<p class="meta">Searching…</p>`;
+  const q = new URLSearchParams({ board: resumeBoard, q: $("#rQ").value.trim(), province: $("#rProv").value, type: $("#rType").value });
+  try {
+    const j = await api("/api/jobs/resumes?" + q);
+    out.innerHTML = (j.access ? "" : `<p class="warnbox">You can see summaries. Post an ad on ${esc(PORTALS[j.board].name)} (or get a yearly plan) to see contact details and download resumes.</p>`) +
+      (j.profiles.length ? `<p class="meta">${j.total} profile${j.total === 1 ? "" : "s"}</p><div class="cards">${j.profiles.map((p) => `<article class="jobcard rcard">
+        <strong>${esc(p.headline)}</strong><span>${esc(p.short_name)} · ${esc([p.city, p.province].filter(Boolean).join(", "))}</span>
+        <span class="meta">Wants: ${esc(p.desired)}${p.years ? " · " + esc(p.years) : ""}${p.availability ? " · available " + esc(p.availability.toLowerCase()) : ""}</span>
+        ${p.skills ? `<span class="meta">Skills: ${esc(p.skills)}</span>` : ""}
+        <button type="button" class="ghost" data-profile="${esc(p.id)}">View profile</button><div hidden id="prof-${esc(p.id)}"></div></article>`).join("")}</div>`
+        : `<p>No profiles match yet. Job seekers are adding them as they join ${esc(PORTALS[j.board].name)}.</p>`);
+    out.querySelectorAll("[data-profile]").forEach((b) => b.onclick = () => viewProfile(b.dataset.profile));
+  } catch (e) { out.innerHTML = `<p>${esc(e.message)}</p>`; }
+}
+async function viewProfile(id) {
+  const box = document.getElementById("prof-" + id);
+  if (!box) return;
+  box.hidden = false; box.innerHTML = `<p class="meta">Loading…</p>`;
+  try {
+    const j = await api(`/api/jobs/resumes/view?board=${encodeURIComponent(resumeBoard)}&id=${encodeURIComponent(id)}`);
+    const p = j.profile;
+    box.innerHTML = `${p.summary ? `<p>${esc(p.summary)}</p>` : ""}${p.work_types ? `<p class="meta">Job types: ${esc(p.work_types)}</p>` : ""}
+      ${j.access ? `<p><b>${esc(p.name)}</b> · <a href="mailto:${esc(p.email)}">${esc(p.email)}</a>${p.phone ? " · " + esc(p.phone) : ""}</p>
+        ${p.resume ? `<p><a class="btn" href="/api/jobs/resumes/file?board=${encodeURIComponent(resumeBoard)}&id=${encodeURIComponent(id)}">Download resume</a></p>` : ""}`
+        : `<p class="meta">${esc(j.locked)}</p>`}`;
+  } catch (e) { box.innerHTML = `<p>${esc(e.message)}</p>`; }
+}

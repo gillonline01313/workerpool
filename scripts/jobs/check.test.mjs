@@ -88,7 +88,7 @@ test("low-wage on only the national board is a warning; high-wage without it is 
 test("pricing is $6 for one board and $12 for more than one, which includes all four", () => {
   assert.deepEqual(normalizeAdPortals(["youth"]), { portals: ["youth"], cents: PRICES.adOne, bundle: false, label: "Youth Jobs Pool only" });
   const all = normalizeAdPortals(["youth", "newcomer"]);
-  assert.equal(all.cents, 1200);
+  assert.equal(all.cents, 1999);
   assert.deepEqual(all.portals, ["newcomer", "youth", "aboriginal", "jobsforall"]);
   assert.equal(subQuote("network").cents, 45000);
   assert.equal(subQuote("portal", "youth").cents, 15000);
