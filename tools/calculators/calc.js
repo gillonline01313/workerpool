@@ -315,7 +315,7 @@ function paint(r) {
   const main = Object.assign({ title: SPEC.resultTitle, eyebrow: SPEC.resultEyebrow, max: r.max ?? SPEC.max }, r);
   const c = drawCfg(V), al = $("emAlL"); if (al) { al.hidden = !(c && c.alert); if ($("emAlT")) $("emAlT").textContent = c ? c.title + " draw" : "draw"; }
   $("res").innerHTML = panelHtml(main, true) + drawsCardHtml(drawFacts(r)) + (r.panels || []).map((p) => panelHtml(p, false)).join("") +
-    (SPEC.sources ? `<div class="card src"><h3>Official sources checked</h3><ul>${SPEC.sources.map(([t, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join("")}</ul>${SPEC.checked ? `<p class="note">Rules checked ${SPEC.checked}. Programs can change without notice.</p>` : ""}</div>` : "");
+    (SPEC.sources ? `<div class="card src"><h3>Official sources checked</h3><ul>${(typeof SPEC.sources === "function" ? SPEC.sources(V) : SPEC.sources).map(([t, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join("")}</ul>${SPEC.checked ? `<p class="note">Rules checked ${SPEC.checked}. Programs can change without notice.</p>` : ""}</div>` : "");
   const mt = $("miniT");
   if (mt) { mt.innerHTML = r.total != null ? `<b>${r.total}</b>${main.max ? ` / ${main.max}` : ""} · ${esc(SPEC.short || "")}` : esc(r.miniText || SPEC.short || ""); $("mini").hidden = false; }
 }
