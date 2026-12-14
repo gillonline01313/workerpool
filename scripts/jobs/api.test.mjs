@@ -489,10 +489,13 @@ test("Explorer groups network postings, excludes private and stale records and l
   await e.DB.prepare("CREATE TABLE study_programs(id,school_id,name,level,field,campus,intakes,tuition,months,link,active)").run();
   await e.DB.prepare("INSERT INTO study_schools VALUES(1,'Academy','London','ON',1,'https://school.example/'),(2,'Other','London','ON',0,'')").run();
   for(const [school,active] of [[1,1],[1,0],[2,1]]) await e.DB.prepare("INSERT INTO study_programs VALUES(1,?,'Accounting','diploma','accounting',NULL,NULL,12000,24,'javascript:alert(1)',?)").bind(school,active).run();
+  // Study programs are no longer listed: the Student Pool consultant replies instead.
   const programs=await query("kind=study&q=accounting");
-  assert.equal(programs.items.length,1);
-  assert.equal(programs.items[0].url,"https://school.example/");
-  assert.equal(programs.items[0].annualTuitionCAD,12000);
+  assert.equal(programs.items.length,0);
+  assert.match(programs.note,/within 1 working hour/);
+  const studyPage=await page(ctx("explore/?kind=study"));
+  assert.equal(studyPage.status,301);
+  assert.match(studyPage.headers.get("location"),/\/student-pool\/$/);
   assert.ok((await query("kind=tools")).tools.occupation.endsWith("/noc-scanner/"));
 });
 

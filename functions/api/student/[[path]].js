@@ -13,6 +13,8 @@
 //                                document in R2, only for a profile whose student gave permission.
 // Admin views and updates profiles through /api/admin/students and /api/admin/student-status.
 import { str, isEmail, readJson, id, sendEmail, randomToken, sha256hex, fileName, fileCheck, FILE_MAX } from "../../_lib.js";
+import { replyPromise, hoursLine, WORK_HOURS } from "../../../assets/reply-window.js";
+import { alert as tgAlert } from "../../_telegram.js";
 import { ensureTable, DOC_KINDS } from "../../_students.js";
 import { ensureStudyTables, matchAll, LEVELS as STUDY_LEVELS } from "../../_study.js";
 
@@ -31,7 +33,8 @@ export async function onRequest({ request, env, params }) {
   if (action === "submit") return submit(request, env);
   if (action === "doc") return saveDoc(request, env);
   if (action === "shortlist") return shortlist(request, env);
-  if (action === "match") return match(request, env);
+  // Students no longer see a program list: a consultant replies with options within 1 working hour.
+  if (action === "match") return reply({ ok: true, options: [] });
   return reply({ ok: false, error: "Not found" }, 404);
 }
 
@@ -199,29 +202,19 @@ async function submit(request, env) {
       JSON.stringify(plans), JSON.stringify({ education: edu, english }), str(cf.country, 4) || null,
       keep ? now : null, upload ? await sha256hex(upload) : null, upload ? new Date(Date.now() + 36e5).toISOString() : null).run();
 
-  const options = await matchOptions(env, request, edu, english, plans);
-  // Shortlist picked on the page before sending: saved with the profile
-  const picks = [...new Set((Array.isArray(b.shortlist) ? b.shortlist : []).map((x) => str(String(x), 40)).filter(Boolean))].slice(0, 10);
-  let shortlisted = [];
-  if (picks.length) {
-    shortlisted = (await env.DB.prepare(`SELECT p.id, p.name, p.level, p.link, s.name AS school, s.city, s.province FROM study_programs p JOIN study_schools s ON s.id = p.school_id
-      WHERE p.id IN (${picks.map((_, i) => "?" + (i + 1)).join(",")})`).bind(...picks).all()).results;
-    if (shortlisted.length) await env.DB.prepare(`UPDATE student_profiles SET shortlist = ?1, shortlist_at = ?2, status = 'shortlisted' WHERE id = ?3`)
-      .bind(JSON.stringify({ programs: shortlisted, note: str(b.shortlistNote, 1000) }), now, pid).run();
-  }
-
+  // When the team replies: 1 working hour (assets/reply-window.js), in the student's own time zone when Cloudflare knows it.
+  const when = replyPromise(Date.now(), str(cf.timezone, 60) || "");
+  const teamDue = replyPromise(Date.now(), WORK_HOURS.zone);
   const site = env.SITE_URL || "https://workerpool.ca";
-  const slLines = shortlisted.map((r, i) => `${i + 1}. ${r.name} – ${r.school}${r.city ? ", " + r.city : ""}`).join("\n");
-  const optLines = options.slice(0, 5).map((o, i) => `${i + 1}. ${o.name} – ${o.school}${o.city ? ", " + o.city : ""} (${o.level})${o.pgwp ? ", listed by the college as PGWP-eligible" : ""}`).join("\n");
   const eduLines = edu.map((e) => `• ${LEVEL_NAMES[e.level]}: ${[e.credential, e.major, e.institution || e.board, e.completed && "completed " + e.completed, e.result].filter(Boolean).join(", ")}`).join("\n");
   const first = name.split(/\s+/)[0];
-  await sendEmail(env, email, "Your Student Pool profile and study options – WorkerPool",
+  await sendEmail(env, email, "Your Student Pool profile – WorkerPool",
 `Hi ${first},
 
 Thank you for joining the WorkerPool Student Pool.
 
-Your profile is saved with our education team.
-${slLines ? `\nYour shortlist:\n${slLines}\n\nOne of our education consultants will get in touch with you to finalize your options and confirm entry requirements, fees and intakes.\n` : optLines ? `\nPrograms that fit your profile:\n${optLines}\n\nOne of our education consultants will get in touch with you to finalize your options.\n` : `\nOne of our education consultants will get in touch with study options that fit your profile.\n`}
+Your profile is saved with our education team. One of our education consultants will get back to you with study options ${when.text}, by email, phone or WhatsApp. ${hoursLine()}
+
 This is a completely free service. There is nothing to pay, now or later.
 
 Your reference: ${ref}
@@ -238,8 +231,8 @@ WorkerPool Student Pool
 ${site}/student-pool/
 
 WorkerPool is an Alberta-based data processing company. We help students find study options; we do not provide immigration advice or representation.`);
-  if (env.ADMIN_EMAIL) await sendEmail(env, env.ADMIN_EMAIL, `Student Pool ${ref}: ${name}`,
-`New Student Pool profile (${ref}). ${slLines ? `Shortlist (get in touch to finalize):\n${slLines}${str(b.shortlistNote, 1000) ? `\nNote: ${str(b.shortlistNote, 1000)}` : ""}` : `The student saw ${options.length} matching programs but didn't shortlist any.`}
+  if (env.ADMIN_EMAIL) await sendEmail(env, env.ADMIN_EMAIL, `Student Pool lead ${ref}: ${name} – reply ${teamDue.text}`,
+`New Student Pool lead (${ref}). The student was told we'd get back to them with study options ${when.text}. Reply ${teamDue.text}.
 
 ${name}
 ${email} · ${phone}${whatsapp ? " · WhatsApp " + whatsapp : ""}
@@ -255,10 +248,15 @@ Plans
 ${Object.entries(plans).filter(([, v]) => v).map(([k, v]) => `• ${k.replace(/_/g, " ")}: ${v}`).join("\n") || "• none given"}
 
 Open the admin dashboard (Student Pool tab): ${site}/admin/`, email);
-  if (options.length) await env.DB.prepare(`UPDATE student_profiles SET note = ?1 WHERE id = ?2`).bind(("Shown to student on submit: " + options.map((o) => `${o.name} – ${o.school}`).join("; ")).slice(0, 1990), pid).run().catch(() => {});
-  const slKey = options.length ? randomToken() : null;
-  if (slKey) await env.DB.prepare(`UPDATE student_profiles SET shortlist_hash = ?1 WHERE id = ?2`).bind(await sha256hex(slKey), pid).run().catch(() => {});
-  return reply({ ok: true, ref, options, shortlisted, ...(slKey ? { shortlistKey: slKey } : {}), ...(upload ? { upload, docs: nDocs } : {}) });
+  // Telegram (Admin → Telegram alerts → "Student Pool"), so the team can pick the lead up within the hour.
+  await tgAlert(env, "student", `🎓 New Student Pool lead ${ref} – reply ${teamDue.text}
+${name}
+${email} · ${phone}${whatsapp ? " · WhatsApp " + whatsapp : ""}
+${`${LEVEL_NAMES[highest.level]}${highest.credential ? " – " + highest.credential : ""}`} · English: ${englishLine}
+${[plans.level, plans.field, plans.country, plans.intake, plans.budget].filter(Boolean).join(" · ") || "No study plans given"}${plans.living_in ? `\nLives in ${[plans.city, plans.living_in].filter(Boolean).join(", ")}` : ""}
+
+${site}/admin/  (Student Pool tab)`);
+  return reply({ ok: true, ref, reply: when, ...(upload ? { upload, docs: nDocs } : {}) });
 }
 
 /* ---------------- keep one original document (only with the student's permission) ---------------- */

@@ -26,6 +26,7 @@ export const EVENTS = {
   analytics: "Daily visitor report for WorkerPool and the four job boards (hits, unique visitors, top pages, geography). Admin → Job Network → 4-portal analytics can send the same report now.",
   scanner: "Profile Scanner: a pay link you sent from Telegram (/scan) is paid, or a free pass you sent is first used",
   review: "Final review: client opens the final file, certifies it as good to go, or asks for changes (with their notes)",
+  student: "Student Pool: a new student profile (name, contact, education, English, study plans), with the time we promised to get back to them (1 working hour)",
   cards: "Card requests: client opens the card link for the first time, or sends their card details (name and purpose only; card details are never sent)",
 };
 export const DEFAULT_MAILBOXES = ["info@workerpool.ca", "hello@workerpool.ca", "admin@workerpool.ca", "noreply@workerpool.ca"];
