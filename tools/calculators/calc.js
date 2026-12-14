@@ -2,7 +2,10 @@
    Each page loads this file, then one spec file from /tools/calculators/specs/ that calls WPCalc.define(spec).
    A spec lists form sections and fields and a compute(values) function that returns the result.
    Everything runs in the browser. Answers are kept only in this browser (localStorage) so a visitor
-   can come back to them; nothing is sent anywhere.
+   can come back to them. Nothing is sent anywhere unless the visitor asks for the "Email me my results" copy
+   (POST /api/calc-email: the email, the answers and the result, kept so the admin sees it in Analytics).
+   Under the result, a "Latest draws" card shows recent rounds for the program (from /api/draws). A spec can set
+   draws(values) to choose them; otherwise DRAWS_BY_ID below picks the province or program.
 
    Field types: select, number, yesno, lang (test + four scores -> CLB), noc (5-digit code), checks, info.
    Result: { total, max, label, status: good|warn|bad, verdict, rows: [[label, pts, max?]], notes: [],
@@ -84,18 +87,152 @@ function fieldHtml(f) {
   return "";
 }
 
+/* ---------------- latest draws for this calculator ---------------- */
+// [title, jurisdictions, draws page, score comparable with this calculator's total, draw-alert program]
+const DRAWS_BY_ID = {
+  "express-entry": ["Express Entry", ["CA"], "/draws/express-entry/", true, "ee"],
+  "bc-sirs": ["BC PNP", ["BC"], "/draws/bc-pnp/", true, "bc"],
+  "ab-aaip": ["Alberta AAIP", ["AB"], "/draws/alberta-aaip/", true, "ab"],
+  "on-owp": ["Ontario OINP", ["ON"], "/draws/ontario-oinp/", true, "on"],
+  "mb-mpnp": ["Manitoba MPNP", ["MB"], "/draws/manitoba-mpnp/", true, "mb"],
+  "sk-sinp": ["Saskatchewan SINP", ["SK"], "/draws/saskatchewan-sinp/", true, "sk"],
+  "yt-ynp": ["Yukon Nominee Program", ["YT"], "/draws/yukon/", true, "other"],
+  "nt-ntnp": ["NWT Nominee Program", ["NT"], "/draws/northwest-territories/", true, "other"],
+  "elig-nb": ["New Brunswick", ["NB"], "/draws/new-brunswick/", false, "other"],
+  "elig-nl": ["Newfoundland and Labrador", ["NL"], "/draws/newfoundland-labrador/", false, "other"],
+  "elig-ns": ["Nova Scotia", ["NS"], "/draws/nova-scotia/", false, "other"],
+  "elig-pe": ["PEI PNP", ["PE"], "/draws/pei/", false, "other"],
+};
+let DRAWS = null, drawsTried = false;
+function loadDraws() {
+  if (drawsTried) return; drawsTried = true;
+  fetch("/api/draws?days=400").then((r) => r.json()).then((j) => { DRAWS = j && j.ok ? j : { draws: [], sources: [] }; update(); })
+    .catch(() => { DRAWS = { draws: [], sources: [], failed: true }; update(); });
+}
+function drawCfg(v) {
+  if (typeof SPEC.draws === "function") { const c = SPEC.draws(v); if (c) return c; }
+  const d = DRAWS_BY_ID[SPEC.id]; if (!d) return null;
+  return { title: d[0], match: (x) => d[1].includes(x.jur), sources: (x) => d[1].includes(x.jur), page: d[2], compare: d[3], alert: d[4] };
+}
+const fmtD = (iso) => { const d = new Date(iso + "T12:00:00"); return isNaN(d) ? iso : d.toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" }); };
+const cutOf = (x) => x.score != null ? String(x.score) + (x.scoreLabel && !/lowest/i.test(x.scoreLabel) ? " " + x.scoreLabel : "") : "";
+// Works out the card once per paint; the same facts go into the email.
+function drawFacts(r) {
+  const c = drawCfg(V); if (!c) return null;
+  if (!DRAWS) return { c, loading: true };
+  const all = (DRAWS.draws || []).slice().sort((a, b) => (a.date < b.date ? 1 : -1));
+  const list = all.filter(c.match).slice(0, 6);
+  const srcs = (DRAWS.sources || []).filter(c.sources || c.match);
+  const you = c.compare && r && typeof r.total === "number" ? r.total : null;
+  const scored = you == null ? [] : list.filter((x) => typeof x.score === "number" && (!SPEC.max || x.score <= (r.max || SPEC.max)));
+  const met = scored.filter((x) => you >= x.score).length;
+  const related = !list.length && c.related ? all.filter(c.related).slice(0, 3) : [];
+  return { c, list, srcs, you, scored, met, related };
+}
+function drawsCardHtml(F) {
+  if (!F) return "";
+  const { c } = F;
+  if (F.loading) return `<div class="card dr"><h3>Latest draws: ${esc(c.title)}</h3><p class="note">Loading the latest draws…</p></div>`;
+  const row = (x) => `<tr><td>${fmtD(x.date)}<small>${esc(x.program && x.program !== c.title ? x.program : "")}</small></td><td>${esc((x.stream || "").slice(0, 90))}</td><td class="n">${cutOf(x) ? esc(cutOf(x)) + (F.you != null && typeof x.score === "number" ? (F.you >= x.score ? ' <span class="ok" title="Your score meets this cut-off">✓</span>' : "") : "") : "—"}</td><td class="n">${esc(x.invites || "—")}</td></tr>`;
+  const table = (rows) => `<div class="drw"><table class="bd drt"><thead><tr><td>Date</td><td>Stream</td><td class="n">Cut-off</td><td class="n">Invited</td></tr></thead><tbody>${rows.map(row).join("")}</tbody></table></div>`;
+  let h = `<div class="card dr"><span class="eyebrow">Latest draws</span><h3>${esc(c.title)}</h3>`;
+  if (F.list.length) {
+    const L = F.list[0];
+    h += `<p class="dr-last">Last draw <b>${fmtD(L.date)}</b>${cutOf(L) ? ` · cut-off <b>${esc(cutOf(L))}</b>` : L.note ? ` · ${esc(L.note)}` : ""}${L.invites ? ` · ${esc(L.invites)} invited` : ""}</p>`;
+    if (F.scored.length) h += `<p class="dr-you ${F.met ? "good" : "warn"}">Your ${F.you} meets <b>${F.met} of the last ${F.scored.length}</b> published cut-offs below. Cut-offs differ by stream, so compare with the stream you'd apply to.</p>`;
+    h += table(F.list);
+  } else {
+    h += F.srcs.length ? F.srcs.map((x) => `<p class="dr-st"><b>${esc(x.program || x.name)}:</b> ${esc(x.status || "No draw results published in the last year.")} <a href="${esc(x.url)}" target="_blank" rel="noopener">Official page ↗</a></p>`).join("")
+      : `<p class="dr-st">No published draws for ${esc(c.title)} in the last year.</p>`;
+    if (F.related.length) h += `<p class="note" style="margin-top:10px"><b>${esc(c.relatedTitle || "Recent draws in similar programs")}</b></p>` + table(F.related);
+  }
+  h += `<p class="dr-links"><a href="${esc(c.page || "/draws/")}">All ${esc(c.page === "/draws/rcip-fcip/" ? "RCIP and FCIP" : c.title)} draws →</a> <a href="#emCard">Email me these results</a></p>`;
+  if (DRAWS.checked) h += `<p class="note">From official pages, checked ${esc(fmtD(String(DRAWS.checked).slice(0, 10)))}.</p>`;
+  return h + "</div>";
+}
+
+/* ---------------- "Email me my results" ---------------- */
+const txt = (h) => { const d = document.createElement("div"); d.innerHTML = String(h ?? ""); return (d.textContent || "").replace(/\s+/g, " ").trim(); };
+function answersText() {
+  const out = [];
+  SPEC.sections.forEach((sec, i) => {
+    const el = document.querySelector(`[data-sec="${i}"]`); if (!el || el.hidden) return;
+    sec.fields.forEach((f) => {
+      const fe = document.querySelector(`[data-f="${f.id}"]`); if (f.type === "info" || (fe && fe.hidden)) return;
+      const v = V[f.id]; let shown = "";
+      if (f.type === "select") { const o = $(f.id); shown = o && o.selectedIndex >= 0 ? o.options[o.selectedIndex].text : ""; }
+      else if (f.type === "yesno") shown = v ? "Yes" : "No";
+      else if (f.type === "number") shown = v == null ? "" : String(v);
+      else if (f.type === "noc") shown = v || "";
+      else if (f.type === "checks") shown = (f.options || []).filter((o) => v.includes(o[0])).map((o) => txt(o[1])).join("; ") || "None";
+      else if (f.type === "lang") shown = v ? `${TESTS[v.test][0]}: ${f.nclc || v.test === "tef" || v.test === "tcf" ? "NCLC" : "CLB"} ${v.L}/${v.R}/${v.W}/${v.S} (listening/reading/writing/speaking)` : "No test";
+      if (shown !== "") out.push([txt(f.label), shown]);
+    });
+  });
+  return out.slice(0, 80);
+}
+function resultPayload(r) {
+  const main = Object.assign({ title: SPEC.resultTitle, max: r.max ?? SPEC.max }, r);
+  const panel = (p) => ({ title: txt(p.title || p.label || ""), total: p.total ?? null, max: p.max ?? null, verdict: txt(p.verdict),
+    rows: (p.rows || []).map((x) => [txt(x[0]), x[1] == null ? null : x[1], x[2] ?? null]),
+    checks: (p.checks || []).map((c) => ({ name: txt(c.name), ok: c.ok ?? null, items: c.items.map(([ok, t]) => [ok ?? null, txt(t)]) })),
+    notes: (p.notes || []).map(txt) });
+  const F = drawFacts(r);
+  const draws = F && !F.loading ? { title: F.c.title, page: F.c.page || "/draws/",
+    lines: (F.list.length ? F.list : F.related).map((x) => `${fmtD(x.date)} · ${x.program || ""} · ${x.stream || ""}${cutOf(x) ? " · cut-off " + cutOf(x) : ""}${x.invites ? " · " + x.invites + " invited" : ""}`),
+    status: F.list.length ? [] : F.srcs.map((x) => `${x.program || x.name}: ${x.status || "No draw results published in the last year."} ${x.url}`),
+    you: F.scored.length ? `Your ${F.you} meets ${F.met} of the last ${F.scored.length} published cut-offs.` : "",
+    related: !F.list.length && F.related.length ? (F.c.relatedTitle || "Recent draws in similar programs") : "" } : null;
+  return { main: panel(main), panels: (r.panels || []).map(panel), draws };
+}
+let LAST = null;
+function emailCardHtml() {
+  return `<div class="card em" id="emCard"><span class="eyebrow">Keep a copy</span><h3>Email me my results</h3>
+    <p class="note" style="margin-top:4px">Your score, the points breakdown, the requirement checks, your answers and the latest draws, in one email.</p>
+    <form id="emF" novalidate><div class="em-row"><input type="email" id="emE" placeholder="you@email.com" aria-label="Email" autocomplete="email" required><button type="submit" class="tbtn">Email my results</button></div>
+    <input id="emWeb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">
+    <label class="em-ck"><input type="checkbox" id="emOk"><span>Send my results to this email. WorkerPool keeps a copy to follow up on your request. <a href="/privacy/#calculator-emails">Privacy</a></span></label>
+    <label class="em-ck" id="emAlL"><input type="checkbox" id="emAl"><span>Also email me when there's a new <span id="emAlT">draw</span> (optional)</span></label>
+    <p id="emMsg" class="note" role="status"></p></form></div>`;
+}
+function wireEmail() {
+  const f = $("emF"); if (!f) return;
+  try { const e = localStorage.getItem("wp_calc_email"); if (e) $("emE").value = e; } catch (x) {}
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = $("emMsg"), email = $("emE").value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { msg.textContent = "Enter a valid email address."; return; }
+    if (!$("emOk").checked) { msg.textContent = "Tick the box so we can send your results."; return; }
+    if (!LAST) { msg.textContent = "Fill in the calculator first."; return; }
+    const c = drawCfg(V), btn = f.querySelector("button"); btn.disabled = true; msg.textContent = "Sending…";
+    try {
+      const j = await (await fetch("/api/calc-email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+        email, consent: true, alerts: $("emAl").checked && c && c.alert ? c.alert : null, website: $("emWeb").value,
+        calc: SPEC.id, name: txt((document.querySelector("h1") || {}).innerHTML || "") || document.title.split("|")[0].trim(), page: location.pathname, short: SPEC.short || "",
+        answers: answersText(), result: resultPayload(LAST) }) })).json();
+      if (j.ok) {
+        msg.innerHTML = `<b style="color:var(--good,#1f7a52)">Sent.</b> Check ${esc(email)} in a minute (and your spam folder). Change an answer and send again any time.`;
+        try { localStorage.setItem("wp_calc_email", email); window.wpaEvent && wpaEvent("Calculator results emailed"); } catch (x) {}
+      } else msg.textContent = j.error || "Couldn't send. Please try again.";
+    } catch (x) { msg.textContent = "Couldn't send. Please try again."; }
+    btn.disabled = false;
+  });
+}
+
 function render() {
   const s = SPEC;
   const form = s.sections.map((sec, i) => `<section class="panel" data-sec="${i}"><div class="ph"><span class="num">${i + 1}</span><div><h2>${sec.title}</h2>${sec.hint ? `<p>${sec.hint}</p>` : ""}</div></div><div class="grid">${sec.fields.map(fieldHtml).join("")}</div></section>`).join("");
   $("calc").innerHTML = `<div class="cols"><form id="cf" class="form" autocomplete="off" onsubmit="return false">${form}
       <div class="factions"><button type="button" class="tbtn ghost" id="cReset">Clear answers</button><span class="note">Answers stay in this browser only.</span></div></form>
-    <aside class="res" id="res" aria-live="polite"></aside></div>
-    <div class="mini" id="mini" hidden><span id="miniT"></span><a href="#res" class="tbtn sm">See result</a></div>`;
+    <aside class="res"><div id="res" aria-live="polite" style="display:contents"></div>${emailCardHtml()}</aside></div>
+    <div class="mini" id="mini" hidden><span id="miniT"></span><a href="#cardMain" class="tbtn sm">See result</a></div>`;
   $("cReset").addEventListener("click", () => { try { localStorage.removeItem(KEY); } catch (e) {} location.reload(); });
   $("cf").addEventListener("input", update);
   $("cf").addEventListener("change", update);
   restore();
+  wireEmail();
   update();
+  loadDraws();
 }
 
 function readField(f) {
@@ -163,7 +300,7 @@ function checksHtml(checks) {
 }
 function panelHtml(p, main) {
   const meter = p.total != null && p.max ? `<div class="meter"><i style="width:${Math.max(0, Math.min(100, (p.total / p.max) * 100))}%"></i>${p.mark ? `<b style="left:${Math.min(100, (p.mark / p.max) * 100)}%" title="${esc(p.markLabel || "")}"></b>` : ""}</div>` : "";
-  return `<div class="card ${main ? "main" : ""}">
+  return `<div class="card ${main ? "main" : ""}"${main ? ' id="cardMain"' : ""}>
     ${p.eyebrow ? `<span class="eyebrow">${p.eyebrow}</span>` : ""}
     <div class="rh"><h2>${p.title || p.label || "Your result"}</h2>${p.total != null ? `<div class="score">${p.total}${p.max ? `<small>of ${p.max}</small>` : ""}</div>` : ""}</div>
     ${meter}
@@ -174,8 +311,10 @@ function panelHtml(p, main) {
   </div>`;
 }
 function paint(r) {
+  LAST = r;
   const main = Object.assign({ title: SPEC.resultTitle, eyebrow: SPEC.resultEyebrow, max: r.max ?? SPEC.max }, r);
-  $("res").innerHTML = panelHtml(main, true) + (r.panels || []).map((p) => panelHtml(p, false)).join("") +
+  const c = drawCfg(V), al = $("emAlL"); if (al) { al.hidden = !(c && c.alert); if ($("emAlT")) $("emAlT").textContent = c ? c.title + " draw" : "draw"; }
+  $("res").innerHTML = panelHtml(main, true) + drawsCardHtml(drawFacts(r)) + (r.panels || []).map((p) => panelHtml(p, false)).join("") +
     (SPEC.sources ? `<div class="card src"><h3>Official sources checked</h3><ul>${SPEC.sources.map(([t, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join("")}</ul>${SPEC.checked ? `<p class="note">Rules checked ${SPEC.checked}. Programs can change without notice.</p>` : ""}</div>` : "");
   const mt = $("miniT");
   if (mt) { mt.innerHTML = r.total != null ? `<b>${r.total}</b>${main.max ? ` / ${main.max}` : ""} · ${esc(SPEC.short || "")}` : esc(r.miniText || SPEC.short || ""); $("mini").hidden = false; }

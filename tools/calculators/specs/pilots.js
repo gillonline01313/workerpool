@@ -28,10 +28,24 @@ const COMM = PILOT === "rcip" ? [
   ["stpj", "St. Pierre Jolys, MB", null], ["kelowna", "Kelowna, BC", null],
 ];
 const gridOf = (k) => (COMM.find((c) => c[0] === k) || [])[2] || null;
+// Latest draws card (calc.js): the community's source in data/draws.json, and its draws by program name.
+const DRAW_SRC = { pictou: "rcip-pictou", northbay: "rcip-northbay", sudbury: "rcip-sudbury", timmins: "rcip-timmins", sault: "rcip-ssm", thunderbay: "rcip-thunderbay",
+  steinbach: "rcip-steinbach", altona: "rcip-altona", brandon: "rcip-brandon", moosejaw: "rcip-moosejaw", claresholm: "rcip-claresholm", wk: "rcip-westkootenay",
+  nos: "rcip-nos", pl: "rcip-peaceliard", acadian: "fcip-acadian", sudburyF: "rcip-sudbury", timminsF: "rcip-timmins", superior: "fcip-superioreast",
+  stpj: "fcip-stpierre", kelowna: "fcip-kelowna" };
 const nameOf = (k) => (COMM.find((c) => c[0] === k) || [])[1] || "";
 
 WPCalc.define({
   id: PILOT, short: PILOT.toUpperCase() + " points", max: 125,
+  draws: (v) => {
+    const P = PILOT.toUpperCase(), name = nameOf(v.comm), place = name.split(",")[0].replace(/ and Area$/, "").trim();
+    const norm = (t) => String(t || "").toLowerCase().replace(/[^a-z]/g, "");
+    return { title: `${P} – ${name}`, page: "/draws/rcip-fcip/", compare: true, alert: "rcip",
+      // Draws are named like "FCIP – Sudbury" or "RCIP – North Okanagan Shuswap"
+      match: (x) => x.jur === "RCIP" && norm(x.program).startsWith(norm(P)) && norm(x.program).includes(norm(place).slice(0, 8)),
+      sources: (x) => x.id === DRAW_SRC[v.comm],
+      related: (x) => x.jur === "RCIP" && norm(x.program).startsWith(norm(P)), relatedTitle: `Recent ${P} draws in other communities` };
+  },
   resultTitle: "Community ranking score", resultEyebrow: PILOT === "rcip" ? "Rural Community Immigration Pilot" : "Francophone Community Immigration Pilot",
   checked: "November 2, 2026",
   sources: [
