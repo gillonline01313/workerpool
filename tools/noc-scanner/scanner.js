@@ -159,6 +159,7 @@
     const fed = rows.filter((r) => r.st === "ok" && r.p.level === "fed").length, com = rows.filter((r) => r.st === "ok" && r.p.level === "rcip").length;
     $("res").innerHTML = `<div class="sum"><h2><code>${noc}</code> · ${esc(info.t)}</h2>
       <p class="m">TEER ${W.teer(noc)}${geo ? " · " + esc(geo.label) + ", " + esc(geo.prov) : " · all of Canada"}</p>
+      ${window.wpNoc26 ? wpNoc26(noc) : ""}
       <div class="kpis"><div class="kpi"><b>${ok}</b><span>programs take this NOC</span></div><div class="kpi"><b>${maybe}</b><span>more with conditions</span></div>
       <div class="kpi"><b>${fed}</b><span>federal programs</span></div><div class="kpi"><b>${com}</b><span>RCIP / FCIP communities</span></div></div>
       <div style="margin-top:16px;padding:16px;border-radius:14px;background:var(--accent-soft)">
@@ -250,6 +251,7 @@
       news.length ? `News: ${news.filter((x) => x.ok).length} of ${news.length} searches answered` : ""].filter(Boolean);
     let h = `<div class="sum"><h2><code>${noc}</code> · ${esc(info.t)}</h2>
       <p class="m">TEER ${teer}${geo ? ` · showing ${esc(geo.label)}${geo.region ? " (" + esc(geo.region) + " region)" : ""}, ${esc(geo.prov)}` : " · all of Canada"} · checked ${at.toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" })}</p>
+      ${window.wpNoc26 ? wpNoc26(noc) : ""}
       <div class="kpis"><div class="kpi"><b>${ok.length}</b><span>programs take this NOC</span></div><div class="kpi"><b>${maybe.length}</b><span>more with conditions</span></div>
       <div class="kpi"><b>${fedCrs ? "CRS " + fedCrs.score : "—"}</b><span>${fedCrs ? "lowest recent federal cut-off (" + esc(fedCrs.stream.replace(/,? ?2026-Version \d|\(Version \d\)/, "")) + ", " + fmt(fedCrs.date).replace(/^\w+, /, "") + ")" : "no federal draw for this NOC's programs yet"}</span></div>
       <div class="kpi"><b>${here ? starStr(here.stars) || esc(here.outlook) : best.length ? starStr(best[0].stars) : "—"}</b><span>${here ? "Job Bank outlook here: " + esc(here.outlook) : best.length ? "best outlook: " + esc(best[0].place) : "outlook not available"}</span></div></div>

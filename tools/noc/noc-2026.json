@@ -1,0 +1,49 @@
+{
+  "released": "2026-12-04",
+  "checked": "2026-12-14",
+  "ircc": "IRCC, the provinces and ESDC still use NOC 2021. No date has been announced for switching to NOC 2026.",
+  "source": "Statistics Canada, Correspondence Table: NOC 2021 V1.0 to NOC 2026 V1.0 based on GSIM",
+  "sourceUrl": "https://www.statcan.gc.ca/en/subjects/standard/noc/2026/v1.0/correspondence-noc2021v1.0-noc2026v1.0",
+  "renamed": {
+    "10019": "Managers in other administrative services",
+    "10029": "Managers in other business services",
+    "21109": "Professionals in other physical sciences occupations",
+    "21211": "Data scientists and data analysts",
+    "33102": "Nurse aides, orderlies and personal support workers (except home care and private households)",
+    "42202": "Early childhood educators",
+    "63102": "Financial sales and services representatives",
+    "64301": "Bartenders, sommeliers and related occupations",
+    "65229": "Support occupations in other personal services",
+    "75119": "Helpers and labourers in other trades",
+    "84111": "Forestry workers and wildland firefighters",
+    "85101": "Crop harvesting labourers"
+  },
+  "new": {
+    "43101": { "t": "Early childhood educator assistants", "from": ["42202"] },
+    "43300": { "t": "Emergency response telecommunicators", "from": ["14404", "12013"] },
+    "65203": { "t": "Hosts/hostesses", "from": ["64300"] }
+  },
+  "retired": {
+    "64300": "Maîtres d'hôtel and hosts/hostesses. Maîtres d' move to 62020 and hosts and hostesses to 65203."
+  },
+  "moves": [
+    { "from": "42202", "to": "43101", "who": "Early childhood educator assistants" },
+    { "from": "14404", "to": "43300", "who": "Emergency response telecommunicators (911 dispatchers)" },
+    { "from": "12013", "to": "43300", "who": "911 emergency centre operations officers" },
+    { "from": "64300", "to": "62020", "who": "Maîtres d' and maîtres d'hôtel" },
+    { "from": "64300", "to": "65203", "who": "Hosts and hostesses" },
+    { "from": "22114", "to": "85121", "who": "Gardeners, landscapers and lawn care specialists" },
+    { "from": "21203", "to": "22213", "who": "Land survey party chiefs" },
+    { "from": "21232", "to": "52120", "who": "User interface (UI) designers, formerly GUI designers" },
+    { "from": "51122", "to": "55109", "who": "Street musicians" },
+    { "from": "42201", "to": "41301", "who": "Child life specialists" },
+    { "from": "65200", "to": "64301", "who": "Sommeliers and wine stewards" },
+    { "from": "10012", "to": "13201", "who": "Some purchasing titles" },
+    { "from": "22112", "to": "84111", "who": "Some forestry technician titles" },
+    { "from": "22300", "to": "22214", "who": "Land use and urban planning technicians" },
+    { "from": "33109", "to": "33102", "who": "Some hospital support titles, such as emergency room attendant and health aide" },
+    { "from": "41409", "to": "41301", "who": "Clinical criminologists" },
+    { "from": "85101", "to": "85100", "who": "Worm harvesting and picking titles" },
+    { "from": "11100", "to": "11109", "who": "Some financial auditor and accountant titles" }
+  ]
+}
