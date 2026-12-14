@@ -11,7 +11,7 @@
 <meta property="og:site_name" content="WorkerPool">
 <meta property="og:locale" content="en_CA">
 <meta property="og:title" content="NOC Requirements Checker">
-<meta property="og:description" content="Education, experience, licensing and provincial requirements for all 516 NOC 2021 unit groups.">
+<meta property="og:description" content="Education, experience, licensing and provincial requirements for all 516 NOC 2021 unit groups, with NOC 2026 changes.">
 <meta property="og:url" content="https://workerpool.ca/tools/noc/">
 <meta property="og:image" content="https://workerpool.ca/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -148,9 +148,9 @@ mark{background:var(--mark);color:inherit;padding:0 2px;border-radius:3px}
 <main>
 <div class="wrap">
   <div class="intro">
-    <span class="eyebrow">Free tool · NOC 2021</span>
+    <span class="eyebrow">Free tool · NOC 2021 · NOC 2026 changes shown</span>
     <h1>NOC Requirements Checker</h1>
-    <p>Education, experience and licensing requirements for all 516 NOC 2021 unit groups. Search by NOC code or job title, then filter by must have, usually required or may be required, and by province.</p>
+    <p>Education, experience and licensing requirements for all 516 NOC 2021 unit groups, the version IRCC uses today, with the <a href="/noc-2026/">NOC 2026 changes</a> shown for each code. Search by NOC code or job title, then filter by must have, usually required or may be required, and by province.</p>
   </div>
 
   <div class="search" role="combobox" aria-expanded="false" aria-haspopup="listbox" id="combo">
@@ -205,6 +205,7 @@ mark{background:var(--mark);color:inherit;padding:0 2px;border-radius:3px}
   </div>
 </footer>
 <script src="/assets/next-step.js?v=1"></script>
+<script src="/assets/noc2026.js?v=1"></script>
 <script>
 (function(){
 let D = [], BY = {}, IDX = [];
@@ -305,6 +306,7 @@ function open(code, via){
     <div class="id"><span class="code">${code}</span><h2>${esc(cur.t)}</h2></div>
     <div class="meta"><span><b>TEER ${t}</b> · ${TEER[t]}</span><span><b>Category ${code[0]}</b> · ${BOC[code[0]]}</span></div>
     ${via?`<div class="matched">You searched for <b>${esc(via)}</b>, which is listed under this unit group.</div>`:''}
+    ${window.wpNoc26 ? wpNoc26(code) : ""}
     ${summaryFor(cur)}
     ${window.wpNextStep ? wpNextStep({ from: "noc-checker", noc: code }) : ""}
     <div class="meta" style="margin-top:14px"><span>${cur.ex.length} job titles in this group</span><a class="ext" href="https://noc.esdc.gc.ca/Structure/NOCProfile?GocTemplateCulture=en-CA&code=${code}&version=2021.0" target="_blank" rel="noopener">Open official NOC profile ↗</a></div>`;
