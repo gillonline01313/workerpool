@@ -9,6 +9,7 @@ import { audience, GROUPS, FROM, MAX_RECIPIENTS, ensureMailTables, buildMessage,
 import { TEMPLATES, CARE_TEAM } from "../../_templates.js";
 import { chatSourceName } from "../../_portal_channels.js";
 import { botSql, ensureVisitBotCols } from "../../_bots.js";
+import { ensureCalcEmails } from "../calc-email.js";
 function same(a, b) {
   if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
   let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0;
@@ -23,6 +24,12 @@ export async function onRequestGet({ request, env, params }) {
     await ensureVisitBotCols(env);
     // is_bot: cloud servers, crawlers and link previews (see functions/_bots.js). Admin hides them unless "Show bots" is on.
     const r = await env.DB.prepare(`SELECT *, CASE WHEN ${botSql()} THEN 1 ELSE 0 END AS is_bot FROM visits WHERE t >= ?1 ORDER BY t DESC LIMIT 20000`).bind(since).all();
+    return json({ ok: true, rows: r.results });
+  }
+  if (route === "calc-emails") { // "Email me my results" requests from the calculators (functions/api/calc-email.js)
+    await ensureCalcEmails(env);
+    const r = await env.DB.prepare(`SELECT id, t, email, calc, name, page, total, max, verdict, alerts, country, region, city, sent, payload FROM calc_emails
+      WHERE t >= ?1 ORDER BY t DESC LIMIT 5000`).bind(since).all();
     return json({ ok: true, rows: r.results });
   }
   if (route === "questionnaire") {

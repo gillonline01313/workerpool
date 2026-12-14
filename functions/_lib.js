@@ -70,7 +70,7 @@ export const publicUser = (u) => ({ name: u.name, email: u.email, phone: u.phone
 // Replies never go back to the noreply sender: by default they reach REPLY_TO (or ADMIN_EMAIL).
 // Admin alerts pass the candidate's own email as replyTo, so hitting Reply answers them directly.
 // opts.fromName shows another sender name (e.g. a job board) on the same verified sending address.
-// opts.attachments: [{ filename, content (base64) }], passed to Resend as is.
+// opts.attachments: [{ filename, content (base64) }], passed to Resend as is. opts.html: an HTML body sent with the text one.
 export async function sendEmail(env, to, subject, text, replyTo, opts = {}) {
   if (!env.RESEND_API_KEY || !to) return false;
   const reply = [replyTo, env.REPLY_TO, env.ADMIN_EMAIL].find((e) => e && isEmail(e) && e !== to) || env.REPLY_TO || env.ADMIN_EMAIL;
@@ -80,7 +80,7 @@ export async function sendEmail(env, to, subject, text, replyTo, opts = {}) {
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: [to], ...(opts.attachments && opts.attachments.length ? { attachments: opts.attachments } : {}), subject, text, ...(reply ? { reply_to: reply } : {}) }),
+      body: JSON.stringify({ from, to: [to], ...(opts.attachments && opts.attachments.length ? { attachments: opts.attachments } : {}), subject, text, ...(opts.html ? { html: opts.html } : {}), ...(reply ? { reply_to: reply } : {}) }),
     });
     return r.ok;
   } catch { return false; }

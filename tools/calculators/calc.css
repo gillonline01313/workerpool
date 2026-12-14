@@ -41,8 +41,9 @@ a:focus-visible,.btn:focus-visible,select:focus-visible,input:focus-visible,summ
 @media (max-width:920px){.cols{grid-template-columns:1fr}}
 .form{display:flex;flex-direction:column;gap:14px;min-width:0}
 .res{display:flex;flex-direction:column;gap:12px;min-width:0}
-.res .card.main{position:sticky;top:72px;z-index:2;max-height:calc(100vh - 88px);overflow:auto}
-@media (max-width:920px){.res .card.main{position:static;max-height:none;overflow:visible}}
+/* The whole results column stays in view and scrolls on its own, so the draws and email cards under the score are reachable */
+aside.res{position:sticky;top:72px;align-self:start;max-height:calc(100vh - 88px);overflow:auto;overscroll-behavior:contain;padding-bottom:4px}
+@media (max-width:920px){aside.res{position:static;max-height:none;overflow:visible}}
 .panel,.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px}
 .ph{display:flex;gap:12px;align-items:flex-start;margin-bottom:12px}
 .ph h2{font-family:var(--f-display);font-size:1.1rem;margin:0;line-height:1.25}
@@ -130,3 +131,16 @@ footer.site a{color:var(--accent)}
 .guide details p{margin-top:8px}
 @media print{header.site,.mini,.factions,#hn{display:none}.cols{grid-template-columns:1fr}.res{position:static;max-height:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Latest draws card and "Email me my results" (calc.js) */
+.card.dr h3,.card.em h3{margin:4px 0 6px;font-size:1.05rem}
+.card .eyebrow{font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:var(--accent)}
+.dr-last{margin:4px 0;font-size:.9rem}.dr-st{margin:6px 0;font-size:.86rem;line-height:1.5}.dr-st a,.dr-links a{color:var(--accent);font-weight:650}
+.dr-you{margin:8px 0;padding:8px 10px;border-radius:10px;font-size:.84rem;line-height:1.45}.dr-you.good{background:rgba(31,122,82,.1)}.dr-you.warn{background:rgba(217,165,33,.14)}
+.drw{overflow-x:auto}.drt{font-size:.8rem}.drt thead td{font-weight:700;color:var(--muted);font-size:.72rem;text-transform:uppercase;letter-spacing:.05em}
+.drt td small{display:block;color:var(--muted);font-size:.72rem}.drt td:nth-child(2){padding-left:8px}.drt .ok{color:#1f7a52;font-weight:800}
+.dr-links{display:flex;flex-wrap:wrap;gap:6px 16px;margin:10px 0 2px;font-size:.86rem}
+.em-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.em-row input{flex:1 1 200px;min-width:0;font:inherit;font-size:.95rem;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg)}
+.em-ck{display:flex;gap:7px;align-items:flex-start;margin-top:9px;font-size:.8rem;color:var(--muted);line-height:1.4}.em-ck input{margin-top:2px}.em-ck a{color:var(--accent)}
+#emMsg{margin:8px 0 0;min-height:1em}
+@media print{.card.em{display:none}}

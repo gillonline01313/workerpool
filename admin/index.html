@@ -326,7 +326,8 @@ async function load(){
     if(tab==="partners"){ if(window.WPPartners) await window.WPPartners.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Partners didn't load. Refresh the page.</div>`; return; }
     if(tab==="jobs"){ if(window.WPJobs) await window.WPJobs.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Job Network didn't load. Refresh the page.</div>`; return; }
     if(tab==="mail"){ if(!data.mail||ml.reload){ ml.reload=false; data.mail=await chatFetch("mail"); mailInit(); render(); } else if(!$("#mlForm")) render(); return; }
-    if(tab==="analytics"&&anView==="signups") data.signups=await api("signups?days="+days);
+    if(tab==="analytics"&&anView==="calcmail") data.calcmail=await api("calc-emails?days="+days);
+    else if(tab==="analytics"&&anView==="signups") data.signups=await api("signups?days="+days);
     else if(tab==="analytics"&&anView==="questionnaire") data.quest=await api("questionnaire?days="+days);
     else if(tab==="analytics") data.visits=await api("visits?days="+days);
     else if(tab==="news"){ if(newsEdit) return; data.news=await api("news"); }
@@ -393,8 +394,10 @@ function seg(name,opts,cur,cb){ return `<div class="wpa-seg" data-seg="${name}">
 function controls(){
   const c=$("#ctl");
   if(tab==="analytics"){
-    c.innerHTML=seg("anv",[["visits","Visitors"],["signups","Sign-ups"],["questionnaire","Questionnaire"]],anView)+seg("range",[[1,"Today"],[7,"7 days"],[30,"30 days"],[90,"90 days"],[0,"All"]],range)+(anView==="questionnaire"
+    c.innerHTML=seg("anv",[["visits","Visitors"],["signups","Sign-ups"],["questionnaire","Questionnaire"],["calcmail","Calculator emails"]],anView)+seg("range",[[1,"Today"],[7,"7 days"],[30,"30 days"],[90,"90 days"],[0,"All"]],range)+(anView==="questionnaire"
       ?seg("qf",[["left","Left without submitting"],["done","Submitted"],["all","Everyone"]],qF)+`<input id="qQ" type="search" placeholder="Search name, email, step…" value="${esc(qQ)}" style="font:inherit;font-size:.85rem;padding:7px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--fg);min-width:200px"><button class="dl" type="button" id="qCsv">Download CSV</button>`
+      :anView==="calcmail"
+      ?`<input id="cmQ" type="search" placeholder="Search email, calculator, place…" value="${esc(cmQ)}" style="font:inherit;font-size:.85rem;padding:7px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--fg);min-width:220px"> <button type="button" id="cmCsv" class="dl">Download CSV</button>`
       :anView==="signups"
       ?seg("suf",[["all","Everything"],["success","Signed up"],["failed","Turned down"],["blocked","Stopped by form"],["opened","Didn't finish"]],suF)+`<input id="suQ" type="search" placeholder="Search name, email, city…" value="${esc(suQ)}" style="font:inherit;font-size:.85rem;padding:7px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--fg);min-width:200px"><button class="dl" type="button" id="suCsv">Download CSV</button>`
       :seg("page",[["all","All pages"],["home","Home"],["questionnaire","Questionnaire"]],pageF)+seg("bots",[["0","People only"],["1","Include bots"]],anBots?"1":"0"));
@@ -402,6 +405,8 @@ function controls(){
     c.querySelectorAll('[data-seg="suf"] button').forEach(b=>b.onclick=()=>{suF=b.dataset.v; suOpen=null; suShown=100; controls(); render();});
     if($("#suQ")) $("#suQ").oninput=e=>{ suQ=e.target.value; suShown=100; render(); };
     if($("#suCsv")) $("#suCsv").onclick=suCsv;
+    if($("#cmQ")) $("#cmQ").oninput=e=>{ cmQ=e.target.value; render(); };
+    if($("#cmCsv")) $("#cmCsv").onclick=cmCsv;
     c.querySelectorAll('[data-seg="qf"] button').forEach(b=>b.onclick=()=>{qF=b.dataset.v; qShown=100; controls(); render();});
     if($("#qQ")) $("#qQ").oninput=e=>{ qQ=e.target.value; qShown=100; render(); };
     if($("#qCsv")) $("#qCsv").onclick=qCsv;
@@ -572,6 +577,7 @@ function render(){
   if(tab==="forum") return renderForum(body);
   if(tab==="draws") return renderDraws(body);
   if(tab==="mail") return renderMail(body);
+  if(tab==="analytics"&&anView==="calcmail") return renderCalcMail(body);
   if(tab==="analytics"&&anView==="signups") return renderSignups(body);
   if(tab==="analytics"&&anView==="questionnaire") return renderQuest(body);
   const now=new Date(), startDay=new Date(now.getFullYear(),now.getMonth(),now.getDate());
@@ -738,6 +744,42 @@ function suFiltered(rows){
 const suLoc=r=>[r.city,r.region,r.country].filter(Boolean).join(", ")||(r.untracked?"Not recorded":"Unknown");
 const suWhen=ts=>new Date(ts).toLocaleString("en-CA",{timeZone:"America/Edmonton",weekday:"short",month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
 const suRef=r=>{ if(!r.ref) return "Direct"; try{ const u=new URL(r.ref); return u.hostname.replace(/^www\./,"")===location.hostname.replace(/^www\./,"")?"WorkerPool "+u.pathname:u.hostname.replace(/^www\./,""); }catch(e){ return r.ref; } };
+/* Analytics → Calculator emails: "Email me my results" requests from the calculators (functions/api/calc-email.js) */
+let cmQ="", cmOpen=null;
+function cmRows(){ const q=cmQ.trim().toLowerCase(); return (data.calcmail||[]).filter(r=>!q||[r.email,r.name,r.calc,r.city,r.region,r.country,r.verdict].join(" ").toLowerCase().includes(q)); }
+function cmCsv(){
+  const cell=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+  const lines=[["When (UTC)","Email","Calculator","Score","Out of","Result","Draw alerts","Sent","City","Region","Country","Page"].map(cell).join(",")]
+    .concat(cmRows().map(r=>[r.t,r.email,r.name,r.total,r.max,r.verdict,r.alerts||"",r.sent?"yes":"no",r.city,r.region,r.country,r.page].map(cell).join(",")));
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([lines.join("\n")],{type:"text/csv"})); a.download="calculator-emails.csv"; a.click();
+}
+function renderCalcMail(body){
+  const all=data.calcmail||[], R=cmRows(), when=t=>new Date(t).toLocaleString("en-CA",{timeZone:"America/Edmonton",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+  const people=new Set(all.map(r=>r.email)), alerts=all.filter(r=>r.alerts).length, failed=all.filter(r=>!r.sent).length;
+  const by=(fn)=>{ const m=new Map(); all.forEach(r=>{ const k=fn(r); if(k) m.set(k,(m.get(k)||0)+1); }); return [...m].sort((a,b)=>b[1]-a[1]).slice(0,8); };
+  const bars=list=>list.length?`<div class="wpa-bars">${list.map(([l,v])=>`<div class="wpa-row"><span class="l" title="${esc(l)}">${esc(l)}</span><span class="t"><i style="width:${(v/list[0][1]*100).toFixed(1)}%"></i></span><span class="v">${v}</span></div>`).join("")}</div>`:`<p class="sub">Nothing yet.</p>`;
+  const det=r=>{ let p={}; try{ p=JSON.parse(r.payload||"{}"); }catch(e){}
+    const rows=(p.main&&p.main.rows||[]).map(x=>`${esc(x[0])}: <b>${esc(x[1]??"–")}${x[2]!=null?"/"+esc(x[2]):""}</b>`).join("<br>");
+    return `<tr class="x"><td colspan="8"><div class="dr-det">
+      <div><small>Result</small><b>${esc(r.total??"–")}${r.max?" / "+esc(r.max):""}</b><br>${esc(r.verdict||"")}${rows?`<div style="margin-top:6px;font-size:.8rem;line-height:1.5">${rows}</div>`:""}</div>
+      <div><small>Answers</small>${(p.answers||[]).map(a=>`${esc(a[0])}: <b>${esc(a[1])}</b>`).join("<br>")||"–"}</div>
+      <div><small>Latest draws in the email</small>${p.draws?`<b>${esc(p.draws.title)}</b><br>${(p.draws.lines||[]).concat(p.draws.status||[]).map(esc).join("<br>")}`:"–"}</div>
+      <div><small>Request</small>${when(r.t)} (Edmonton)<br>${esc(r.page||"")}<br>${r.sent?"Email sent":"<b style='color:var(--bad,#b3412e)'>Email not sent</b>"}${r.alerts?`<br>Joined draw alerts (${esc(r.alerts)})`:""}<br><a href="mailto:${esc(r.email)}">Email ${esc(r.email)}</a></div>
+    </div></td></tr>`; };
+  body.innerHTML=`<div class="wpa-kpis">
+    <div class="wpa-kpi"><small>Results emailed</small><b>${all.length}</b><span>from the calculators</span></div>
+    <div class="wpa-kpi"><small>People</small><b>${people.size}</b><span>different email addresses</span></div>
+    <div class="wpa-kpi"><small>Joined draw alerts</small><b>${alerts}</b><span>ticked the optional box</span></div>
+    <div class="wpa-kpi"><small>Not delivered</small><b>${failed}</b><span>${failed?"saved, email failed":"all sent"}</span></div></div>
+  <div class="wpa-grid">
+    <div class="wpa-card"><h3>Calculators</h3>${bars(by(r=>r.name))}</div>
+    <div class="wpa-card"><h3>Where people are</h3>${bars(by(r=>[r.city,r.country].filter(Boolean).join(", ")))}</div>
+    <div class="wpa-card wide"><h3>${R.length} request${R.length===1?"":"s"} <span class="sub" style="margin:0;font-weight:400">· click a row for the answers and the result · Edmonton time</span></h3>
+      <div class="wpa-tbl"><table><thead><tr><th>When</th><th>Email</th><th>Calculator</th><th>Score</th><th>Result</th><th>Draw alerts</th><th>Location</th><th>Sent</th></tr></thead><tbody>
+      ${R.slice(0,500).map(r=>`<tr data-cm="${esc(r.id)}" style="cursor:pointer"><td style="white-space:nowrap">${when(r.t)}</td><td>${esc(r.email)}</td><td>${esc(r.name||r.calc)}</td><td style="white-space:nowrap">${esc(r.total??"–")}${r.max?" / "+esc(r.max):""}</td><td>${esc(String(r.verdict||"").slice(0,90))}</td><td>${r.alerts?"Yes":"–"}</td><td>${esc([r.city,r.country].filter(Boolean).join(", ")||"–")}</td><td>${r.sent?"✓":"✗"}</td></tr>${cmOpen===r.id?det(r):""}`).join("")||`<tr><td colspan="8">No calculator emails in this period.</td></tr>`}
+      </tbody></table></div></div></div>`;
+  body.querySelectorAll("[data-cm]").forEach(tr=>tr.onclick=()=>{ cmOpen=cmOpen===tr.dataset.cm?null:tr.dataset.cm; render(); });
+}
 function renderSignups(body){
   const rows=suRows(), R=suFiltered(rows);
   const n=k=>rows.filter(r=>r.outcome===k).length;
