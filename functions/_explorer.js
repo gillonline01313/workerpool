@@ -54,7 +54,7 @@ export async function explore(env, params) {
   if (kind==="tools") return {checked,kind,tools};
   // Study programs are no longer listed publicly: students send their profile to /student-pool/ and a consultant replies within 1 working hour.
   if (kind==="study") return {checked,kind,items:[],nextPage:null,tools,
-    note:"Send your education details through the Student Pool and an education consultant gets back to you with study options within 1 working hour (Monday to Friday, 9 am to 5 pm Mountain Time)."};
+    note:"Send your education details through the Student Pool and an education consultant gets back to you with study options within 1 working hour (Monday to Friday, 9 am to 5 pm Mountain Time, except Canadian statutory holidays)."};
   const jobs=kind==="jobs";
   if (!jobs && env.ASSETS) {
     const table=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='study_programs'").first();
