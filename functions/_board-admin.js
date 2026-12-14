@@ -95,7 +95,7 @@ td,th{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}th{bac
 <label>Admin password<input type="password" name="password" required autocomplete="current-password" maxlength="128"></label>
 <button>Sign in</button><div role="alert"></div></form>
 <main></main>
-<script src="/admin/jobs.js?v=9"></script>
+<script src="/admin/jobs.js?v=10"></script>
 <script>
 const form=document.querySelector("#login"), exit=document.querySelector("#exit"), main=document.querySelector("main");
 form.onsubmit=async event=>{

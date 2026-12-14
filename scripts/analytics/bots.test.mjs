@@ -52,3 +52,19 @@ test("collect stores the bot flag and the stats count people only", async () => 
   const s = await (await stats({ request: new Request("https://workerpool.ca/api/stats", { headers: { "x-admin-key": "k" } }), env })).json();
   assert.equal(s.total, 2); // person01 and oldperson
 });
+
+test("job board visits are marked too, and board analytics show people unless bots are asked for", async () => {
+  const { recordPortalVisit, adminRoute, migrateJobs } = await import("../../functions/_jn_admin.js");
+  const DB = d1();
+  DB.db.exec(`CREATE TABLE jn_visits (id TEXT PRIMARY KEY, vid TEXT NOT NULL, portal TEXT NOT NULL, host TEXT, page TEXT, path TEXT, t TEXT NOT NULL, tz TEXT, lang TEXT, src TEXT, dev TEXT, browser TEXT, country TEXT, region TEXT, city TEXT, sec TEXT, clk TEXT, dur INTEGER DEFAULT 0)`);
+  const env = { DB };
+  const visit = (ua, asn, id, vid) => { const r = new Request("https://youthjobspool.ca/api/jobs/collect", { method: "POST", headers: { "user-agent": ua } }); Object.defineProperty(r, "cf", { value: { asn, country: "CA", city: "Calgary" } }); return recordPortalVisit(env, r, { id, vid, portal: "youth", path: "/", page: "home", dur: 20 }); };
+  await visit(PHONE, 852, "visit0001", "person001");
+  await visit(PHONE, 8075, "visit0002", "server001");
+  assert.deepEqual(DB.db.prepare("SELECT vid, bot, asn FROM jn_visits ORDER BY vid").all().map((r) => ({ ...r })), [{ vid: "person001", bot: 0, asn: 852 }, { vid: "server001", bot: 1, asn: 8075 }]);
+  const stats = async (q) => (await adminRoute(env, new Request("https://workerpool.ca/x"), "analytics", "GET", {}, "", new URL("https://workerpool.ca/api/jobs/admin/analytics?days=7" + q))).json();
+  const people = await stats("");
+  assert.equal(people.summary.visitors, 1); assert.equal(people.botsHidden, 1); assert.equal(people.rows.length, 1);
+  const all = await stats("&bots=1");
+  assert.equal(all.summary.visitors, 2); assert.equal(all.botsHidden, 0);
+});

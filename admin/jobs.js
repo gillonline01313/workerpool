@@ -16,7 +16,7 @@
   let jobF = { q: "", portal: "", status: "", company: "", province: "", noc: "", from: "", to: "" };
   let logF = { q: "", portal: "", action: "", actor: "", from: "", to: "" }, logRows = [];
   let appF = { q: "", portal: "", status: "", job: "", from: "", to: "" };
-  let anPortal = board || "all", anDays = 7, promoEdit = null;
+  let anPortal = board || "all", anDays = 7, anBots = false, promoEdit = null;
 
   async function call(path, opts = {}) {
     const r = await fetch("/api/jobs/admin/" + path, { ...opts, headers: { "x-admin-key": KEY, ...(opts.body ? { "content-type": "application/json" } : {}), ...(opts.headers || {}) } });
@@ -126,7 +126,7 @@
     else if (view === "log") logRows = (await call("log" + qs(logF))).log || [];
     else if (view === "applications") apps = (await call("applications" + qs(appF))).applications || [];
     else if (view === "pricing") { plans = await call("plans"); promos = board ? (plans.promos || []) : (await call("promos")).promos || []; }
-    else if (view === "analytics") analytics = await call("analytics?portal=" + encodeURIComponent(anPortal) + "&days=" + anDays);
+    else if (view === "analytics") analytics = await call("analytics?portal=" + encodeURIComponent(anPortal) + "&days=" + anDays + (anBots ? "&bots=1" : ""));
     draw();
   }
 
@@ -581,12 +581,13 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <div class="wpa-seg">${portals.map(([id, label]) => `<button type="button" data-ap="${id}" aria-pressed="${anPortal === id}">${esc(label)}</button>`).join("")}</div>
         <div class="wpa-seg">${[[1, "Today"], [7, "7 days"], [30, "30 days"], [90, "90 days"], [3650, "All"]].map(([n, l]) => `<button type="button" data-ad="${n}" aria-pressed="${anDays === n}">${l}</button>`).join("")}</div>
+        <div class="wpa-seg" title="Bots: cloud servers, search crawlers and link previews">${[["0", "People only"], ["1", "Include bots"]].map(([v, l]) => `<button type="button" data-abots="${v}" aria-pressed="${(anBots ? "1" : "0") === v}">${l}</button>`).join("")}</div>
         <button type="button" class="dl" id="jnTg" ${board?"hidden":""} style="background:var(--accent);color:var(--surface);border-color:var(--accent)">Send to Telegram</button>
       </div>
       <p class="sub" id="jnTgNote" ${board?"hidden":""}>Sends WorkerPool plus all 4 boards for this period: hits, unique visitors, top pages and geography. Uses the same bot as Phone alerts.</p>
       <div class="wpa-kpis" style="margin-top:12px">
         <div class="wpa-kpi"><small>Visits</small><b>${drill("Visits",s.visits || 0)}</b><span>page loads</span></div>
-        <div class="wpa-kpi"><small>Unique visitors</small><b>${drill("Unique visitors",s.visitors || 0,undefined,true)}</b><span>browsers</span></div>
+        <div class="wpa-kpi"><small>Unique visitors</small><b>${drill("Unique visitors",s.visitors || 0,undefined,true)}</b><span>browsers${!anBots && analytics.botsHidden ? ` · ${analytics.botsHidden} bot visit${analytics.botsHidden === 1 ? "" : "s"} hidden` : ""}</span></div>
         <div class="wpa-kpi"><small>Pages</small><b>${drill("Pages",(s.pages || []).length)}</b><span>paths with a hit</span></div>
         <div class="wpa-kpi"><small>Avg. time on page</small><b>${drill("Time on page", Math.round(seconds/(rows.length||1))+"s")}</b></div>
         <div class="wpa-kpi"><small>Returning visitors</small><b>${drill("Returning visitors",returning,r=>frequency.get(r.vid)>1,true)}</b></div>
@@ -612,6 +613,7 @@
     main.querySelectorAll("[data-visits]").forEach(b=>b.onclick=()=>showVisits(+b.dataset.visits));
     main.querySelectorAll("[data-ap]").forEach((b) => b.onclick = () => { anPortal = b.dataset.ap; refresh().catch(showErr); });
     main.querySelectorAll("[data-ad]").forEach((b) => b.onclick = () => { anDays = +b.dataset.ad; refresh().catch(showErr); });
+    main.querySelectorAll("[data-abots]").forEach((b) => b.onclick = () => { anBots = b.dataset.abots === "1"; refresh().catch(showErr); });
     const tg = main.querySelector("#jnTg");
     if (tg) tg.onclick = async () => {
       tg.disabled = true;

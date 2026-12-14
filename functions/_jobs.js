@@ -2,6 +2,7 @@ import { adminSchema, boardAdminPage, boardAllowed, setPassword, boardLogin, boa
 import { companyPage } from "./_board-tools.js";
 import { matchBrowse, browsePage, browseSitemapUrls, slugify } from "./_browse.js";
 import { resumesRoute, deleteProfile } from "./_resumes.js";
+import { humanSql } from "./_bots.js";
 import { alertSchema, alertRequest, digest, deliveryCheck } from "./_board-alerts.js";
 import { cleanExtras, storedExtras, extraDetails } from "../assets/ad-extras.js";
 import { boardAdIssue } from "../assets/board-listings.js";
@@ -1168,8 +1169,8 @@ async function mineRoute(env, request) {
   await expireJobs(env);
   const locked = hostSlug(request);
   const rows = (await env.DB.prepare(`SELECT id, group_id, portal_slug, company_name, title, city, province, stream, duration_days, status, published_at, expires_at, ended_at, pay_via, noc, wage_amount, wage_unit, created, updated,
-    (SELECT COUNT(*) FROM jn_visits v WHERE v.portal=jn_jobs.portal_slug AND v.path='/jobs/'||jn_jobs.id) AS views,
-    (SELECT COUNT(DISTINCT v.vid) FROM jn_visits v WHERE v.portal=jn_jobs.portal_slug AND v.path='/jobs/'||jn_jobs.id) AS visitors
+    (SELECT COUNT(*) FROM jn_visits v WHERE v.portal=jn_jobs.portal_slug AND v.path='/jobs/'||jn_jobs.id AND ${humanSql("v.")}) AS views,
+    (SELECT COUNT(DISTINCT v.vid) FROM jn_visits v WHERE v.portal=jn_jobs.portal_slug AND v.path='/jobs/'||jn_jobs.id AND ${humanSql("v.")}) AS visitors
     FROM jn_jobs WHERE employer_id = ?1 ${locked ? "AND portal_slug = ?2" : ""} ORDER BY created DESC LIMIT 300`).bind(...(locked ? [e.id, locked] : [e.id])).all()).results || [];
   const counts = {};
   if (rows.length) {
