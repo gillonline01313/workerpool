@@ -723,6 +723,8 @@ export async function handleJobs(request, env, ctx) {
   if (route === "employer/login" && method === "POST") return employerLogin(env, request, body);
   if (route === "employer/logout" && method === "POST") return employerLogout(env, request);
   if (route === "employer/me" && method === "GET") return employerMe(env, request);
+  if (route === "employer/go" && method === "GET") return employerGo(env, request, url);
+  if (route === "employer/claim" && method === "GET") return employerClaim(env, request, url);
   if (route === "employer/forgot" && method === "POST") return forgotPassword(env, request, body, "emp");
   if (route === "employer/reset" && method === "POST") return resetPassword(env, request, body, "emp");
   if (route === "seeker/forgot" && method === "POST") return forgotPassword(env, request, body, "seek");
@@ -970,6 +972,48 @@ async function resetPassword(env, request, b, kind) {
   const row = await env.DB.prepare(`SELECT * FROM jn_seekers WHERE id = ?1`).bind(r.account_id).first();
   return ok({ seeker: pubSeeker(row) }, 200, await openSeekerSession(env, row.id, row.portal_slug));
 }
+/* One-click sign-in across the five sites. Each site keeps its own sign-in (browsers don't share them between domains),
+   so a signed-in poster's "Open my account on …" link goes to employer/go here, which makes a one-use code that lasts 60 seconds
+   and only works on the site it was made for, then sends the browser to employer/claim on that site, which signs them in there.
+   The code is stored hashed (table jn_handoffs); the password never leaves the site it was typed on. */
+const HANDOFF_SECONDS = 60;
+const siteHost = (to) => (to === "network" ? "workerpool.ca" : PORTALS[to] ? PORTALS[to].host : "");
+const landingFor = (host) => (host === "workerpool.ca" ? "/job-network/" : "/#post");
+const bareHost = (request) => new URL(request.url).hostname.replace(/^www\./, "");
+async function handoffTable(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS jn_handoffs (token_hash TEXT PRIMARY KEY, employer_id TEXT NOT NULL, host TEXT NOT NULL,
+    expires TEXT NOT NULL, used TEXT, created TEXT NOT NULL)`).run();
+}
+const redirect = (to, cookie) => new Response(null, { status: 302, headers: { location: to, "cache-control": "no-store", "referrer-policy": "no-referrer", ...(cookie ? { "set-cookie": cookie } : {}) } });
+async function employerGo(env, request, url) {
+  const host = siteHost(url.searchParams.get("to") || "");
+  if (!host) return fail("Choose a site.", 400);
+  const e = await getEmployer(request, env);
+  if (!e) return redirect(`https://${host}${landingFor(host)}`); // not signed in here: just open the site
+  if (host === bareHost(request)) return redirect(landingFor(host));
+  await handoffTable(env);
+  const token = randomToken(), now = Date.now();
+  await env.DB.prepare(`DELETE FROM jn_handoffs WHERE expires < ?1`).bind(new Date(now - 864e5).toISOString()).run();
+  await env.DB.prepare(`INSERT INTO jn_handoffs (token_hash, employer_id, host, expires, created) VALUES (?1,?2,?3,?4,?5)`)
+    .bind(await sha256hex(token), e.id, host, new Date(now + HANDOFF_SECONDS * 1000).toISOString(), new Date(now).toISOString()).run();
+  return redirect(`https://${host}/api/jobs/employer/claim?t=${token}`);
+}
+async function employerClaim(env, request, url) {
+  const host = bareHost(request);
+  const landing = landingFor(host);
+  const t = url.searchParams.get("t") || "";
+  if (!/^[A-Za-z0-9_-]{20,200}$/.test(t)) return redirect(landing);
+  await handoffTable(env);
+  const hash = await sha256hex(t), now = nowIso();
+  // Used once, on the site it was made for, within 60 seconds.
+  const res = await env.DB.prepare(`UPDATE jn_handoffs SET used = ?1 WHERE token_hash = ?2 AND host = ?3 AND used IS NULL AND expires > ?1`).bind(now, hash, host).run();
+  if (!res?.meta?.changes) return redirect(landing);
+  const row = await env.DB.prepare(`SELECT employer_id FROM jn_handoffs WHERE token_hash = ?1`).bind(hash).first();
+  const exists = row && await env.DB.prepare(`SELECT id FROM jn_employers WHERE id = ?1`).bind(row.employer_id).first();
+  if (!exists) return redirect(landing);
+  return redirect(landing, await openEmployerSession(env, row.employer_id));
+}
+
 async function employerLogout(env, request) {
   const token = readCookie(request, EMP);
   if (token) await env.DB.prepare(`DELETE FROM jn_employer_sessions WHERE token_hash = ?1`).bind(await sha256hex(token)).run();
