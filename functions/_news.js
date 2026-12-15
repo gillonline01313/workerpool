@@ -30,3 +30,26 @@ export function rankNews(rows) {
   return sorted.map((r) => ({ id: r.id, title: r.title, summary: r.summary || "", tag: r.tag || "new", link: r.link || "",
     pinned: !!r.pinned, created: r.created, trending: top.includes(r.id) }));
 }
+
+
+// Homepage main news (Admin → Hot & New → Main news): one record, shown in the homepage banner, at the top of the
+// homepage news list and at the top of /news/. body is plain text with light formatting (assets/news-format.js).
+export async function ensureMainNews(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS news_main (id TEXT PRIMARY KEY, title TEXT, body TEXT, buttons TEXT,
+    starts TEXT, ends TEXT, active INTEGER DEFAULT 1, updated TEXT)`).run();
+}
+export async function getMainNews(env) {
+  await ensureMainNews(env);
+  const r = await env.DB.prepare(`SELECT * FROM news_main WHERE id = 'main'`).first();
+  if (!r) return null;
+  let buttons = []; try { buttons = JSON.parse(r.buttons || "[]"); } catch {}
+  return { title: r.title || "", body: r.body || "", buttons, starts: r.starts || "", ends: r.ends || "", active: !!r.active, updated: r.updated || "" };
+}
+// What the public site shows now: null when switched off or outside its dates (Mountain time days)
+export function mainNewsLive(m, now = new Date()) {
+  if (!m || !m.active || !m.title) return null;
+  const today = new Date(now.getTime() - 7 * 3600e3).toISOString().slice(0, 10);
+  if (m.starts && today < m.starts) return null;
+  if (m.ends && today > m.ends) return null;
+  return { id: "main", title: m.title, body: m.body, buttons: m.buttons, created: m.updated, updated: m.updated };
+}

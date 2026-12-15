@@ -1,9 +1,14 @@
 // Public "Hot & New" news feed. GET lists live items; POST {id} counts a click (used to rank trending items).
 import { json, readJson, str } from "../_lib.js";
-import { NEWS_SEED, rankNews } from "../_news.js";
+import { NEWS_SEED, rankNews, getMainNews, mainNewsLive } from "../_news.js";
 
 export async function onRequestGet({ env }) {
   const today = new Date().toISOString().slice(0, 10);
+  // main: the homepage main news; mainSet tells the page a main news was saved (so the built-in notice is not used)
+  let main = null, mainSet = false;
+  try { const m = await getMainNews(env); mainSet = !!m; main = mainNewsLive(m); } catch {}
+  const feed = (items) => new Response(JSON.stringify({ ok: true, main, mainSet, items }), {
+    headers: { "content-type": "application/json", "cache-control": "public, max-age=30" } });
   try {
     const r = await env.DB.prepare(
       `SELECT * FROM news WHERE status = 'live' AND (expires IS NULL OR expires = '' OR expires >= ?1) ORDER BY created DESC LIMIT 60`
@@ -28,8 +33,4 @@ export async function onRequestPost({ request, env }) {
 function seedRows() {
   return NEWS_SEED.map((s, i) => ({ id: "seed-" + i, title: s.title, summary: s.summary, tag: s.tag, link: s.link, pinned: !!s.pinned, created: "2026-10-25T00:00:00Z", trending: false }));
 }
-function feed(items) {
-  return new Response(JSON.stringify({ ok: true, items }), {
-    headers: { "content-type": "application/json", "cache-control": "public, max-age=60" },
-  });
-}
+

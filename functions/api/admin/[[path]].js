@@ -1,7 +1,7 @@
 // Admin data API. Every request must carry the ADMIN_KEY secret set in Cloudflare.
 import { refreshDraws, BATCH, AUTO_SOURCE_IDS } from "../../_drawstore.js";
 import { json, readJson, str, sendEmail, ensureSignupLog, chatOpen, chatSchema, CHAT_MSG_SQL, fileName, fileCheck, fileResponse, FILE_MAX } from "../../_lib.js";
-import { NEWS_SEED } from "../../_news.js";
+import { NEWS_SEED, getMainNews, ensureMainNews } from "../../_news.js";
 import { ensureTable as ensureStudents, STATUSES as STUDENT_STATUSES } from "../../_students.js";
 import { ensureStudyTables, matchAll, LEVELS as STUDY_LEVELS, FIELDS as STUDY_FIELDS, slug as studySlug } from "../../_study.js";
 import { autoDraws, edits as drawEdits, merge as mergeDraws, FIELDS as DRAW_FIELDS } from "../../_draws.js";
@@ -93,6 +93,10 @@ export async function onRequestGet({ request, env, params }) {
     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS scan_passes (id TEXT PRIMARY KEY, kind TEXT NOT NULL, created TEXT NOT NULL, expires TEXT NOT NULL, docs_used INTEGER NOT NULL DEFAULT 0, docs_max INTEGER NOT NULL, amount INTEGER, note TEXT)`).run();
     const r = await env.DB.prepare(`SELECT id, kind, created, expires, docs_used, docs_max, amount, note FROM scan_passes ORDER BY created DESC LIMIT 1000`).all();
     return json({ ok: true, rows: r.results });
+  }
+  if (route === "news-main") { // Hot & New → Main news editor
+    const m = await getMainNews(env);
+    return json({ ok: true, rows: m ? [m] : [] });
   }
   if (route === "news") {
     try {
@@ -379,6 +383,26 @@ async function adminFile(request, env) {
 const NEWS_TAGS = ["hot", "new", "trending", "update"];
 async function newsAction(env, route, b) {
   const now = new Date().toISOString();
+  if (route === "news-main-save") {
+    const title = str(b.title, 200), body = str(b.body, 6000), active = b.active ? 1 : 0;
+    const starts = str(b.starts, 10), ends = str(b.ends, 10);
+    if (active && !title) return json({ ok: false, error: "Add a headline, or switch the main news off." }, 400);
+    for (const d of [starts, ends]) if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return json({ ok: false, error: "Use dates like 2026-12-31." }, 400);
+    if (starts && ends && ends < starts) return json({ ok: false, error: "The end date is before the start date." }, 400);
+    const buttons = [];
+    for (const x of Array.isArray(b.buttons) ? b.buttons.slice(0, 3) : []) {
+      const label = str(x && x.label, 40), link = str(x && x.link, 400);
+      if (!label && !link) continue;
+      if (!label || !link) return json({ ok: false, error: "Each button needs a label and a link." }, 400);
+      if (!/^(\/(?!\/)|https:\/\/)/.test(link)) return json({ ok: false, error: "Button links must start with / (a page on this site) or https://" }, 400);
+      buttons.push({ label, link });
+    }
+    await ensureMainNews(env);
+    await env.DB.prepare(`INSERT INTO news_main (id, title, body, buttons, starts, ends, active, updated) VALUES ('main', ?1, ?2, ?3, ?4, ?5, ?6, ?7)
+      ON CONFLICT(id) DO UPDATE SET title = ?1, body = ?2, buttons = ?3, starts = ?4, ends = ?5, active = ?6, updated = ?7`)
+      .bind(title, body, JSON.stringify(buttons), starts || null, ends || null, active, now).run();
+    return json({ ok: true, updated: now });
+  }
   try {
     if (route === "news-save") {
       const title = str(b.title, 160), link = str(b.link, 400), expires = str(b.expires, 10);
