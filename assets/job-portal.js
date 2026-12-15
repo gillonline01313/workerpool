@@ -552,20 +552,39 @@ async function search(ev, offset = 0) {
   }
 }
 
+// Sign in asks only for email and password. Create account adds name and phone.
+let seekerMode = "in";
 function openSeeker(mode) {
   const d = $("#seekerDlg");
   if (!d) return;
-  d.showModal();
-  d.querySelector("[data-mode]").textContent = mode === "up" ? "Create a job seeker account" : "Job seeker sign in";
-  $("#s-up").hidden = mode !== "up";
-  $("#s-name").parentElement.hidden = mode !== "up";
+  seekerMode = mode === "up" ? "up" : "in";
+  const up = seekerMode === "up";
+  if (!d.open) d.showModal();
+  d.querySelector("[data-mode]").textContent = up ? "Create a job seeker account" : "Job seeker sign in";
+  d.querySelectorAll("[data-up]").forEach((el) => { el.hidden = !up; });
+  if ($("#s-up")) $("#s-up").hidden = true; // older page copies: the switch link below replaces this button
+  $("#s-go").textContent = up ? "Create account" : "Sign in";
+  $("#s-pass").autocomplete = up ? "new-password" : "current-password";
+  if ($("#s-forgot")) $("#s-forgot").hidden = up;
+  $("#s-msg").textContent = "";
+  const pending = location.hash.startsWith("#apply=") ? location.hash.slice(7) : "";
+  const sw = $("#s-switch");
+  if (sw) {
+    sw.innerHTML = (up ? `Already have an account? <a href="#" data-sw="in">Sign in</a>` : `New here? <a href="#" data-sw="up">Create an account</a>`)
+      + (pending ? ` · or <a href="#" data-sw="quick">quick apply without an account</a>` : "");
+    sw.querySelectorAll("[data-sw]").forEach((a) => a.onclick = (e) => {
+      e.preventDefault();
+      if (a.dataset.sw === "quick") { d.close(); openQuick(pending); } else openSeeker(a.dataset.sw);
+    });
+  }
+  (up ? $("#s-name") : $("#s-email")).focus();
 }
 
 async function seekerAuth(create) {
   const msg = $("#s-msg");
   msg.textContent = "Working…";
   try {
-    const j = await api(create ? "/api/jobs/seeker/signup" : "/api/jobs/seeker/login", { method: "POST", json: { portal: SLUG, name: $("#s-name").value, email: $("#s-email").value, password: $("#s-pass").value } });
+    const j = await api(create ? "/api/jobs/seeker/signup" : "/api/jobs/seeker/login", { method: "POST", json: { portal: SLUG, name: create ? $("#s-name").value : "", phone: create && $("#s-phone") ? $("#s-phone").value : "", email: $("#s-email").value, password: $("#s-pass").value } });
     seeker = j.seeker;
     syncResumeButton();
     syncChat();
@@ -575,6 +594,43 @@ async function seekerAuth(create) {
     const id = location.hash.startsWith("#apply=") ? location.hash.slice(7) : "";
     if (id) openApply(id);
   } catch (e) { msg.textContent = e.message; }
+}
+
+// Quick apply: no account, just a CV and an email (POST /api/jobs/quick-apply)
+function openQuick(id) {
+  const d = $("#quickDlg");
+  if (!d) { openApply(id); return; }
+  if (seeker) { openApply(id); return; } // signed in already: the normal form has their details
+  $("#quickJob").value = id;
+  $("#q-consent").textContent = CONSENT_TEXT;
+  $("#q-box").checked = false;
+  $("#q-msg").textContent = "";
+  const title = [...document.querySelectorAll(`a[href$="${CSS.escape(id)}"] b, a[href*="${CSS.escape(id)}"] b`)].map((b) => b.textContent)[0];
+  $("#q-job").textContent = title ? "Applying for: " + title : "";
+  try { const e = localStorage.getItem("wp_quick_email"); if (e && !$("#q-email").value) $("#q-email").value = e; } catch {}
+  if (!d.open) d.showModal();
+}
+async function sendQuick(ev) {
+  ev.preventDefault();
+  const msg = $("#q-msg"), file = $("#q-file").files[0], email = $("#q-email").value.trim();
+  if (!file) { msg.textContent = "Attach your CV."; return; }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { msg.textContent = "Enter your email so the employer can reply."; return; }
+  if (!$("#q-box").checked) { msg.textContent = "Tick the consent box. It can't be pre-selected."; return; }
+  const fd = new FormData();
+  fd.set("portal", SLUG); fd.set("job_id", $("#quickJob").value); fd.set("consent", "yes");
+  fd.set("email", email); fd.set("name", $("#q-name").value); fd.set("phone", $("#q-phone").value); fd.set("website", $("#q-web").value);
+  fd.set("resume", file);
+  const btn = ev.target.querySelector('button[type="submit"]'); btn.disabled = true; msg.textContent = "Sending…";
+  try {
+    const r = await fetch("/api/jobs/quick-apply", { method: "POST", body: fd, credentials: "include" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.ok === false) throw new Error(j.error || "Couldn't send. Please try again.");
+    try { localStorage.setItem("wp_quick_email", email); window.wpaEvent && wpaEvent("Quick apply sent"); } catch {}
+    ev.target.reset();
+    msg.innerHTML = `<b>Application sent.</b> The employer has your CV. A receipt is on its way to ${esc(email)}.`;
+    if (location.hash.startsWith("#quick=")) history.replaceState(null, "", location.pathname + location.search);
+  } catch (e) { msg.textContent = e.message; }
+  btn.disabled = false;
 }
 
 function openApply(id) {
@@ -739,19 +795,22 @@ async function boot() {
     search();
     $("#seekerIn") && ($("#seekerIn").onclick = () => openSeeker("in"));
     $("#seekerUp") && ($("#seekerUp").onclick = () => openSeeker("up"));
-    $("#s-go") && ($("#s-go").onclick = (e) => { e.preventDefault(); seekerAuth(false); });
-    $("#s-up") && ($("#s-up").onclick = () => seekerAuth(true));
+    $("#s-go") && ($("#s-go").onclick = (e) => { e.preventDefault(); seekerAuth(seekerMode === "up"); });
+    $("#s-up") && ($("#s-up").onclick = () => openSeeker("up"));
     if ($("#s-go") && !$("#s-forgot")) {
       const f = document.createElement("button"); f.type = "button"; f.className = "ghost"; f.id = "s-forgot"; f.textContent = "Forgot password?";
       $("#s-go").after(f); f.onclick = () => forgot("seek", $("#s-email").value, $("#s-msg"));
     }
     $("#applyForm") && ($("#applyForm").onsubmit = sendApplication);
+    $("#quickForm") && ($("#quickForm").onsubmit = sendQuick);
+    $("#q-signin") && ($("#q-signin").onclick = (e) => { e.preventDefault(); const id = $("#quickJob").value; $("#quickDlg").close(); location.hash = "apply=" + id; openSeeker("in"); });
     try { const me = await api("/api/jobs/seeker/me?portal=" + SLUG); seeker = me.seeker; } catch { /* stay signed out */ }
     syncResumeButton();
     syncChat();
     prefillContact();
     wireContact();
-    if (location.hash.startsWith("#apply=")) {
+    if (location.hash.startsWith("#quick=")) openQuick(location.hash.slice(7));
+    else if (location.hash.startsWith("#apply=")) {
       const id = location.hash.slice(7);
       if (seeker) openApply(id);
       else openSeeker("in");
