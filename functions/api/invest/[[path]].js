@@ -7,6 +7,10 @@
 // GET tickers              → { ok, t, list: [{ b, i, vv }] }   Crypto.com Exchange spot pairs (USD / USDT), best pair per coin.
 // GET candles?i=BTC_USD&tf=1m|1D → { ok, k: [[t, h, l, c, vUsd]…] }   Crypto.com Exchange candles, oldest first.
 //
+// GET mf?q=Parag Parikh Flexi Cap|Other name → { ok, meta, nav: [[t, nav]…] }   MFAPI.in, Direct Plan Growth option,
+//                            last 3 years of daily NAVs (oldest first). `|` separates alternative names (funds get renamed).
+// GET mf?code=122639        → same, by AMFI scheme code.
+//
 // No API keys needed. CoinGecko's free tier allows a few calls a minute, so gainers are cached for 60 s.
 import { json } from "../../_lib.js";
 
@@ -62,6 +66,25 @@ async function candles(i, tf) {
   return { ok: true, k };
 }
 
+const BADPLAN = /idcw|dividend|bonus|payout|reinvest|segregated|regular/i;
+async function mf(q, code) {
+  let pick = code;
+  if (!pick) {
+    for (const name of q.split("|").map((s) => s.trim()).filter(Boolean).slice(0, 3)) {
+      const list = await getJson("https://api.mfapi.in/mf/search?q=" + encodeURIComponent(name));
+      const ok = (Array.isArray(list) ? list : []).filter((x) => /direct/i.test(x.schemeName) && /growth/i.test(x.schemeName) && !BADPLAN.test(x.schemeName));
+      if (ok.length) { ok.sort((a, b) => a.schemeName.length - b.schemeName.length); pick = ok[0].schemeCode; break; }
+    }
+    if (!pick) return { ok: false, error: "No Direct Plan Growth fund matched “" + q.split("|")[0] + "”." };
+  }
+  const j = await getJson("https://api.mfapi.in/mf/" + encodeURIComponent(pick), 12000);
+  const cut = Date.now() - 3 * 365.25 * 864e5;
+  const nav = ((j && j.data) || []).map((d) => { const [dd, mm, yy] = String(d.date).split("-"); return [Date.UTC(+yy, +mm - 1, +dd), +d.nav]; })
+    .filter((x) => x[0] >= cut && x[1] > 0).sort((a, b) => a[0] - b[0]);
+  const m = (j && j.meta) || {};
+  return { ok: true, meta: { code: +m.scheme_code || +pick, name: String(m.scheme_name || ""), house: String(m.fund_house || ""), cat: String(m.scheme_category || "") }, nav };
+}
+
 export async function onRequest({ request, env, params }) {
   if (!isAdmin(request, env)) return json({ ok: false, error: "Wrong admin key." }, 401);
   if (request.method !== "GET") return json({ ok: false, error: "Use GET." }, 405);
@@ -73,6 +96,12 @@ export async function onRequest({ request, env, params }) {
       const i = (u.searchParams.get("i") || "").toUpperCase(), tf = u.searchParams.get("tf") === "1D" ? "1D" : "1m";
       if (!/^[A-Z0-9]{1,20}_(USD|USDT)$/.test(i)) return json({ ok: false, error: "Bad instrument." }, 400);
       return json(await cached(request, "c/" + i + "/" + tf, tf === "1D" ? 1800 : 10, () => candles(i, tf)));
+    }
+    if (path === "mf") {
+      const q = (u.searchParams.get("q") || "").slice(0, 200), code = (u.searchParams.get("code") || "").replace(/\D/g, "").slice(0, 8);
+      if (!q && !code) return json({ ok: false, error: "Give a fund name or code." }, 400);
+      const body = await cached(request, "mf/" + (code || encodeURIComponent(q.toLowerCase())), 6 * 3600, () => mf(q, code));
+      return json(body, body.ok ? 200 : 404);
     }
     return json({ ok: false, error: "Not found." }, 404);
   } catch (e) {

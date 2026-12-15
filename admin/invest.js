@@ -6,6 +6,8 @@
                      (daily pivots from yesterday's high, low and close).
    4. Closing in   — how much of the gap between each coin's last-hour average price and its next resistance
                      level has been covered (50 / 70 / 80% marks).
+   5. Mutual funds — Indian Direct Plan Growth funds ranked by steadiness over the last year, with a block-bootstrap
+                     Monte Carlo of the next 12 months from 3 years of daily NAVs (MFAPI.in).
    Data comes from /api/invest (admin only). Every scan runs once when you press its button, never in the background.
    Not financial advice; the page says so. */
 (function () {
@@ -338,15 +340,128 @@ function bindBC(which) {
   which === "bo" ? renderB() : renderC();
 }
 
+/* ---------- 5 · mutual funds ---------- */
+// Search names for popular Direct Plan Growth funds; "|" gives alternatives because funds get renamed.
+const MF_LIST = [
+  "Parag Parikh Flexi Cap", "HDFC Flexi Cap", "Kotak Flexicap", "Franklin India Flexi Cap", "Quant Flexi Cap",
+  "Nippon India Large Cap", "ICICI Prudential Large Cap|ICICI Prudential Bluechip", "SBI Large Cap|SBI Bluechip", "HDFC Large Cap|HDFC Top 100", "Axis Large Cap|Axis Bluechip", "Aditya Birla Sun Life Large Cap|Aditya Birla Sun Life Frontline Equity", "Canara Robeco Large Cap|Canara Robeco Bluechip Equity",
+  "UTI Nifty 50 Index", "UTI Nifty Next 50 Index", "Motilal Oswal Nifty Midcap 150 Index",
+  "Mirae Asset Large & Midcap|Mirae Asset Emerging Bluechip", "Kotak Midcap|Kotak Emerging Equity", "HDFC Mid Cap|HDFC Mid-Cap Opportunities", "Motilal Oswal Midcap", "Edelweiss Mid Cap", "DSP Midcap",
+  "Nippon India Small Cap", "SBI Small Cap", "Axis Small Cap", "Quant Small Cap", "HDFC Small Cap", "Tata Small Cap", "Bandhan Small Cap",
+  "Mirae Asset ELSS Tax Saver|Mirae Asset Tax Saver", "Quant ELSS Tax Saver|Quant Tax Plan",
+  "ICICI Prudential Value|ICICI Prudential Value Discovery", "Nippon India Multi Cap", "Quant Active",
+  "HDFC Balanced Advantage", "ICICI Prudential Balanced Advantage", "SBI Equity Hybrid",
+];
+let MF = null; // { t, list: [{ meta, nav }] }
+const inr = (x) => isFinite(x) ? "₹" + x.toLocaleString("en-IN", { maximumFractionDigits: 0 }) : "–";
+const MFO = () => Object.assign({ amt: 10000, cat: "all", top: 10, drift: "past", sip: 0 }, LS.get("wp_iv_mf") || {});
+function catOf(c) {
+  c = c.toLowerCase();
+  if (/index|etf/.test(c)) return "index"; if (/elss/.test(c)) return "elss"; if (/small/.test(c)) return "small";
+  if (/large & mid|large and mid/.test(c)) return "largemid"; if (/mid/.test(c)) return "mid"; if (/large/.test(c)) return "large";
+  if (/flexi|multi|focused|value|contra/.test(c)) return "flexi"; if (/hybrid|balanced|asset allocation|arbitrage/.test(c)) return "hybrid"; return "other";
+}
+const CATS = [["all", "All"], ["large", "Large cap"], ["flexi", "Flexi / multi / value"], ["largemid", "Large & mid"], ["mid", "Mid cap"], ["small", "Small cap"], ["index", "Index"], ["elss", "ELSS (tax saver)"], ["hybrid", "Hybrid"]];
+function mfStats(f, o) {
+  const N = f.nav, last = N[N.length - 1], t1 = last[0] - 365.25 * 864e5;
+  const Y = N.filter((x) => x[0] >= t1); if (Y.length < 120) return null;
+  const r1 = last[1] / Y[0][1] - 1, first = N[0], yrs = (last[0] - first[0]) / (365.25 * 864e5), cagr = yrs > 1.5 ? Math.pow(last[1] / first[1], 1 / yrs) - 1 : NaN;
+  // steadiness: R² of a straight line through log NAV over the year
+  const xs = Y.map((x) => (x[0] - Y[0][0]) / 864e5), ys = Y.map((x) => Math.log(x[1])), n = xs.length, mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
+  let sxy = 0, sxx = 0, syy = 0; for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; }
+  const slope = sxy / sxx, r2 = syy ? (sxy * sxy) / (sxx * syy) : 0;
+  let peak = 0, dd = 0; for (const x of Y) { peak = Math.max(peak, x[1]); dd = Math.min(dd, x[1] / peak - 1); }
+  let up = 0, months = 0; for (let k = 12; k >= 1; k--) { const a = N.filter((x) => x[0] <= last[0] - k * 30.44 * 864e5).pop(), b = N.filter((x) => x[0] <= last[0] - (k - 1) * 30.44 * 864e5).pop(); if (a && b) { months++; if (b[1] > a[1]) up++; } }
+  const rd = []; for (let i = 1; i < N.length; i++) rd.push(Math.log(N[i][1] / N[i - 1][1]));
+  const ry = rd.slice(-(Y.length - 1)), m1 = ry.reduce((a, b) => a + b, 0) / ry.length, vol = Math.sqrt(ry.reduce((a, b) => a + (b - m1) ** 2, 0) / ry.length * 248);
+  const checks = [["Up over the year", r1 > 0], ["Steady line (R² " + r2.toFixed(2) + ")", r2 >= 0.7 && slope > 0], ["Worst fall " + Math.round(dd * 100) + "%", dd > -0.15], [up + " of " + months + " months up", up >= 7]];
+  const pass = checks.filter((c) => c[1]).length;
+  // Monte Carlo: 252 trading days built from random 20-day blocks of the last 3 years' daily moves
+  const mean = rd.reduce((a, b) => a + b, 0) / rd.length, src = o.drift === "none" ? rd.map((v) => v - mean) : rd, B = 20, P = 3000, R = rng(hash(String(f.meta.code))), ends = [];
+  const sip = +o.sip || 0;
+  for (let p = 0; p < P; p++) {
+    let z = 0, units = 0;
+    for (let d = 0; d < 252;) { const s = (R() * Math.max(1, src.length - B)) | 0; for (let j = 0; j < B && d < 252; j++, d++) { z += src[s + j]; if (sip && d % 21 === 20) units += sip / Math.exp(z); } }
+    ends.push(sip ? { lump: Math.exp(z) - 1, sipVal: units * Math.exp(z) } : { lump: Math.exp(z) - 1 });
+  }
+  ends.sort((a, b) => a.lump - b.lump);
+  const q = (p) => ends[Math.min(P - 1, Math.floor(P * p))].lump, pUp = ends.filter((e) => e.lump > 0).length / P, pBad = ends.filter((e) => e.lump < -0.1).length / P;
+  let sipMed = NaN; if (sip) { const sv = ends.map((e) => e.sipVal).sort((a, b) => a - b); sipMed = sv[P >> 1]; }
+  const score = pass * 25 + Math.max(0, Math.min(25, r1 / Math.max(vol, 0.05) * 10)) ;
+  return { f, Y, r1, cagr, r2, dd, up, months, vol, checks, pass, med: q(0.5), p10: q(0.1), p90: q(0.9), pUp, pBad, sipMed, score, cat: catOf(f.meta.cat) };
+}
+function mfView() {
+  const o = MFO();
+  return `<div class="iv-hd"><div><h2>Mutual funds: steady growers</h2><p class="iv-note">Indian Direct Plan (Growth) funds ranked by how steadily they grew over the last year, then a Monte Carlo simulation of the next year built from their last 3 years of daily NAV moves. Data from MFAPI.in (AMFI NAVs).</p></div><button class="iv-go" type="button" id="iv-mscan">Check funds</button></div>
+  <div class="iv-set">
+    <label>Category<select id="iv-mcat">${CATS.map(([v, l]) => `<option value="${v}"${o.cat === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label>Lump sum (₹)<input id="iv-mamt" type="number" min="500" step="500" value="${esc(o.amt)}"></label>
+    <label>Monthly SIP (₹, optional)<input id="iv-msip" type="number" min="0" step="500" value="${esc(o.sip)}"></label>
+    <label>Show<select id="iv-mtop">${[5, 10, 20, 99].map((v) => `<option value="${v}"${+o.top === v ? " selected" : ""}>${v === 99 ? "All" : "Top " + v}</option>`).join("")}</select></label>
+    <label>Simulated growth<select id="iv-mdrift"><option value="past"${o.drift === "past" ? " selected" : ""}>Like the past 3 years</option><option value="none"${o.drift === "none" ? " selected" : ""}>No growth assumed (risk only)</option></select></label>
+  </div>
+  <div class="iv-set"><label style="flex:1 1 260px">Add any fund by name<input id="iv-madd" type="search" placeholder="e.g. Axis Midcap"></label><button class="iv-go" type="button" id="iv-maddb" style="align-self:flex-end;background:transparent;color:var(--fg);border-color:var(--line)">Add</button></div>
+  <p class="iv-msg" id="iv-mmsg">${MF ? "" : "Press Check funds. It reads " + MF_LIST.length + " popular funds once (NAVs update once a day after 9 PM India time), then stops."}</p><div class="iv-cards" id="iv-mlist"></div>`;
+}
+function renderMF() {
+  if (!MF || !$("iv-mlist")) return;
+  const o = MFO(), A = MF.list.map((f) => mfStats(f, o)).filter(Boolean).filter((a) => o.cat === "all" || a.cat === o.cat).sort((a, b) => b.score - a.score);
+  const steady = A.filter((a) => a.pass >= 3), show = A.slice(0, +o.top);
+  const nd = MF.list.length ? new Date(Math.max(...MF.list.map((f) => f.nav[f.nav.length - 1][0]))).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" }) : "";
+  say("iv-mmsg", A.length + " funds checked, " + steady.length + " pass at least 3 of the 4 steadiness checks. Latest NAV: " + nd + "." + (MF.miss.length ? " Not found: " + MF.miss.join(", ") + "." : ""));
+  $("iv-mlist").innerHTML = show.length ? show.map((a, i) => { const m = a.f.meta, amt = +o.amt || 10000, sip = +o.sip || 0;
+    const lo = Math.min(a.p10, 0), hi = Math.max(a.p90, 0), span = hi - lo || 1, X = (v) => ((v - lo) / span * 100).toFixed(1);
+    return `<article class="iv-c${a.pass < 3 ? " dim" : ""}">
+      <div class="iv-ct"><span class="iv-big">#${i + 1}</span><h3 style="font-size:1.05rem">${esc(m.name.replace(/\s*-\s*Direct Plan.*$/i, "").replace(/\s*Direct.*Growth.*$/i, ""))}</h3></div>
+      <div class="iv-note">${esc(m.house)} · ${esc(m.cat.replace(/^.*Scheme - /, ""))} · code ${esc(m.code)}</div>
+      <div><span class="iv-pill ${a.pass >= 4 ? "solid" : a.pass >= 3 ? "solid" : "p"}">${a.pass} of 4 steadiness checks</span> <span class="iv-big" style="margin-left:6px">${esc(pct(a.r1 * 100, 1))}</span> <span class="iv-note" style="display:inline">last 12 months${isFinite(a.cagr) ? " · " + pct(a.cagr * 100, 1) + " a year over 3 years" : ""}</span></div>
+      ${line(a.Y.map((x) => x[1]))}<span class="iv-note" style="margin-top:-8px">NAV over the last year</span>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">${a.checks.map(([l, ok]) => `<span class="iv-pill ${ok ? "solid" : "p"}" style="${ok ? "" : "text-decoration:line-through"}">${esc(l)}</span>`).join("")}</div>
+      <div><div class="iv-note" style="margin-bottom:4px">Next 12 months, 3,000 simulated paths: middle 80% of outcomes, black tick = median, red line = break-even</div>
+        <div style="position:relative;height:16px;background:var(--line);border-radius:4px"><i style="position:absolute;top:0;bottom:0;left:${X(a.p10)}%;width:${(X(a.p90) - X(a.p10)).toFixed(1)}%;background:var(--accent-soft);border:1px solid var(--accent);border-radius:4px"></i><i style="position:absolute;top:-3px;bottom:-3px;width:3px;left:${X(a.med)}%;background:var(--fg)"></i><i style="position:absolute;top:-3px;bottom:-3px;width:2px;left:${X(0)}%;background:#b3412e"></i></div>
+        <div style="display:flex;justify-content:space-between" class="iv-note"><span>${esc(pct(a.p10 * 100))}</span><span>${esc(pct(a.p90 * 100))}</span></div></div>
+      <div class="iv-trio"><div>Median in a year<b>${esc(pct(a.med * 100, 1))}</b>${esc(inr(amt * (1 + a.med)))}</div><div>Chance of a gain<b>${Math.round(a.pUp * 100)}%</b>loss over 10%: ${Math.round(a.pBad * 100)}%</div><div>Bad year (1 in 10)<b style="color:#b3412e">${esc(inr(amt * (1 + a.p10)))}</b>good year ${esc(inr(amt * (1 + a.p90)))}</div></div>
+      ${sip ? `<span class="iv-note">SIP of ${esc(inr(sip))} a month for 12 months (${esc(inr(sip * 12))} in): median value about <b>${esc(inr(a.sipMed))}</b>.</span>` : ""}
+      <span class="iv-note">Ups and downs over the year: ${Math.round(a.vol * 100)}% (annualised volatility). <a href="https://www.mfapi.in/" target="_blank" rel="noopener">Source</a></span>
+    </article>`; }).join("") : `<div class="iv-empty">No funds in this category yet. Press Check funds or add one by name.</div>`;
+}
+async function mfLoad(names) {
+  const out = [], miss = []; let done = 0;
+  for (let i = 0; i < names.length; i += 4) {
+    await Promise.all(names.slice(i, i + 4).map((q) => api("mf?q=" + encodeURIComponent(q)).then((j) => { if (j.nav && j.nav.length > 150) out.push({ meta: j.meta, nav: j.nav }); else miss.push(q.split("|")[0]); }, () => miss.push(q.split("|")[0])).finally(() => { done++; say("iv-mmsg", "Read " + done + " of " + names.length + " funds…"); })));
+  }
+  return { out, miss };
+}
+function bindMF() {
+  const save = () => { LS.set("wp_iv_mf", Object.assign(MFO(), { amt: +$("iv-mamt").value || 10000, sip: +$("iv-msip").value || 0, cat: $("iv-mcat").value, top: +$("iv-mtop").value, drift: $("iv-mdrift").value })); renderMF(); };
+  ["iv-mamt", "iv-msip", "iv-mcat", "iv-mtop", "iv-mdrift"].forEach((id) => $(id).addEventListener("change", save));
+  $("iv-mscan").onclick = async () => {
+    const b = $("iv-mscan"); b.disabled = true;
+    try { const extra = LS.get("wp_iv_mf_extra") || []; const r = await mfLoad([...MF_LIST, ...extra]); const seen = {}; MF = { t: Date.now(), list: r.out.filter((f) => !seen[f.meta.code] && (seen[f.meta.code] = 1)), miss: r.miss }; renderMF(); }
+    catch (e) { say("iv-mmsg", e.message, 1); } finally { b.disabled = false; }
+  };
+  const add = async () => {
+    const q = $("iv-madd").value.trim(); if (!q) return;
+    const b = $("iv-maddb"); b.disabled = true; say("iv-mmsg", "Looking up “" + q + "”…");
+    try { const j = await api("mf?q=" + encodeURIComponent(q)); if (!MF) MF = { t: Date.now(), list: [], miss: [] };
+      if (!MF.list.some((f) => f.meta.code === j.meta.code)) MF.list.push({ meta: j.meta, nav: j.nav });
+      const ex = LS.get("wp_iv_mf_extra") || []; if (!ex.includes(q)) LS.set("wp_iv_mf_extra", [...ex, q].slice(-20));
+      $("iv-madd").value = ""; renderMF(); say("iv-mmsg", "Added " + j.meta.name + ". It stays in your list for next time.");
+    } catch (e) { say("iv-mmsg", e.message, 1); } finally { b.disabled = false; }
+  };
+  $("iv-maddb").onclick = add; $("iv-madd").addEventListener("keydown", (e) => { if (e.key === "Enter") add(); });
+  renderMF();
+}
+
 /* ---------- shell ---------- */
-const VIEWS = [["calc", "Calculator"], ["gain", "Big gainers"], ["bo", "Broke resistance"], ["ci", "Closing in"]];
+const VIEWS = [["calc", "Calculator"], ["gain", "Big gainers"], ["bo", "Broke resistance"], ["ci", "Closing in"], ["mf", "Mutual funds"]];
 function render() {
   ROOT.innerHTML = `<style>${css}</style>
     <div class="iv-seg" role="group" aria-label="Investments">${VIEWS.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${view === v}">${l}</button>`).join("")}</div>
-    <div id="iv-body" style="display:flex;flex-direction:column;gap:14px">${view === "calc" ? calcView() : view === "gain" ? gainView() : view === "bo" ? boView() : ciView()}</div>
+    <div id="iv-body" style="display:flex;flex-direction:column;gap:14px">${view === "calc" ? calcView() : view === "gain" ? gainView() : view === "bo" ? boView() : view === "mf" ? mfView() : ciView()}</div>
     <p class="iv-note">Not financial advice. The scanners only describe recent prices; the odds come from replaying past moves and can't see news or pump-and-dumps. Only use money you're fine losing.</p>`;
   ROOT.querySelectorAll(".iv-seg button").forEach((b) => (b.onclick = () => { view = b.dataset.v; LS.set("wp_iv_view", view); render(); }));
-  if (view === "calc") bindCalc(); else if (view === "gain") bindG(); else bindBC(view);
+  if (view === "calc") bindCalc(); else if (view === "gain") bindG(); else if (view === "mf") bindMF(); else bindBC(view);
 }
 async function load(key, body) {
   KEY = key;
@@ -355,6 +470,6 @@ async function load(key, body) {
   ROOT = document.createElement("div"); ROOT.className = "iv";
   body.innerHTML = ""; body.appendChild(ROOT); render();
 }
-function leave() { ROOT = null; KEY = ""; G = null; X = null; }
+function leave() { ROOT = null; KEY = ""; G = null; X = null; MF = null; }
 window.WPInvest = { load, leave };
 })();
