@@ -2,7 +2,7 @@ import { adminSchema, boardAdminPage, boardAllowed, setPassword, boardLogin, boa
 import { companyPage } from "./_board-tools.js";
 import { matchBrowse, browsePage, browseSitemapUrls, slugify } from "./_browse.js";
 import { resumesRoute, deleteProfile } from "./_resumes.js";
-import { humanSql } from "./_bots.js";
+import { humanSql, isBotRequest } from "./_bots.js";
 import { alertSchema, alertRequest, digest, deliveryCheck } from "./_board-alerts.js";
 import { cleanExtras, storedExtras, extraDetails } from "../assets/ad-extras.js";
 import { boardAdIssue } from "../assets/board-listings.js";
@@ -512,8 +512,7 @@ export function jobPageResponse(job, portal, pageUrl, homeUrl) {
       <h2>Benefits</h2><div class="prose">${nl(job.benefits)}</div>
       ${extraDetails(extra, escapeHtml)}
       <h2>How to apply</h2>
-      <div class="prose"><p>Apply on this board with your resume. ${escapeHtml([job.apply_method, job.contact_name, job.contact_email, job.contact_phone].filter(Boolean).join(" · "))}</p></div>
-      <p><a class="btn" href="${escapeHtml(homeUrl)}#apply=${escapeHtml(job.id)}">Apply with your resume</a></p>
+      ${howToApply(job, portal, homeUrl, escapeHtml)}
       <p class="fine">Posted ${escapeHtml(whenMT(job.published_at))}. Scheduled to stay up until ${escapeHtml(whenMT(job.expires_at))}.</p>
     </article>
     <aside class="note">
@@ -549,7 +548,7 @@ function layout(portal, homeUrl, title, main, ld, noindex, description, canonica
 ${canonical ? `<link rel="canonical" href="${escapeHtml(canonical)}">` : ""}
 <meta name="theme-color" content="${boardColors[portal.slug]}">
 ${noindex ? `<meta name="robots" content="noindex">` : ""}
-<link rel="stylesheet" href="/assets/job-portal.css?v=3">
+<link rel="stylesheet" href="/assets/job-portal.css?v=14">
 ${tools}${ld || ""}</head><body class="jp" data-mode="portal" data-portal="${escapeHtml(portal.slug)}" data-page="job">
 <header class="bar"><a class="brand" href="${escapeHtml(homeUrl)}"><img src="/assets/boards/workerpool.webp" width="44" height="44" alt=""><span>${escapeHtml(portal.name)}<small>by WorkerPool</small></span></a><a class="ghost" href="${escapeHtml(homeUrl)}#about">About</a><a class="ghost" href="${escapeHtml(homeUrl)}#contact">Contact</a></header>
 ${main}
@@ -726,6 +725,7 @@ export async function handleJobs(request, env, ctx) {
   if (route === "seeker/me" && method === "GET") return seekerMe(env, request);
   if (route === "seeker/delete" && method === "POST") return seekerDelete(env, request, body);
   if (route === "apply" && method === "POST") return apply(env, request);
+  if (route === "quick-apply" && method === "POST") return quickApply(env, request);
 
   if (route === "employer/signup" && method === "POST") return employerSignup(env, request, body);
   if (route === "employer/login" && method === "POST") return employerLogin(env, request, body);
@@ -885,20 +885,81 @@ async function apply(env, request) {
   await env.DB.prepare(`INSERT INTO jn_applications (id, job_id, portal_slug, seeker_id, name, email, phone, note, resume_key, resume_name, resume_type, consent_at, consent_text, consent_v, created)
     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?12)`)
     .bind(id, job.id, portal, seeker.id, seeker.name, seeker.email, phone, note, key, safeName, checked.mime, t, CONSENT_TEXT, CONSENT_V).run();
+  await notifyApplication(env, { portal, job, name: seeker.name, email: seeker.email, phone, note, safeName, buf, account: true });
+  return ok({ application_id: id });
+}
+
+// Emails for a new application: a receipt to the applicant, and the application with the resume to the poster and the ad's contact email.
+async function notifyApplication(env, a) {
   // Emails about a board come from that board: its name as sender, its info@ address for replies.
-  const B = PORTALS[portal];
-  await sendEmail(env, seeker.email, `Application sent: ${job.title}`,
-    `You applied to ${job.title} at ${job.company_name} on ${B.name}.\n\nThe employer can see your name, email, phone and resume. ${B.name} does not decide who is hired.\n\nIf you want your account and resume deleted, sign in at https://${B.host} and delete the account, or email ${B.email}.\n\n${B.name} · https://${B.host} · ${B.email}`, B.email, { fromName: B.name });
+  const B = PORTALS[a.portal], job = a.job, phone = a.phone, note = a.note, safeName = a.safeName, buf = a.buf;
+  await sendEmail(env, a.email, `Application sent: ${job.title}`,
+    `You applied to ${job.title} at ${job.company_name} on ${B.name}.\n\nThe employer can see your name, email, phone and resume. ${B.name} does not decide who is hired.\n\n${a.account ? `If you want your account and resume deleted, sign in at https://${B.host} and delete the account, or email ${B.email}.` : `You applied without an account. To have your resume deleted, email ${B.email}.`}\n\n${B.name} · https://${B.host} · ${B.email}`, B.email, { fromName: B.name });
   // The poster's account email always gets the application with the resume attached; the ad's contact email too, if different.
   const poster = await env.DB.prepare(`SELECT email FROM jn_employers WHERE id = ?1`).bind(job.employer_id).first();
   const to = [...new Set([poster && poster.email, job.contact_email].filter((e) => e && isEmail(e)).map((e) => e.toLowerCase()))];
-  const body = `${seeker.name} applied to ${job.title} (${job.company_name}) on ${B.name}.\n\n`
-    + `Name: ${seeker.name}\nEmail: ${seeker.email}\nPhone: ${phone || "not given"}\nResume: ${safeName} (attached)${note ? `\n\nMessage from the applicant:\n${note}` : ""}\n\n`
+  const body = `${a.name} applied to ${job.title} (${job.company_name}) on ${B.name}.\n\n`
+    + `Name: ${a.name}\nEmail: ${a.email}\nPhone: ${phone || "not given"}\nResume: ${safeName} (attached)${note ? `\n\nMessage from the applicant:\n${note}` : ""}\n\n`
     + `You can also see every applicant by signing in at https://${B.host} or https://workerpool.ca/job-network/ → Your ads → Applicants.\n\n`
     + `The applicant agreed to share this with the employer for this job only. This notice is about an ad you posted. It is not a marketing email. Questions: ${B.email}`;
   const attachments = buf.byteLength <= RESUME_MAX ? [{ filename: safeName, content: toBase64(buf) }] : [];
-  for (const addr of to) await sendEmail(env, addr, `New application: ${job.title} · ${seeker.name}`, body, B.email, { fromName: B.name, attachments });
+  for (const addr of to) await sendEmail(env, addr, `New application: ${job.title} · ${a.name}`, body, B.email, { fromName: B.name, attachments });
+}
+
+// Quick apply: no account. A resume, an email (name and phone optional) and the consent tick. Saved like any application (seeker_id NULL).
+async function quickApply(env, request) {
+  let fd;
+  try { fd = await request.formData(); } catch { return fail("Upload your resume with the application form."); }
+  if (String(fd.get("website") || "")) return ok({ application_id: "" }); // spam trap
+  const portal = hostSlug(request) || (PORTALS[String(fd.get("portal") || "")] ? String(fd.get("portal")) : "");
+  if (!portal) return fail("Choose a job board.");
+  if (isBotRequest(request)) return fail("Open this page in a browser to apply.", 403);
+  if (String(fd.get("consent") || "") !== "yes") return fail("Tick the privacy consent box before you apply. It is not optional.");
+  const email = String(fd.get("email") || "").trim().toLowerCase().slice(0, 120);
+  if (!isEmail(email)) return fail("Enter your email so the employer can reply.");
+  const name = String(fd.get("name") || "").trim().slice(0, 120) || email.split("@")[0];
+  const phone = String(fd.get("phone") || "").trim().slice(0, 40);
+  const jobId = String(fd.get("job_id") || "");
+  const job = await env.DB.prepare(`SELECT * FROM jn_jobs WHERE id = ?1 AND portal_slug = ?2 AND status = 'active' AND expires_at > ?3`).bind(jobId, portal, nowIso()).first();
+  if (!job) return fail("That job is not open for applications.", 404);
+  const dup = await env.DB.prepare(`SELECT id FROM jn_applications WHERE job_id = ?1 AND lower(email) = ?2`).bind(job.id, email).first();
+  if (dup) return fail("This email already applied to this job.");
+  const ip = await ipHash(request);
+  await env.DB.prepare(`ALTER TABLE jn_applications ADD COLUMN ip_hash TEXT`).run().catch(() => {});
+  const day = await env.DB.prepare(`SELECT COUNT(*) AS n FROM jn_applications WHERE (lower(email) = ?1 OR ip_hash = ?2) AND created > ?3`).bind(email, ip, new Date(Date.now() - 864e5).toISOString()).first();
+  if (day && day.n >= 30) return fail("You've sent a lot of applications today. Continue tomorrow, or email the employer directly if the ad lists an address.", 429);
+  const file = fd.get("resume");
+  if (!file || typeof file === "string") return fail("Attach your resume as a PDF, DOC or DOCX.");
+  const buf = await file.arrayBuffer();
+  const checked = resumeCheck(file.name || "resume", buf);
+  if (checked.error) return fail(checked.error);
+  if (!env.RESUMES) return fail("Resume upload isn't switched on yet.", 503);
+  const id = crypto.randomUUID();
+  const key = `jobs/resumes/${id}.${checked.ext}`;
+  const safeName = String(file.name || "resume").replace(/[^\w .()\-]/g, "_").slice(0, 120);
+  await env.RESUMES.put(key, buf, { httpMetadata: { contentType: checked.mime } });
+  const note = String(fd.get("note") || "").slice(0, 2000);
+  const t = nowIso();
+  await env.DB.prepare(`INSERT INTO jn_applications (id, job_id, portal_slug, seeker_id, name, email, phone, note, resume_key, resume_name, resume_type, consent_at, consent_text, consent_v, created, ip_hash)
+    VALUES (?1,?2,?3,NULL,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?11,?14)`)
+    .bind(id, job.id, portal, name, email, phone, note, key, safeName, checked.mime, t, CONSENT_TEXT, CONSENT_V, ip).run();
+  await notifyApplication(env, { portal, job, name, email, phone, note, safeName, buf, account: false });
   return ok({ application_id: id });
+}
+
+// "How to apply" on an ad: quick apply (no account), apply with an account, and the employer's email and phone as links.
+function howToApply(job, portal, homeUrl, escapeHtml) {
+  const subject = encodeURIComponent(`Application: ${job.title} (${portal.name})`);
+  const mail = (e) => `<a href="mailto:${escapeHtml(e)}?subject=${subject}">${escapeHtml(e)}</a>`;
+  // Emails typed into the "how to apply" text become links too
+  const linked = (t) => escapeHtml(t).replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, (m) => `<a href="mailto:${m}?subject=${subject}">${m}</a>`);
+  const contact = [job.apply_method ? linked(job.apply_method) : "", job.contact_name ? escapeHtml(job.contact_name) : "",
+    job.contact_email && isEmail(job.contact_email) && !String(job.apply_method || "").toLowerCase().includes(String(job.contact_email).toLowerCase()) ? mail(job.contact_email) : "",
+    job.contact_phone ? `<a href="tel:${escapeHtml(String(job.contact_phone).replace(/[^\d+]/g, ""))}">${escapeHtml(job.contact_phone)}</a>` : ""].filter(Boolean).join(" · ");
+  const id = escapeHtml(job.id), home = escapeHtml(homeUrl);
+  return `<div class="prose"><p>Apply on this board with your resume${contact ? `, or contact the employer: ${contact}` : "."}</p></div>
+      <p class="applyRow"><a class="btn" href="${home}#quick=${id}">Quick apply, no account</a> <a class="btn ghost" href="${home}#apply=${id}">Apply with my account</a>${job.contact_email && isEmail(job.contact_email) ? ` <a class="btn ghost" href="mailto:${escapeHtml(job.contact_email)}?subject=${subject}">Email my CV</a>` : ""}</p>
+      <p class="fine">Quick apply: upload your CV and add your email. No account or password needed.</p>`;
 }
 
 async function employerSignup(env, request, b) {

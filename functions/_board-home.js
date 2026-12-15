@@ -41,7 +41,7 @@ export async function boardHome(res, context, slug) {
     .replace("</head>", '<link rel="stylesheet" href="/assets/board-tools.css?v=3"></head>')
     .replace("</footer>", '<a href="/browse/">Browse jobs by place and type</a> <a href="/admin/" rel="nofollow">Board admin</a></footer>')
     .replace('<div class="cards" id="results">', '<p class="browseLink"><a href="/browse/">Browse jobs by province, city, job type and occupation →</a></p><div class="cards" id="results">')
-    .replace("job-portal.js?v=8", "job-portal.js?v=19")
+    
     .replace('<div class="filters">', '<div class="refine"><details><summary>More filters</summary><div class="filters">')
     .replace('</form>', '</details><button type="reset" class="ghost">Clear filters</button></div></form>')
     .replace("Post on this board", "Hiring? Post a job")

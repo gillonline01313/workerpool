@@ -185,6 +185,46 @@ test("applying stores the resume and the recruitment record lists it", async () 
   assert.equal(await home.text(), "admin");
 });
 
+test("quick apply needs only a CV, an email and consent; the ad links the employer's email", async () => {
+  const e = env();
+  const up = await call(e, "/api/jobs/employer/signup", { method: "POST", json: { name: "Ada", email: "ada9@cafe.example", password: "correct horse" } });
+  const cookie = token(up.cookie, "wp_jne");
+  const saved = await call(e, "/api/jobs/save", { method: "POST", cookie, json: { portals: ["youth"], fields: good } });
+  await publishGroup(e, saved.body.group_id, "ad");
+  const id = saved.body.ids.youth;
+  const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1";
+  const quick = async (fields, ua = UA) => {
+    const fd = new FormData();
+    fd.set("job_id", id); fd.set("consent", "yes");
+    for (const [k, v] of Object.entries(fields)) fd.set(k, v);
+    if (!("noFile" in fields)) fd.set("resume", new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a])], "cv.pdf", { type: "application/pdf" }));
+    const res = await handleJobs(new Request("https://youthjobspool.ca/api/jobs/quick-apply", { method: "POST", body: fd, headers: { "user-agent": ua } }), e);
+    return { status: res.status, body: await res.json() };
+  };
+  assert.equal((await quick({ email: "not-an-email" })).body.ok, false);
+  assert.equal((await quick({ email: "mia@example.com", consent: "no" })).body.ok, false);
+  assert.equal((await quick({ email: "mia@example.com", noFile: "1" })).body.ok, false);
+  assert.equal((await quick({ email: "mia@example.com" }, "curl/8.0")).status, 403);
+  const sent = await quick({ email: "Mia@Example.com" });
+  assert.equal(sent.body.ok, true, sent.body.error);
+  assert.equal((await quick({ email: "mia@example.com" })).body.ok, false, "same email can't apply twice to one job");
+  const row = await e.DB.prepare("SELECT seeker_id, name, email, resume_key FROM jn_applications").first();
+  assert.equal(row.seeker_id, null); assert.equal(row.email, "mia@example.com"); assert.equal(row.name, "mia"); assert.ok(row.resume_key);
+  const page = await onRequest({ request: new Request("https://youthjobspool.ca/jobs/" + id), env: e, next() { throw new Error("no fall through"); } });
+  const html = await page.text();
+  assert.match(html, /href="mailto:jobs@harbour\.example\?subject=/);
+  assert.match(html, /#quick=/);
+  assert.match(html, /Quick apply, no account/);
+});
+
+test("seeker sign-up keeps the phone number; sign-in needs only email and password", async () => {
+  const e = env();
+  const up = await call(e, "/api/jobs/seeker/signup", { method: "POST", json: { portal: "youth", name: "Lee", phone: "403-555-0100", email: "lee@example.com", password: "correct horse" } });
+  assert.equal(up.body.seeker.phone, "403-555-0100");
+  const signin = await call(e, "/api/jobs/seeker/login", { method: "POST", json: { portal: "youth", email: "lee@example.com", password: "correct horse" } });
+  assert.equal(signin.body.ok, true, signin.body.error);
+});
+
 test("admin sees distinct company names and can remove an ad", async () => {
   const e = env();
   const up = await call(e, "/api/jobs/employer/signup", { method: "POST", json: { name: "Ada", email: "ada3@cafe.example", password: "correct horse" } });

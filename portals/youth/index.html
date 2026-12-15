@@ -12,7 +12,7 @@
 <meta property="og:url" content="https://youthjobspool.ca/">
 <script>try{var t=localStorage.getItem("jn-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Figtree:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="/assets/job-portal.css?v=3">
+<link rel="stylesheet" href="/assets/job-portal.css?v=14">
 </head>
 <body data-mode="portal" data-portal="youth">
 <header class="bar">
@@ -98,11 +98,29 @@
 <dialog id="seekerDlg"><form class="auth" id="seekerForm">
   <h3 data-mode>Job seeker sign in</h3>
   <p class="meta">This account is only for Youth Jobs Pool. You can register the same email separately on another board.</p>
-  <label>Name<input id="s-name" autocomplete="name"></label>
+  <label data-up hidden>Name<input id="s-name" autocomplete="name"></label>
   <label>Email<input id="s-email" type="email" autocomplete="username" required></label>
+  <label data-up hidden>Phone <span class="meta">optional</span><input id="s-phone" type="tel" autocomplete="tel"></label>
   <label>Password<input id="s-pass" type="password" autocomplete="current-password" required></label>
-  <div class="row"><button class="btn" id="s-go" type="submit">Sign in</button><button class="ghost" id="s-up" type="button">Create account</button><button class="ghost" type="button" id="s-close">Close</button></div>
+  <div class="row"><button class="btn" id="s-go" type="submit">Sign in</button><button class="ghost" type="button" id="s-close">Close</button></div>
+  <p class="switch" id="s-switch"></p>
   <p id="s-msg" class="msg"></p>
+</form></dialog>
+<dialog id="quickDlg"><form id="quickForm" class="auth">
+  <h3>Quick apply</h3>
+  <p class="meta" id="q-job"></p>
+  <p class="meta">No account needed. Upload your CV and add your email. The employer gets your CV and replies by email.</p>
+  <input type="hidden" id="quickJob">
+  <label>Your CV, PDF, DOC or DOCX, up to 5 MB<input id="q-file" type="file" accept=".pdf,.doc,.docx,application/pdf" required></label>
+  <label>Email<input id="q-email" type="email" autocomplete="email" required></label>
+  <details><summary class="meta">Add your name and phone (optional)</summary>
+  <label>Name <span class="meta">optional</span><input id="q-name" autocomplete="name"></label>
+  <label>Phone <span class="meta">optional</span><input id="q-phone" type="tel" autocomplete="tel"></label></details>
+  <input id="q-web" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">
+  <label class="row"><input type="checkbox" id="q-box"> <span id="q-consent"></span></label>
+  <div class="row"><button class="btn" type="submit">Send application</button><button class="ghost" type="button" id="q-close">Close</button></div>
+  <p class="switch">Have an account? <a href="#" id="q-signin">Sign in to apply</a></p>
+  <p id="q-msg" class="msg"></p>
 </form></dialog>
 <dialog id="applyDlg"><form id="applyForm" class="auth">
   <h3>Apply with your resume</h3>
@@ -115,8 +133,8 @@
   <p id="a-msg" class="msg"></p>
 </form></dialog>
 <script src="/assets/chat.js?v=10" defer></script>
-<script type="module" src="/assets/job-portal.js?v=8"></script>
+<script type="module" src="/assets/job-portal.js?v=20"></script>
 <script src="/assets/jn-analytics.js?v=1" defer></script>
-<script>document.getElementById("openPost2").onclick=function(){document.getElementById("openPost").click()};document.getElementById("s-close").onclick=function(){document.getElementById("seekerDlg").close()};document.getElementById("a-close").onclick=function(){document.getElementById("applyDlg").close()};</script>
+<script>document.getElementById("openPost2").onclick=function(){document.getElementById("openPost").click()};document.getElementById("s-close").onclick=function(){document.getElementById("seekerDlg").close()};document.getElementById("a-close").onclick=function(){document.getElementById("applyDlg").close()};document.getElementById("q-close").onclick=function(){document.getElementById("quickDlg").close()};</script>
 </body>
 </html>

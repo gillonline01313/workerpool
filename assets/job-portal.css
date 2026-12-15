@@ -128,3 +128,13 @@ body[data-mode="network"] #desk { scroll-margin-top: 155px; }
   body[data-mode="network"] .bar { padding-inline: 12px; column-gap: 6px; }
   body[data-mode="network"] .bar .ghost { padding-inline: 10px; }
 }
+/* Anything marked hidden stays hidden, even inside .auth forms whose labels are grid or flex */
+[hidden] { display: none !important; }
+.applyRow { display: flex; flex-wrap: wrap; gap: 8px; }
+.switch { margin: 10px 0 0; font-size: .9rem; color: var(--muted); }
+.switch a { color: var(--accent); font-weight: 700; }
+/* Consent in the apply dialogs: tick box beside a small scrollable text */
+#quickDlg label.row, #applyDlg label.row { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: flex-start; gap: 10px; font-weight: 400; }
+#quickDlg label.row input, #applyDlg label.row input { margin-top: 3px; flex: none; width: auto; min-width: 0; }
+#q-consent, #consentText { flex: 1; min-width: 0; font-size: .8rem; line-height: 1.45; color: var(--muted); max-height: 7.5em; overflow: auto; display: block; }
+#quickDlg details summary { cursor: pointer; margin: 2px 0 6px; }
