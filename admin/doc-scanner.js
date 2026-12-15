@@ -227,18 +227,33 @@ function rotate(c, quarter) {
 
 /* ---------------- scan looks ---------------- */
 // Paper brightness at each pixel: max-filter a small copy (removes the text), blur, scale back up
-// Paper brightness at every pixel, measured only from pixels that look like paper (light and not colourful), so text,
-// photos, logos and coloured banners never count as paper. Averaged on a fine grid (follows fold shadows, wrinkles and
-// glare) and a coarse grid; where the fine grid has too little paper (inside a photo or banner) the coarse one fills in,
-// and where that has none, the page's own paper level does.
-function paperLight(lum, W, H, sat) {
+function paperLight(lum, W, H) {
+  const k = Math.min(1, 160 / Math.max(W, H)), w = Math.max(4, Math.round(W * k)), h = Math.max(4, Math.round(H * k));
+  const small = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let m = 0;
+    const x0 = Math.floor((x / w) * W), x1 = Math.max(x0 + 1, Math.floor(((x + 1) / w) * W)), y0 = Math.floor((y / h) * H), y1 = Math.max(y0 + 1, Math.floor(((y + 1) / h) * H));
+    for (let yy = y0; yy < y1; yy += 2) for (let xx = x0; xx < x1; xx += 2) { const v = lum[yy * W + xx]; if (v > m) m = v; }
+    small[y * w + x] = m; }
+  let mx = small; // spread the brightest values a little so thick text and photos don't darken the paper estimate
+  for (let r = 0; r < 2; r++) { const t = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let m = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = clamp(x + dx, 0, w - 1), yy = clamp(y + dy, 0, h - 1); m = Math.max(m, mx[yy * w + xx]); } t[y * w + x] = m; }
+    mx = t; }
+  const bl = boxBlur(mx, w, h, 2), out = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) { const fy = clamp((y / H) * h - 0.5, 0, h - 1.001), y0 = fy | 0, ty = fy - y0;
+    for (let x = 0; x < W; x++) { const fx = clamp((x / W) * w - 0.5, 0, w - 1.001), x0 = fx | 0, tx = fx - x0, i = y0 * w + x0;
+      out[y * W + x] = (bl[i] * (1 - tx) + bl[i + 1] * tx) * (1 - ty) + (bl[i + w] * (1 - tx) + bl[i + w + 1] * tx) * ty; } }
+  return out;
+}
+// Fold cleaner. Folds and creases leave a narrow band of grey shading on the paper. Neutral (grey/white) paper is
+// averaged on a fine grid and a coarse grid; where the fine one is darker, that is a fold or wrinkle shadow, and the
+// paper light there is lowered by the same amount so the band comes out white. Coloured printing, photos and text are
+// never counted as paper, so they are not changed. Returns a multiplier (1 = no fold) for the paper light.
+function foldShade(lum, W, H, sat) {
   const N = W * H, samp = [];
   for (let i = 0; i < N; i += Math.max(1, Math.floor(N / 30000))) samp.push(lum[i]);
   samp.sort((a, b) => a - b);
-  const P = Math.max(60, samp[Math.floor(samp.length * 0.9)] || 200); // typical paper brightness of this page
-  // only neutral (grey/white) light pixels: fold shadows are grey, so they're followed; pale coloured artwork, maps and
-  // security printing are not counted as paper, so their colours are kept
-  const isPaper = (i) => lum[i] > 0.62 * P && (!sat || sat[i] < 26);
+  const P = Math.max(60, samp[Math.floor(samp.length * 0.9)] || 200);
+  const isPaper = (i) => lum[i] > 0.6 * P && sat[i] < 26;
   const grid = (cells, r) => {
     const k = Math.min(1, cells / Math.max(W, H)), w = Math.max(3, Math.round(W * k)), h = Math.max(3, Math.round(H * k));
     let S = new Float32Array(w * h), M = new Float32Array(w * h);
@@ -248,15 +263,16 @@ function paperLight(lum, W, H, sat) {
     return { w, h, S, M, cellPx: (W * H) / (w * h) / 4 };
   };
   const fine = grid(300, 2), coarse = grid(40, 2);
-  const val = (g, x, y) => { // bilinear, returns [paper level, how much paper was seen 0..1]
+  const val = (g, x, y) => {
     const fx = clamp((x / W) * g.w - 0.5, 0, g.w - 1.001), fy = clamp((y / H) * g.h - 0.5, 0, g.h - 1.001), x0 = fx | 0, y0 = fy | 0, tx = fx - x0, ty = fy - y0, i = y0 * g.w + x0;
     const L = (a) => (a[i] * (1 - tx) + a[i + 1] * tx) * (1 - ty) + (a[i + g.w] * (1 - tx) + a[i + g.w + 1] * tx) * ty;
-    const s = L(g.S), m = L(g.M); return [m > 0.01 ? s / m : P, clamp(m / (g.cellPx * 0.25), 0, 1)];
+    const s = L(g.S), m = L(g.M); return [m > 0.01 ? s / m : 0, clamp(m / (g.cellPx * 0.25), 0, 1)];
   };
   const out = new Float32Array(N);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const [f, fw] = val(fine, x, y), [c, cw] = val(coarse, x, y), cv = cw * c + (1 - cw) * P;
-    out[y * W + x] = fw * f + (1 - fw) * cv;
+    const [f, fw] = val(fine, x, y), [c, cw] = val(coarse, x, y);
+    const r = c > 0 && f > 0 ? clamp(f / c, 0.6, 1) : 1;
+    out[y * W + x] = 1 - fw * cw * (1 - r);
   }
   return out;
 }
@@ -267,29 +283,22 @@ function applyLook(c, look, strength = 1) {
   const o = canvas(W, H), ox = ctx2d(o), oi = ox.createImageData(W, H), od = oi.data;
   const lum = new Float32Array(n), sat = new Float32Array(n);
   for (let i = 0, p = 0; i < n; i++, p += 4) { lum[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]; sat[i] = Math.max(d[p], d[p + 1], d[p + 2]) - Math.min(d[p], d[p + 1], d[p + 2]); }
-  const bg = paperLight(lum, W, H, sat);
+  // The first version's scan look (paper light, white point, colours), with the fold cleaner on top
+  const bg = paperLight(lum, W, H), shade = foldShade(lum, W, H, sat);
+  for (let i = 0; i < n; i++) bg[i] *= shade[i];
   // ink level: a dark percentile after normalising, so faint pencil and dark print both stretch to a full range
   const norm = new Float32Array(n); for (let i = 0; i < n; i++) norm[i] = clamp(lum[i] / Math.max(40, bg[i]), 0, 1.2);
   const samp = []; for (let i = 0; i < n; i += Math.max(1, Math.floor(n / 20000))) samp.push(norm[i]); samp.sort((a, b) => a - b);
   const ink = clamp(samp[Math.floor(samp.length * 0.01)] || 0, 0, 0.7);
-  // Paper that is a little darker than its surroundings (wrinkles, crease lines, faint marks) turns pure white: anything
-  // above this share of the local paper light. Strength 0 → 95%, 1 → 86%, 2 → 77%.
-  const white = clamp(0.96 - 0.04 * strength, 0.84, 0.98); // strength 1 → 92%, as the original scan look
-  const stretch = (v) => clamp((v - ink) / (white - ink), 0, 1);
-  // Glare: text under a bright reflection is washed out (only a little darker than the paper around it). Pushing every
-  // pixel away from its neighbourhood's average brings that faint text back; plain paper is left as it is.
-  const local = boxBlur(norm, W, H, Math.max(3, Math.round(Math.min(W, H) / 120)));
-  const boost = 0.45 * strength; // gentle, so letters stay smooth
+  const stretch = (v) => clamp((v - ink) / (0.92 - ink), 0, 1); // paper above ~92% of its local light becomes pure white
   for (let i = 0, p = 0; i < n; i++, p += 4) {
-    // only darker-than-around pixels get darker, and only on paper (not along the edges of photos or colour blocks)
-    const f = Math.max(40, bg[i]), lift = Math.min(0, norm[i] - local[i]) * boost * clamp((local[i] - 0.7) / 0.15, 0, 1);
+    const f = Math.max(40, bg[i]);
     if (look === "colour") {
-      // pale tints (background patterns, wrinkle shading, yellowed paper) fade to white; text, photos and logos keep colour
-      for (let ch = 0; ch < 3; ch++) { const v = stretch(clamp(d[p + ch] / f, 0, 1.2) + lift); od[p + ch] = 255 * Math.pow(v, 1 + 0.25 * strength); }
+      for (let ch = 0; ch < 3; ch++) { const v = stretch(clamp(d[p + ch] / f, 0, 1.2)); od[p + ch] = 255 * Math.pow(v, 1 + 0.25 * strength); }
     } else if (look === "grey") {
-      const v = stretch(norm[i] + lift); od[p] = od[p + 1] = od[p + 2] = 255 * Math.pow(v, 1 + 0.35 * strength);
+      const v = stretch(norm[i]); od[p] = od[p + 1] = od[p + 2] = 255 * Math.pow(v, 1 + 0.35 * strength);
     } else { // black & white with a soft edge so letters stay smooth
-      const v = stretch(norm[i] + lift), t = 0.62 + 0.08 * (1 - strength), s = clamp((v - t) / 0.12 + 0.5, 0, 1);
+      const v = stretch(norm[i]), t = 0.62 + 0.08 * (1 - strength), s = clamp((v - t) / 0.12 + 0.5, 0, 1);
       od[p] = od[p + 1] = od[p + 2] = 255 * s;
     }
     od[p + 3] = 255;
@@ -297,6 +306,7 @@ function applyLook(c, look, strength = 1) {
   cleanEdges(od, W, H);
   ox.putImageData(oi, 0, 0); return o;
 }
+
 // Dark strips and wedges of table or scanner lid left along the page's edges become white: dark pixels joined to the
 // edge, inside a band 6% of the page wide. Text never touches the very edge of a page, so it is kept.
 function cleanEdges(od, W, H) {
