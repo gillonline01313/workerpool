@@ -236,7 +236,9 @@ function paperLight(lum, W, H, sat) {
   for (let i = 0; i < N; i += Math.max(1, Math.floor(N / 30000))) samp.push(lum[i]);
   samp.sort((a, b) => a - b);
   const P = Math.max(60, samp[Math.floor(samp.length * 0.9)] || 200); // typical paper brightness of this page
-  const isPaper = (i) => lum[i] > 0.62 * P && (!sat || sat[i] < 70);
+  // only neutral (grey/white) light pixels: fold shadows are grey, so they're followed; pale coloured artwork, maps and
+  // security printing are not counted as paper, so their colours are kept
+  const isPaper = (i) => lum[i] > 0.62 * P && (!sat || sat[i] < 26);
   const grid = (cells, r) => {
     const k = Math.min(1, cells / Math.max(W, H)), w = Math.max(3, Math.round(W * k)), h = Math.max(3, Math.round(H * k));
     let S = new Float32Array(w * h), M = new Float32Array(w * h);
@@ -272,19 +274,18 @@ function applyLook(c, look, strength = 1) {
   const ink = clamp(samp[Math.floor(samp.length * 0.01)] || 0, 0, 0.7);
   // Paper that is a little darker than its surroundings (wrinkles, crease lines, faint marks) turns pure white: anything
   // above this share of the local paper light. Strength 0 → 95%, 1 → 86%, 2 → 77%.
-  const white = clamp(0.95 - 0.09 * strength, 0.7, 0.97);
+  const white = clamp(0.96 - 0.04 * strength, 0.84, 0.98); // strength 1 → 92%, as the original scan look
   const stretch = (v) => clamp((v - ink) / (white - ink), 0, 1);
   // Glare: text under a bright reflection is washed out (only a little darker than the paper around it). Pushing every
   // pixel away from its neighbourhood's average brings that faint text back; plain paper is left as it is.
   const local = boxBlur(norm, W, H, Math.max(3, Math.round(Math.min(W, H) / 120)));
-  const boost = 1.4 * strength;
+  const boost = 0.45 * strength; // gentle, so letters stay smooth
   for (let i = 0, p = 0; i < n; i++, p += 4) {
     // only darker-than-around pixels get darker, and only on paper (not along the edges of photos or colour blocks)
     const f = Math.max(40, bg[i]), lift = Math.min(0, norm[i] - local[i]) * boost * clamp((local[i] - 0.7) / 0.15, 0, 1);
     if (look === "colour") {
       // pale tints (background patterns, wrinkle shading, yellowed paper) fade to white; text, photos and logos keep colour
-      const L = stretch(norm[i] + lift), fade = clamp((L - 0.72) / 0.22, 0, 1) * Math.min(1, 0.6 + 0.3 * strength);
-      for (let ch = 0; ch < 3; ch++) { const v = stretch(clamp(d[p + ch] / f, 0, 1.2) + lift), c = Math.pow(v, 1 + 0.25 * strength); od[p + ch] = 255 * (c + (1 - c) * fade); }
+      for (let ch = 0; ch < 3; ch++) { const v = stretch(clamp(d[p + ch] / f, 0, 1.2) + lift); od[p + ch] = 255 * Math.pow(v, 1 + 0.25 * strength); }
     } else if (look === "grey") {
       const v = stretch(norm[i] + lift); od[p] = od[p + 1] = od[p + 2] = 255 * Math.pow(v, 1 + 0.35 * strength);
     } else { // black & white with a soft edge so letters stay smooth
