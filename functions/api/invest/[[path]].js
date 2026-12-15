@@ -1,0 +1,81 @@
+// Admin → Investments: data for the crypto scanner (Big gainers, Broke resistance, Closing in).
+// Admin only (x-admin-key). Nothing is stored; responses are edge-cached for a few seconds so repeated
+// presses don't hammer the free sources.
+//
+// GET gainers              → { ok, t, coins: [{ id, sym, name, p, mc, vol, ch, fdv, s: [hourly prices, 7 days] }] }
+//                            CoinGecko public API, top 500 coins by market cap, sorted by 24-hour change.
+// GET tickers              → { ok, t, list: [{ b, i, vv }] }   Crypto.com Exchange spot pairs (USD / USDT), best pair per coin.
+// GET candles?i=BTC_USD&tf=1m|1D → { ok, k: [[t, h, l, c, vUsd]…] }   Crypto.com Exchange candles, oldest first.
+//
+// No API keys needed. CoinGecko's free tier allows a few calls a minute, so gainers are cached for 60 s.
+import { json } from "../../_lib.js";
+
+function same(a, b) { if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
+const isAdmin = (request, env) => !!env.ADMIN_KEY && same(request.headers.get("x-admin-key") || "", env.ADMIN_KEY);
+const UA = { "user-agent": "Mozilla/5.0 (compatible; WorkerPoolInvest/1.0; +https://workerpool.ca)", accept: "application/json" };
+const STABLE = /^(USDT|USDC|DAI|XAUT|PAXG|FDUSD|PYUSD|TUSD|USDE|EURC|USD1|RLUSD|EUR|GBP|USD)$/;
+
+async function getJson(url, ms = 9000) {
+  const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(ms), cf: { cacheTtl: 0 } });
+  if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`);
+  return r.json();
+}
+async function cached(request, key, ttl, make) {
+  const cache = caches.default, k = new Request(new URL(request.url).origin + "/__iv/" + key);
+  const hit = await cache.match(k);
+  if (hit) return hit.json();
+  const body = await make();
+  if (body && body.ok) await cache.put(k, new Response(JSON.stringify(body), { headers: { "content-type": "application/json", "cache-control": `public, max-age=${ttl}` } }));
+  return body;
+}
+const r6 = (x) => +Number(x).toPrecision(6);
+
+async function gainers() {
+  const base = "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&sparkline=true&price_change_percentage=24h&page=";
+  const pages = await Promise.allSettled([getJson(base + 1), getJson(base + 2)]);
+  const rows = pages.flatMap((p) => (p.status === "fulfilled" && Array.isArray(p.value) ? p.value : []));
+  if (!rows.length) throw new Error(pages[0].reason ? pages[0].reason.message : "CoinGecko returned nothing.");
+  const coins = rows
+    .filter((c) => c && c.current_price > 0 && c.price_change_percentage_24h > 0 && c.total_volume > 0 && c.sparkline_in_7d && (c.sparkline_in_7d.price || []).length > 24 && !STABLE.test(String(c.symbol || "").toUpperCase()))
+    .sort((a, b) => b.price_change_percentage_24h - a.price_change_percentage_24h)
+    .slice(0, 20)
+    .map((c) => ({ id: String(c.id), sym: String(c.symbol || "").toUpperCase(), name: String(c.name || c.id), p: c.current_price, mc: c.market_cap || 0, vol: c.total_volume || 0, ch: c.price_change_percentage_24h, fdv: c.fully_diluted_valuation || 0, s: c.sparkline_in_7d.price.filter((x) => x > 0).map(r6) }));
+  return { ok: true, t: Date.now(), coins, partial: pages.some((p) => p.status !== "fulfilled") };
+}
+
+async function tickers() {
+  const j = await getJson("https://api.crypto.com/exchange/v1/public/get-tickers");
+  const best = {};
+  for (const x of (j.result && j.result.data) || []) {
+    const i = String(x.i || ""), m = i.match(/^([A-Z0-9]+)_(USD|USDT)$/);
+    if (!m || STABLE.test(m[1])) continue;
+    const vv = +x.vv || 0;
+    if (!best[m[1]] || vv > best[m[1]].vv) best[m[1]] = { b: m[1], i, vv };
+  }
+  const list = Object.values(best).filter((x) => x.vv >= 20000).sort((a, b) => b.vv - a.vv).slice(0, 60);
+  return { ok: true, t: Date.now(), list };
+}
+
+async function candles(i, tf) {
+  const j = await getJson(`https://api.crypto.com/exchange/v1/public/get-candlestick?instrument_name=${encodeURIComponent(i)}&timeframe=${tf}&count=${tf === "1m" ? 60 : 10}`);
+  const k = ((j.result && j.result.data) || []).map((c) => [+c.t, +c.h, +c.l, +c.c, (+c.v || 0) * (+c.c || 0)]).filter((c) => c[0] > 0 && c[3] > 0).sort((a, b) => a[0] - b[0]);
+  return { ok: true, k };
+}
+
+export async function onRequest({ request, env, params }) {
+  if (!isAdmin(request, env)) return json({ ok: false, error: "Wrong admin key." }, 401);
+  if (request.method !== "GET") return json({ ok: false, error: "Use GET." }, 405);
+  const path = [].concat(params.path || []).join("/"), u = new URL(request.url);
+  try {
+    if (path === "gainers") return json(await cached(request, "g", 60, gainers));
+    if (path === "tickers") return json(await cached(request, "t", 30, tickers));
+    if (path === "candles") {
+      const i = (u.searchParams.get("i") || "").toUpperCase(), tf = u.searchParams.get("tf") === "1D" ? "1D" : "1m";
+      if (!/^[A-Z0-9]{1,20}_(USD|USDT)$/.test(i)) return json({ ok: false, error: "Bad instrument." }, 400);
+      return json(await cached(request, "c/" + i + "/" + tf, tf === "1D" ? 1800 : 10, () => candles(i, tf)));
+    }
+    return json({ ok: false, error: "Not found." }, 404);
+  } catch (e) {
+    return json({ ok: false, error: e.message || "Something went wrong." }, 502);
+  }
+}
