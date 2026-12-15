@@ -29,6 +29,15 @@ const COMM = PILOT === "rcip" ? [
 ];
 const gridOf = (k) => (COMM.find((c) => c[0] === k) || [])[2] || null;
 // Latest draws card (calc.js): the community's source in data/draws.json, and its draws by program name.
+// Each community's official pilot page, added to "Official sources checked" for the community chosen
+const COMM_PAGE = {"pictou": ["Pictou County Partnership – RCIP", "https://pictoucountypartnership.com/program/rural-community-immigration-pilot-rcip/"], "northbay": ["North Bay and Area RCIP", "https://nbrcip.ca/"], "sudbury": ["Invest Sudbury – RCIP and FCIP", "https://investsudbury.ca/why-sudbury/newcomers/rcip-and-fcip-candidates/"], "timmins": ["Timmins EDC – RCIP and FCIP", "https://timminsedc.com/immigration/"], "sault": ["Welcome to Sault Ste. Marie – RCIP", "https://welcometossm.com/rcip/"], "thunderbay": ["Thunder Bay CEDC – Immigration (RCIP)", "https://gotothunderbay.ca/immigration/"], "steinbach": ["Southeast Economic Development (Steinbach) – RCIP", "https://southeastmanitoba.com/rcip/"], "altona": ["Altona-Rhineland Economic Development – RCIP", "https://ared-rpga.com/immigration/rcip/"], "brandon": ["Economic Development Brandon – RCIP", "https://economicdevelopmentbrandon.com/rcip/"], "moosejaw": ["Moose Jaw & District Chamber – RCIP", "https://rcip.mjchamber.com/"], "claresholm": ["Town of Claresholm – RCIP", "https://claresholm-rcip.ca/"], "wk": ["West Kootenay RCIP – updates", "https://westkootenayimmigration.ca/updates/"], "nos": ["Community Futures North Okanagan – RCIP intakes", "https://rcipnorthokanaganshuswap.com/"], "pl": ["Northeast BC – RCIP", "https://www.nebcimmigration.ca/"], "acadian": ["Inspire Péninsule acadienne – FCIP (French)", "https://inspirepeninsuleacadienne.ca/programme-pilote-immigration-communautes-francophones/"], "sudburyF": ["Invest Sudbury – RCIP and FCIP", "https://investsudbury.ca/why-sudbury/newcomers/rcip-and-fcip-candidates/"], "timminsF": ["Timmins EDC – RCIP and FCIP", "https://timminsedc.com/immigration/"], "superior": ["Superior East CFDC – FCIP", "https://superioreastcfdc.ca/superioreastcfdc.ca/index.php/en-ca/fcip"], "stpj": ["Village of St-Pierre-Jolys – FCIP", "https://villagestpierrejolys.ca/p/francophone-communities-immigration-pilot-program"], "kelowna": ["SDÉCB – Kelowna FCIP (Francophone Community Immigration Pilot)", "https://www.sdecb.com/en/pilot-program/"]};
+const BASE_SOURCES = [
+    ["IRCC: RCIP application process and who can apply", "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/publications-manuals/operational-bulletins-manuals/permanent-residence/economic-classes/rural-community-immigration/application-who.html"],
+    ["IRCC: RCIP proof of funds", "https://www.canada.ca/en/immigration-refugees-citizenship/services/immigrate-canada/rural-franco-pilots/rural-immigration/eligibility/proof-funds.html"],
+    ["Invest Sudbury: RCIP community scoring grid", "https://investsudbury.ca/why-sudbury/newcomers/rcipfcip/rcip-program-community-scoring-grid/"],
+    ["Timmins EDC: community scoring grid 2026 (PDF)", "https://timminsedc.com/wp-content/uploads/2026/02/Community-Scoring-Grid-RCIP-2026-EN.pdf"],
+    ["Pictou County RCIP: 2026 scoring grids (PDF)", "https://pcrcip.ca/wp-content/uploads/Scoring-Grids-for-EDOs-2026_PCP.pdf"],
+  ];
 const DRAW_SRC = { pictou: "rcip-pictou", northbay: "rcip-northbay", sudbury: "rcip-sudbury", timmins: "rcip-timmins", sault: "rcip-ssm", thunderbay: "rcip-thunderbay",
   steinbach: "rcip-steinbach", altona: "rcip-altona", brandon: "rcip-brandon", moosejaw: "rcip-moosejaw", claresholm: "rcip-claresholm", wk: "rcip-westkootenay",
   nos: "rcip-nos", pl: "rcip-peaceliard", acadian: "fcip-acadian", sudburyF: "rcip-sudbury", timminsF: "rcip-timmins", superior: "fcip-superioreast",
@@ -48,13 +57,8 @@ WPCalc.define({
   },
   resultTitle: "Community ranking score", resultEyebrow: PILOT === "rcip" ? "Rural Community Immigration Pilot" : "Francophone Community Immigration Pilot",
   checked: "November 2, 2026",
-  sources: [
-    ["IRCC: RCIP application process and who can apply", "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/publications-manuals/operational-bulletins-manuals/permanent-residence/economic-classes/rural-community-immigration/application-who.html"],
-    ["IRCC: RCIP proof of funds", "https://www.canada.ca/en/immigration-refugees-citizenship/services/immigrate-canada/rural-franco-pilots/rural-immigration/eligibility/proof-funds.html"],
-    ["Invest Sudbury: RCIP community scoring grid", "https://investsudbury.ca/why-sudbury/newcomers/rcipfcip/rcip-program-community-scoring-grid/"],
-    ["Timmins EDC: community scoring grid 2026 (PDF)", "https://timminsedc.com/wp-content/uploads/2026/02/Community-Scoring-Grid-RCIP-2026-EN.pdf"],
-    ["Pictou County RCIP: 2026 scoring grids (PDF)", "https://pcrcip.ca/wp-content/uploads/Scoring-Grids-for-EDOs-2026_PCP.pdf"],
-  ],
+  // The chosen community's official page comes first, then the federal rules and the published grids
+  sources: (v) => [...(COMM_PAGE[v.comm] ? [["Official page for " + nameOf(v.comm) + ": " + COMM_PAGE[v.comm][0], COMM_PAGE[v.comm][1]]] : []), ...BASE_SOURCES],
   sections: [
     { title: "Community and job offer", hint: "You need a full-time, year-round, permanent job offer from an employer the community has designated.", fields: [
       { id: "comm", type: "select", label: "Community", full: true, def: COMM[0][0], options: COMM.map((c) => [c[0], c[1]]) },
