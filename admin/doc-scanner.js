@@ -227,21 +227,35 @@ function rotate(c, quarter) {
 
 /* ---------------- scan looks ---------------- */
 // Paper brightness at each pixel: max-filter a small copy (removes the text), blur, scale back up
-function paperLight(lum, W, H) {
-  const k = Math.min(1, 160 / Math.max(W, H)), w = Math.max(4, Math.round(W * k)), h = Math.max(4, Math.round(H * k));
-  const small = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let m = 0;
-    const x0 = Math.floor((x / w) * W), x1 = Math.max(x0 + 1, Math.floor(((x + 1) / w) * W)), y0 = Math.floor((y / h) * H), y1 = Math.max(y0 + 1, Math.floor(((y + 1) / h) * H));
-    for (let yy = y0; yy < y1; yy += 2) for (let xx = x0; xx < x1; xx += 2) { const v = lum[yy * W + xx]; if (v > m) m = v; }
-    small[y * w + x] = m; }
-  let mx = small; // spread the brightest values a little so thick text and photos don't darken the paper estimate
-  for (let r = 0; r < 2; r++) { const t = new Float32Array(w * h);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let m = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = clamp(x + dx, 0, w - 1), yy = clamp(y + dy, 0, h - 1); m = Math.max(m, mx[yy * w + xx]); } t[y * w + x] = m; }
-    mx = t; }
-  const bl = boxBlur(mx, w, h, 2), out = new Float32Array(W * H);
-  for (let y = 0; y < H; y++) { const fy = clamp((y / H) * h - 0.5, 0, h - 1.001), y0 = fy | 0, ty = fy - y0;
-    for (let x = 0; x < W; x++) { const fx = clamp((x / W) * w - 0.5, 0, w - 1.001), x0 = fx | 0, tx = fx - x0, i = y0 * w + x0;
-      out[y * W + x] = (bl[i] * (1 - tx) + bl[i + 1] * tx) * (1 - ty) + (bl[i + w] * (1 - tx) + bl[i + w + 1] * tx) * ty; } }
+// Paper brightness at every pixel, measured only from pixels that look like paper (light and not colourful), so text,
+// photos, logos and coloured banners never count as paper. Averaged on a fine grid (follows fold shadows, wrinkles and
+// glare) and a coarse grid; where the fine grid has too little paper (inside a photo or banner) the coarse one fills in,
+// and where that has none, the page's own paper level does.
+function paperLight(lum, W, H, sat) {
+  const N = W * H, samp = [];
+  for (let i = 0; i < N; i += Math.max(1, Math.floor(N / 30000))) samp.push(lum[i]);
+  samp.sort((a, b) => a - b);
+  const P = Math.max(60, samp[Math.floor(samp.length * 0.9)] || 200); // typical paper brightness of this page
+  const isPaper = (i) => lum[i] > 0.62 * P && (!sat || sat[i] < 70);
+  const grid = (cells, r) => {
+    const k = Math.min(1, cells / Math.max(W, H)), w = Math.max(3, Math.round(W * k)), h = Math.max(3, Math.round(H * k));
+    let S = new Float32Array(w * h), M = new Float32Array(w * h);
+    for (let y = 0; y < H; y += 2) { const gy = Math.min(h - 1, Math.floor((y / H) * h));
+      for (let x = 0; x < W; x += 2) { const i = y * W + x; if (!isPaper(i)) continue; const g = gy * w + Math.min(w - 1, Math.floor((x / W) * w)); S[g] += lum[i]; M[g]++; } }
+    S = boxBlur(S, w, h, r); M = boxBlur(M, w, h, r);
+    return { w, h, S, M, cellPx: (W * H) / (w * h) / 4 };
+  };
+  const fine = grid(300, 2), coarse = grid(40, 2);
+  const val = (g, x, y) => { // bilinear, returns [paper level, how much paper was seen 0..1]
+    const fx = clamp((x / W) * g.w - 0.5, 0, g.w - 1.001), fy = clamp((y / H) * g.h - 0.5, 0, g.h - 1.001), x0 = fx | 0, y0 = fy | 0, tx = fx - x0, ty = fy - y0, i = y0 * g.w + x0;
+    const L = (a) => (a[i] * (1 - tx) + a[i + 1] * tx) * (1 - ty) + (a[i + g.w] * (1 - tx) + a[i + g.w + 1] * tx) * ty;
+    const s = L(g.S), m = L(g.M); return [m > 0.01 ? s / m : P, clamp(m / (g.cellPx * 0.25), 0, 1)];
+  };
+  const out = new Float32Array(N);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const [f, fw] = val(fine, x, y), [c, cw] = val(coarse, x, y), cv = cw * c + (1 - cw) * P;
+    out[y * W + x] = fw * f + (1 - fw) * cv;
+  }
   return out;
 }
 const LOOKS = [["original", "Original"], ["colour", "Colour scan"], ["grey", "Greyscale"], ["bw", "Black & white"]];
@@ -249,26 +263,55 @@ function applyLook(c, look, strength = 1) {
   if (look === "original") return c;
   const W = c.width, H = c.height, x = ctx2d(c), img = x.getImageData(0, 0, W, H), d = img.data, n = W * H;
   const o = canvas(W, H), ox = ctx2d(o), oi = ox.createImageData(W, H), od = oi.data;
-  const lum = new Float32Array(n); for (let i = 0, p = 0; i < n; i++, p += 4) lum[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
-  const bg = paperLight(lum, W, H);
+  const lum = new Float32Array(n), sat = new Float32Array(n);
+  for (let i = 0, p = 0; i < n; i++, p += 4) { lum[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]; sat[i] = Math.max(d[p], d[p + 1], d[p + 2]) - Math.min(d[p], d[p + 1], d[p + 2]); }
+  const bg = paperLight(lum, W, H, sat);
   // ink level: a dark percentile after normalising, so faint pencil and dark print both stretch to a full range
   const norm = new Float32Array(n); for (let i = 0; i < n; i++) norm[i] = clamp(lum[i] / Math.max(40, bg[i]), 0, 1.2);
   const samp = []; for (let i = 0; i < n; i += Math.max(1, Math.floor(n / 20000))) samp.push(norm[i]); samp.sort((a, b) => a - b);
   const ink = clamp(samp[Math.floor(samp.length * 0.01)] || 0, 0, 0.7);
-  const stretch = (v) => clamp((v - ink) / (0.92 - ink), 0, 1); // paper above ~92% of its local light becomes pure white
+  // Paper that is a little darker than its surroundings (wrinkles, crease lines, faint marks) turns pure white: anything
+  // above this share of the local paper light. Strength 0 → 95%, 1 → 86%, 2 → 77%.
+  const white = clamp(0.95 - 0.09 * strength, 0.7, 0.97);
+  const stretch = (v) => clamp((v - ink) / (white - ink), 0, 1);
+  // Glare: text under a bright reflection is washed out (only a little darker than the paper around it). Pushing every
+  // pixel away from its neighbourhood's average brings that faint text back; plain paper is left as it is.
+  const local = boxBlur(norm, W, H, Math.max(3, Math.round(Math.min(W, H) / 120)));
+  const boost = 1.4 * strength;
   for (let i = 0, p = 0; i < n; i++, p += 4) {
-    const f = Math.max(40, bg[i]);
+    // only darker-than-around pixels get darker, and only on paper (not along the edges of photos or colour blocks)
+    const f = Math.max(40, bg[i]), lift = Math.min(0, norm[i] - local[i]) * boost * clamp((local[i] - 0.7) / 0.15, 0, 1);
     if (look === "colour") {
-      for (let ch = 0; ch < 3; ch++) { const v = stretch(clamp(d[p + ch] / f, 0, 1.2)); od[p + ch] = 255 * Math.pow(v, 1 + 0.25 * strength); }
+      // pale tints (background patterns, wrinkle shading, yellowed paper) fade to white; text, photos and logos keep colour
+      const L = stretch(norm[i] + lift), fade = clamp((L - 0.72) / 0.22, 0, 1) * Math.min(1, 0.6 + 0.3 * strength);
+      for (let ch = 0; ch < 3; ch++) { const v = stretch(clamp(d[p + ch] / f, 0, 1.2) + lift), c = Math.pow(v, 1 + 0.25 * strength); od[p + ch] = 255 * (c + (1 - c) * fade); }
     } else if (look === "grey") {
-      const v = stretch(norm[i]); od[p] = od[p + 1] = od[p + 2] = 255 * Math.pow(v, 1 + 0.35 * strength);
+      const v = stretch(norm[i] + lift); od[p] = od[p + 1] = od[p + 2] = 255 * Math.pow(v, 1 + 0.35 * strength);
     } else { // black & white with a soft edge so letters stay smooth
-      const v = stretch(norm[i]), t = 0.62 + 0.08 * (1 - strength), s = clamp((v - t) / 0.12 + 0.5, 0, 1);
+      const v = stretch(norm[i] + lift), t = 0.62 + 0.08 * (1 - strength), s = clamp((v - t) / 0.12 + 0.5, 0, 1);
       od[p] = od[p + 1] = od[p + 2] = 255 * s;
     }
     od[p + 3] = 255;
   }
+  cleanEdges(od, W, H);
   ox.putImageData(oi, 0, 0); return o;
+}
+// Dark strips and wedges of table or scanner lid left along the page's edges become white: dark pixels joined to the
+// edge, inside a band 6% of the page wide. Text never touches the very edge of a page, so it is kept.
+function cleanEdges(od, W, H) {
+  const band = Math.max(4, Math.round(Math.min(W, H) * 0.06)), N = W * H, seen = new Uint8Array(N), st = new Int32Array(N); let n = 0;
+  const lumAt = (i) => { const p = i * 4; return 0.299 * od[p] + 0.587 * od[p + 1] + 0.114 * od[p + 2]; };
+  const dark = (i, seed) => lumAt(i) < (seed ? 110 : 170); // starts on truly dark edge pixels, then follows the strip's grey fringe
+  const inBand = (x, y) => x < band || y < band || x >= W - band || y >= H - band;
+  const push = (x, y, seed) => { if (x < 0 || y < 0 || x >= W || y >= H) return; const i = y * W + x; if (seen[i] || !inBand(x, y) || !dark(i, seed)) return; seen[i] = 1; st[n++] = i; };
+  for (let x = 0; x < W; x++) { push(x, 0, true); push(x, H - 1, true); }
+  for (let y = 0; y < H; y++) { push(0, y, true); push(W - 1, y, true); }
+  let count = 0;
+  while (n) { const i = st[--n], x = i % W, y = (i - x) / W; count++; push(x + 1, y); push(x - 1, y); push(x, y + 1); push(x, y - 1); }
+  if (!count) return;
+  // whiten what was found plus a 2-pixel fringe (the soft grey edge of the strip)
+  for (let i = 0; i < N; i++) { if (!seen[i]) continue; const x = i % W, y = (i - x) / W;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H || !inBand(xx, yy)) continue; const p = (yy * W + xx) * 4; od[p] = od[p + 1] = od[p + 2] = 255; } }
 }
 
 /* ---------------- pages and PDF ---------------- */
@@ -351,7 +394,7 @@ const CSS = `
 .ds-res{display:flex;justify-content:center;align-items:flex-start;background:var(--bg);border-radius:12px;padding:10px;min-height:200px}
 .ds-res img{max-width:100%;max-height:70vh;box-shadow:0 2px 10px rgba(0,0,0,.2);background:#fff}
 .ds-note{font-size:.82rem;color:var(--muted);margin:0}.ds-err{color:#b3412e;font-size:.86rem;margin:0}
-.ds-mag{position:absolute;width:110px;height:110px;border-radius:50%;border:3px solid #5fe0c4;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.4);display:none;background-repeat:no-repeat;z-index:3}`;
+.ds-mag{position:absolute;width:150px;height:150px;border-radius:50%;border:3px solid #5fe0c4;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.45);display:none;z-index:3;background:#222}`;
 
 function mount(body) {
   ROOT = document.createElement("div"); ROOT.className = "ds";
@@ -374,7 +417,7 @@ function render() {
   ${cur ? `<div class="card"><div class="ds-row" style="justify-content:space-between"><h3>Page ${S.sel + 1} <span class="ds-note" style="font-weight:400">${esc(cur.label)}</span></h3>
       <div class="ds-row"><button type="button" data-act="up" ${S.sel ? "" : "disabled"}>← Move</button><button type="button" data-act="down" ${S.sel < P.length - 1 ? "" : "disabled"}>Move →</button><button type="button" data-act="del">Delete page</button></div></div>
     <div class="ds-ed">
-      <div><div class="ds-stage" id="dsStage"><canvas id="dsSrc"></canvas><svg id="dsSvg"></svg><div class="ds-mag" id="dsMag"></div></div>
+      <div><div class="ds-stage" id="dsStage"><canvas id="dsSrc"></canvas><svg id="dsSvg"></svg><canvas class="ds-mag" id="dsMag" width="300" height="300"></canvas></div>
         <div class="ds-row" style="margin-top:8px"><button type="button" data-act="auto">Auto-detect edges</button><button type="button" data-act="full">Whole picture</button><button type="button" class="p" data-act="apply">Apply corners</button></div>
         <p class="ds-note" style="margin-top:6px">${cur.found ? "Edges found automatically." : "Couldn't find the edges clearly."} Drag the four corners onto the document's corners, then Apply.</p></div>
       <div><div class="ds-res"><img id="dsOut" alt="Scanned page" src="${cur.out.toDataURL("image/jpeg", 0.85)}"></div>
@@ -447,7 +490,20 @@ function drawEditor(p) {
   const stage = ROOT.querySelector("#dsStage"), c = ROOT.querySelector("#dsSrc"), svg = ROOT.querySelector("#dsSvg"), mag = ROOT.querySelector("#dsMag");
   const k = Math.min(1, 1400 / Math.max(p.src.width, p.src.height));
   c.width = Math.round(p.src.width * k); c.height = Math.round(p.src.height * k); ctx2d(c).drawImage(p.src, 0, 0, c.width, c.height);
-  const magUrl = c.toDataURL("image/jpeg", 0.85);
+  // Magnifier: 4× view of the picture around the corner being dragged, with the sides and a crosshair drawn on top,
+  // shown in the corner of the picture farthest from the pointer so it never hides the corner being placed
+  const magX = mag.getContext("2d"), MS = mag.width, Z = 4;
+  const drawMag = (i) => {
+    const kc = c.width / p.src.width, cx = p.quad[i][0] * kc, cy = p.quad[i][1] * kc, half = MS / 2 / Z;
+    magX.save(); magX.clearRect(0, 0, MS, MS); magX.fillStyle = "#222"; magX.fillRect(0, 0, MS, MS);
+    magX.imageSmoothingQuality = "high"; magX.drawImage(c, cx - half, cy - half, half * 2, half * 2, 0, 0, MS, MS);
+    const to = ([x, y]) => [(x * kc - cx) * Z + MS / 2, (y * kc - cy) * Z + MS / 2];
+    magX.lineWidth = 4; magX.strokeStyle = "#5fe0c4"; magX.beginPath();
+    p.quad.forEach((q, j) => { const [x, y] = to(q); j ? magX.lineTo(x, y) : magX.moveTo(x, y); }); magX.closePath(); magX.stroke();
+    magX.lineWidth = 2; magX.strokeStyle = "rgba(255,255,255,.95)"; magX.beginPath();
+    magX.moveTo(MS / 2 - 26, MS / 2); magX.lineTo(MS / 2 + 26, MS / 2); magX.moveTo(MS / 2, MS / 2 - 26); magX.lineTo(MS / 2, MS / 2 + 26); magX.stroke();
+    magX.strokeStyle = "#ff5a5a"; magX.lineWidth = 3; magX.beginPath(); magX.arc(MS / 2, MS / 2, 7, 0, Math.PI * 2); magX.stroke(); magX.restore();
+  };
   const handles = p.quad.map(() => { const h = document.createElement("div"); h.className = "ds-h"; stage.appendChild(h); return h; });
   const scale = () => c.getBoundingClientRect().width / p.src.width;
   const place = () => {
@@ -464,10 +520,11 @@ function drawEditor(p) {
         const r = c.getBoundingClientRect(), s = scale();
         p.quad[i] = [clamp((ev.clientX - r.left) / s, 0, p.src.width), clamp((ev.clientY - r.top) / s, 0, p.src.height)];
         place();
-        const sr = stage.getBoundingClientRect(), mx = (ev.clientX - r.left) / r.width, my = (ev.clientY - r.top) / r.height, Z = 3;
-        mag.style.display = "block"; mag.style.left = clamp(ev.clientX - sr.left - 55, 0, sr.width - 110) + "px"; mag.style.top = Math.max(0, ev.clientY - sr.top - 150) + "px";
-        mag.style.backgroundImage = `url(${magUrl})`; mag.style.backgroundSize = `${r.width * Z}px ${r.height * Z}px`;
-        mag.style.backgroundPosition = `${-(mx * r.width * Z - 55)}px ${-(my * r.height * Z - 55)}px`;
+        const sr = stage.getBoundingClientRect(), px = ev.clientX - sr.left, py = ev.clientY - sr.top, pad = 10, sz = 150;
+        mag.style.display = "block";
+        mag.style.left = (px < sr.width / 2 ? sr.width - sz - pad : pad) + "px";
+        mag.style.top = (py < sr.height / 2 ? sr.height - sz - pad : pad) + "px";
+        drawMag(i);
       };
       const up = () => { h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up); mag.style.display = "none";
         busy("", () => { p.found = true; process(p); }); };
