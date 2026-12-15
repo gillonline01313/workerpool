@@ -1,4 +1,5 @@
-// Only recent pinned Hot stories qualify for the homepage alert.
+// Homepage news. The banner shows the main news written in Admin → Hot & New → Main news (formatted by
+// assets/news-format.js). Until one has been saved, a recent pinned Hot story (or the built-in notice) is used instead.
 const flash = document.getElementById("newsFlash");
 const list = document.getElementById("newsList");
 const now = Date.now();
@@ -31,13 +32,20 @@ function link(item,label) {
   return a;
 }
 function show(item) {
-  const key = "wp-dismiss-" + item.id + "-" + item.created;
+  const key = "wp-dismiss-" + item.id + "-" + (item.updated || item.created);
   try { if (localStorage.getItem(key)) { flash.hidden=true; return; } } catch {}
   flash.querySelector("summary").textContent = item.title;
-  flash.querySelector("p").textContent = item.summary || "";
+  const p = flash.querySelector("p"), F = window.wpNewsFormat;
+  if (item.id === "main" && F) { p.outerHTML = `<div class="nfBody">${F.render(item.body)}</div>`; }
+  else if (p) p.textContent = item.summary || "";
   const actions = flash.querySelector(".newsActions");
-  actions.replaceChildren(link(item,item === notice ? "IRCC notice" : "Read update"));
-  if (item === notice) actions.append(link({link:drawURL},"Draw #458"));
+  if (item.id === "main") {
+    actions.replaceChildren(...(item.buttons || []).map(b => link({link:b.link}, b.label)));
+    if (!actions.children.length) actions.append(link({link:"/news/#main"},"Read more"));
+  } else {
+    actions.replaceChildren(link(item,item === notice ? "IRCC notice" : "Read update"));
+    if (item === notice) actions.append(link({link:drawURL},"Draw #458"));
+  }
   actions.append(link({link:"/#draws"},"Latest draws"));
   flash.querySelector("button").onclick = () => {
     flash.hidden = true;
@@ -45,17 +53,19 @@ function show(item) {
   };
   flash.hidden = false;
 }
-if (recent(notice)) {
-  show(notice);
-  list.append(link(notice,notice.title));
-}
 async function headlines() {
   const response = await fetch("/api/news");
-  if (!response.ok) return;
-  const {items} = await response.json();
-  const priority = items.filter(i=>i.pinned && i.tag==="hot" && recent(i))
-    .sort((a,b)=>Date.parse(b.created)-Date.parse(a.created))[0];
-  if (priority && Date.parse(priority.created)>Date.parse(notice.created)) show(priority);
+  if (!response.ok) throw new Error("news");
+  const {items, main, mainSet} = await response.json();
+  if (main) {
+    show(main);
+    const a = link({link:"/news/#main"}, main.title); a.className = "newsMain"; list.append(a);
+  } else {
+    const priority = items.filter(i=>i.pinned && i.tag==="hot" && recent(i))
+      .sort((a,b)=>Date.parse(b.created)-Date.parse(a.created))[0];
+    if (priority && (mainSet || Date.parse(priority.created)>Date.parse(notice.created))) show(priority);
+    else if (!mainSet && recent(notice)) { show(notice); list.append(link(notice,notice.title)); }
+  }
   for (const item of items.slice(0,3)) list.append(link(item,item.title));
 }
-headlines().catch(()=>{ /* All news and draw links remain available. */ });
+headlines().catch(()=>{ if (recent(notice)) { show(notice); list.append(link(notice,notice.title)); } });

@@ -220,6 +220,20 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
 .ml-prev div{margin-top:8px;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--bg)}
 .ml-prev pre{white-space:pre-wrap;font:inherit;font-size:.88rem;margin:8px 0 0}
 .nw-acts input{font:inherit;padding:8px 11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg)}
+/* Hot & New → Homepage main news editor */
+.nm .nm-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px}@media(max-width:900px){.nm .nm-grid{grid-template-columns:1fr}}
+.nm .nm-ed{display:flex;flex-direction:column;gap:10px}.nm label{display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:650}
+.nm input:not([type=checkbox]),.nm textarea{font:inherit;font-size:.92rem;font-weight:400;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);width:100%;box-sizing:border-box}
+.nm textarea{resize:vertical;min-height:170px;line-height:1.5}.nm .nm-on{flex-direction:row;align-items:center;gap:8px;font-size:.9rem}
+.nm-tb{display:flex;gap:6px;flex-wrap:wrap}.nm-tb button{font:inherit;font-size:.85rem;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--fg);cursor:pointer}.nm-tb button:hover{border-color:var(--accent)}
+.nm-hint{margin:-4px 0 0;font-size:.76rem;color:var(--muted)}
+.nm-btns{display:flex;flex-direction:column;gap:6px;font-size:.84rem}.nm-btns>div{display:grid;grid-template-columns:1fr 2fr;gap:6px}
+.nm-dates{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}.nm-dates label{flex-direction:row;align-items:center;gap:6px}.nm-dates input{width:auto!important}
+.nm-prev{margin-top:6px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.nm-bar{background:var(--surface);padding:10px 14px;font-size:.92rem}.nm-bar.off{opacity:.45}
+.nm-sum{display:flex;align-items:center;gap:10px;font-weight:700;min-height:36px;line-height:1.35}.nm-sum i{background:#dc9322;width:9px;height:9px;border-radius:50%;flex:none}
+.nm-body{line-height:1.55;margin:6px 0 8px}.nm-body p{margin:0 0 8px}.nm-body ul{margin:0 0 8px;padding-left:20px}.nm-body a{color:var(--accent);font-weight:650;text-decoration:underline}
+.nm-acts{display:flex;gap:14px;flex-wrap:wrap}.nm-acts a{color:var(--accent);font-weight:700;font-size:.88rem}
 </style>
 </head>
 <body>
@@ -334,7 +348,7 @@ async function load(){
     else if(tab==="analytics"&&anView==="signups") data.signups=await api("signups?days="+days);
     else if(tab==="analytics"&&anView==="questionnaire") data.quest=await api("questionnaire?days="+days);
     else if(tab==="analytics") data.visits=await api("visits?days="+days);
-    else if(tab==="news"){ if(newsEdit) return; data.news=await api("news"); }
+    else if(tab==="news"){ if(newsEdit||nmDirty) return; data.news=await api("news"); try{ data.newsMain=(await api("news-main"))[0]||null; }catch(x){ data.newsMain=null; } }
     else if(tab==="scanner"){ data.passes=await api("scanner-passes"); data.shop=await shopPost({action:"list"}); }
     else if(tab==="draws"){ if(drEdit) return; const r=await fetch("/api/admin/draws",{headers:{"x-admin-key":KEY}}); if(r.status===401) throw new Error("auth"); data.draws=await r.json(); if(!drRun&&!drLooked&&data.draws.canRefresh){ drLooked=true; drResume(); } }
     else if(tab==="forum"){
@@ -1540,8 +1554,63 @@ async function newsPost(route,body){
   if(r.status===401) throw new Error("auth");
   const j=await r.json(); if(!j.ok) throw new Error(j.error||"Couldn't save"); return j;
 }
+/* Hot & New → Main news: the homepage banner text, also first in the homepage news list and on /news/.
+   Plain text with light formatting (assets/news-format.js renders it the same way on the site and in the preview). */
+let nmDirty=false, nm=null;
+function mainNewsHtml(){
+  const m=nm, F=window.wpNewsFormat, b=m.buttons;
+  return `<div class="wpa-card wide nm"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h3>Homepage main news</h3>
+      <label class="nm-on"><input type="checkbox" id="nmOn"${m.active?" checked":""}> Show on the website</label></div>
+    <p class="sub" style="color:var(--muted);font-size:.85rem;margin:4px 0 12px">Shows in the banner at the top of the homepage, first in the homepage's Immigration news list, and first on the <a href="/news/#main" target="_blank" rel="noopener">News page</a>. Saving updates the site within a minute.</p>
+    <div class="nm-grid"><div class="nm-ed">
+      <label>Headline<input id="nmTitle" maxlength="200" value="${esc(m.title)}" placeholder="e.g. Dec 9 CEC draw · IRCC is reviewing missed invitations"></label>
+      <div class="nm-tb" role="toolbar" aria-label="Formatting"><button type="button" data-nf="b" title="Bold"><b>B</b></button><button type="button" data-nf="i" title="Italic"><i>I</i></button><button type="button" data-nf="link" title="Link">🔗 Link</button><button type="button" data-nf="list" title="Bullet points">• List</button><button type="button" data-nf="para" title="New paragraph">¶ Paragraph</button></div>
+      <textarea id="nmBody" rows="9" maxlength="6000" placeholder="The full update. Select text and click B, I or Link to format it.">${esc(m.body)}</textarea>
+      <p class="nm-hint">**bold** · *italic* · [link text](https://…) · start a line with "- " for a bullet · blank line for a new paragraph</p>
+      <div class="nm-btns"><b>Buttons <span style="font-weight:400;color:var(--muted)">(optional, up to 3)</span></b>${[0,1,2].map(i=>`<div><input data-bl="${i}" placeholder="Label, e.g. IRCC notice" maxlength="40" value="${esc((b[i]||{}).label||"")}"><input data-bh="${i}" placeholder="https://… or /page/" maxlength="400" value="${esc((b[i]||{}).link||"")}"></div>`).join("")}</div>
+      <div class="nm-dates"><label>Show from <input type="date" id="nmStart" value="${esc(m.starts||"")}"></label><label>Until <input type="date" id="nmEnd" value="${esc(m.ends||"")}"></label><span style="color:var(--muted);font-size:.8rem">Empty = no limit</span></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="dl" id="nmSave" style="background:var(--accent);color:#fff;border-color:var(--accent)">Save and publish</button><span id="nmMsg" style="font-size:.85rem;color:var(--muted)">${m.updated?"Last saved "+when(m.updated):"Not saved yet. The homepage shows the built-in notice until you save."}</span></div>
+    </div>
+    <div><b style="font-size:.85rem">Preview: homepage banner</b><div class="nm-prev" id="nmPrev"></div></div></div></div>`;
+}
+function mainNewsPreview(){
+  const F=window.wpNewsFormat, m=nm, el=$("#nmPrev"); if(!el) return;
+  const btns=m.buttons.filter(x=>x.label&&x.link).map(x=>`<a href="${esc(F?F.safeHref(x.link):"#")}" target="_blank" rel="noopener">${esc(x.label)}</a>`).join("")+`<a href="/#draws" target="_blank" rel="noopener">Latest draws</a>`;
+  el.innerHTML=`<div class="nm-bar${m.active?"":" off"}"><div class="nm-sum"><i></i>${esc(m.title||"Your headline")}</div><div class="nm-body">${F?F.render(m.body):esc(m.body)}</div><div class="nm-acts">${btns}</div></div>${m.active?"":`<p style="color:var(--muted);font-size:.8rem;margin:6px 0 0">Switched off: the site shows nothing in the banner.</p>`}`;
+}
+function wireMainNews(){
+  const ta=$("#nmBody"), dirty=()=>{ nmDirty=true; $("#nmMsg").textContent="Unsaved changes"; mainNewsPreview(); };
+  $("#nmTitle").oninput=e=>{ nm.title=e.target.value; dirty(); };
+  ta.oninput=()=>{ nm.body=ta.value; dirty(); };
+  $("#nmOn").onchange=e=>{ nm.active=e.target.checked; dirty(); };
+  $("#nmStart").onchange=e=>{ nm.starts=e.target.value; dirty(); };
+  $("#nmEnd").onchange=e=>{ nm.ends=e.target.value; dirty(); };
+  document.querySelectorAll("[data-bl],[data-bh]").forEach(inp=>inp.oninput=()=>{ const i=+(inp.dataset.bl??inp.dataset.bh); nm.buttons[i]=nm.buttons[i]||{label:"",link:""}; nm.buttons[i][inp.dataset.bl!==undefined?"label":"link"]=inp.value; dirty(); });
+  document.querySelectorAll("[data-nf]").forEach(btn=>btn.onclick=()=>{
+    const a=ta.selectionStart, z=ta.selectionEnd, v=ta.value, sel=v.slice(a,z), f=btn.dataset.nf; let ins, s0, s1;
+    if(f==="b"){ ins=`**${sel||"bold text"}**`; s0=a+2; s1=s0+(sel||"bold text").length; }
+    else if(f==="i"){ ins=`*${sel||"italic text"}*`; s0=a+1; s1=s0+(sel||"italic text").length; }
+    else if(f==="link"){ ins=`[${sel||"link text"}](https://)`; s0=a+ins.length-9; s1=s0+8; }
+    else if(f==="list"){ const ls=(sel||"First point\nSecond point").split("\n"); ins=(a&&v[a-1]!=="\n"?"\n":"")+ls.map(l=>"- "+l.replace(/^\s*[-•]\s+/,"")).join("\n"); s0=a; s1=a+ins.length; }
+    else { ins="\n\n"; s0=s1=a+2; }
+    ta.setRangeText(ins,a,z,"end"); ta.focus(); ta.setSelectionRange(s0,s1); nm.body=ta.value; dirty();
+  });
+  $("#nmSave").onclick=async e=>{
+    e.target.disabled=true; $("#nmMsg").textContent="Saving…";
+    try{ const j=await newsPost("news-main-save",{ title:nm.title, body:nm.body, buttons:nm.buttons.filter(x=>x&&(x.label||x.link)), starts:nm.starts, ends:nm.ends, active:nm.active });
+      nmDirty=false; nm.updated=j.updated; data.newsMain={...nm}; $("#nmMsg").innerHTML=`<b style="color:var(--good,#1f7a52)">Published.</b> Live on the homepage and News page within a minute.`; }
+    catch(x){ if(x.message==="auth") return lock("That admin key isn't right."); $("#nmMsg").textContent=x.message; }
+    e.target.disabled=false;
+  };
+  mainNewsPreview();
+}
 function renderNews(body){
   if(newsEdit) return newsForm(body);
+  if(!nmDirty||!nm){ const m=data.newsMain; nm=m?{title:m.title,body:m.body,buttons:[...(m.buttons||[])],starts:m.starts||"",ends:m.ends||"",active:!!m.active,updated:m.updated}:{title:"",body:"",buttons:[],starts:"",ends:"",active:true,updated:""}; }
+  renderNewsList(body);
+  body.insertAdjacentHTML("afterbegin",mainNewsHtml()); wireMainNews();
+}
+function renderNewsList(body){
   const all=data.news||[], live=all.filter(r=>r.status!=="archived").length;
   const today=new Date().toISOString().slice(0,10);
   const R=all.filter(r=>newsF==="all"||(newsF==="archived"?r.status==="archived":r.status!=="archived"));
@@ -1730,6 +1799,7 @@ if(KEY) start();
 <script src="/admin/docx-html.js?v=2"></script>
 <script src="/admin/pdf-tools.js?v=4"></script>
 <script src="/admin/doc-scanner.js?v=5"></script>
+<script src="/assets/news-format.js?v=1"></script>
 <script src="/admin/xfa-sandbox.js?v=1"></script>
 <script src="/admin/xfa-editor.js?v=6"></script>
 <script src="/admin/markets-engine.js?v=1"></script>
