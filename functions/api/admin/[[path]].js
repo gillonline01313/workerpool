@@ -1,7 +1,7 @@
 // Admin data API. Every request must carry the ADMIN_KEY secret set in Cloudflare.
 import { refreshDraws, BATCH, AUTO_SOURCE_IDS } from "../../_drawstore.js";
 import { json, readJson, str, sendEmail, ensureSignupLog, chatOpen, chatSchema, CHAT_MSG_SQL, fileName, fileCheck, fileResponse, FILE_MAX } from "../../_lib.js";
-import { NEWS_SEED, getMainNews, ensureMainNews } from "../../_news.js";
+import { NEWS_SEED, getMainNews, ensureMainNews, mainNewsHistory, sameHeadline } from "../../_news.js";
 import { ensureTable as ensureStudents, STATUSES as STUDENT_STATUSES } from "../../_students.js";
 import { ensureStudyTables, matchAll, LEVELS as STUDY_LEVELS, FIELDS as STUDY_FIELDS, slug as studySlug } from "../../_study.js";
 import { autoDraws, edits as drawEdits, merge as mergeDraws, FIELDS as DRAW_FIELDS } from "../../_draws.js";
@@ -96,7 +96,7 @@ export async function onRequestGet({ request, env, params }) {
   }
   if (route === "news-main") { // Hot & New → Main news editor
     const m = await getMainNews(env);
-    return json({ ok: true, rows: m ? [m] : [] });
+    return json({ ok: true, rows: m ? [{ ...m, history: await mainNewsHistory(env, 100) }] : [{ history: await mainNewsHistory(env, 100) }] });
   }
   if (route === "news") {
     try {
@@ -398,10 +398,23 @@ async function newsAction(env, route, b) {
       buttons.push({ label, link });
     }
     await ensureMainNews(env);
-    await env.DB.prepare(`INSERT INTO news_main (id, title, body, buttons, starts, ends, active, updated) VALUES ('main', ?1, ?2, ?3, ?4, ?5, ?6, ?7)
-      ON CONFLICT(id) DO UPDATE SET title = ?1, body = ?2, buttons = ?3, starts = ?4, ends = ?5, active = ?6, updated = ?7`)
-      .bind(title, body, JSON.stringify(buttons), starts || null, ends || null, active, now).run();
-    return json({ ok: true, updated: now });
+    // A new headline replaces the old news: the old one goes to the timeline (an edit of the same headline does not)
+    const old = await getMainNews(env);
+    let published = old && old.published ? old.published : now, moved = false;
+    if (old && old.title && title && !sameHeadline(old.title, title)) {
+      await env.DB.prepare(`INSERT INTO news_main_history (id, title, body, buttons, shown_from, replaced) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`)
+        .bind(crypto.randomUUID(), old.title, old.body, JSON.stringify(old.buttons || []), old.published || old.updated || null, now).run();
+      published = now; moved = true;
+    }
+    await env.DB.prepare(`INSERT INTO news_main (id, title, body, buttons, starts, ends, active, updated, published) VALUES ('main', ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+      ON CONFLICT(id) DO UPDATE SET title = ?1, body = ?2, buttons = ?3, starts = ?4, ends = ?5, active = ?6, updated = ?7, published = ?8`)
+      .bind(title, body, JSON.stringify(buttons), starts || null, ends || null, active, now, published).run();
+    return json({ ok: true, updated: now, moved });
+  }
+  if (route === "news-main-history-delete") { // remove one entry from the timeline
+    await ensureMainNews(env);
+    await env.DB.prepare(`DELETE FROM news_main_history WHERE id = ?1`).bind(str(b.id, 64)).run();
+    return json({ ok: true });
   }
   try {
     if (route === "news-save") {

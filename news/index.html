@@ -42,7 +42,11 @@ h1 span{background:linear-gradient(120deg,#ff5a36,#ff9a1f);-webkit-background-cl
 .go{color:var(--accent);font-weight:650;font-size:.88rem}
 .empty{color:var(--muted);padding:24px;border:1px dashed var(--line);border-radius:14px}
 .it.main{border:2px solid #dc9322;cursor:default}.it.main .body{line-height:1.6}.it.main .body p{margin:6px 0}.it.main .body ul{margin:6px 0;padding-left:20px}.it.main .body a{color:var(--accent);font-weight:650;text-decoration:underline}
-.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.mbtn{display:inline-block;padding:9px 16px;border-radius:999px;background:var(--accent);color:var(--accent-fg,#fff);font-weight:700;font-size:.9rem;text-decoration:none}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.mbtn.sm{padding:6px 12px;font-size:.82rem}
+.tl{padding:4px 4px 8px}.tl-h{font-size:1.05rem;margin:8px 0 10px}.tl ol{list-style:none;margin:0;padding:0 0 0 18px;border-left:2px solid var(--line)}
+.tl ol>li{position:relative;padding:0 0 16px 14px}.tl ol>li:before{content:"";position:absolute;left:-25px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--surface);border:2px solid #dc9322}
+.tl-d{display:block;font-size:.78rem;color:var(--muted);font-weight:650;margin-bottom:3px}.tl-t{margin:0;font-weight:650;line-height:1.4}
+.tl summary{cursor:pointer;font-weight:650;line-height:1.4}.tl details[open] summary{margin-bottom:6px}.tl .body{line-height:1.6;color:var(--fg)}.tl .body p{margin:6px 0}.tl .body ul{margin:6px 0;padding-left:20px}.tl .body a{color:var(--accent);font-weight:650;text-decoration:underline}.mbtn{display:inline-block;padding:9px 16px;border-radius:999px;background:var(--accent);color:var(--accent-fg,#fff);font-weight:700;font-size:.9rem;text-decoration:none}
 footer{border-top:1px solid var(--line);padding-block:28px 40px;font-size:.84rem;color:var(--muted)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -77,8 +81,13 @@ footer{border-top:1px solid var(--line);padding-block:28px 40px;font-size:.84rem
     // The main news from Admin → Hot & New → Main news leads the page, with its formatting and buttons
     const mainHtml=m&&F?`<article class="it main" id="main"><span class="meta"><span class="tag hot">Main news</span>${m.updated?" · Updated "+esc(new Date(m.updated).toLocaleDateString("en-CA",{month:"short",day:"numeric",year:"numeric"})):""}</span>
         <h2>${esc(m.title)}</h2><div class="body">${F.render(m.body)}</div>${(m.buttons||[]).length?`<div class="btns">${m.buttons.map(b=>{const h=F.safeHref(b.link);return h?`<a class="mbtn" href="${esc(h)}"${/^https:/.test(h)?' target="_blank" rel="noopener"':""}>${esc(b.label)}</a>`:"";}).join("")}</div>`:""}</article>`:"";
-    if(!items.length&&!mainHtml){ el.innerHTML=`<div class="empty">No updates right now. Check back soon.</div>`; return; }
-    el.innerHTML=mainHtml+items.map(it=>{
+    // Earlier main news as a timeline under the current one (newest first); each opens to its full text
+    const H=(j&&j.history)||[], dd=t=>t?new Date(t).toLocaleDateString("en-CA",{month:"short",day:"numeric",year:"numeric"}):"";
+    const btnsHtml=bs=>(bs||[]).map(b=>{const h=F&&F.safeHref(b.link);return h?`<a class="mbtn sm" href="${esc(h)}"${/^https:/.test(h)?' target="_blank" rel="noopener"':""}>${esc(b.label)}</a>`:"";}).join("");
+    const histHtml=H.length&&F?`<section class="tl" aria-label="Earlier main news"><h2 class="tl-h">Earlier main news</h2><ol>${H.map(h=>`<li><span class="tl-d">${esc(dd(h.shown_from))}${h.shown_from?" – ":""}${esc(dd(h.replaced))}</span>
+        ${h.body||(h.buttons||[]).length?`<details><summary>${esc(h.title)}</summary><div class="body">${F.render(h.body)}</div>${(h.buttons||[]).length?`<div class="btns">${btnsHtml(h.buttons)}</div>`:""}</details>`:`<p class="tl-t">${esc(h.title)}</p>`}</li>`).join("")}</ol></section>`:"";
+    if(!items.length&&!mainHtml&&!histHtml){ el.innerHTML=`<div class="empty">No updates right now. Check back soon.</div>`; return; }
+    el.innerHTML=mainHtml+histHtml+(histHtml&&items.length?`<h2 class="tl-h" style="margin-top:6px">All updates</h2>`:"")+items.map(it=>{
       const tag=it.trending&&it.tag!=="hot"?"trending":it.tag, href=it.link||"#", ext=/^https:/.test(href);
       const d=it.created&&!String(it.id).startsWith("seed-")?new Date(it.created).toLocaleDateString("en-CA",{month:"short",day:"numeric",year:"numeric"}):"";
       return `<a class="it" href="${esc(href)}" data-id="${esc(it.id)}"${ext?' target="_blank" rel="noopener"':""}>

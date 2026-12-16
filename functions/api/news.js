@@ -1,13 +1,14 @@
 // Public "Hot & New" news feed. GET lists live items; POST {id} counts a click (used to rank trending items).
 import { json, readJson, str } from "../_lib.js";
-import { NEWS_SEED, rankNews, getMainNews, mainNewsLive } from "../_news.js";
+import { NEWS_SEED, rankNews, getMainNews, mainNewsLive, mainNewsHistory } from "../_news.js";
 
 export async function onRequestGet({ env }) {
   const today = new Date().toISOString().slice(0, 10);
   // main: the homepage main news; mainSet tells the page a main news was saved (so the built-in notice is not used)
-  let main = null, mainSet = false;
-  try { const m = await getMainNews(env); mainSet = !!m; main = mainNewsLive(m); } catch {}
-  const feed = (items) => new Response(JSON.stringify({ ok: true, main, mainSet, items }), {
+  // history: earlier main news, newest first (the timeline under the main news on /news/)
+  let main = null, mainSet = false, history = [];
+  try { const m = await getMainNews(env); mainSet = !!m; main = mainNewsLive(m); history = await mainNewsHistory(env, 30); } catch {}
+  const feed = (items) => new Response(JSON.stringify({ ok: true, main, mainSet, history, items }), {
     headers: { "content-type": "application/json", "cache-control": "public, max-age=30" } });
   try {
     const r = await env.DB.prepare(
