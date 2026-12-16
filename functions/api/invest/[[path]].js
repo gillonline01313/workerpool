@@ -11,6 +11,11 @@
 //                            last 3 years of daily NAVs (oldest first). `|` separates alternative names (funds get renamed).
 // GET mf?code=122639        → same, by AMFI scheme code.
 //
+// GET cbfut                → { ok, t, coins: [{ root, perp, contracts: [{ id, name, perp, expiry, price, ch, vol, oi, fund, index, lev }] }] }
+//                            Coinbase futures (Coinbase Financial Markets / Coinbase Derivatives, the venue Canadian and US
+//                            accounts trade), crypto only, grouped by coin. Public market data, no key.
+// GET cbcandles?p=BTC-USD&g=1D|4H → { ok, k: [[t, o, h, l, c, v]…] }   Coinbase candles (up to 350), oldest first.
+//
 // No API keys needed. CoinGecko's free tier allows a few calls a minute, so gainers are cached for 60 s.
 import { json } from "../../_lib.js";
 
@@ -85,6 +90,37 @@ async function mf(q, code) {
   return { ok: true, meta: { code: +m.scheme_code || +pick, name: String(m.scheme_name || ""), house: String(m.fund_house || ""), cat: String(m.scheme_category || "") }, nav };
 }
 
+/* ---------- Coinbase futures (Investments → Coinbase futures) ---------- */
+const CB = "https://api.coinbase.com/api/v3/brokerage/market";
+async function cbFutures() {
+  const j = await getJson(`${CB}/products?product_type=FUTURE&limit=500`, 12000);
+  const by = {};
+  for (const p of j.products || []) {
+    const f = p.future_product_details || {}, pd = f.perpetual_details || {};
+    if (f.non_crypto || p.is_disabled || p.trading_disabled || p.view_only || String(p.status || "online").toLowerCase() !== "online") continue;
+    const root = String(f.contract_root_unit || p.base_display_symbol || "").toUpperCase();
+    if (!/^[A-Z0-9]{1,12}$/.test(root) || STABLE.test(root)) continue;
+    const name = String(p.display_name || f.display_name || p.product_id);
+    const expiry = String(f.contract_expiry || ""), perp = /perp/i.test(name) || String(f.contract_expiry_type || "").toUpperCase() === "PERPETUAL" || (expiry && Date.parse(expiry) - Date.now() > 3 * 365 * 864e5);
+    (by[root] ||= []).push({ id: String(p.product_id), name, perp, expiry: perp ? "" : expiry.slice(0, 10), price: +p.price || 0, ch: +p.price_percentage_change_24h || 0,
+      vol: +p.volume_24h || 0, usd: +p.approximate_quote_24h_volume || 0, oi: +(pd.open_interest || f.open_interest) || 0, fund: pd.funding_rate !== undefined && pd.funding_rate !== "" ? +pd.funding_rate : (f.funding_rate ? +f.funding_rate : null),
+      index: +f.index_price || 0, lev: +pd.max_leverage || 0, size: String(f.contract_size || "") });
+  }
+  const coins = Object.entries(by).map(([root, contracts]) => {
+    contracts.sort((a, b) => (b.perp - a.perp) || (a.expiry < b.expiry ? -1 : 1));
+    return { root, perp: contracts.find((c) => c.perp) || null, contracts };
+  });
+  if (!coins.length) throw new Error("Coinbase didn't list any crypto futures.");
+  return { ok: true, t: Date.now(), coins };
+}
+async function cbCandles(product, g) {
+  const sec = g === "1D" ? 86400 : 14400, end = Math.floor(Date.now() / 1000), start = end - sec * 349;
+  const j = await getJson(`${CB}/products/${encodeURIComponent(product)}/candles?granularity=${g === "1D" ? "ONE_DAY" : "FOUR_HOUR"}&start=${start}&end=${end}&limit=350`, 12000);
+  const k = (j.candles || []).map((c) => [+c.start * 1000, +c.open, +c.high, +c.low, +c.close, +c.volume]).filter((c) => c[4] > 0).sort((a, b) => a[0] - b[0]);
+  if (!k.length) throw new Error("No candles for " + product + ".");
+  return { ok: true, k };
+}
+
 export async function onRequest({ request, env, params }) {
   if (!isAdmin(request, env)) return json({ ok: false, error: "Wrong admin key." }, 401);
   if (request.method !== "GET") return json({ ok: false, error: "Use GET." }, 405);
@@ -96,6 +132,12 @@ export async function onRequest({ request, env, params }) {
       const i = (u.searchParams.get("i") || "").toUpperCase(), tf = u.searchParams.get("tf") === "1D" ? "1D" : "1m";
       if (!/^[A-Z0-9]{1,20}_(USD|USDT)$/.test(i)) return json({ ok: false, error: "Bad instrument." }, 400);
       return json(await cached(request, "c/" + i + "/" + tf, tf === "1D" ? 1800 : 10, () => candles(i, tf)));
+    }
+    if (path === "cbfut") return json(await cached(request, "cbf", 60, cbFutures));
+    if (path === "cbcandles") {
+      const p = (u.searchParams.get("p") || "").toUpperCase(), g = u.searchParams.get("g") === "4H" ? "4H" : "1D";
+      if (!/^[A-Z0-9]{1,20}-[A-Z0-9]{2,20}(-[A-Z0-9]{2,10})?$/.test(p)) return json({ ok: false, error: "Bad product." }, 400);
+      return json(await cached(request, "cbc/" + p + "/" + g, g === "1D" ? 900 : 300, () => cbCandles(p, g)));
     }
     if (path === "mf") {
       const q = (u.searchParams.get("q") || "").slice(0, 200), code = (u.searchParams.get("code") || "").replace(/\D/g, "").slice(0, 8);

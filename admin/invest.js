@@ -453,15 +453,84 @@ function bindMF() {
   renderMF();
 }
 
+/* ---------- Coinbase futures: bullish trend scanner ---------- */
+let FU = null; // { t, rows: [{ coin, c (contract), a (analysis) }], skipped: [] }
+const FUO = () => Object.assign({ show: "bull", top: 10 }, LS.get("wp_iv_fu") || {});
+const fmtP = (v) => v >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 0 }) : v >= 1 ? v.toFixed(v >= 100 ? 1 : 2) : v.toPrecision(3);
+const pctS = (v) => v === null || v === undefined || !isFinite(v) ? "–" : (v >= 0 ? "+" : "") + (v * 100).toFixed(1) + "%";
+function fuView() {
+  const o = FUO();
+  return `<div class="iv-hd"><div><h2>Coinbase futures: bullish trends</h2><p class="iv-note">Every crypto futures contract listed on Coinbase (Coinbase Financial Markets, the venue your TradingView–Coinbase account trades), scored 0–100 on the daily chart: EMA 20/50/200 trend, ADX trend strength, MACD and RSI momentum, higher highs and lows, Supertrend, how steady the climb is, volume (OBV), and a 4-hour check. Each pick also shows its own track record: how this coin moved 7 and 14 days after past days with the same label.</p></div>
+    <button class="iv-go" type="button" id="iv-fscan">Scan Coinbase futures</button></div>
+  <div class="iv-set">
+    <label>Show<select id="iv-fshow"><option value="bull"${o.show === "bull" ? " selected" : ""}>Bullish and Strong bullish only</option><option value="all"${o.show === "all" ? " selected" : ""}>All contracts, best first</option></select></label>
+    <label>How many<select id="iv-ftop">${[10, 20, 99].map((v) => `<option value="${v}"${+o.top === v ? " selected" : ""}>${v === 99 ? "All" : "Top " + v}</option>`).join("")}</select></label>
+  </div>
+  <p class="iv-msg" id="iv-fmsg">${FU ? "" : "Press Scan. It reads Coinbase's futures list and about a year of daily prices for each coin (two to three dozen coins, about 20 seconds), then stops."}</p><div class="iv-cards" id="iv-flist"></div>`;
+}
+function fuCard(r, i) {
+  const a = r.a, c = r.c, L = a.levels, strong = a.label === "Strong bullish", bull = strong || a.label === "Bullish";
+  const tv = "https://www.tradingview.com/chart/?symbol=" + encodeURIComponent("COINBASE:" + r.coin.root + "USD");
+  const h = (s) => s && s.same ? `${Math.round(s.same.up * 100)}% up, median ${pctS(s.same.med)} <span class="iv-note" style="display:inline">(${s.same.n} days; any day: ${Math.round(s.base.up * 100)}%, ${pctS(s.base.med)})</span>` : `<span class="iv-note" style="display:inline">not enough past days with this label</span>`;
+  const others = r.coin.contracts.filter((x) => x.id !== c.id).map((x) => x.name).slice(0, 3);
+  return `<article class="iv-c${bull ? "" : " dim"}">
+    <div class="iv-ct"><span class="iv-big">#${i + 1}</span><h3 style="font-size:1.05rem">${esc(c.name)}</h3><span class="iv-pill ${bull ? "solid" : "p"}" style="${strong ? "background:#1f7a4d;border-color:#1f7a4d" : ""}">${esc(a.label)} · ${a.score}</span></div>
+    <div class="iv-note">Contract <b>${esc(c.id)}</b>${c.expiry ? " · expires " + esc(c.expiry) : " · perpetual-style"}${c.lev ? " · up to " + c.lev + "x" : ""}${c.fund !== null && c.fund !== undefined && isFinite(c.fund) ? " · funding " + (c.fund * 100).toFixed(4) + "%/hr" : ""}${c.oi ? " · open interest " + Math.round(c.oi).toLocaleString("en-US") : ""}</div>
+    <div><span class="iv-big">${esc(fmtP(c.price || a.price))}</span> <span class="iv-note" style="display:inline">24h ${pctS((c.ch || 0) / 100)} · 7d ${pctS(a.r7)} · 30d ${pctS(a.r30)} · 90d ${pctS(a.r90)}</span></div>
+    ${line(a.spark)}<span class="iv-note" style="margin-top:-8px">Last 90 days (${esc(r.src)})</span>
+    <div style="display:flex;flex-wrap:wrap;gap:6px">${a.signals.map((s) => `<span class="iv-pill ${s.ok ? "solid" : "p"}" style="${s.ok ? "" : "opacity:.75"}">${s.ok ? "✓" : "✗"} ${esc(s.t)}</span>`).join("")}</div>
+    <div class="iv-trio"><div>Stop idea (2 ATR)<b>${esc(fmtP(L.stop))}</b>${pctS(L.stop / a.price - 1)}</div><div>Target idea (3 ATR)<b>${esc(fmtP(L.target))}</b>${pctS(L.target / a.price - 1)}</div><div>Support<b>${L.support ? esc(fmtP(L.support)) : "–"}</b>EMA 20 ${esc(fmtP(L.ema20))}</div></div>
+    <div class="iv-note"><b>Track record</b> (this coin, same label): 7 days later ${h(a.hist7)}<br>14 days later ${h(a.hist14)}</div>
+    <span class="iv-note">Daily range ≈ ${(a.atrPct * 100).toFixed(1)}% (ATR). At 5x a 2-ATR stop is about ${(a.atrPct * 1000).toFixed(0)}% of margin.${others.length ? " Also on Coinbase: " + esc(others.join(", ")) + "." : ""} <a href="${tv}" target="_blank" rel="noopener">Chart in TradingView</a> (Coinbase spot chart; search “${esc(r.coin.root)}” under Futures for the contract).</span>
+  </article>`;
+}
+function renderFU() {
+  if (!FU || !$("iv-flist")) return;
+  const o = FUO(), all = FU.rows.slice().sort((x, y) => y.a.score - x.a.score), bull = all.filter((r) => r.a.score >= 60);
+  const list = (o.show === "bull" ? bull : all).slice(0, +o.top), strong = bull.filter((r) => r.a.label === "Strong bullish").length;
+  say("iv-fmsg", `Scanned ${all.length} Coinbase crypto futures at ${new Date(FU.t).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" })}: ${strong} strong bullish, ${bull.length - strong} bullish.${FU.skipped.length ? " Skipped (too little history): " + FU.skipped.join(", ") + "." : ""}`);
+  $("iv-flist").innerHTML = list.length ? list.map(fuCard).join("") : `<div class="iv-empty">No contract is in a bullish trend right now. Switch Show to “All contracts” to see the closest ones.</div>`;
+}
+async function fuScan() {
+  const E = window.WPFutures; if (!E) throw new Error("The futures engine didn't load. Reload the page.");
+  say("iv-fmsg", "Reading Coinbase's futures list…");
+  const j = await api("cbfut");
+  const coins = j.coins.filter((c) => c.contracts.length).sort((a, b) => Math.max(...b.contracts.map((x) => x.usd || 0)) - Math.max(...a.contracts.map((x) => x.usd || 0)));
+  const rows = [], skipped = []; let done = 0;
+  const one = async (coin) => {
+    const c = coin.perp || coin.contracts[0];
+    let d = null, src = c.id;
+    try { d = (await api("cbcandles?g=1D&p=" + encodeURIComponent(c.id))).k; } catch (e) {}
+    if (!d || d.length < 200) { // young contract: use the coin's Coinbase spot history, which the future tracks
+      try { const s = (await api("cbcandles?g=1D&p=" + encodeURIComponent(coin.root + "-USD"))).k; if (s.length > (d ? d.length : 0)) { d = s; src = coin.root + "-USD spot"; } } catch (e) {}
+    }
+    let h4 = null; try { h4 = (await api("cbcandles?g=4H&p=" + encodeURIComponent(c.id))).k; } catch (e) {}
+    const a = d ? E.analyse(d, h4) : { ok: false };
+    if (a.ok) rows.push({ coin, c, a, src }); else skipped.push(coin.root);
+    say("iv-fmsg", `Analysing ${++done} of ${coins.length}: ${coin.root}…`);
+  };
+  for (let i = 0; i < coins.length; i += 4) await Promise.all(coins.slice(i, i + 4).map(one));
+  return { t: Date.now(), rows, skipped };
+}
+function bindFU() {
+  const save = () => { LS.set("wp_iv_fu", { show: $("iv-fshow").value, top: +$("iv-ftop").value }); renderFU(); };
+  ["iv-fshow", "iv-ftop"].forEach((id) => $(id).addEventListener("change", save));
+  $("iv-fscan").onclick = async () => {
+    const b = $("iv-fscan"); b.disabled = true;
+    try { FU = await fuScan(); renderFU(); } catch (e) { say("iv-fmsg", e.message, 1); } finally { b.disabled = false; }
+  };
+  renderFU();
+}
+
 /* ---------- shell ---------- */
-const VIEWS = [["calc", "Calculator"], ["gain", "Big gainers"], ["bo", "Broke resistance"], ["ci", "Closing in"], ["mf", "Mutual funds"]];
+const VIEWS = [["calc", "Calculator"], ["gain", "Big gainers"], ["bo", "Broke resistance"], ["ci", "Closing in"], ["mf", "Mutual funds"], ["fu", "Coinbase futures"]];
 function render() {
   ROOT.innerHTML = `<style>${css}</style>
     <div class="iv-seg" role="group" aria-label="Investments">${VIEWS.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${view === v}">${l}</button>`).join("")}</div>
-    <div id="iv-body" style="display:flex;flex-direction:column;gap:14px">${view === "calc" ? calcView() : view === "gain" ? gainView() : view === "bo" ? boView() : view === "mf" ? mfView() : ciView()}</div>
+    <div id="iv-body" style="display:flex;flex-direction:column;gap:14px">${view === "calc" ? calcView() : view === "gain" ? gainView() : view === "bo" ? boView() : view === "mf" ? mfView() : view === "fu" ? fuView() : ciView()}</div>
     <p class="iv-note">Not financial advice. The scanners only describe recent prices; the odds come from replaying past moves and can't see news or pump-and-dumps. Only use money you're fine losing.</p>`;
   ROOT.querySelectorAll(".iv-seg button").forEach((b) => (b.onclick = () => { view = b.dataset.v; LS.set("wp_iv_view", view); render(); }));
-  if (view === "calc") bindCalc(); else if (view === "gain") bindG(); else if (view === "mf") bindMF(); else bindBC(view);
+  if (view === "calc") bindCalc(); else if (view === "gain") bindG(); else if (view === "mf") bindMF(); else if (view === "fu") bindFU(); else bindBC(view);
 }
 async function load(key, body) {
   KEY = key;
@@ -470,6 +539,6 @@ async function load(key, body) {
   ROOT = document.createElement("div"); ROOT.className = "iv";
   body.innerHTML = ""; body.appendChild(ROOT); render();
 }
-function leave() { ROOT = null; KEY = ""; G = null; X = null; MF = null; }
+function leave() { ROOT = null; KEY = ""; G = null; X = null; MF = null; FU = null; }
 window.WPInvest = { load, leave };
 })();
