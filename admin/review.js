@@ -120,7 +120,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
     KEY = key; body = el; addCss();
     if (S.busy) return;
     const typing = body.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
-    if (S.open) { if (!S.item || !$("#frBack")) await openItem(S.open); else if (!typing) await openItem(S.open, true); return; }
+    if (S.open) { if (!S.item || !$("#frBack")) await openItem(S.open); else if (!typing && !S.fwd) await openItem(S.open, true); return; }
     if (S.newForm && $("#frNew")) return;
     try { S.list = (await call("list")).rows; } catch (e) { if (!S.newForm && !S.open) body.innerHTML = `<div class="wpa-empty">Couldn't load final reviews: ${esc(e.message)}</div>`; return; }
     if (S.newForm || S.open) return;   // a new form or a review was opened while the list loaded
@@ -204,7 +204,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
     if (["approved", "changes"].includes(r.status) && !r.admin_seen) { post("seen", { id: r.id }).then(() => badge()).catch(() => {}); }
     drawItem();
   }
-  function back() { S.open = null; S.item = null; S.prog = []; load(KEY, body); }
+  function back() { S.open = null; S.item = null; S.prog = []; S.fwd = null; S.fwdMade = null; load(KEY, body); }
 
   function drawItem() {
     const { review: r, docs, views, responses, uploads, events, files_on, mail_on } = S.item, [sl, sc] = status(r);
@@ -275,6 +275,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
     body.querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => adminFile("file", b.dataset.view, true)));
     body.querySelectorAll("[data-cfile]").forEach((b) => (b.onclick = () => adminFile("cfile", b.dataset.cfile, false, b.dataset.fname)));
     body.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => { if (!confirm("Remove this document from the file?")) return; await post("doc-delete", { doc_id: b.dataset.del }); openItem(r.id); }));
+    wireForward(r);
     body.querySelectorAll("[data-cert]").forEach((b) => (b.onclick = () => certPdf(r, responses.find((x) => x.id === b.dataset.cert), uploads).catch((e) => alert("Couldn't make the record: " + e.message))));
     $("#frDrive").onclick = () => fromDrive(r).catch((e) => { log(e.message, "e"); S.busy = false; drawItem(); });
     $("#frFiles").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length) fromComputer(r, f); };
@@ -330,8 +331,62 @@ textarea.fr-in{min-height:70px;resize:vertical}
       ${notes.length ? `<div><b style="font-size:.84rem">Notes on documents</b><ul>${notes.map(([id, c]) => `<li><b>${esc(name(id))}:</b> ${esc(c)}</li>`).join("")}</ul></div>` : ""}
       ${x.comments ? `<div><b style="font-size:.84rem">Comments</b><blockquote>${esc(x.comments)}</blockquote></div>` : ""}
       ${files.length ? `<div><b style="font-size:.84rem">Files the client attached</b><div class="fr-row" style="margin-top:4px">${files.map((u) => `<button class="fr-ic" data-cfile="${u.id}" data-fname="${esc(u.name)}">📎 ${esc(u.name)} (${kb(u.size)})</button>`).join("")}</div></div>` : ""}
-      <div class="fr-row"><button class="fr-btn g s" data-cert="${x.id}">Download ${ok ? "certification" : "review"} record (PDF)</button></div></div>`;
+      <div class="fr-row"><button class="fr-btn g s" data-cert="${x.id}">Download ${ok ? "certification" : "review"} record (PDF)</button>${ok ? `<button class="fr-btn s" data-fwd="${x.id}">Forward to RCIC ➜</button>` : ""}</div>
+      ${ok ? fwdHtml(x) : ""}</div>`;
   }
+
+  /* ---------- forward a certified file to the RCIC: email, link, WhatsApp, share ---------- */
+  const rcicNow = (r) => (S.rcics || []).find((x) => x.id === r.rcic_id) || r.rcic || {};
+  const fwdWa = (r, f, x) => `Hi ${String(f.name || "").split(/\s+/)[0] || "there"}, ${r.client_name} has certified their ${r.title} as good to go (signed ${fw(x.at)}). Here is the certified file with the client's certification record: ${f.link}`;
+  function fwdHtml(x) {
+    const r = S.item.review, F = (S.item.forwards || []).filter((f) => f.response_id === x.id), rc = rcicNow(r), open = S.fwd === x.id;
+    const list = F.length ? `<div style="display:flex;flex-direction:column;gap:6px">${F.map((f) => `<div class="fr-note" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+      <span>➜ <b>${esc(f.name || "RCIC")}</b> · ${f.emailed_at ? `emailed to ${esc(f.emailed_to)} ${fw(f.emailed_at)}` : `link made ${fw(f.created)}`} · ${f.opens ? `<b style="color:#2f7a4f">opened ${f.opens}×</b> (last ${fw(f.last_open)})` : "not opened yet"} · ${f.state === "on" ? "on until " + fd(f.expires) : f.state === "off" ? "turned off" : "expired"}</span>
+      ${f.state === "on" ? `<span class="fr-row"><button class="fr-ic" data-fcopy="${f.id}">Copy link</button><a class="fr-ic" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${waNum(f.phone)}?text=${encodeURIComponent(fwdWa(r, f, x))}">WhatsApp</a><button class="fr-ic" data-foff="${f.id}">Turn off</button></span>` : ""}</div>`).join("")}</div>` : "";
+    return `${list}${open ? `<div class="fr-card" style="background:var(--bg)" id="fwBox" data-resp="${x.id}"><h3>Forward the certified file to the RCIC</h3>
+      <p class="sub">The RCIC gets a private link to the certified documents (the exact copies the client approved) and the client's signed certification, with the certification record PDF. Pick any way to send it: each uses the same link.</p>
+      <div class="fr-g"><label class="fr-l">RCIC name<input class="fr-in" id="fwName" value="${esc(rc.name || "")}"></label>
+        <label class="fr-l">RCIC email<input class="fr-in" id="fwEmail" type="email" value="${esc(rc.email || "")}" placeholder="rcic@firm.ca"></label>
+        <label class="fr-l">RCIC WhatsApp / phone<input class="fr-in" id="fwPhone" value="${esc(rc.phone || "")}" placeholder="+1 306 …"></label>
+        <label class="fr-l">Link works for (days)<input class="fr-in" id="fwDays" type="number" min="1" max="90" value="30"></label>
+        <label class="fr-l full">Message (optional, in the email)<textarea class="fr-in" id="fwMsg" maxlength="3000" placeholder="e.g. Ready for submission. Fees paid on the client's card."></textarea></label>
+        <label class="full" style="font-size:.85rem;display:flex;gap:8px;align-items:center"><input type="checkbox" id="fwAtt" checked> Also attach the documents to the email (when they're under 20 MB in all; the link always has them)</label></div>
+      <div class="fr-row"><button class="fr-btn" id="fwEmailB">✉️ Send by email</button><button class="fr-btn g" id="fwWaB">WhatsApp</button><button class="fr-btn g" id="fwCopyB">Copy link</button>
+        ${navigator.share ? `<button class="fr-btn g" id="fwShareB">Share…</button>` : ""}<button class="fr-btn g" id="fwMailto">Open in my email app</button><button class="fr-btn g s" id="fwCancel">Close</button></div>
+      <span class="fr-err" id="fwErr"></span></div>` : ""}`;
+  }
+  const b64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  function wireForward(r) {
+    body.querySelectorAll("[data-fwd]").forEach((b) => (b.onclick = () => { S.fwd = S.fwd === b.dataset.fwd ? null : b.dataset.fwd; S.fwdMade = null; drawItem(); const x = $("#fwBox"); if (x) x.scrollIntoView({ behavior: "smooth", block: "nearest" }); }));
+    body.querySelectorAll("[data-fcopy]").forEach((b) => (b.onclick = () => { const f = S.item.forwards.find((y) => y.id === b.dataset.fcopy); if (f) copy(f.link, b); }));
+    body.querySelectorAll("[data-foff]").forEach((b) => (b.onclick = async () => { if (!confirm("Turn off this link? The RCIC won't be able to open the certified file with it.")) return; try { await post("forward-off", { id: r.id, fid: b.dataset.foff }); await openItem(r.id); } catch (e) { alert(e.message); } }));
+    const box = $("#fwBox"); if (!box) return;
+    const x = S.item.responses.find((y) => y.id === box.dataset.resp), err = $("#fwErr"), v = (id) => $("#" + id).value.trim();
+    // One link per forward: made on the first action, then reused by the others while this panel is open.
+    const ensure = async () => {
+      if (S.fwdMade) return S.fwdMade;
+      err.textContent = "Preparing the certified file…";
+      const rec = await certBytes(r, x, S.item.uploads);
+      const j = await post("forward", { id: r.id, response_id: x.id, name: v("fwName"), email: v("fwEmail"), phone: v("fwPhone"), days: v("fwDays"), record: b64(rec.bytes) });
+      err.textContent = ""; S.fwdMade = { fid: j.fid, link: j.link, name: v("fwName"), phone: v("fwPhone") }; return S.fwdMade;
+    };
+    const run = (fn) => async (e) => { const b = e.currentTarget; b.disabled = true; try { await fn(b); } catch (er) { err.textContent = er.message; } b.disabled = false; };
+    $("#fwEmailB").onclick = run(async () => {
+      if (!v("fwEmail")) { err.textContent = "Type the RCIC's email."; $("#fwEmail").focus(); return; }
+      const f = await ensure(); err.textContent = "Sending…";
+      const j = await post("forward-email", { id: r.id, fid: f.fid, email: v("fwEmail"), message: v("fwMsg"), attach_docs: $("#fwAtt").checked });
+      alert(`Sent to ${v("fwEmail")}${j.attached ? ` with ${j.attached} document(s) and the certification record attached` : " with the certification record attached"}.${j.note ? "\n\nNote: " + j.note + "." : ""}`);
+      S.fwd = null; S.fwdMade = null; await openItem(r.id);
+    });
+    $("#fwWaB").onclick = run(async () => { const f = await ensure(); const w = window.open(`https://wa.me/${waNum(v("fwPhone"))}?text=${encodeURIComponent(fwdWa(r, { name: v("fwName"), link: f.link }, x))}`, "_blank"); if (!w) err.textContent = "Allow pop-ups to open WhatsApp."; await refreshFwd(r); });
+    $("#fwCopyB").onclick = run(async (b) => { const f = await ensure(); copy(f.link, b); await refreshFwd(r); });
+    if ($("#fwShareB")) $("#fwShareB").onclick = run(async () => { const f = await ensure(); try { await navigator.share({ title: `Certified file: ${r.client_name}`, text: fwdWa(r, { name: v("fwName"), link: f.link }, x) }); } catch (e) {} await refreshFwd(r); });
+    $("#fwMailto").onclick = run(async () => { const f = await ensure();
+      location.href = `mailto:${encodeURIComponent(v("fwEmail"))}?subject=${encodeURIComponent(`Certified by the client: ${r.client_name} – ${r.title}`)}&body=${encodeURIComponent(fwdWa(r, { name: v("fwName"), link: f.link }, x) + (v("fwMsg") ? "\n\n" + v("fwMsg") : ""))}`; await refreshFwd(r); });
+    $("#fwCancel").onclick = () => { S.fwd = null; S.fwdMade = null; drawItem(); };
+  }
+  // Show the new link in the list without closing the panel (keeps what was typed).
+  async function refreshFwd(r) { try { const j = await call("get?id=" + encodeURIComponent(r.id)); S.item.forwards = j.forwards; S.item.events = j.events; } catch (e) {} }
 
   async function adminFile(kind, id, view, name) {
     try {
@@ -627,6 +682,11 @@ textarea.fr-in{min-height:70px;resize:vertical}
 
   /* ---------- certification / review record (PDF, made here with pdf-lib) ---------- */
   async function certPdf(r, x, uploads) {
+    const { bytes, name } = await certBytes(r, x, uploads), a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  async function certBytes(r, x, uploads) {
     const L = await pdflib(), doc = await L.PDFDocument.create();
     const F = await doc.embedFont(L.StandardFonts.Helvetica), B = await doc.embedFont(L.StandardFonts.HelveticaBold), M = await doc.embedFont(L.StandardFonts.Courier);
     const clean = (s) => String(s ?? "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/…/g, "...").replace(/[^\x20-\x7e\xa0-\xff\n]/g, "?");
@@ -664,9 +724,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
     text("The SHA-256 fingerprint identifies the exact copy of each document the client was shown; any change to a document gives a different fingerprint. WorkerPool is a data processing company working on behalf of the RCIC named above; it is not an immigration representative.", { s: 8, c: L.rgb(0.35, 0.41, 0.42) });
     const pages = doc.getPages(); pages.forEach((p, i) => p.drawText(clean(`${r.client_name} - ${r.title} - page ${i + 1} of ${pages.length}`), { x: ML, y: 30, size: 7.5, font: F, color: L.rgb(0.5, 0.55, 0.56) }));
     doc.setTitle(`Final review record - ${clean(r.client_name)}`); doc.setProducer("WorkerPool"); doc.setCreator("WorkerPool");
-    const blob = new Blob([await doc.save()], { type: "application/pdf" }), a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = `Final review record - ${String(r.client_name).replace(/[^\p{L}\d .-]/gu, "")} - v${x.round}.pdf`;
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    return { bytes: await doc.save(), name: `Final review record - ${String(r.client_name).replace(/[^\p{L}\d .-]/gu, "")} - v${x.round}.pdf` };
   }
 
   window.WPReview = {

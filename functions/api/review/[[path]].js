@@ -10,9 +10,13 @@
 //     POST /api/review/c/upload          attach a file to a change request (binary, x-file-name)
 //     POST /api/review/c/upload-del      { id }
 //     POST /api/review/c/respond         { decision: "approve" | "changes", name, comments, doc_comments, agree }
-//   Admin (x-admin-key) under /api/review/admin/: list, get, count, rcics, rcic-save, save, doc (binary), doc-update,
+//   RCIC a certified file was forwarded to (header x-forward-token; link /rf/TOKEN → /review/?f=TOKEN):
+//     GET  /api/review/f/open            the certified file: client's signed certification and the documents
+//     GET  /api/review/f/file?d=DOC      one document · GET /api/review/f/record  the certification record PDF
+//   Admin (x-admin-key) under /api/review/admin/: forward (make the RCIC link, record PDF attached), forward-email,
+//     forward-off, and list, get, count, rcics, rcic-save, save, doc (binary), doc-update,
 //     doc-order, doc-delete, file, cfile, send, link, seen, email (correct the client's email after sending), void, unvoid, delete.
-// Tables (created automatically): fr_reviews, fr_docs, fr_views, fr_responses, fr_uploads, fr_events.
+// Tables (created automatically): fr_reviews, fr_docs, fr_views, fr_responses, fr_uploads, fr_events, fr_forwards.
 import { json, readJson, str, isEmail, randomToken, fileName, fileCheck, FILE_MAX, sendEmail } from "../../_lib.js";
 import { FROM, ensureMailTables, logSend } from "../../_mail.js";
 import { tgReview } from "../../_telegram.js";
@@ -20,6 +24,7 @@ import { tgReview } from "../../_telegram.js";
 const DOC_MAX = 40 * 1024 * 1024, MAX_DOCS = 80, MAX_CLIENT_FILES = 8, CODE_TRIES = 10;
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
 export const reviewLink = (env, token) => `${site(env)}/r/${token}`;
+const forwardLink = (env, token) => `${site(env)}/rf/${token}`;
 const now = () => new Date().toISOString();
 const P = (s, d) => { try { const v = JSON.parse(s || ""); return v ?? d; } catch { return d; } };
 const first = (n) => String(n || "").trim().split(/\s+/)[0] || "there";
@@ -67,6 +72,10 @@ async function ensure(env) {
       type TEXT, size INTEGER, r2_key TEXT, created TEXT)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS fr_events (id INTEGER PRIMARY KEY AUTOINCREMENT, review_id TEXT NOT NULL, at TEXT, kind TEXT, text TEXT)`),
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS fr_events_review ON fr_events (review_id)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS fr_forwards (id TEXT PRIMARY KEY, review_id TEXT NOT NULL, response_id TEXT NOT NULL, round INTEGER, token TEXT NOT NULL,
+      name TEXT, email TEXT, phone TEXT, message TEXT, record_key TEXT, created TEXT, expires TEXT, revoked TEXT, emailed_at TEXT, emailed_to TEXT,
+      opened_at TEXT, last_open TEXT, opens INTEGER DEFAULT 0)`),
+    env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS fr_forwards_token ON fr_forwards (token)`),
   ]);
   ready = true;
 }
@@ -88,6 +97,7 @@ export async function onRequest(ctx) {
       return await admin(ctx, route.slice(6), m);
     }
     if (route.startsWith("c/")) return await client(ctx, route.slice(2), m);
+    if (route.startsWith("f/")) return await forwarded(ctx, route.slice(2), m);
     return json({ ok: false, error: "Not found." }, 404);
   } catch (e) {
     console.error("review", route, e);
@@ -251,8 +261,10 @@ async function admin(ctx, route, m) {
       env.DB.prepare(`SELECT id, round, response_id, name, type, size, created FROM fr_uploads WHERE review_id = ?1 ORDER BY created`).bind(r.id).all().then((x) => x.results),
       env.DB.prepare(`SELECT at, kind, text FROM fr_events WHERE review_id = ?1 ORDER BY id DESC LIMIT 300`).bind(r.id).all().then((x) => x.results),
     ]);
+    const forwards = (await env.DB.prepare(`SELECT id, response_id, round, token, name, email, phone, created, expires, revoked, emailed_at, emailed_to, opened_at, last_open, opens
+      FROM fr_forwards WHERE review_id = ?1 ORDER BY created DESC`).bind(r.id).all()).results.map((f) => ({ ...f, link: forwardLink(env, f.token), state: fwdState(f) }));
     return json({ ok: true, review: { ...r, rcic: rcicOf(r), link: reviewLink(env, r.token), link_state: linkState(r) }, docs, views,
-      responses: responses.map((x) => ({ ...x, doc_comments: P(x.doc_comments, {}), docs: P(x.docs, []), files: P(x.files, []) })), uploads, events,
+      responses: responses.map((x) => ({ ...x, doc_comments: P(x.doc_comments, {}), docs: P(x.docs, []), files: P(x.files, []) })), uploads, events, forwards,
       files_on: !!env.RESUMES, mail_on: !!env.RESEND_API_KEY });
   }
   if (route === "rcics" && m === "GET") {
@@ -269,6 +281,7 @@ async function admin(ctx, route, m) {
       "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" } });
   }
   if (route === "doc" && m === "POST") return addDoc(request, env, q("id"));
+  if (route === "forward" && m === "POST") return makeForward(ctx);
   if (m !== "POST") return json({ ok: false, error: "Not found." }, 404);
   const b = await readJson(request, 40000);
   if (!b) return json({ ok: false, error: "Invalid request." }, 400);
@@ -331,7 +344,7 @@ async function admin(ctx, route, m) {
     if (ids.length) await env.DB.batch(ids.map((d, i) => env.DB.prepare(`UPDATE fr_docs SET pos = ?1 WHERE id = ?2 AND review_id = ?3`).bind(i + 1, d, r.id)));
     return json({ ok: true });
   }
-  if (r && r.status === "void" && route !== "unvoid" && route !== "note") return json({ ok: false, error: "This review is voided. Restore it first." }, 400);
+  if (r && r.status === "void" && route !== "unvoid" && route !== "note" && route !== "forward-off") return json({ ok: false, error: "This review is voided. Restore it first." }, 400);
   if (route === "email") {
     // Correct the client's email on a review that was already sent. Optionally make a new link (so the copy that went to
     // the wrong address stops working) and email the review to the corrected address.
@@ -405,18 +418,154 @@ async function admin(ctx, route, m) {
     } else return json({ ok: false, error: "Unknown action." }, 400);
     return json({ ok: true });
   }
+  if (route === "forward-email") {
+    const f = await env.DB.prepare(`SELECT * FROM fr_forwards WHERE id = ?1 AND review_id = ?2`).bind(str(b.fid, 40), r.id).first();
+    if (!f || f.revoked) return json({ ok: false, error: "That forward link is turned off. Make a new one." }, 400);
+    const to = str(b.email, 160).toLowerCase();
+    if (!isEmail(to)) return json({ ok: false, error: "Type the RCIC's email." }, 400);
+    const res = await forwardEmail(env, r, f, to, str(b.message, 3000), !!b.attach_docs);
+    if (!res.ok) return json({ ok: false, error: res.error }, 502);
+    await env.DB.prepare(`UPDATE fr_forwards SET emailed_at = ?1, emailed_to = ?2, email = ?2 WHERE id = ?3`).bind(t, to, f.id).run();
+    await event(env, r.id, "forward", `Certified file emailed to ${to}${res.attached ? ` with ${res.attached} document(s) attached` : ""}${res.note ? ` (${res.note})` : ""}`);
+    return json({ ok: true, attached: res.attached, note: res.note || "" });
+  }
+  if (route === "forward-off") {
+    const f = await env.DB.prepare(`SELECT * FROM fr_forwards WHERE id = ?1 AND review_id = ?2`).bind(str(b.fid, 40), r.id).first();
+    if (f && !f.revoked) { await env.DB.prepare(`UPDATE fr_forwards SET revoked = ?1 WHERE id = ?2`).bind(t, f.id).run(); await event(env, r.id, "forward", `Forward link to ${f.name || "the RCIC"} turned off`); }
+    return json({ ok: true });
+  }
   if (route === "seen") { await env.DB.prepare(`UPDATE fr_reviews SET admin_seen = ?1 WHERE id = ?2`).bind(t, r.id).run(); return json({ ok: true }); }
   if (route === "note") { await env.DB.prepare(`UPDATE fr_reviews SET note = ?1, updated = ?2 WHERE id = ?3`).bind(str(b.note, 4000) || null, t, r.id).run(); return json({ ok: true }); }
   if (route === "delete") {
     const keys = [...(await docsOf(env, r.id)).map((d) => d.r2_key),
-      ...(await env.DB.prepare(`SELECT r2_key FROM fr_uploads WHERE review_id = ?1`).bind(r.id).all()).results.map((u) => u.r2_key)].filter(Boolean);
+      ...(await env.DB.prepare(`SELECT r2_key FROM fr_uploads WHERE review_id = ?1`).bind(r.id).all()).results.map((u) => u.r2_key),
+      ...(await env.DB.prepare(`SELECT record_key FROM fr_forwards WHERE review_id = ?1`).bind(r.id).all()).results.map((f) => f.record_key)].filter(Boolean);
     if (env.RESUMES) for (const k of keys) await env.RESUMES.delete(k).catch(() => {});
-    await env.DB.batch(["fr_docs", "fr_views", "fr_responses", "fr_uploads", "fr_events"].map((tb) => env.DB.prepare(`DELETE FROM ${tb} WHERE review_id = ?1`).bind(r.id))
+    await env.DB.batch(["fr_docs", "fr_views", "fr_responses", "fr_uploads", "fr_events", "fr_forwards"].map((tb) => env.DB.prepare(`DELETE FROM ${tb} WHERE review_id = ?1`).bind(r.id))
       .concat([env.DB.prepare(`DELETE FROM fr_reviews WHERE id = ?1`).bind(r.id)]));
     return json({ ok: true });
   }
   return json({ ok: false, error: "Not found." }, 404);
 }
+/* ======================= forwarding a certified file to the RCIC ======================= */
+const fwdState = (f) => (f.revoked ? "off" : f.expires && Date.parse(f.expires) < Date.now() ? "expired" : "on");
+const b64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = (s) => { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+const ATTACH_MAX = 20 * 1024 * 1024;
+
+// Makes the RCIC's private link for one certified answer. Body: { id, response_id, name, email, phone, days, record (base64 PDF made in the admin's browser) }.
+async function makeForward(ctx) {
+  const { request, env } = ctx;
+  const b = await readJson(request, 6 * 1024 * 1024);
+  if (!b) return json({ ok: false, error: "Invalid request." }, 400);
+  const r = await env.DB.prepare(`SELECT * FROM fr_reviews WHERE id = ?1`).bind(str(b.id, 40)).first();
+  if (!r) return json({ ok: false, error: "Not found." }, 404);
+  if (r.status === "void") return json({ ok: false, error: "This review is voided. Restore it first." }, 400);
+  const resp = await env.DB.prepare(`SELECT * FROM fr_responses WHERE id = ?1 AND review_id = ?2`).bind(str(b.response_id, 60), r.id).first();
+  if (!resp || resp.decision !== "approve") return json({ ok: false, error: "Only a file the client certified as good to go can be forwarded." }, 400);
+  const id = crypto.randomUUID(), t = now(), days = Math.min(90, Math.max(1, parseInt(b.days, 10) || 30));
+  let recordKey = null;
+  if (b.record && env.RESUMES) {
+    let pdf = null; try { pdf = unb64(String(b.record)); } catch {}
+    if (pdf && pdf.length > 8 && pdf[0] === 0x25 && pdf[1] === 0x50) { recordKey = `review/${r.id}/forward/${id}.pdf`; await env.RESUMES.put(recordKey, pdf, { httpMetadata: { contentType: "application/pdf" } }); }
+  }
+  const token = randomToken(), exp = new Date(Date.now() + days * 864e5).toISOString(), name = str(b.name, 120) || (rcicOf(r) || {}).name || "RCIC";
+  await env.DB.prepare(`INSERT INTO fr_forwards (id, review_id, response_id, round, token, name, email, phone, record_key, created, expires, opens) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0)`)
+    .bind(id, r.id, resp.id, resp.round, token, name, str(b.email, 160).toLowerCase() || null, str(b.phone, 40) || null, recordKey, t, exp).run();
+  await event(env, r.id, "forward", `Forward link made for ${name} (certified version ${resp.round}, works until ${day(exp)})`);
+  return json({ ok: true, fid: id, link: forwardLink(env, token), expires: exp });
+}
+
+// The certified documents: the ones the client was shown when they certified (unchanged copies only flagged if changed).
+async function forwardDocs(env, r, resp) {
+  const snap = P(resp.docs, []), docs = await docsOf(env, r.id), byId = new Map(docs.map((d) => [d.id, d]));
+  return snap.map((s) => { const d = byId.get(s.id); return { id: s.id, name: (d && d.name) || s.name, kind: s.kind, pages: s.pages, size: (d && d.size) || s.size, sha256: s.sha256,
+    viewed: s.viewed, type: d ? d.type : null, r2_key: d ? d.r2_key : null, missing: !d, changed: !!(d && s.sha256 && d.sha256 && d.sha256 !== s.sha256) }; });
+}
+
+async function forwardEmail(env, r, f, to, message, attachDocs) {
+  if (!env.RESEND_API_KEY) return { ok: false, error: "Email isn't set up (RESEND_API_KEY)." };
+  const resp = await env.DB.prepare(`SELECT * FROM fr_responses WHERE id = ?1`).bind(f.response_id).first();
+  if (!resp) return { ok: false, error: "The client's certification wasn't found." };
+  const rc = rcicOf(r) || {}, link = forwardLink(env, f.token), base = FROM(env), from = (base.match(/<([^>]+)>/) || [])[1] || base;
+  const docs = await forwardDocs(env, r, resp), when = new Date(resp.at).toLocaleString("en-CA", { timeZone: "America/Edmonton", dateStyle: "long", timeStyle: "short" });
+  const attachments = []; let size = 0, attached = 0, note = "";
+  if (f.record_key && env.RESUMES) { const o = await env.RESUMES.get(f.record_key); if (o) { const u = new Uint8Array(await o.arrayBuffer()); size += u.length;
+    attachments.push({ filename: `Certification record - ${safeName(r.client_name)}.pdf`, content: b64(u) }); } }
+  if (attachDocs && env.RESUMES) {
+    const ok = docs.filter((d) => d.r2_key && !d.changed), total = ok.reduce((a, d) => a + (d.size || 0), 0);
+    if (size + total > ATTACH_MAX) note = "documents not attached: over 20 MB, the RCIC uses the link";
+    else for (const d of ok) { const o = await env.RESUMES.get(d.r2_key); if (!o) continue; const u = new Uint8Array(await o.arrayBuffer()); size += u.length; attachments.push({ filename: safeName(d.name), content: b64(u) }); attached++; }
+  }
+  const first = String(f.name || rc.name || "").trim().split(/\s+/)[0] || "there";
+  const subject = `Certified by the client: ${r.client_name} – ${r.title}`;
+  const lines = [`${r.client_name} reviewed the final file for ${r.title}${resp.round > 1 ? ` (version ${resp.round})` : ""} and certified it as good to go on ${when} (Edmonton time), signed "${resp.name}".`,
+    `The certified file has ${docs.length} document${docs.length === 1 ? "" : "s"}. Open them, and the client's signed certification, through the secure link below${attachments.length ? "; the certification record PDF" + (attached ? " and the documents are" : " is") + " attached" : ""}.`];
+  const text = `Hello ${first},\n\n${lines.join("\n\n")}\n\nOpen the certified file: ${link}\n${message ? `\n${message}\n` : ""}\nThis link is private and works until ${day(f.expires)}.\n\nWorkerPool (workerpool.ca)`;
+  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#f3f6f5"><div style="max-width:600px;margin:0 auto;padding:24px 16px;font-family:Segoe UI,Arial,sans-serif;font-size:15px;line-height:1.55;color:#1b2628">
+<div style="background:#ffffff;border:1px solid #d3dcda;border-radius:12px;padding:24px">
+<div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#2f7a4f;font-weight:700;margin-bottom:6px">✓ Certified by the client</div>
+<div style="font-weight:700;font-size:20px;margin-bottom:14px">${escH(r.client_name)} · ${escH(r.title)}</div>
+<p style="margin:0 0 12px">Hello ${escH(first)},</p>${lines.map((l) => `<p style="margin:0 0 12px">${escH(l)}</p>`).join("")}
+<p style="margin:0 0 18px"><a href="${escH(link)}" style="display:inline-block;background:#24514b;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px">Open the certified file</a></p>
+${message ? `<p style="margin:0 0 12px;white-space:pre-wrap;background:#f3f6f5;border-radius:8px;padding:10px 12px">${escH(message)}</p>` : ""}
+<p style="margin:0;font-size:13px;color:#5a696b">This link is private and works until ${escH(day(f.expires))}. If the button doesn't work, copy this link: ${escH(link)}</p></div></div></body></html>`;
+  const msg = { from: `WorkerPool <${from}>`, to: [to], reply_to: env.BULK_REPLY_TO || from, subject, text, html, ...(attachments.length ? { attachments } : {}) };
+  let res;
+  try {
+    const x = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(msg) });
+    const j = await x.json().catch(() => ({}));
+    res = x.ok ? { ok: true } : { ok: false, error: "The email couldn't be sent: " + (j.message || String(x.status)).slice(0, 300) };
+  } catch (e) { res = { ok: false, error: "The email couldn't be sent: " + String(e.message || e).slice(0, 300) }; }
+  try {
+    await ensureMailTables(env);
+    const logged = { ...msg, attachments: undefined, text: text + (attachments.length ? `\n\n[${attachments.length} attachment(s)]` : "") };
+    await logSend(env, { id: "review-fwd-" + crypto.randomUUID(), subject, body: logged.text, audience: "Final review forwarded to RCIC: " + r.client_name, total: 1, sent: res.ok ? 1 : 0, failed: res.ok ? 0 : 1,
+      skipped: 0, error: res.error || null, style: "review", sender: "WorkerPool", from: msg.from }, [logged], [{ name: f.name || to }], [res]);
+  } catch {}
+  return res.ok ? { ok: true, attached, note } : res;
+}
+
+/* ======================= RCIC (forwarded certified file) ======================= */
+async function forwarded(ctx, route, m) {
+  const { request, env } = ctx;
+  const token = request.headers.get("x-forward-token") || "";
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return json({ ok: false, error: "This link isn't complete. Open it again from the email or message." }, 400);
+  const f = await env.DB.prepare(`SELECT * FROM fr_forwards WHERE token = ?1`).bind(token).first();
+  if (!f) return json({ ok: false, error: "This link isn't valid. Ask the person who sent it for a new one." }, 404);
+  const st = fwdState(f);
+  if (st !== "on") return json({ ok: false, error: st === "expired" ? "This link has expired. Ask the person who sent it for a new one." : "This link has been turned off. Ask the person who sent it for a new one." }, 410);
+  const r = await env.DB.prepare(`SELECT * FROM fr_reviews WHERE id = ?1`).bind(f.review_id).first();
+  const resp = r && await env.DB.prepare(`SELECT * FROM fr_responses WHERE id = ?1`).bind(f.response_id).first();
+  if (!r || !resp || r.status === "void") return json({ ok: false, error: "This file is no longer available. Ask the person who sent it." }, 410);
+  const docs = await forwardDocs(env, r, resp);
+  if (route === "open" && m === "GET") {
+    const t = now();
+    await env.DB.prepare(`UPDATE fr_forwards SET opened_at = COALESCE(opened_at, ?1), last_open = ?1, opens = COALESCE(opens, 0) + 1 WHERE id = ?2`).bind(t, f.id).run();
+    if (!f.opened_at) await event(env, r.id, "forward", `${f.name || "The RCIC"} opened the forwarded certified file${place(request) ? " from " + place(request) : ""}`);
+    const rc = rcicOf(r);
+    return json({ ok: true, rcicMode: true,
+      review: { title: r.title, client: r.client_name, round: resp.round, expires: f.expires, to: f.name || "", rcic: rc ? { name: rc.name, licence: rc.licence || "", firm: rc.firm || "" } : null },
+      cert: { name: resp.name, at: resp.at, place: resp.place || "", declaration: resp.declaration },
+      record: !!f.record_key,
+      docs: docs.map((d) => ({ id: d.id, name: d.name, kind: d.kind, type: d.type, size: d.size, pages: d.pages, sha256: d.sha256, viewed_by_client: d.viewed, missing: d.missing, changed: d.changed })) });
+  }
+  const headers = (name, type) => ({ "content-type": type || "application/octet-stream", "content-disposition": `attachment; filename="${safeName(name).replace(/"/g, "")}"`,
+    "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" });
+  if (route === "file" && m === "GET") {
+    const d = docs.find((x) => x.id === new URL(request.url).searchParams.get("d"));
+    if (!d || !d.r2_key || !env.RESUMES) return json({ ok: false, error: "That document isn't available." }, 404);
+    const obj = await env.RESUMES.get(d.r2_key); if (!obj) return json({ ok: false, error: "That document isn't available." }, 404);
+    return new Response(obj.body, { headers: headers(d.name, d.type) });
+  }
+  if (route === "record" && m === "GET") {
+    const obj = f.record_key && env.RESUMES ? await env.RESUMES.get(f.record_key) : null;
+    if (!obj) return json({ ok: false, error: "The certification record isn't available." }, 404);
+    return new Response(obj.body, { headers: headers(`Certification record - ${r.client_name}.pdf`, "application/pdf") });
+  }
+  return json({ ok: false, error: "Not found." }, 404);
+}
+
 const newCode = () => String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
 
 // One document, already processed in the admin's browser (XFA flattened, names and PDF details cleaned).

@@ -109,18 +109,21 @@ const kb = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, 
 const fw = (t) => new Date(t).toLocaleString("en-CA", { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 const fd = (t) => new Date(t).toLocaleDateString("en-CA", { month: "long", day: "numeric", year: "numeric" });
 const view = $("#view");
-const token = new URLSearchParams(location.search).get("t") || "";
+// ?f=TOKEN (link /rf/TOKEN): the RCIC's read-only view of a file the client certified (API /api/review/f/...).
+const FWD = new URLSearchParams(location.search).get("f") || "";
+const token = FWD || new URLSearchParams(location.search).get("t") || "";
+const BASE = FWD ? "/api/review/f/" : "/api/review/c/";
 let CODE = ""; try { CODE = sessionStorage.getItem("fr_code_" + token) || ""; } catch (e) {}
 let D = null, decision = "", busy = false;
 const notesKey = "fr_notes_" + token;
 let NOTES = {}; try { NOTES = JSON.parse(localStorage.getItem(notesKey) || "{}") || {}; } catch (e) {}
 const saveNotes = () => { try { localStorage.setItem(notesKey, JSON.stringify(NOTES)); } catch (e) {} };
-const H = () => ({ "x-review-token": token, ...(CODE ? { "x-review-code": CODE } : {}) });
+const H = () => (FWD ? { "x-forward-token": token } : { "x-review-token": token, ...(CODE ? { "x-review-code": CODE } : {}) });
 const KIND = { xfa: "Application form", form: "Form", pdf: "PDF", image: "Image", word: "Word document", sheet: "Spreadsheet" };
 const viewable = (d) => /pdf|image\/(jpeg|png|webp)/.test(d.type);
 
 async function api(path, opts = {}) {
-  const r = await fetch("/api/review/c/" + path, { ...opts, headers: { ...H(), ...(opts.body && !(opts.body instanceof ArrayBuffer) ? { "content-type": "application/json" } : {}), ...(opts.headers || {}) } });
+  const r = await fetch(BASE + path, { ...opts, headers: { ...H(), ...(opts.body && !(opts.body instanceof ArrayBuffer) ? { "content-type": "application/json" } : {}), ...(opts.headers || {}) } });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.ok) { const e = new Error(j.error || "Something went wrong. Try again."); e.code = j.code; e.locked = j.locked; throw e; }
   return j;
@@ -129,7 +132,7 @@ function fail(msg) { view.innerHTML = `<div class="card"><h2>We can't open this 
 
 async function start() {
   if (!token) return fail("This link isn't complete. Open it again from your email or message.");
-  try { D = await api("open"); draw(); }
+  try { D = await api("open"); FWD ? drawRcic() : draw(); }
   catch (e) { if (e.code) return codeGate(e.message, e.locked); fail(e.message); }
 }
 function codeGate(err, locked) {
@@ -184,6 +187,7 @@ function docHtml(d, i) {
       <textarea id="t_${d.id}" data-note="${d.id}" maxlength="3000" placeholder="e.g. Page 2: my date of birth should be 1994-03-12. The address on page 4 is my old one.">${esc(note)}</textarea></div></div>`;
 }
 function markSeen(id) {
+  if (FWD) return;
   const d = D.docs.find((x) => x.id === id); if (!d || d.viewed) return;
   d.viewed = true;
   const el = $(`#d_${id}`); if (el && el.querySelector(".num")) { el.classList.add("seen"); el.querySelector(".num").textContent = "✓"; el.querySelector("small").innerHTML = el.querySelector("small").innerHTML.replace("Not opened yet", '<span style="color:var(--ok);font-weight:600">Opened</span>'); }
@@ -192,7 +196,7 @@ function markSeen(id) {
   if (decision) drawDecision();
 }
 async function fetchDoc(d, zip) {
-  const r = await fetch(`/api/review/c/file?d=${encodeURIComponent(d.id)}${zip ? "&z=1" : ""}`, { headers: H() });
+  const r = await fetch(`${BASE}file?d=${encodeURIComponent(d.id)}${zip ? "&z=1" : ""}`, { headers: H() });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "We couldn't open this document. Try again.");
   return new Uint8Array(await r.arrayBuffer());
 }
@@ -215,12 +219,12 @@ async function openViewer(d) {
   const box = document.createElement("div"); box.className = "vw"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", d.name);
   box.innerHTML = `<div class="vw-bar"><button id="vwX">✕ Close</button><b>${esc(d.name)}</b><span class="zoom"><button id="vwOut" aria-label="Zoom out">−</button><button id="vwIn" aria-label="Zoom in">+</button></span><button id="vwDl">Download</button></div>
     <div class="vw-body" id="vwBody"><div class="vw-msg">Opening…</div></div>
-    <div class="vw-foot"><span id="vwPg"></span><button class="btn sm" id="vwFix" style="padding:6px 13px">Something to fix?</button></div>`;
+    <div class="vw-foot"><span id="vwPg"></span>${FWD ? "" : `<button class="btn sm" id="vwFix" style="padding:6px 13px">Something to fix?</button>`}</div>`;
   document.body.appendChild(box); document.body.style.overflow = "hidden";
   VW = { d, box, zoom: 1, bytes: null, doc: null, gen: 0 };
   $("#vwX").onclick = closeViewer; $("#vwDl").onclick = () => VW.bytes && save(VW.bytes, d.name, d.type);
   $("#vwIn").onclick = () => setZoom(VW.zoom * 1.25); $("#vwOut").onclick = () => setZoom(VW.zoom / 1.25);
-  $("#vwFix").onclick = () => { const id = d.id; closeViewer(); const b = $(`#n_${id}`); if (b) { b.hidden = false; b.querySelector("textarea").focus(); b.scrollIntoView({ block: "center" }); } };
+  if ($("#vwFix")) $("#vwFix").onclick = () => { const id = d.id; closeViewer(); const b = $(`#n_${id}`); if (b) { b.hidden = false; b.querySelector("textarea").focus(); b.scrollIntoView({ block: "center" }); } };
   document.addEventListener("keydown", vKey);
   history.pushState({ vw: 1 }, ""); addEventListener("popstate", vPop);
   try {
@@ -369,6 +373,36 @@ function drawDone(head) {
   view.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => openViewer(D.docs.find((d) => d.id === b.dataset.v))));
   view.querySelectorAll("[data-dl]").forEach((b) => (b.onclick = () => download(D.docs.find((d) => d.id === b.dataset.dl), b)));
   $("#zipAll").onclick = (e) => zipAll(e.target);
+}
+/* ---------- RCIC: certified file (read-only) ---------- */
+function drawRcic() {
+  const { review: r, cert: c, docs } = D, rc = r.rcic;
+  document.title = `Certified file · ${r.client} · WorkerPool`;
+  const flag = (d) => d.missing ? ' · <span style="color:var(--warn);font-weight:600">removed after certification</span>' : d.changed ? ' · <span style="color:var(--warn);font-weight:600">changed after certification</span>' : "";
+  view.innerHTML = `<div><div class="eyebrow">✓ Certified by the client${r.round > 1 ? ` · version ${r.round}` : ""}</div>
+    <h1>${esc(r.client)} · ${esc(r.title)}</h1>
+    <p class="lede">${r.to ? `Hello ${esc(String(r.to).split(/\s+/)[0])}, ` : ""}${esc(r.client)} reviewed every document in this final file and certified it as good to go for submission to IRCC.</p></div>
+    <div class="card"><h2>Client's certification</h2>
+      <div class="okbox" style="background:var(--ok-soft)"><b style="color:var(--ok)">✅ Good to go: certified by the client</b>
+        <p style="margin:6px 0 0">Signed “${esc(c.name)}” on ${fw(c.at)}${c.place ? ` · ${esc(c.place)} (approximate)` : ""}</p></div>
+      <p style="margin:0;font-size:.86rem;color:var(--muted)"><b>Declaration the client agreed to:</b> ${esc(c.declaration)}</p>
+      ${D.record ? `<button class="btn sm" id="recDl" style="align-self:flex-start">Download certification record (PDF)</button>` : ""}
+      ${rc ? `<p style="margin:0;font-size:.84rem;color:var(--muted)">File prepared for ${esc(rc.name)}${rc.licence ? `, CICC licence ${esc(rc.licence)}` : ""}${rc.firm ? `, ${esc(rc.firm)}` : ""}.</p>` : ""}</div>
+    <div class="card"><h2>Certified documents (${docs.length})</h2>
+      <p style="margin:0;font-size:.86rem;color:var(--muted)">The exact copies the client was shown. The SHA-256 fingerprint of each matches the certification record. This link works until ${fd(r.expires)}.</p>
+      <div class="docs">${docs.map((d, i) => `<div class="doc"><div class="doc-h"><span class="num">${i + 1}</span><div class="t"><b>${esc(d.name)}</b>
+        <small>${esc(KIND[d.kind] || "Document")}${d.pages ? ` · ${d.pages} page${d.pages === 1 ? "" : "s"}` : ""}${d.size ? ` · ${kb(d.size)}` : ""}${d.viewed_by_client ? " · opened by the client" : ""}${flag(d)}</small>
+        ${d.sha256 ? `<small style="display:block;font-family:ui-monospace,monospace;font-size:.68rem;word-break:break-all">SHA-256 ${esc(d.sha256)}</small>` : ""}</div></div>
+        <div class="doc-a">${d.missing ? "" : `${d.type && viewable(d) ? `<button class="btn sm" data-v="${d.id}">View</button>` : ""}<button class="btn ghost sm" data-dl="${d.id}">Download</button>`}</div></div>`).join("")}</div>
+      <button class="btn ghost sm" id="zipAll" style="align-self:flex-start">Download all</button></div>`;
+  const ok = docs.filter((d) => !d.missing);
+  view.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => openViewer(docs.find((d) => d.id === b.dataset.v))));
+  view.querySelectorAll("[data-dl]").forEach((b) => (b.onclick = () => download(docs.find((d) => d.id === b.dataset.dl), b)));
+  $("#zipAll").onclick = (e) => { const all = D.docs; D.docs = ok; D.review.title = `${r.client} - ${r.title} - certified`; zipAll(e.target).finally(() => { D.docs = all; }); };
+  if ($("#recDl")) $("#recDl").onclick = async (e) => { const b = e.target, t = b.textContent; b.disabled = true; b.textContent = "Downloading…";
+    try { const x = await fetch(BASE + "record", { headers: H() }); if (!x.ok) throw new Error((await x.json().catch(() => ({}))).error || "Couldn't download it.");
+      save(new Uint8Array(await x.arrayBuffer()), `Certification record - ${r.client}.pdf`, "application/pdf"); } catch (err) { alert(err.message); }
+    b.disabled = false; b.textContent = t; };
 }
 start();
 </script>
