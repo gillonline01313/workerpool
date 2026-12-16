@@ -8,6 +8,6 @@ export async function onRequestGet({ request, env }) {
     .map(({ id, jur, prov, program, date, stream, invites, score, scoreLabel, note, source, pinned, first }) => ({ id, jur, prov: prov || null, program, date, stream, invites, score, scoreLabel, note, source, pinned: !!pinned, first }));
   return new Response(JSON.stringify({ ok: true, checked: auto.checked, updated: auto.updated, jur: JUR, draws,
     sources: (auto.sources || []).map(({ id, jur, prov, pilot, program, name, url, manual, latest, status, statusChecked, changed }) => ({ id, jur, prov: prov || null, pilot: pilot || null, program, name, url, manual, latest: latest || null, status: status || null, statusChecked: statusChecked || null, changed: changed || null })) }), {
-    headers: { "content-type": "application/json", "cache-control": "public, max-age=300" },
+    headers: { "content-type": "application/json", "cache-control": "public, max-age=60" },
   });
 }

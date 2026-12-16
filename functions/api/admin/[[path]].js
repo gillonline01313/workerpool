@@ -121,7 +121,7 @@ export async function onRequestGet({ request, env, params }) {
   if (route === "draws") {
     const auto = await autoDraws(request, env), ed = await drawEdits(env);
     return json({ ok: true, ready: ed !== null, checked: auto.checked, updated: auto.updated, refreshed: auto.refreshed || null, refreshedOnly: auto.refreshedOnly || null,
-      canRefresh: true, sources: auto.sources || [], draws: mergeDraws(auto, ed, true) });
+      canRefresh: true, auto: AUTO_SOURCE_IDS, sources: auto.sources || [], draws: mergeDraws(auto, ed, true) });
   }
   if (route === "draws-refresh") return drawsRefreshStatus();
   if (route === "study") { // Study options catalog: schools (with the ApplyBoard tick) and programs
@@ -493,7 +493,7 @@ async function forumAction(env, route, b) {
 async function drawsRefresh(env, b, request) {
   const ids = [...new Set((Array.isArray(b.sources) ? b.sources : []).map((x) => String(x).toLowerCase().trim()).filter((x) => /^[a-z0-9-]{1,40}$/.test(x)))];
   if (!ids.length) return json({ ok: true, batch: BATCH, all: AUTO_SOURCE_IDS });
-  const r = await refreshDraws(env, request, ids.slice(0, BATCH));
+  const r = await refreshDraws(env, request, ids.slice(0, BATCH), { stamp: !!b.final, readBefore: !!b.readBefore });
   return json(r, r.ok ? 200 : 400);
 }
 async function drawsRefreshStatus() { return json({ ok: true, ready: true, runs: [], batch: BATCH, all: AUTO_SOURCE_IDS }); }
