@@ -242,6 +242,10 @@
     $("#cnMake").onclick = () => mk(false); $("#cnSend").onclick = () => mk(true);
     drawMade(); drawList();
   }
+  // Card requests on top (under the vault), a new request one click away (admin/console.js).
+  function views() { const W = body.querySelector(".cr-wrap"), N = body.querySelector("#crNew"), L = S.list || []; if (!W || !N) return;
+    if (window.WPConsole && window.WPConsole.views) window.WPConsole.views(W, "cards", { cases: body.querySelector("#crListWrap"), make: N, after: N.previousElementSibling,
+      casesLabel: "Card requests", makeLabel: "New card request", total: L.length, fresh: ((n) => n ? n + " new" : 0)(L.filter((r) => r.state === "submitted" && !r.admin_seen).length) }); }
   const waNum = (p) => { const d = String(p || "").replace(/\D/g, ""); return d.length === 10 ? "1" + d : d.length >= 11 ? d : ""; };
   const waText = (r, link) => `Hi ${String(r.name || "").split(/\s+/)[0]}, please use this secure link to enter the card details for ${r.purpose || "your application fees"}${r.amount ? ` (${r.amount})` : ""}. Your card is encrypted on your phone before it's sent. Please don't send card details by message. ${link}`;
   function linkBox(r, link) {
@@ -273,6 +277,7 @@
     el.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { S.filter = b.dataset.f; drawList(); });
     el.querySelectorAll("[data-id]").forEach((b) => b.onclick = () => openItem(b.dataset.id));
     const qi = $("#crQ"); qi.oninput = () => { S.q = qi.value; const p = qi.selectionStart; drawList(); const x = $("#crQ"); x.focus(); x.setSelectionRange(p, p); };
+    views();
   }
 
   /* ---------- one request ---------- */

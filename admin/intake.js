@@ -165,9 +165,13 @@
   }
   function draw() {
     body.innerHTML = `<div class="ik-wrap">${catalogHtml()}<div id="ikLinkWrap">${linkHtml()}</div><div id="ikList">${listHtml()}</div></div>`;
-    wire();
+    wire(); views();
   }
-  function drawList() { const l = body.querySelector("#ikList"); if (l) { l.innerHTML = listHtml(); wire(); } }
+  function drawList() { const l = body.querySelector("#ikList"); if (l) { l.innerHTML = listHtml(); wire(); views(); } }
+  // Client forms on top, the form catalog (new link) one click away (admin/console.js).
+  function views() { const R = (S.list && S.list.rows) || [];
+    if (window.WPConsole && window.WPConsole.views) window.WPConsole.views(body.querySelector(".ik-wrap"), "intake", { cases: body.querySelector("#ikList"), make: [body.querySelector(".ik-cats"), body.querySelector("#ikLinkWrap")],
+      casesLabel: "Client forms", makeLabel: "New intake link", total: R.length, fresh: ((n) => n ? n + " new" : 0)(R.filter((r) => (r.status === "submitted" && !r.admin_seen) || r.req_new).length) }); }
   function wire() {
     body.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => { S.pick = b.dataset.pick; S.made = null;
       body.querySelectorAll("[data-pick]").forEach((x) => x.setAttribute("aria-pressed", x === b)); body.querySelector("#ikLinkWrap").innerHTML = linkHtml(); wire();

@@ -201,9 +201,13 @@
   }
   function draw() {
     body.innerHTML = `<div class="qk-wrap"><div id="qkBuild">${builderHtml()}</div><div id="qkList">${listHtml()}</div></div>`;
-    wireBuilder(); wireList();
+    wireBuilder(); wireList(); views();
   }
-  function drawList() { const el = $("#qkList"); if (!el) return draw(); el.innerHTML = listHtml(); wireList(); }
+  function drawList() { const el = $("#qkList"); if (!el) return draw(); el.innerHTML = listHtml(); wireList(); views(); }
+  // Forms already sent on top, the link builder one click away (admin/console.js).
+  function views() { const R = (S.list && S.list.rows) || [];
+    if (window.WPConsole && window.WPConsole.views) window.WPConsole.views(body.querySelector(".qk-wrap"), "quick", { cases: body.querySelector("#qkList"), make: body.querySelector("#qkBuild"),
+      casesLabel: "Forms sent", makeLabel: "New form link", total: R.length, fresh: ((n) => n ? n + " new" : 0)(R.filter((r) => r.state === "submitted" && !r.admin_seen).length) }); }
   function drawBuilder(focus) { const el = $("#qkBuild"); el.innerHTML = builderHtml(); wireBuilder(); if (focus) { const x = $(focus); if (x) x.focus(); } }
 
   function wireBuilder() {

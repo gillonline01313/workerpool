@@ -173,6 +173,14 @@
         </div>
         ${S.list.synced ? `<div class="note">${S.list.synced} new website request${S.list.synced === 1 ? "" : "s"} added from the Candidates questionnaire.</div>` : ""}
         <div id="cList">${tableHtml()}</div></div></div>`;
+    { // People on top, "Punch a query" one click away; the task board and sharing sit under the list (admin/console.js).
+      const root = body.querySelector(".crm"), cases = body.querySelector("#cList") && body.querySelector("#cList").closest(".wpa-card"), make = body.querySelector("#cqF") && body.querySelector("#cqF").closest(".wpa-card");
+      const tasks = body.querySelector("[data-tf]") && body.querySelector("[data-tf]").closest(".wpa-card"), T = S.list.tasks || [];
+      const over = T.filter((x) => daysTo(x.due) < 0).length, today = T.filter((x) => daysTo(x.due) === 0).length;
+      if (root && cases && make) if (window.WPConsole && window.WPConsole.views) window.WPConsole.views(root, "crm", { cases, make,
+        extra: [...root.children].filter((el) => el !== cases && el !== make && el !== tasks && el.tagName !== "DATALIST" && !el.classList.contains("adm-views")),
+        more: tasks ? [{ v: "tasks", icon: "✅", label: "Open tasks", els: [tasks], total: T.length, fresh: over ? over + " overdue" : today ? today + " today" : 0 }] : [],
+        casesLabel: "People", makeLabel: "Punch a query", total: R.length }); }
     wireList(); if (!SHARE) wireShare();
   }
   /* ---------- open tasks across everyone ---------- */

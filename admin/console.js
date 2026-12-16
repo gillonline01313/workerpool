@@ -185,7 +185,42 @@
     setInterval(render, 30000);
     shown();
   }
+
+  /* ---------- Cases | New switch at the top of a tool (Intake forms, Temporary forms, Card requests, CRM) ----------
+     views(root, key, { cases, make, casesLabel, makeLabel, total, fresh, after, extra, more })
+     cases: the list element; make: the "create" element(s); extra: elements shown with the list (below it);
+     more: other views [{ v, label, els, total, fresh, icon }] placed between the list and "create";
+     after: element the switch goes under (default: top of root). Remembers the view per tool. Safe to call again after
+     a redraw: the same switch is reused and its counts are updated. */
+  function views(root, key, o) {
+    if (!root || !o.cases) return;
+    const arr = (x) => [].concat(x || []).filter(Boolean);
+    const V = [{ v: "cases", icon: "📂", label: o.casesLabel || "Cases", els: [o.cases, ...arr(o.extra)], total: o.total, fresh: o.fresh },
+      ...arr(o.more).map((m) => ({ icon: "", ...m, els: arr(m.els) })),
+      { v: "make", icon: "＋", label: o.makeLabel || "New", els: arr(o.make), plain: true }];
+    let bar = root.querySelector(":scope > .adm-views");
+    // In front: what you picked on this screen; else the list you last used (never "New": opening a tool shows the cases).
+    const view = () => { const ok = (v) => V.some((x) => x.v === v); if (ok(bar && bar._cur)) return bar._cur; const v = ls.get("wp_view_" + key, ""); return ok(v) && v !== "make" ? v : o.total === 0 ? "make" : "cases"; };
+    if (!bar) {
+      bar = document.createElement("div"); bar.className = "adm-views"; bar.setAttribute("role", "tablist");
+      if (o.after && o.after.parentNode === root) o.after.after(bar); else root.prepend(bar);
+      let at = bar; V.forEach((x) => x.els.forEach((el) => { if (el !== at) { at.after(el); at = el; } }));   // page order = tab order
+      bar.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-v]"); if (!b) return;
+        bar._cur = b.dataset.v; if (b.dataset.v !== "make") ls.set("wp_view_" + key, b.dataset.v); bar._apply();
+        const mk = (bar._V.find((x) => x.v === b.dataset.v) || {}).els || [];
+        if (b.dataset.v === "make") { const i = mk[0] && mk[0].querySelector("input:not([type=hidden]):not([type=checkbox]),textarea"); if (i) setTimeout(() => i.focus({ preventScroll: true }), 30); }
+        if (bar.getBoundingClientRect().top < 0) bar.scrollIntoView({ block: "start" });
+      });
+    }
+    const apply = () => {
+      const cur = view();
+      bar.innerHTML = V.map((x) => `<button type="button" role="tab" data-v="${x.v}" aria-pressed="${cur === x.v}">${x.icon ? x.icon + " " : ""}${esc(x.label)}${!x.plain && x.total != null ? ` <span class="adm-vc">${x.total}</span>` : ""}${x.fresh ? ` <span class="adm-vn">${esc(String(x.fresh))}</span>` : ""}</button>`).join("");
+      V.forEach((x) => x.els.forEach((el) => (el.hidden = x.v !== cur)));
+    };
+    bar._apply = apply; bar._V = V; apply();
+  }
   window.WPRecent = { client };
-  window.WPConsole = { init, intercept, goTool, render };
+  window.WPConsole = { init, intercept, goTool, render, views };
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", init); else init();
 })();

@@ -310,6 +310,13 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
 .adm-hit{font:inherit;display:flex;justify-content:space-between;gap:10px;align-items:center;text-align:left;border:0;background:transparent;color:var(--fg);padding:9px 10px;border-radius:8px;cursor:pointer;font-size:.92rem}
 .adm-hit small{color:var(--muted);font-size:.76rem;white-space:nowrap}.adm-hit.on,.adm-hit:hover{background:var(--accent-soft)}
 .adm-hint{margin:2px 4px 0;font-size:.72rem;color:var(--muted)}
+.adm-views{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--surface);align-self:flex-start;max-width:100%;overflow-x:auto}
+.adm-views button{font:inherit;font-size:.9rem;font-weight:600;border:0;border-radius:9px;background:transparent;color:var(--muted);padding:8px 14px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.adm-views button:hover{color:var(--fg)}
+.adm-views button[aria-pressed="true"]{background:var(--accent);color:var(--surface)}
+.adm-vc{font-size:.74rem;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--accent-soft);color:var(--fg)}
+.adm-views button[aria-pressed="true"] .adm-vc{background:#ffffff33;color:inherit}
+.adm-vn{font-size:.72rem;font-weight:700;padding:1px 7px;border-radius:999px;background:#d6453d;color:#fff}
 @media (max-width:900px){
   .wpa.adm{grid-template-columns:minmax(0,1fr)}
   .adm-side{position:fixed;left:0;top:0;bottom:0;width:min(300px,86vw);z-index:900;transform:translateX(-105%);transition:transform .2s ease;box-shadow:0 0 40px #0003}
@@ -1907,15 +1914,15 @@ if(KEY) start();
 })();
 </script>
 <script src="/assets/cc-media.js?v=1"></script>
-<script src="/admin/console.js?v=1"></script>
+<script src="/admin/console.js?v=2"></script>
 <script src="/admin/client-chat.js?v=3"></script>
 <script src="/admin/history.js?v=3"></script>
 <script src="/admin/review.js?v=4"></script>
-<script src="/admin/quick.js?v=3"></script>
-<script src="/admin/cards.js?v=2"></script>
+<script src="/admin/quick.js?v=4"></script>
+<script src="/admin/cards.js?v=3"></script>
 <script src="/admin/assemble.js?v=2"></script>
-<script src="/admin/intake.js?v=17"></script>
-<script src="/admin/crm.js?v=13"></script>
+<script src="/admin/intake.js?v=18"></script>
+<script src="/admin/crm.js?v=14"></script>
 <script src="/admin/phones.js?v=1"></script>
 <script src="/admin/partners.js?v=3"></script>
 <script src="/admin/jobs.js?v=10"></script>
