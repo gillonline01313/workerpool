@@ -171,6 +171,7 @@ textarea.ld-in{resize:vertical;min-height:64px}
   /* ---------- one lead ---------- */
   function drawItem() {
     const l = item.lead, st = D.statuses, bal = l.fee_cents ? l.fee_cents - (l.paid_cents || 0) : null;
+    if (window.WPRecent) window.WPRecent.client("leads", l.id, l.client_name, l.service || "Lead");
     const kind = { created: "Lead created", status: "Status", payment: "Payment", fee: "Fee", rcic: "RCIC", sendback: "Sent back to manager", reply: "Manager finished and returned it", comment: "Comment", note: "Internal note", edit: "Details", file: "File" };
     body.innerHTML = `<div style="display:flex;flex-direction:column;gap:16px">
       <div class="wpa-card wide"><div><button class="ld-btn g" type="button" id="ldBack">← All leads</button></div>

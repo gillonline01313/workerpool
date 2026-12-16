@@ -276,6 +276,7 @@
   }
   function drawItem() {
     const { row: r, spec, data: d, docs, missing: miss } = S.item, A = answers(spec, d);
+    if (window.WPRecent) window.WPRecent.client("quick", r.id, r.name, r.title || "Temporary form");
     const dl = (p) => p.length ? `<dl class="qk-dl">${p.map(([l, v]) => `<dt>${esc(l)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : `<p class="qk-sum" style="margin:0">Not answered yet</p>`;
     const stTxt = r.state === "submitted" ? `Submitted ${when(r.resubmitted || r.submitted)}${r.resubmitted ? " (updated)" : ""}` : r.state === "expired" ? `Expired ${when(r.expires)}` : r.state === "closed" ? "Link turned off" : `${r.submitted ? "Client is making changes" : "Not submitted yet"} · link works until ${dayOf(r.expires)}`;
     body.innerHTML = `<div class="qk-wrap">

@@ -208,6 +208,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
 
   function drawItem() {
     const { review: r, docs, views, responses, uploads, events, files_on, mail_on } = S.item, [sl, sc] = status(r);
+    if (window.WPRecent) window.WPRecent.client("review", r.id, r.client_name, "Final review · " + r.title);
     const seen = new Map(views.filter((v) => v.round === r.round).map((v) => [v.doc_id, v]));
     const sent = r.status !== "draft", answered = responses.find((x) => x.round === r.round);
     const resendLabel = answered ? `Send the updated file (version ${r.round + 1})` : sent ? "Send again" : "Send for final review";

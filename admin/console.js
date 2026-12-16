@@ -1,0 +1,191 @@
+/* Admin console shell: the sidebar, Recent (tools and clients used in the last 15 minutes, shared by every admin window
+   on this computer), Pinned tools, the search box (Ctrl/⌘+K) and opening tools in their own window.
+   - Tool buttons stay the original #tabs [data-t] buttons (badges and other tabs' code keep working); this file only adds
+     what's around them.
+   - "Open tools in: new window / this window" is a setting (default new window on a computer, this window on a phone).
+     Ctrl/⌘/Shift-click or middle-click always opens a new window; ⧉ on any row too. Each tool gets one named window
+     (wpadm-<tool>), so pressing it again brings that window to the front instead of opening another.
+   - Clients are recorded by each tab (WPRecent.client) when one is opened; a recent client reopens through the same
+     /admin/#<tab>=<id> links the phone alerts use. */
+(function () {
+  const TTL = 15 * 60000, ACTIVE = 2 * 60000;
+  const ls = { get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const $ = (s) => document.querySelector(s);
+  const narrow = () => matchMedia("(max-width: 900px)").matches || matchMedia("(display-mode: standalone)").matches;
+  const mode = () => ls.get("wp_open_mode", narrow() ? "here" : "window");
+  const CLIENT_TABS = { crm: "CRM", intake: "Intake form", quick: "Temporary form", review: "Final review", cards: "Card request", leads: "Lead", cchat: "Chat" };
+  let lastAct = Date.now();
+  ["pointerdown", "keydown", "wheel", "touchstart"].forEach((e) => addEventListener(e, () => (lastAct = Date.now()), { passive: true, capture: true }));
+
+  /* ---------- the tools ---------- */
+  const btnOf = (t) => document.querySelector(`#tabs [data-t="${t}"],#tabs [data-p="${t}"]`);
+  const label = (t) => { const b = btnOf(t); return b ? b.dataset.label || b.textContent.trim() : t; };
+  const tools = () => [...document.querySelectorAll("#tabs [data-t],#tabs [data-p]")].map((b) => { const g = b.closest(".adm-g"); return { id: b.dataset.t || b.dataset.p, b, name: b.dataset.label || b.textContent.trim(), group: g ? g.dataset.g : "" }; });
+  const current = () => { const b = document.querySelector('#tabs button[aria-pressed="true"]'); return b ? b.dataset.t : ""; };
+  const urlOf = (t) => { const b = btnOf(t); return b && b.dataset.p ? b.getAttribute("href") : "/admin/#tab=" + t; };
+
+  function openWin(url, name) {
+    let w = null;
+    try { w = window.open(url, name); } catch (e) {}   // not noopener: the new window gets this one's signed-in session
+    if (w) { try { w.focus(); } catch (e) {} return true; }
+    return false;   // pop-up blocked: open here instead
+  }
+  function goTool(t, newWin) {
+    const b = btnOf(t); if (!b) return;
+    closeDrawer();
+    if (newWin && openWin(urlOf(t), "wpadm-" + t)) { touchTool(t); render(); return; }
+    if (b.dataset.p) { location.href = b.getAttribute("href"); return; }
+    if (b.getAttribute("aria-pressed") !== "true") b.click();
+  }
+  function goClient(c, newWin) {
+    closeDrawer();
+    const url = `/admin/#${c.type}=${c.id}`;
+    if (newWin && openWin(url, "wpadm-" + c.type)) return;
+    if (location.hash === `#${c.type}=${c.id}`) location.hash = "";
+    location.hash = `${c.type}=${c.id}`;
+  }
+  // Called by the tab buttons' own click handler: true = handled here (opened elsewhere).
+  function intercept(t, e) {
+    if (!e || !e.isTrusted) return false;   // clicks made by code (one tab opening another) stay in this window
+    const b = btnOf(t); if (b && b.getAttribute("aria-pressed") === "true") return false;
+    const wantNew = e.ctrlKey || e.metaKey || e.shiftKey || mode() === "window";
+    if (!wantNew) { closeDrawer(); return false; }
+    if (openWin(urlOf(t), "wpadm-" + t)) { touchTool(t); render(); return true; }
+    return false;
+  }
+
+  /* ---------- recent ---------- */
+  const R = () => { const r = ls.get("wp_recent", {}), now = Date.now(); r.tools = r.tools || {}; r.clients = r.clients || {};
+    for (const k in r.tools) if (now - r.tools[k] > TTL) delete r.tools[k];
+    for (const k in r.clients) if (now - r.clients[k].at > TTL) delete r.clients[k];
+    return r; };
+  function touchTool(t) { if (!t) return; const r = R(); r.tools[t] = Date.now(); ls.set("wp_recent", r); }
+  let curClient = null;
+  function client(type, id, name, sub) {
+    if (!id || !CLIENT_TABS[type]) return;
+    const k = type + ":" + id, r = R(), old = r.clients[k];
+    if (old && document.hidden) return;   // a background refresh doesn't keep a client "recent"
+    r.clients[k] = { type, id, name: String(name || "(no name)").slice(0, 80), sub: String(sub || CLIENT_TABS[type]).slice(0, 90), at: Date.now() };
+    ls.set("wp_recent", r); curClient = { k, tab: current() }; render();
+  }
+  // While you're working (window in front, used in the last 2 minutes) the tool and client in front stay recent.
+  setInterval(() => {
+    if (document.hidden || Date.now() - lastAct > ACTIVE || !window.__admKey || !window.__admKey()) return;
+    const t = current(), r = R(); if (t) r.tools[t] = Date.now();
+    if (curClient && curClient.tab === t && r.clients[curClient.k]) r.clients[curClient.k].at = Date.now();
+    ls.set("wp_recent", r); render();
+  }, 60000);
+  const ago = (at) => { const m = Math.floor((Date.now() - at) / 60000); return m < 1 ? "now" : m + " min"; };
+
+  /* ---------- drawing ---------- */
+  function render() {
+    const box = $("#admRecent"); if (!box) return;
+    const r = R(), cur = current();
+    const T = Object.entries(r.tools).filter(([t]) => btnOf(t)).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    const C = Object.values(r.clients).sort((a, b) => b.at - a.at).slice(0, 10);
+    box.innerHTML = `<div class="adm-sec"><div class="adm-gh"><span>Recent clients</span><small>last 15 min</small></div>
+      ${C.length ? C.map((c) => `<div class="adm-r"><button type="button" class="adm-go" data-c="${esc(c.type + ":" + c.id)}" title="${esc(c.name)} · ${esc(c.sub)}"><b>${esc(c.name)}</b><small>${esc(c.sub)}</small></button><span class="adm-ago">${ago(c.at)}</span><span class="adm-x" role="button" tabindex="0" data-cwin="${esc(c.type + ":" + c.id)}" title="Open in a new window">⧉</span></div>`).join("")
+        : `<p class="adm-empty">Clients you open show here for 15 minutes.</p>`}</div>
+      <div class="adm-sec"><div class="adm-gh"><span>Recent tools</span></div>
+      ${T.length ? `<div class="adm-chips">${T.map(([t]) => `<button type="button" class="adm-chip${t === cur ? " on" : ""}" data-go="${t}">${esc(label(t))}</button>`).join("")}</div>` : `<p class="adm-empty">Tools you use show here.</p>`}</div>`;
+    const P = ls.get("wp_pins", []).filter((t) => btnOf(t));
+    const pb = $("#admPins");
+    if (pb) pb.innerHTML = `<div class="adm-gh"><span>Pinned</span></div>${P.length ? P.map((t) => { const b = btnOf(t), n = b.getAttribute("data-new");
+      return `<div class="adm-r"><button type="button" class="adm-go${t === cur ? " on" : ""}" data-go="${t}"><b>${esc(b.textContent.trim())}</b></button>${n ? `<span class="adm-n">${esc(n)}</span>` : ""}<span class="adm-x" role="button" tabindex="0" data-win="${t}" title="Open in a new window">⧉</span></div>`; }).join("")
+      : `<p class="adm-empty">Press ☆ next to a tool to keep it here.</p>`}`;
+    document.querySelectorAll("#tabs .adm-pin").forEach((s) => { const on = P.includes(s.dataset.pin); s.textContent = on ? "★" : "☆"; s.classList.toggle("on", on); s.title = on ? "Unpin" : "Pin to the top"; });
+    const m = $("#admMode"); if (m) m.value = mode();
+  }
+  function shown() {
+    const t = current(); if (!t) return;
+    touchTool(t);
+    if (curClient && curClient.tab !== t) curClient = null;
+    const name = label(t);
+    window.__admTitle = name + " · Admin · WorkerPool";
+    if (!/^\(\d+\)/.test(document.title)) document.title = window.__admTitle;
+    else document.title = document.title.replace(/\)\s.*$/, ") " + window.__admTitle);
+    const h = $("#admTitle"); if (h) h.textContent = name;
+    const g = btnOf(t) && btnOf(t).closest(".adm-g"); const gs = $("#admGroup"); if (gs) gs.textContent = g ? g.dataset.g : "";
+    const vs = $("#admVs"); if (vs) vs.hidden = t !== "analytics";
+    if (g && g.classList.contains("shut")) { g.classList.remove("shut"); }
+    render();
+  }
+
+  /* ---------- search (Ctrl/⌘+K) ---------- */
+  function finder() {
+    let ov = $("#admFindOv");
+    if (!ov) { ov = document.createElement("div"); ov.id = "admFindOv"; ov.className = "adm-ov"; document.body.appendChild(ov); ov.addEventListener("pointerdown", (e) => { if (e.target === ov) ov.hidden = true; }); }
+    ov.hidden = false;
+    ov.innerHTML = `<div class="adm-find" role="dialog" aria-label="Go to a tool or client"><input id="admQ" placeholder="Type a tool or a recent client…" autocomplete="off"><div id="admRes"></div>
+      <p class="adm-hint">Enter opens · Shift+Enter opens in the other place (${mode() === "window" ? "this window" : "a new window"}) · Esc closes</p></div>`;
+    const q = $("#admQ"), res = $("#admRes"); let sel = 0, list = [];
+    const draw = () => {
+      const s = q.value.trim().toLowerCase(), r = R();
+      const C = Object.values(r.clients).sort((a, b) => b.at - a.at).filter((c) => !s || (c.name + " " + c.sub).toLowerCase().includes(s)).map((c) => ({ k: "c", c, t: c.name, sub: c.sub }));
+      const T = tools().filter((x) => !s || (x.name + " " + x.group).toLowerCase().includes(s)).map((x) => ({ k: "t", id: x.id, t: x.name, sub: x.group, at: r.tools[x.id] || 0 }))
+        .sort((a, b) => (s ? 0 : b.at - a.at));
+      list = [...C, ...T].slice(0, 14); sel = Math.min(sel, Math.max(0, list.length - 1));
+      res.innerHTML = list.length ? list.map((x, i) => `<button type="button" class="adm-hit${i === sel ? " on" : ""}" data-i="${i}"><span>${x.k === "c" ? "👤 " : ""}${esc(x.t)}</span><small>${esc(x.sub)}</small></button>`).join("") : `<p class="adm-empty">Nothing matches.</p>`;
+      res.querySelectorAll("[data-i]").forEach((b) => (b.onclick = (e) => pick(list[+b.dataset.i], e.shiftKey || e.ctrlKey || e.metaKey)));
+    };
+    const pick = (x, other) => { if (!x) return; ov.hidden = true; const nw = (mode() === "window") !== !!other; x.k === "c" ? goClient(x.c, nw) : goTool(x.id, nw && x.id !== current()); };
+    q.oninput = () => { sel = 0; draw(); };
+    q.onkeydown = (e) => {
+      if (e.key === "ArrowDown") { sel = Math.min(list.length - 1, sel + 1); draw(); e.preventDefault(); }
+      else if (e.key === "ArrowUp") { sel = Math.max(0, sel - 1); draw(); e.preventDefault(); }
+      else if (e.key === "Enter") { pick(list[sel], e.shiftKey); e.preventDefault(); }
+      else if (e.key === "Escape") ov.hidden = true;
+    };
+    draw(); q.focus();
+  }
+
+  /* ---------- drawer (phones) ---------- */
+  function closeDrawer() { document.body.classList.remove("adm-open"); }
+
+  function init() {
+    const side = $("#admSide"); if (!side || side.dataset.on) return; side.dataset.on = "1";
+    document.querySelectorAll("#tabs [data-t],#tabs [data-p]").forEach((b) => { b.dataset.label = b.textContent.replace(/\s*↗$/, "").trim(); });
+    // collapsed groups remembered
+    const shut = new Set(ls.get("wp_groups_shut", []));
+    document.querySelectorAll("#tabs .adm-g").forEach((g) => { if (shut.has(g.dataset.g)) g.classList.add("shut"); });
+    side.addEventListener("click", (e) => {
+      const gh = e.target.closest(".adm-g > .adm-gh");
+      if (gh) { const g = gh.parentNode; g.classList.toggle("shut"); const s = new Set(ls.get("wp_groups_shut", [])); g.classList.contains("shut") ? s.add(g.dataset.g) : s.delete(g.dataset.g); ls.set("wp_groups_shut", [...s]); return; }
+      const pin = e.target.closest("[data-pin]");
+      if (pin) { const P = ls.get("wp_pins", []), t = pin.dataset.pin, i = P.indexOf(t); i >= 0 ? P.splice(i, 1) : P.push(t); ls.set("wp_pins", P); render(); return; }
+      const win = e.target.closest("[data-win]"); if (win) { goTool(win.dataset.win, true); return; }
+      const cw = e.target.closest("[data-cwin],[data-c]");
+      if (cw) { const k = cw.dataset.cwin || cw.dataset.c, c = R().clients[k]; if (c) goClient(c, !!cw.dataset.cwin || e.ctrlKey || e.metaKey || e.shiftKey || mode() === "window"); return; }
+      const go = e.target.closest("[data-go]");
+      if (go) { const t = go.dataset.go; goTool(t, t !== current() && (e.ctrlKey || e.metaKey || e.shiftKey || mode() === "window")); return; }
+      const a = e.target.closest("#tabs a[data-p]");
+      if (a) { e.preventDefault(); goTool(a.dataset.p, !(mode() === "here" && !e.ctrlKey && !e.metaKey && !e.shiftKey)); }
+    });
+    side.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.matches('[role="button"]')) { e.preventDefault(); e.target.click(); } });
+    // middle-click a tool → new window
+    side.addEventListener("auxclick", (e) => { if (e.button !== 1) return; const b = e.target.closest("[data-t],[data-go]"); if (b) { e.preventDefault(); goTool(b.dataset.t || b.dataset.go, true); } });
+    $("#admFind").onclick = finder;
+    $("#admMode").onchange = (e) => { ls.set("wp_open_mode", e.target.value); render(); };
+    $("#admMenu").onclick = () => document.body.classList.toggle("adm-open");
+    $("#admScrim").onclick = closeDrawer;
+    $("#admPop").onclick = () => { const t = current(); if (t) openWin(urlOf(t), "wpadm-" + t + "-" + Date.now()); };
+    addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !$("#app").hidden) { e.preventDefault(); finder(); }
+      else if (e.key === "Escape") closeDrawer();
+    });
+    // Which tool is in front: follows the tab buttons whoever switches them (click, phone-alert link, another tab).
+    new MutationObserver(() => shown()).observe($("#tabs"), { subtree: true, attributes: true, attributeFilter: ["aria-pressed"] });
+    // Badges changed (counts on tabs): redraw the pinned copies.
+    let rt = 0; new MutationObserver(() => { clearTimeout(rt); rt = setTimeout(render, 300); }).observe($("#tabs"), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["data-new"] });
+    // Live visitors "now" in the sidebar.
+    const now = document.querySelector('#vstats [data-k="now"]'), dot = $("#admLive");
+    if (now && dot) new MutationObserver(() => { const n = now.textContent.trim(); dot.innerHTML = `<i></i>${esc(n)} on the site`; dot.hidden = n === "–"; }).observe(now, { childList: true, characterData: true, subtree: true });
+    addEventListener("storage", (e) => { if (e.key === "wp_recent" || e.key === "wp_pins" || e.key === "wp_open_mode") render(); });
+    setInterval(render, 30000);
+    shown();
+  }
+  window.WPRecent = { client };
+  window.WPConsole = { init, intercept, goTool, render };
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", init); else init();
+})();

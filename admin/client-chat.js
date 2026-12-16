@@ -292,6 +292,7 @@
   }
   function drawHead() {
     const H = $("#ccHead"), r = cur(); if (!H || !r) return;
+    if (window.WPRecent) window.WPRecent.client("cchat", r.id, r.name, "Chat" + (r.about ? " · " + r.about : ""));
     if (S.edit) return; // don't wipe the edit form on a refresh
     const off = r.state !== "active", inCall = call.state !== "idle";
     H.innerHTML = `<div class="r"><div><button class="cc-btn g" type="button" id="ccBack" style="padding:4px 10px;margin-bottom:6px" aria-label="Back to the list">← Chats</button>

@@ -447,6 +447,7 @@
   function drawItem() {
     stopChat();
     const { contact: c, invites, forms } = S.item, wn = waNum(c), tg = tgUser(c);
+    if (window.WPRecent) window.WPRecent.client("crm", c.id, c.name || "(no name)", c.service || "CRM contact");
     const T = timeline();
     body.innerHTML = `<div class="crm">${datalists()}
       <div class="row sp"><button class="btn g sm" type="button" id="cBack">← All people</button>${S.flash ? `<span class="note" style="color:var(--accent);font-weight:600">✓ ${esc(S.flash)}</span>` : ""}</div>

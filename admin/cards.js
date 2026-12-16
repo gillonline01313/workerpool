@@ -283,6 +283,7 @@
   }
   function drawItem() {
     const r = S.item, a = r.addr || {}, [c, l] = state(r);
+    if (window.WPRecent) window.WPRecent.client("cards", r.id, r.name, "Card request" + (r.purpose ? " · " + r.purpose : ""));
     const oneLine = [a.line1, a.line2, a.city, [a.prov, a.postal].filter(Boolean).join(" "), a.country].filter(Boolean).join(", ");
     const kv = (label, v, k) => v ? `<dt>${label}</dt><dd>${esc(v)}</dd><button class="cr-cp" type="button" data-cp="${k}">Copy</button>` : "";
     const plain = { holder: r.holder, email: r.c_email, phone: r.c_phone, phoned: String(r.c_phone || "").replace(/\D/g, ""), line1: a.line1, line2: a.line2, city: a.city, prov: a.prov, postal: a.postal, country: a.country, full: oneLine };
