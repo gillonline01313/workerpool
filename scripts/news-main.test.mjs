@@ -47,3 +47,21 @@ test("start and end dates decide when it shows", () => {
   assert.ok(mainNewsLive(m, new Date("2026-12-16T20:00:00Z")));
   assert.equal(mainNewsLive(m, new Date("2026-12-21T20:00:00Z")), null);
 });
+
+test("a new headline moves the old main news to the timeline; an edit of the same headline does not", async () => {
+  const e = env();
+  await post(e, "news-main-save", { title: "First news", body: "one", active: true });
+  let r = await post(e, "news-main-save", { title: "First  news", body: "one, fixed typo", active: true });
+  assert.equal(r.moved, false);
+  r = await post(e, "news-main-save", { title: "Second news", body: "two", active: true });
+  assert.equal(r.moved, true);
+  await post(e, "news-main-save", { title: "Third news", body: "three", active: true });
+  const feed = await (await newsGet({ env: e })).json();
+  assert.equal(feed.main.title, "Third news");
+  assert.deepEqual(feed.history.map((h) => h.title), ["Second news", "First  news"]);
+  assert.equal(feed.history[1].body, "one, fixed typo", "the timeline keeps the last text of each news");
+  const admin = (await get(e, "news-main")).rows[0];
+  assert.equal(admin.history.length, 2);
+  await post(e, "news-main-history-delete", { id: admin.history[0].id });
+  assert.deepEqual((await (await newsGet({ env: e })).json()).history.map((h) => h.title), ["First  news"]);
+});

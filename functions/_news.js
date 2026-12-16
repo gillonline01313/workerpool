@@ -37,13 +37,25 @@ export function rankNews(rows) {
 export async function ensureMainNews(env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS news_main (id TEXT PRIMARY KEY, title TEXT, body TEXT, buttons TEXT,
     starts TEXT, ends TEXT, active INTEGER DEFAULT 1, updated TEXT)`).run();
+  // Earlier main news: when a main news with a new headline is saved, the one it replaces is kept here (timeline on /news/)
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS news_main_history (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT, buttons TEXT,
+    shown_from TEXT, replaced TEXT NOT NULL)`).run();
+  await env.DB.prepare(`ALTER TABLE news_main ADD COLUMN published TEXT`).run().catch(() => {});
 }
+// Earlier main news, newest first
+export async function mainNewsHistory(env, limit = 30) {
+  await ensureMainNews(env);
+  const r = await env.DB.prepare(`SELECT * FROM news_main_history ORDER BY replaced DESC LIMIT ?1`).bind(limit).all();
+  return (r.results || []).map((h) => { let buttons = []; try { buttons = JSON.parse(h.buttons || "[]"); } catch {} return { id: h.id, title: h.title, body: h.body || "", buttons, shown_from: h.shown_from || "", replaced: h.replaced }; });
+}
+// Same headline (ignoring case and spacing) = an edit of the same news; a different one = a new news
+export const sameHeadline = (a, b) => String(a || "").replace(/\s+/g, " ").trim().toLowerCase() === String(b || "").replace(/\s+/g, " ").trim().toLowerCase();
 export async function getMainNews(env) {
   await ensureMainNews(env);
   const r = await env.DB.prepare(`SELECT * FROM news_main WHERE id = 'main'`).first();
   if (!r) return null;
   let buttons = []; try { buttons = JSON.parse(r.buttons || "[]"); } catch {}
-  return { title: r.title || "", body: r.body || "", buttons, starts: r.starts || "", ends: r.ends || "", active: !!r.active, updated: r.updated || "" };
+  return { title: r.title || "", body: r.body || "", buttons, starts: r.starts || "", ends: r.ends || "", active: !!r.active, updated: r.updated || "", published: r.published || r.updated || "" };
 }
 // What the public site shows now: null when switched off or outside its dates (Mountain time days)
 export function mainNewsLive(m, now = new Date()) {
@@ -51,5 +63,5 @@ export function mainNewsLive(m, now = new Date()) {
   const today = new Date(now.getTime() - 7 * 3600e3).toISOString().slice(0, 10);
   if (m.starts && today < m.starts) return null;
   if (m.ends && today > m.ends) return null;
-  return { id: "main", title: m.title, body: m.body, buttons: m.buttons, created: m.updated, updated: m.updated };
+  return { id: "main", title: m.title, body: m.body, buttons: m.buttons, created: m.published || m.updated, updated: m.updated };
 }
