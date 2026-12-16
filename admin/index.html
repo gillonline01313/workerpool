@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <title>Admin · WorkerPool</title>
+<link rel="manifest" href="/admin/manifest.webmanifest">
+<meta name="theme-color" content="#3f7a72">
+<link rel="apple-touch-icon" href="/assets/icon-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Figtree:wght@400;500;600&display=swap">
 <style>
 :root{--bg:#f3f6f5;--surface:#fff;--fg:#1b2628;--muted:#5a696b;--line:#d3dcda;--accent:#3f7a72;--accent-soft:#dcebe7;
@@ -25,6 +28,19 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
 .wpa-seg{display:flex;border:1px solid var(--line);border-radius:999px;padding:3px;background:var(--surface)}
 .wpa-seg button{font:inherit;font-size:.82rem;font-weight:600;border:0;background:none;color:var(--muted);padding:6px 12px;border-radius:999px;cursor:pointer}
 .wpa-seg button[aria-pressed="true"]{background:var(--accent);color:var(--surface)}
+.tabs button[data-new],.tabs .tablink[data-new]{position:relative}
+.tabs button[data-new]::after,.tabs .tablink[data-new]::after{content:attr(data-new);position:absolute;top:-7px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#d6453d;color:#fff;font-size:.68rem;font-weight:700;line-height:18px;text-align:center;box-shadow:0 0 0 2px var(--bg)}
+.np-ov{position:fixed;inset:0;z-index:60;background:rgba(10,20,22,.45);display:flex;justify-content:center;align-items:flex-start;overflow-y:auto;padding:max(16px,env(safe-area-inset-top,0px)) 12px 24px}
+.np-box{background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:16px;max-width:560px;width:100%;padding:16px 18px;display:flex;flex-direction:column;gap:14px}
+.np-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.np-head h3{margin:0;font-family:var(--display)}
+.np-box h4{margin:0 0 6px;font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.np-m{margin:0 0 8px;font-size:.9rem;line-height:1.45}.np-msg{background:var(--accent-soft);border-radius:10px;padding:8px 12px;font-size:.9rem}
+.np-btn{font:inherit;font-weight:600;border:1px solid var(--accent);background:var(--accent);color:var(--surface);border-radius:999px;padding:9px 16px;cursor:pointer}.np-btn:disabled{opacity:.5}
+.np-acts{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.np-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:2px 12px}
+.np-row{display:flex;gap:8px;align-items:flex-start;font-size:.9rem;padding:5px 0}.np-row input{margin-top:3px}.np-row small{display:block;color:var(--muted)}
+.np-dev{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:.9rem}.np-dev small{display:block;color:var(--muted)}
+.np-ev{display:block;text-decoration:none;color:inherit;padding:7px 0;border-top:1px solid var(--line)}.np-ev b{display:block;font-size:.9rem}.np-ev small{color:var(--muted);font-size:.78rem}
 .wpa-close{font:inherit;font-weight:600;font-size:.85rem;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:999px;padding:7px 14px;cursor:pointer}
 .wpa-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 @media (max-width:760px){.wpa-kpis{grid-template-columns:1fr 1fr}}
@@ -283,8 +299,8 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
       <button type="button" data-t="jobs" aria-pressed="false" id="jnTab">Job Network</button>
       <button type="button" data-t="esign" aria-pressed="false">eSign</button>
       <button type="button" data-t="alerts" aria-pressed="false">Phone alerts</button>
-      <a class="tablink" href="/admin/invoices/">Invoices ↗</a>
-      <a class="tablink" href="/admin/mail/">Mail ↗</a>
+      <a class="tablink" data-p="invoices" href="/admin/invoices/">Invoices ↗</a>
+      <a class="tablink" data-p="inbox" href="/admin/mail/">Mail ↗</a>
       <button type="button" data-t="b2b" aria-pressed="false">B2B applications</button>
       <button type="button" data-t="students" aria-pressed="false" id="stuTab">Student Pool</button>
       <button type="button" data-t="study" aria-pressed="false">Study options</button>
@@ -313,7 +329,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmtDur=s=>!s?"–":s<60?s+"s":Math.floor(s/60)+"m "+String(s%60).padStart(2,"0")+"s";
 const when=t=>new Date(t).toLocaleString("en-CA",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
-let KEY=""; try{KEY=sessionStorage.getItem("wp_admin")||"";}catch(e){}
+let KEY=""; try{KEY=sessionStorage.getItem("wp_admin")||""; if(!KEY&&localStorage.getItem("wp_admin_keep")){ KEY=localStorage.getItem("wp_admin_keep"); sessionStorage.setItem("wp_admin",KEY); }}catch(e){}   // wp_admin_keep: "Keep me signed in on this device" (🔔 panel)
 let soF="programs", soQ="", soAb=false, soEdit=null, smId=null, smData=null, smPick=new Set(), stF="open", stQ="", stOpen=null, anView="visits", anBots=false, qF="left", qQ="", qShown=100, suF="all", suQ="", suOpen=null, suShown=100, drF="all", drQ="", drEdit=null, fvTopic=null, forumF="reports", tab="analytics", range=7, pageF="all", data={}, newsF="live", newsEdit=null;
 async function api(path){
   const r=await fetch("/api/admin/"+path,{headers:{"x-admin-key":KEY}});
@@ -383,13 +399,14 @@ async function load(){
     $("#wpaBody").innerHTML=`<div class="wpa-empty">Couldn't load data: ${esc(e.message)}</div>`;
   }
 }
-function lock(msg){ KEY=""; if(window.WPHistory) window.WPHistory.leave(); if(window.WPReview) window.WPReview.leave(); if(window.WPClientChat) window.WPClientChat.leave(); if(window.WPScan) window.WPScan.leave(); if(window.WPDocScan) window.WPDocScan.leave(); if(window.WPSmart) window.WPSmart.leave(); if(window.WPDocSum) window.WPDocSum.leave(); if(window.WPLinkSum) window.WPLinkSum.leave(); if(window.WPAiText) window.WPAiText.leave(); if(window.WPPdfTools) window.WPPdfTools.leave(); if(window.WPXfaEditor) window.WPXfaEditor.leave(); if(window.WPMarkets) window.WPMarkets.leave(); if(window.WPInvest) window.WPInvest.leave(); if(window.WPPayAttempts) window.WPPayAttempts.leave(); if(window.WPAlerts) window.WPAlerts.leave(); if(window.WPCrm) window.WPCrm.leave(); if(window.WPLeads) window.WPLeads.leave(); if(window.WPQuick) window.WPQuick.leave(); if(window.WPCards) window.WPCards.leave(); try{sessionStorage.removeItem("wp_admin");}catch(e){} $("#app").hidden=true; $("#gate").hidden=false; $("#gErr").textContent=msg||""; }
+function lock(msg){ KEY=""; if(window.WPHistory) window.WPHistory.leave(); if(window.WPReview) window.WPReview.leave(); if(window.WPClientChat) window.WPClientChat.leave(); if(window.WPScan) window.WPScan.leave(); if(window.WPDocScan) window.WPDocScan.leave(); if(window.WPSmart) window.WPSmart.leave(); if(window.WPDocSum) window.WPDocSum.leave(); if(window.WPLinkSum) window.WPLinkSum.leave(); if(window.WPAiText) window.WPAiText.leave(); if(window.WPPdfTools) window.WPPdfTools.leave(); if(window.WPXfaEditor) window.WPXfaEditor.leave(); if(window.WPMarkets) window.WPMarkets.leave(); if(window.WPInvest) window.WPInvest.leave(); if(window.WPPayAttempts) window.WPPayAttempts.leave(); if(window.WPAlerts) window.WPAlerts.leave(); if(window.WPCrm) window.WPCrm.leave(); if(window.WPLeads) window.WPLeads.leave(); if(window.WPQuick) window.WPQuick.leave(); if(window.WPCards) window.WPCards.leave(); try{sessionStorage.removeItem("wp_admin");localStorage.removeItem("wp_admin_keep");}catch(e){} $("#app").hidden=true; $("#gate").hidden=false; $("#gErr").textContent=msg||""; }
 $("#gate").onsubmit=e=>{ e.preventDefault(); KEY=$("#key").value.trim(); if(!KEY) return; try{sessionStorage.setItem("wp_admin",KEY);localStorage.setItem("wp_me","1");}catch(x){} start(); };   // wp_me: no "visitor reading" alerts for the admin's own browsing
 $("#out").onclick=()=>lock("");
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{ tab=b.dataset.t; newsEdit=null; drEdit=null; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x===b)); controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load(); });
 let iv=null;
 // Direct links from phone alerts: /admin/#intake=<id> intake form, #crm=<id> CRM contact, #quick=<id> temporary form, #leads=<id> lead.
-function intakeHash(){ if(location.hash==="#jobs"){ tab="jobs"; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t==="jobs")); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){} return true; }
+function intakeHash(){ const th=location.hash.match(/^#tab=([a-z0-9]{2,20})$/); if(th&&document.querySelector(`#tabs button[data-t="${th[1]}"]`)){ tab=th[1]; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t===tab)); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){} if(window.WPPush) window.WPPush.seen(tab); return true; }
+  if(location.hash==="#jobs"){ tab="jobs"; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t==="jobs")); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){} return true; }
   const h=location.hash.match(/^#(intake|crm|quick|cards|leads|review)=([\w-]{8,64})$/); if(!h) return false;
   const t=h[1], id=h[2], mod=()=>({crm:window.WPCrm,quick:window.WPQuick,cards:window.WPCards,leads:window.WPLeads,intake:window.WPIntake,review:window.WPReview})[t];
   tab=t; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t===t)); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){}
@@ -397,7 +414,7 @@ function intakeHash(){ if(location.hash==="#jobs"){ tab="jobs"; document.querySe
   else addEventListener("DOMContentLoaded",()=>{ if(!mod()||!mod().focus) return; mod().focus(id); $("#wpaBody").innerHTML=`<div class="wpa-empty">Opening…</div>`; load(); },{once:true}); // tab scripts load after this one
   return true; }
 addEventListener("hashchange",()=>{ if(KEY&&intakeHash()){ controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load(); } });
-function start(){ $("#gate").hidden=true; $("#app").hidden=false; intakeHash(); controls(); load(); clearInterval(iv); iv=setInterval(load,60000); chatStart(); vsStart(); if(window.WPIntake) window.WPIntake.badge(KEY); if(window.WPQuick) window.WPQuick.badge(KEY); if(window.WPCards) window.WPCards.badge(KEY); if(window.WPCrm) window.WPCrm.badge(KEY); if(window.WPPartners) window.WPPartners.badge(KEY); if(window.WPLeads) window.WPLeads.badge(KEY); if(window.WPClientChat) window.WPClientChat.badge(KEY); if(window.WPHistory) window.WPHistory.badge(KEY); if(window.WPReview) window.WPReview.badge(KEY); }
+function start(){ $("#gate").hidden=true; $("#app").hidden=false; intakeHash(); controls(); load(); clearInterval(iv); iv=setInterval(load,60000); chatStart(); vsStart(); if(window.WPIntake) window.WPIntake.badge(KEY); if(window.WPQuick) window.WPQuick.badge(KEY); if(window.WPCards) window.WPCards.badge(KEY); if(window.WPCrm) window.WPCrm.badge(KEY); if(window.WPPartners) window.WPPartners.badge(KEY); if(window.WPLeads) window.WPLeads.badge(KEY); if(window.WPClientChat) window.WPClientChat.badge(KEY); if(window.WPHistory) window.WPHistory.badge(KEY); if(window.WPReview) window.WPReview.badge(KEY); if(window.WPPush) window.WPPush.start(); }
 /* ---------- Live visitors (unique visitors, Edmonton time; refreshed every 30 seconds) ---------- */
 let vsIv=null; const vsShown={};
 function vsAnim(el,to){ const from=vsShown[el.dataset.k]??0; vsShown[el.dataset.k]=to; const f0=n=>Number(n||0).toLocaleString("en-CA");
@@ -1835,5 +1852,6 @@ if(KEY) start();
 <script src="/admin/esign.js?v=1"></script>
 <script src="/admin/pay-attempts.js?v=1"></script>
 <script src="/admin/alerts.js?v=5"></script>
+<script src="/admin/push.js?v=1"></script>
 </body>
 </html>

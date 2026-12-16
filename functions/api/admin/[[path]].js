@@ -10,6 +10,7 @@ import { TEMPLATES, CARE_TEAM } from "../../_templates.js";
 import { chatSourceName } from "../../_portal_channels.js";
 import { botSql, ensureVisitBotCols } from "../../_bots.js";
 import { ensureCalcEmails } from "../calc-email.js";
+import { pushRoute, checkNewDraws } from "../../_admin_push.js";
 function same(a, b) {
   if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
   let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0;
@@ -17,6 +18,7 @@ function same(a, b) {
 export async function onRequestGet({ request, env, params }) {
   if (!env.ADMIN_KEY || !same(request.headers.get("x-admin-key") || "", env.ADMIN_KEY)) return json({ ok: false, error: "Wrong admin key." }, 401);
   const route = (params.path || []).join("/");
+  if (route.startsWith("push-")) { const r = await pushRoute(env, route, {}, "GET"); if (r) return json(r, r.ok ? 200 : 400); }
   const url = new URL(request.url);
   const days = Math.min(3650, Math.max(1, parseInt(url.searchParams.get("days")) || 30));
   const since = new Date(Date.now() - days * 864e5).toISOString();
@@ -120,6 +122,7 @@ export async function onRequestGet({ request, env, params }) {
   }
   if (route === "draws") {
     const auto = await autoDraws(request, env), ed = await drawEdits(env);
+    await checkNewDraws(env, auto);
     return json({ ok: true, ready: ed !== null, checked: auto.checked, updated: auto.updated, refreshed: auto.refreshed || null, refreshedOnly: auto.refreshedOnly || null,
       canRefresh: true, auto: AUTO_SOURCE_IDS, sources: auto.sources || [], draws: mergeDraws(auto, ed, true) });
   }
@@ -250,6 +253,7 @@ export async function onRequestPost({ request, env, params }) {
   if (route === "chat-file") return adminFile(request, env);
   if (route.startsWith("mail-")) return mailAction(env, route, await readJson(request, 400000));
   if (route.startsWith("study-")) return studyAction(env, route, await readJson(request, 600000));
+  if (route.startsWith("push-")) { const r = await pushRoute(env, route, (await readJson(request, 20000)) || {}, "POST"); if (r) return json(r, r.ok ? 200 : 400); }
   const b = await readJson(request, 6000);
   if (!b) return json({ ok: false, error: "Invalid request." }, 400);
   if (route.startsWith("news-")) return newsAction(env, route, b);

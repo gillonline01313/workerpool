@@ -1,5 +1,6 @@
 // Candidate profile submission from the questionnaire. Requires a signed-in account.
 import { json, str, readJson, id, getUser, sendEmail } from "../_lib.js";
+import { adminEvent } from "../_admin_push.js";
 export async function onRequestPost({ request, env }) {
   const u = await getUser(request, env);
   if (!u) return json({ ok: false, error: "Your session has ended. Sign in again, then submit." }, 401);
@@ -21,6 +22,7 @@ export async function onRequestPost({ request, env }) {
     ),
     env.DB.prepare(`UPDATE users SET profile = ?1, step = 'done' WHERE id = ?2`).bind(JSON.stringify(p), u.id),
   ]);
+  await adminEvent(env, "submissions", { title: `👤 New candidate profile: ${u.name}`, body: `${p.location === "outside" ? str(p.country, 80) : str(p.province, 60) || "Canada"}${wantsImm ? " · wants a consultant call" : ""}${wantsMatch ? " · Employer Match" : ""}` });
   if (wantsImm || wantsMatch) {
     const where = p.location === "outside" ? `${str(p.city, 60)}, ${str(p.country, 80)}` : `${str(p.city, 60)}, ${str(p.province, 60)}`;
     await sendEmail(env, env.ADMIN_EMAIL, `New candidate: ${u.name} (${where})`,

@@ -1,6 +1,7 @@
 // Unlock a submitted application so the client can edit it, then resubmit. Emails the admin to hold processing.
 import { json, readJson, getUser, sendEmail } from "../../_lib.js";
 import { findType, CATEGORY_LABELS, STREAM_LABELS } from "../../../assets/b2b-config.js";
+import { adminEvent } from "../../_admin_push.js";
 export async function onRequestPost({ request, env }) {
   const u = await getUser(request, env);
   if (!u) return json({ ok: false, error: "Sign in again, then try editing." }, 401);
@@ -15,6 +16,7 @@ export async function onRequestPost({ request, env }) {
   let data = {}; try { data = JSON.parse(a.data || "{}"); } catch {}
   const p = data.personal || {};
   const who = [p.given_names, p.family_name].filter(Boolean).join(" ") || u.name;
+  await adminEvent(env, "b2b", { title: `✏️ B2B application reopened for edits: ${a.app_name}`, body: who });
   await sendEmail(env, env.ADMIN_EMAIL, `B2B application reopened for edits: ${a.app_name} – ${who}`,
     `A client reopened a submitted application to make changes. Hold processing until they resubmit.\n\nApplicant: ${who}\nAccount: ${u.name} (${u.email}, ${u.phone})\nType: ${CATEGORY_LABELS[a.category] || a.category} · ${STREAM_LABELS[a.stream] || a.stream} · ${(t && t.name) || a.app_name}\nOriginally submitted: ${a.submitted || "–"}\nReopened: ${now}\n\nAdmin dashboard: ${env.SITE_URL || "https://workerpool.ca"}/admin/ (B2B applications tab)`, u.email);
   return json({ ok: true });

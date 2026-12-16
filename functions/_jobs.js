@@ -13,6 +13,7 @@ import { pdfContext } from "./_ad_pdf.js";
 import { receiptPdf, sellerInfo, receiptNumber } from "./_receipt_pdf.js";
 import { json, isEmail, sha256hex, randomToken, hashPassword, checkPassword, sendEmail, fileResponse, str, toBase64 } from "./_lib.js";
 import { sendMail } from "./_webmail.js";
+import { adminEvent } from "./_admin_push.js";
 import { stripe } from "./_scanpass.js";
 import {
   EXTRA_SCHEMA, migrateJobs, seedPlans, loadPlanPrices, quotePromo, redeemPromo, publicPricing, promoPreviewResponse, adminRoute, recordPortalVisit,
@@ -343,6 +344,7 @@ export async function applyCheckout(env, session) {
   const tax = Number.isFinite(Number(session.total_details?.amount_tax)) ? Number(session.total_details.amount_tax) : null;
   try { await env.DB.prepare(`UPDATE jn_orders SET total_cents = ?1, tax_cents = ?2 WHERE id = ?3`).bind(charged, tax, order.id).run(); } catch { /* older table: receipt uses amount_cents */ }
   const emp = await env.DB.prepare(`SELECT email, name FROM jn_employers WHERE id = ?1`).bind(order.employer_id).first();
+  if (emp) await adminEvent(env, "jobs", { title: `💼 Job network payment ${money(order.amount_cents)}`, body: `${emp.name} · ${order.kind === "sub" ? "yearly plan" : "job ad"}${order.portals ? "\nBoards: " + order.portals : ""}` });
   if (emp) await sendEmail(env, env.ADMIN_EMAIL, `Job network payment ${money(order.amount_cents)}`,
     `${emp.name} (${emp.email}) paid ${money(order.amount_cents)} CAD for a ${order.kind === "sub" ? "yearly plan" : "job ad"}.\nOrder ${order.id}\nBoards: ${order.portals || ""}`);
   return { ok: true, kind: order.kind, group_id: order.group_id };
