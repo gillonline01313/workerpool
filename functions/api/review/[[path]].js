@@ -11,7 +11,7 @@
 //     POST /api/review/c/upload-del      { id }
 //     POST /api/review/c/respond         { decision: "approve" | "changes", name, comments, doc_comments, agree }
 //   Admin (x-admin-key) under /api/review/admin/: list, get, count, rcics, rcic-save, save, doc (binary), doc-update,
-//     doc-order, doc-delete, file, cfile, send, link, seen, delete.
+//     doc-order, doc-delete, file, cfile, send, link, seen, email (correct the client's email after sending), void, unvoid, delete.
 // Tables (created automatically): fr_reviews, fr_docs, fr_views, fr_responses, fr_uploads, fr_events.
 import { json, readJson, str, isEmail, randomToken, fileName, fileCheck, FILE_MAX, sendEmail } from "../../_lib.js";
 import { FROM, ensureMailTables, logSend } from "../../_mail.js";
@@ -101,6 +101,7 @@ async function client(ctx, route, m) {
   const token = request.headers.get("x-review-token") || "";
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return json({ ok: false, error: "This link isn't complete. Open it again from your email or message." }, 400);
   const r = await env.DB.prepare(`SELECT * FROM fr_reviews WHERE token = ?1`).bind(token).first();
+  if (r && r.status === "void") return json({ ok: false, error: "This review has been cancelled by the person who sent it. Contact them if you have questions." }, 410);
   if (!r || r.status === "draft") return json({ ok: false, error: "This link isn't valid. Ask the person who sent it for a new one." }, 404);
   const ls = linkState(r);
   if (ls !== "on") return json({ ok: false, error: ls === "expired" ? "This review link has expired. Ask the person who sent it to turn it back on." : "This review link has been turned off. Ask the person who sent it for a new one." }, 410);
@@ -328,6 +329,45 @@ async function admin(ctx, route, m) {
   if (route === "doc-order") {
     const ids = Array.isArray(b.ids) ? b.ids.slice(0, MAX_DOCS).map((x) => str(x, 40)) : [];
     if (ids.length) await env.DB.batch(ids.map((d, i) => env.DB.prepare(`UPDATE fr_docs SET pos = ?1 WHERE id = ?2 AND review_id = ?3`).bind(i + 1, d, r.id)));
+    return json({ ok: true });
+  }
+  if (r && r.status === "void" && route !== "unvoid" && route !== "note") return json({ ok: false, error: "This review is voided. Restore it first." }, 400);
+  if (route === "email") {
+    // Correct the client's email on a review that was already sent. Optionally make a new link (so the copy that went to
+    // the wrong address stops working) and email the review to the corrected address.
+    const email = str(b.email, 160).toLowerCase();
+    if (!email || !isEmail(email)) return json({ ok: false, error: "That email doesn't look right." }, 400);
+    const old = r.client_email || "";
+    const token = b.replace ? randomToken() : r.token;
+    await env.DB.prepare(`UPDATE fr_reviews SET client_email = ?1, token = ?2, updated = ?3 WHERE id = ?4`).bind(email, token, t, r.id).run();
+    await event(env, r.id, "email-fix", old ? `Client email corrected: ${old} → ${email}` : `Client email added: ${email}`);
+    if (b.replace) await event(env, r.id, "link", "Link replaced: the link sent to the old address no longer works");
+    let emailed = null;
+    if (b.resend && r.status !== "draft") {
+      const rr = { ...r, client_email: email, token };
+      if (!rr.expires || Date.parse(rr.expires) < Date.now() || !rr.link_on) {
+        rr.expires = new Date(Date.now() + (r.days || 30) * 864e5).toISOString(); rr.link_on = 1;
+        await env.DB.prepare(`UPDATE fr_reviews SET link_on = 1, expires = ?1 WHERE id = ?2`).bind(rr.expires, r.id).run();
+      }
+      emailed = await clientEmail(env, rr, await docsOf(env, r.id), { update: false, again: false });
+      if (emailed.ok) { await env.DB.prepare(`UPDATE fr_reviews SET emailed_at = ?1 WHERE id = ?2`).bind(t, r.id).run(); await event(env, r.id, "email", `Email sent to ${email}`); }
+    }
+    return json({ ok: true, link: reviewLink(env, token), emailed });
+  }
+  if (route === "void") {
+    // Cancels a sent review but keeps its record (documents, answers, activity). The client's link stops working.
+    if (r.status === "draft") return json({ ok: false, error: "This review hasn't been sent: delete it instead." }, 400);
+    const why = str(b.reason, 500);
+    await env.DB.prepare(`UPDATE fr_reviews SET status = 'void', link_on = 0, admin_seen = COALESCE(admin_seen, ?1), updated = ?1 WHERE id = ?2`).bind(t, r.id).run();
+    await event(env, r.id, "void", `Voided: the client's link no longer works${why ? ` (reason: ${why})` : ""}`);
+    return json({ ok: true });
+  }
+  if (route === "unvoid") {
+    if (r.status !== "void") return json({ ok: true });
+    const resp = await env.DB.prepare(`SELECT decision FROM fr_responses WHERE review_id = ?1 AND round = ?2`).bind(r.id, r.round).first();
+    const st = resp ? (resp.decision === "approve" ? "approved" : "changes") : r.opened_at ? "opened" : "sent";
+    await env.DB.prepare(`UPDATE fr_reviews SET status = ?1, updated = ?2 WHERE id = ?3`).bind(st, t, r.id).run();
+    await event(env, r.id, "void", "Restored (no longer void). The link is still off: turn it back on to let the client open it");
     return json({ ok: true });
   }
   if (route === "send") {

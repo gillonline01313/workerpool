@@ -97,6 +97,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
   const waText = (r) => `Hi ${String(r.client_name || "").split(/\s+/)[0]}, ${r.rcic ? r.rcic.name + " (RCIC)" : "your consultant"} has sent your ${r.title} for final review. Please open each document and confirm it's good to go, or tell us what needs to change: ${r.link}${r.code ? `\nAccess code: ${r.code}` : ""}`;
   const status = (r) => {
     if (r.status === "draft") return ["Draft", "mute"];
+    if (r.status === "void") return ["Voided", "red"];
     if (r.link_state === "off") return ["Link off", "mute"];
     if (r.status === "approved") return ["Good to go ✓", "ok"];
     if (r.status === "changes") return ["Changes requested", "warn"];
@@ -138,7 +139,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
         <p class="sub">Send a client their complete, final file before it goes to IRCC. Pick the documents from Google Drive (or upload them), IMM forms are flattened so the client can open them on any phone, and the client either certifies the file is good to go or tells you what to change. The email and page name the RCIC who sent it; Google Drive names and links are never shown.</p>
         <div class="fr-top"><button class="fr-btn" id="frAdd">+ New final review</button>
           <input class="fr-in" id="frQ" placeholder="Search client, application, RCIC…" value="${esc(S.q)}">
-          <select class="fr-in" id="frF" style="max-width:230px">${[["all", "All"], ["wait", `Waiting for client (${n("wait")})`], ["approved", `Good to go (${n("approved")})`], ["changes", `Changes requested (${n("changes")})`], ["draft", `Drafts (${n("draft")})`]].map(([v, l]) => `<option value="${v}"${F === v ? " selected" : ""}>${l}</option>`).join("")}</select></div></div>
+          <select class="fr-in" id="frF" style="max-width:230px">${[["all", "All"], ["wait", `Waiting for client (${n("wait")})`], ["approved", `Good to go (${n("approved")})`], ["changes", `Changes requested (${n("changes")})`], ["draft", `Drafts (${n("draft")})`], ["void", `Voided (${n("void")})`]].map(([v, l]) => `<option value="${v}"${F === v ? " selected" : ""}>${l}</option>`).join("")}</select></div></div>
       <div class="fr-card" id="frList">${rows.length ? `<table class="fr-tbl"><thead><tr><th>Client</th><th>Application</th><th>RCIC</th><th>Status</th><th>Viewed</th><th>Updated</th></tr></thead><tbody>
         ${rows.map((r) => { const [l, c] = status(r); return `<tr data-o="${r.id}" class="${["approved", "changes"].includes(r.status) && !r.admin_seen ? "new" : ""}"><td><b>${esc(r.client_name)}</b>${r.client_email ? `<br><small style="color:var(--muted)">${esc(r.client_email)}</small>` : ""}</td>
           <td>${esc(r.title)}${r.round > 1 ? ` <span class="fr-pill mute">v${r.round}</span>` : ""}</td><td>${esc(r.rcic ? r.rcic.name : "–")}</td><td><span class="fr-pill ${c}">${l}</span></td>
@@ -217,6 +218,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
         <span class="fr-pill ${sc}" style="font-size:.85rem;padding:5px 12px">${sl}</span></div>
       ${!files_on ? `<div class="fr-note warn">File storage (the RESUMES R2 bucket) isn't connected, so documents can't be added.</div>` : ""}
 
+      ${r.status === "void" ? `<div class="fr-note warn"><b>This review is voided.</b> The client's link doesn't work and nothing can be sent. The documents, answers and activity are kept. <button class="fr-btn g s" id="frUnvoid">Restore it</button></div>` : ""}
       ${responses.length ? `<div class="fr-card"><h3>Client's answer</h3>${responses.map((x) => answerHtml(x, docs, uploads)).join("")}</div>` : ""}
 
       <div class="fr-card"><h3>Documents (${docs.length})</h3>
@@ -230,7 +232,14 @@ textarea.fr-in{min-height:70px;resize:vertical}
         <div class="fr-drop" id="frDrop">…or drop files here. In Google Drive you can pick several files (Ctrl/⌘-click or Shift-click) or a whole folder.</div>
         ${S.prog.length ? `<div class="fr-prog" id="frProg">${S.prog.map((p) => `<div class="${p.c || ""}">${esc(p.t)}</div>`).join("")}</div>` : ""}</div>
 
-      <div class="fr-card"><h3>${sent ? "Link and sending" : "Send to the client"}</h3>
+      ${r.status === "void" ? "" : `<div class="fr-card"><h3>${sent ? "Link and sending" : "Send to the client"}</h3>
+        <div class="fr-row" style="font-size:.88rem"><span>Client's email: <b>${r.client_email ? esc(r.client_email) : "none"}</b></span>
+          <button class="fr-btn g s" id="frEmFix">${r.client_email ? "Correct email" : "Add email"}</button></div>
+        <div id="frEmBox" hidden style="background:var(--bg);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px">
+          <label class="fr-l">Correct email address<input class="fr-in" id="frEmNew" type="email" value="${esc(r.client_email || "")}" placeholder="client@example.com"></label>
+          ${sent ? `<label style="font-size:.85rem;display:flex;gap:8px;align-items:center"><input type="checkbox" id="frEmSend" checked> Email the review to the corrected address now</label>
+          <label style="font-size:.85rem;display:flex;gap:8px;align-items:center"><input type="checkbox" id="frEmRep" ${r.emailed_at ? "checked" : ""}> Replace the link, so the link sent to the old address stops working${r.emailed_at ? " (recommended: it was emailed to the old address)" : ""}</label>` : ""}
+          <div class="fr-row"><button class="fr-btn s" id="frEmSave">Save email</button><button class="fr-btn g s" id="frEmCancel">Cancel</button><span class="fr-err" id="frEmErr"></span></div></div>
         ${sent ? `<div class="fr-link"><code>${esc(r.link)}</code><button class="fr-btn s" id="frCopy">Copy link</button>
           <a class="fr-btn g s" target="_blank" rel="noopener" href="https://wa.me/${waNum(r.client_phone)}?text=${encodeURIComponent(waText(r))}">WhatsApp</a></div>
           <div class="fr-meta"><span>Link: <b>${r.link_state === "on" ? "on until " + fd(r.expires) : r.link_state === "off" ? "turned off" : "expired " + fd(r.expires)}</b></span>${r.code ? `<span>Access code: <b>${esc(r.code)}</b> (send it separately)</span>` : ""}${r.emailed_at ? `<span>Last emailed ${fw(r.emailed_at)}</span>` : ""}<span>Opened ${r.opens || 0}×</span></div>` :
@@ -241,14 +250,16 @@ textarea.fr-in{min-height:70px;resize:vertical}
           <button class="fr-btn g" id="frSendNo" ${docs.length ? "" : "disabled"}>${sent ? (answered ? "New version without email" : "Re-share without email") : "Make the link without email"}</button>
           ${sent ? `${r.link_state === "on" ? `<button class="fr-btn g s" id="frOff">Turn off link</button><button class="fr-btn g s" id="frExt">Extend link</button>` : `<button class="fr-btn g s" id="frOn">Turn link back on</button>`}
           <button class="fr-btn g s" id="frRep">Replace link</button>${answered ? `<button class="fr-btn g s" id="frReopen">Let the client answer again</button>` : ""}` : ""}</div>
-        <span class="fr-err" id="frSendErr"></span></div>
+        <span class="fr-err" id="frSendErr"></span></div>`}
 
       <details class="fr-card"><summary style="cursor:pointer;font-weight:600">Client and RCIC details</summary>
         <div id="frDet" style="margin-top:12px">${detailsHtml(r)}</div><div class="fr-row"><button class="fr-btn" id="frSave">Save details</button><span class="fr-err" id="frErr"></span></div></details>
 
       <details class="fr-card"><summary style="cursor:pointer;font-weight:600">Activity (${events.length})</summary>
         <div class="fr-ev">${events.map((e) => `<div><span>${fw(e.at)}</span><b style="font-weight:500">${esc(e.text)}</b></div>`).join("")}</div></details>
-      <div><button class="fr-btn red s" id="frDelete">Delete this final review</button> <small style="color:var(--muted)">Removes the link, the copies of the documents and the client's answers.</small></div></div>`;
+      <div class="fr-card"><h3>Void or delete</h3>
+        ${sent && r.status !== "void" ? `<div class="fr-row"><button class="fr-btn red s" id="frVoid">Void this review</button><small style="color:var(--muted)">Cancels it: the client's link stops working right away, but the documents, answers and activity stay here as a record. You can restore it later.</small></div>` : ""}
+        <div class="fr-row"><button class="fr-btn red s" id="frDelete">Delete this final review</button><small style="color:var(--muted)">Removes it for good: the link, the copies of the documents and the client's answers. Your Google Drive files are not touched.</small></div></div></div>`;
 
     $("#frBack").onclick = back;
     wireDetails($("#frDet"));
@@ -276,8 +287,29 @@ textarea.fr-in{min-height:70px;resize:vertical}
         if (email && j.emailed && !j.emailed.ok) alert(j.emailed.error); else if (email) alert(`Sent to ${r.client_email}.${j.code ? `\n\nAccess code ${j.code}: send it to the client separately (WhatsApp / text).` : ""}`);
         await openItem(r.id); } catch (e) { $("#frSendErr").textContent = e.message; }
     };
-    $("#frSend").onclick = () => send(!!r.client_email);
-    $("#frSendNo").onclick = () => send(false);
+    if ($("#frSend")) $("#frSend").onclick = () => send(!!r.client_email);
+    if ($("#frSendNo")) $("#frSendNo").onclick = () => send(false);
+    if ($("#frEmFix")) {
+      $("#frEmFix").onclick = () => { $("#frEmBox").hidden = false; $("#frEmNew").focus(); $("#frEmNew").select(); };
+      $("#frEmCancel").onclick = () => { $("#frEmBox").hidden = true; $("#frEmErr").textContent = ""; };
+      $("#frEmNew").onkeydown = (e) => { if (e.key === "Enter") $("#frEmSave").click(); };
+      $("#frEmSave").onclick = async () => {
+        const email = $("#frEmNew").value.trim(), resend = !!($("#frEmSend") && $("#frEmSend").checked), replace = !!($("#frEmRep") && $("#frEmRep").checked);
+        if (email.toLowerCase() === String(r.client_email || "").toLowerCase() && !resend && !replace) { $("#frEmBox").hidden = true; return; }
+        $("#frEmSave").disabled = true;
+        try { const j = await post("email", { id: r.id, email, resend, replace });
+          if (resend && j.emailed && !j.emailed.ok) alert("Email saved, but " + j.emailed.error.charAt(0).toLowerCase() + j.emailed.error.slice(1));
+          else if (resend) alert(`Sent to ${email}.${replace ? "\n\nThe old link no longer works." : ""}${r.code ? `\n\nAccess code ${r.code}: send it to the client separately.` : ""}`);
+          await openItem(r.id); }
+        catch (e) { $("#frEmErr").textContent = e.message; $("#frEmSave").disabled = false; }
+      };
+    }
+    if ($("#frVoid")) $("#frVoid").onclick = async () => {
+      if (!confirm(`Void the final review for ${r.client_name}?\n\nThe client's link stops working right away. Everything stays here as a record and you can restore it later.`)) return;
+      const reason = prompt("Reason (optional, admin only):", ""); if (reason === null) return;
+      try { await post("void", { id: r.id, reason }); await openItem(r.id); } catch (e) { alert(e.message); }
+    };
+    if ($("#frUnvoid")) $("#frUnvoid").onclick = async () => { try { await post("unvoid", { id: r.id }); await openItem(r.id); } catch (e) { alert(e.message); } };
     const link = async (action, extra) => { try { await post("link", { id: r.id, action, ...extra }); await openItem(r.id); } catch (e) { $("#frSendErr").textContent = e.message; } };
     if ($("#frCopy")) $("#frCopy").onclick = (e) => copy(r.link + (r.code ? `\nAccess code: ${r.code}` : ""), e.target);
     if ($("#frOff")) $("#frOff").onclick = () => confirm("Turn off this link? The client won't be able to open the file until you turn it back on.") && link("off");
@@ -285,7 +317,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
     if ($("#frExt")) $("#frExt").onclick = () => { const d = prompt("Keep the link on for how many more days (1–90)?", String(r.days || 30)); if (d) link("extend", { days: d }); };
     if ($("#frRep")) $("#frRep").onclick = () => confirm("Make a new link? The old link stops working. Send the new one to the client.") && link("replace");
     if ($("#frReopen")) $("#frReopen").onclick = () => confirm("Let the client answer again on the same documents? Their earlier answer stays in the history.") && link("reopen");
-    $("#frDelete").onclick = async () => { if (!confirm("Delete this final review, its link, the document copies and the client's answers? Your Google Drive files are not touched.")) return; await post("delete", { id: r.id }); back(); };
+    $("#frDelete").onclick = async () => { if (!confirm(`Delete the final review for ${r.client_name} for good?\n\nThis removes the link, the document copies, the client's answers and the activity, and can't be undone. Your Google Drive files are not touched.${sent && r.status !== "void" ? "\n\nTo keep a record instead, press Cancel and use “Void this review”." : ""}`)) return; try { await post("delete", { id: r.id }); back(); } catch (e) { alert(e.message); } };
   }
 
   function answerHtml(x, docs, uploads) {
