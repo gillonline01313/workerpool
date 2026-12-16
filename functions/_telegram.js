@@ -5,6 +5,8 @@
    Token: the TELEGRAM_BOT_TOKEN variable if set, otherwise the one saved from the tab (in D1, admin-only).
    Tables (created automatically): tg_settings (k, v) and tg_log (k, at, n) for grouping uploads. */
 import { boardBySlug, boardList, chatSourceName } from "./_portal_channels.js";
+// Every alert below is also an admin push notification (functions/_admin_push.js), whether or not Telegram is set up.
+import { adminEvent, adminEventText } from "./_admin_push.js";
 
 export const EVENTS = {
   start: "Client starts an intake form",
@@ -122,6 +124,7 @@ const formLink = (env, id) => `📋 Open the intake form:\n${site(env)}/admin/#i
 export async function alert(env, event, text, opts = {}) {
   try {
     if (!env.DB) return false;
+    if (!opts.esignOwner || opts.esignOwner === "admin") await adminEventText(env, event, text, opts.push || {});
     const s = await tgSettings(env);
     if (!s.token || !s.chat || !s.events[event]) return false;
     if (opts.esignOwner && opts.esignOwner !== "admin" && !s.events.esign_all) return false;
@@ -139,6 +142,8 @@ export const intakeReopened = (env, { intakeId, who, form }) =>
 // Uploads are grouped: the first file alerts at once; files in the next 15 minutes are counted and reported with the
 // next upload after that (and the submit alert shows the total).
 export async function intakeUploaded(env, { intakeId, docId, who, form, doc, total, requested }) {
+  await adminEvent(env, "intake", { title: `📎 ${requested ? "Requested document uploaded" : "Document uploaded"}`, body: `${who} – ${form}\n${doc}\nFiles on this form: ${total}`,
+    url: intakeId ? `/admin/#intake=${intakeId}` : "", group: { key: "up:" + intakeId, minutes: 15 } });
   try {
     const s = await tgSettings(env);
     if (!s.token || !s.chat || !s.events.upload) return false;
@@ -220,6 +225,7 @@ async function mapMsg(env, tgId, kind, ref) {
   await env.DB.prepare(`INSERT OR REPLACE INTO tg_map (tg_id, kind, ref, created) VALUES (?1, ?2, ?3, ?4)`).bind(tgId, kind, ref, new Date().toISOString()).run();
 }
 async function chatOut(env, event, kind, ref, text) {
+  await adminEventText(env, event, text, { tag: `${kind}:${ref}` });
   try {
     const s = await tgSettings(env);
     if (!s.token || !s.chat || !s.events[event]) return false;
@@ -365,6 +371,9 @@ export async function tgHook(env, request) {
 const money = (c, cur) => `$${((c || 0) / 100).toFixed(2)}${cur && cur !== "CAD" ? " " + cur : ""}`;
 // Repeats of the same kind of event on one invoice are grouped: at most one alert per 30 minutes (payments always alert).
 export async function tgInvoice(env, inv, type, headline, where) {
+  const bal0 = (inv.total_cents || 0) - (inv.paid_cents || 0);
+  await adminEvent(env, "invoices", { title: `🧾 ${headline}`, body: `Invoice ${inv.number} · ${inv.client_name || "client"}\nTotal ${money(inv.total_cents, inv.currency)}${bal0 > 0 ? ` · balance ${money(bal0, inv.currency)}` : " · paid in full"}${where ? `\n📍 ${where}` : ""}`,
+    url: `/admin/invoices/#${inv.id}`, tag: "inv:" + inv.id, group: type === "paid" || type === "etransfer_claimed" ? null : { key: `inv:${inv.id}:${type}`, minutes: 30 } });
   try {
     const s = await tgSettings(env);
     if (!s.token || !s.chat || !s.events.invoice) return false;
@@ -397,6 +406,8 @@ export function formatMailAlert(env, m) {
 export async function tgMail(env, m) {
   try {
     const s = await tgSettings(env);
+    if (m.folder !== "spam" && m.folder !== "trash" && s.mailboxes.includes(String(m.mailbox || "").toLowerCase()))
+      await adminEventText(env, "mail", formatMailAlert(env, m), { tag: "mail:" + (m.thread || m.mailbox) });
     if (!s.token || !s.chat || !s.events.mail) return false;
     if (m.folder === "spam" || m.folder === "trash") return false;
     if (!s.mailboxes.includes(String(m.mailbox || "").toLowerCase())) return false;
@@ -423,6 +434,13 @@ function ioFor(env, s) {
 }
 // kind: opened · upload · submit · reopen.  q = the quick_forms row; extra = { doc, docId, total, partial, pct, resub, files, missing }
 export async function tgQuick(env, q, kind, extra = {}) {
+  try {
+    const qt = (() => { try { return JSON.parse(q.spec || "{}").title || "Temporary form"; } catch { return "Temporary form"; } })();
+    const qh = { opened: "👀 Temporary form link opened", reopen: "✏️ Temporary form reopened to make changes", upload: "📎 Document uploaded (temporary form)",
+      submit: extra.resub ? "🔁 Temporary form resubmitted with changes" : extra.partial ? `🟡 Temporary form submitted – partial, ${extra.pct}%` : "✅ Temporary form submitted" }[kind];
+    if (qh) await adminEvent(env, "quick", { title: qh, body: `${q.name || "Client"} – ${qt}${kind === "upload" && extra.doc ? "\n" + extra.doc : ""}`, url: `/admin/#quick=${q.id}`,
+      group: kind === "upload" ? { key: "qup:" + q.id, minutes: 15 } : null });
+  } catch { /* notifications never break the form */ }
   try {
     const s = await tgSettings(env);
     if (!s.token || !s.chat || !s.events.quick) return false;
@@ -455,6 +473,8 @@ export async function tgCard(env, r, kind) {
 /* ---- Final review ---- */
 // kind: opened · approve · changes.  r = the fr_reviews row; resp = { name, comments, docComments, docs, files } for answers.
 export async function tgReview(env, r, kind, resp) {
+  const rh = { opened: "👀 Final review opened", approve: "✅ Final file certified: good to go", changes: "✏️ Changes requested on the final file" }[kind];
+  if (rh) await adminEvent(env, "review", { title: rh, body: `${r.client_name || "Client"} – ${r.title || "Final file"}${resp && resp.comments ? "\n" + String(resp.comments).slice(0, 200) : ""}`, url: `/admin/#review=${r.id}` });
   try {
     const s = await tgSettings(env);
     if (!s.token || !s.chat || !s.events.review) return false;
@@ -474,6 +494,8 @@ export async function tgReview(env, r, kind, resp) {
 /* ---- Lead Desk ---- */
 // Sends the lead card (with status buttons) under a headline; replying to it updates the lead.
 export async function tgLead(env, leadId, headline, extra = {}) {
+  await adminEvent(env, "leads", { title: headline.split("\n")[0].slice(0, 120), body: [headline.split("\n").slice(1).join("\n"), extra.text ? `“${String(extra.text).slice(0, 300)}”` : ""].filter(Boolean).join("\n"),
+    url: `/admin/#leads=${leadId}`, tag: "lead:" + leadId });
   try {
     const s = await tgSettings(env);
     if (!s.token || !s.chat || !s.events.leads) return false;
@@ -484,6 +506,7 @@ export async function tgLead(env, leadId, headline, extra = {}) {
   } catch { return false; }
 }
 export async function tgLeadManager(env, text) {
+  await adminEvent(env, "leads", { title: `📇 ${String(text).split("\n")[0].slice(0, 110)}`, body: String(text).split("\n").slice(1).join("\n") });
   try {
     const s = await tgSettings(env);
     if (!s.token || !s.chat || !s.events.leads) return false;

@@ -93,6 +93,12 @@ export async function analyticsDigest(env, now = new Date()) {
   const { day, hour } = digestSlot(now);
   if (hour < 7) return { ok: true, skipped: "too early" };
   await ensureTg(env);
+  // the same daily report as an admin push notification (Analytics tab), whether or not Telegram is set up
+  const pkey = "an-push:" + day;
+  if (!(await env.DB.prepare(`SELECT at FROM tg_log WHERE k = ?1`).bind(pkey).first())) {
+    await env.DB.prepare(`INSERT INTO tg_log (k, at, n) VALUES (?1, ?2, 1) ON CONFLICT(k) DO NOTHING`).bind(pkey, now.toISOString()).run();
+    try { const { adminEventText } = await import("./_admin_push.js"); await adminEventText(env, "analytics", formatAnalyticsReport(env, await loadAnalyticsReport(env, 1)), { tag: "an-digest" }); } catch { /* never blocks */ }
+  }
   const key = "an-digest:" + day;
   const row = await env.DB.prepare(`SELECT at FROM tg_log WHERE k = ?1`).bind(key).first();
   if (row) return { ok: true, skipped: "already sent today" };

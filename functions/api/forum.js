@@ -3,6 +3,7 @@
 import { json, str, isEmail, readJson, id, hashPassword, createSession, getUser, sha256hex, sendEmail } from "../_lib.js";
 import { logSignup } from "../_lib.js";
 import { META, getCat, isCityLoc, validLoc, checkUsername } from "../_forum.js";
+import { adminEvent } from "../_admin_push.js";
 
 const PAGE_TOPICS = 25, PAGE_POSTS = 40;
 const TOPICS_PER_HOUR = 5, POSTS_PER_HOUR = 30, GAP_SECONDS = 15, MAX_LINKS = 3;
@@ -204,6 +205,7 @@ async function newTopic(request, env, m, b) {
       .bind(tid, m.u.id, m.f.username, body, now, await ipHash(request)),
     env.DB.prepare(`UPDATE forum_users SET posts = posts + 1 WHERE user_id = ?1`).bind(m.u.id),
   ]);
+  await adminEvent(env, "forum", { title: `💬 New forum topic by ${m.f.username}`, body: title.slice(0, 200) });
   return json({ ok: true, id: tid, created: now });
 }
 
@@ -222,6 +224,7 @@ async function reply(request, env, m, b) {
     env.DB.prepare(`UPDATE forum_users SET posts = posts + 1 WHERE user_id = ?1`).bind(m.u.id),
   ]);
   const p = await env.DB.prepare(`SELECT id, n, created FROM forum_posts WHERE id = ?1`).bind(res[0].meta.last_row_id).first();
+  await adminEvent(env, "forum", { title: `↩️ New reply by ${m.f.username}`, body: `"${String(t.title).slice(0, 100)}"\n${body.replace(/\s+/g, " ").slice(0, 200)}`, tag: "forum:" + t.id, group: { key: "forum:" + t.id, minutes: 30 } });
   return json({ ok: true, post: p, pages: Math.max(1, Math.ceil(p.n / PAGE_POSTS)) });
 }
 
@@ -231,6 +234,7 @@ async function report(env, m, b) {
   if (!p) return json({ ok: false, error: "Post not found." }, 404);
   const r = await env.DB.prepare(`INSERT OR IGNORE INTO forum_reports (post_id, user_id, reason, created) VALUES (?1, ?2, ?3, ?4)`)
     .bind(pid, m.u.id, reason, new Date().toISOString()).run();
+  if (r.meta && r.meta.changes) await adminEvent(env, "forum", { title: `🚩 Forum post reported: "${String(p.title).slice(0, 80)}"`, body: `${m.f.username} reported post #${p.n} by ${p.username}${reason ? "\nReason: " + reason : ""}` });
   if (r.meta && r.meta.changes)
     await sendEmail(env, env.ADMIN_EMAIL, `Forum report: "${p.title}"`,
       `${m.f.username} reported post #${p.n} by ${p.username} in "${p.title}".\n\nReason: ${reason || "(none given)"}\n\nPost:\n${p.body.slice(0, 1500)}\n\nReview it in the admin dashboard: ${env.SITE_URL || "https://workerpool.ca"}/admin/ (Forum tab)`);

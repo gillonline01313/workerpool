@@ -20,6 +20,7 @@ import { intakeForm } from "../../_intake_req.js";
 import { listReturns, sendBack, returnAction, closeReturns } from "../../_intake_return.js";
 import { buildCompleteFile } from "../../_intake_file.js";
 import { stripe } from "../../_scanpass.js";
+import { adminEvent } from "../../_admin_push.js";
 import { ensureIntake, getPartner, createPartnerSession, partnerCookie, partnerToken, addCredits, spendCredit, creditView, prices, kindOf, money,
   KIND_LABEL, MAX_QTY, partnerCatalog, PARTNER_TERMS, PARTNER_TERMS_V } from "../../_partners.js";
 
@@ -291,6 +292,7 @@ async function signup(request, env) {
   await env.DB.prepare(`INSERT INTO partners (id, firm, kind, licence, contact, email, phone, website, city, province, pass_hash, status, created, agreed_at, agreed_text, ip_hash)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'pending', ?12, ?12, ?13, ?14)`)
     .bind(id, f.firm, f.kind, f.licence, f.contact, f.email, f.phone, f.website || null, f.city || null, f.province || null, await hashPassword(pass), now, `[${PARTNER_TERMS_V}] ${PARTNER_TERMS}`, ipHash).run();
+  await adminEvent(env, "partners", { title: `🤝 New partner to approve: ${f.firm}`, body: `${KINDS[f.kind] || f.kind} · ${f.licence}\n${f.contact} · ${f.email}` });
   await sendEmail(env, env.ADMIN_EMAIL, `Approve new intake partner: ${f.firm}`,
     `A firm applied for a partner account for intake forms. It can't buy credits or send forms until you approve it.\n\nFirm: ${f.firm}\nType: ${KINDS[f.kind]}\nLicence: ${f.licence}${f.kind === "rcic" ? " (check it on the CICC public register at https://college-ic.ca/)" : ""}\nContact: ${f.contact} (${f.email}, ${f.phone})\nWebsite: ${f.website || "-"}\nLocation: ${[f.city, f.province].filter(Boolean).join(", ") || "-"}\n\nApprove or decline it in the admin dashboard: ${site(env)}/admin/ (Partners tab)`, f.email);
   await sendEmail(env, f.email, "We received your WorkerPool partner application",
@@ -331,6 +333,7 @@ async function paid(env, sessionId) {
   if (ins.meta && ins.meta.changes) {
     for (const k of ["tr", "pr"]) if (q[k]) await addCredits(env, md.partner_id, k, q[k], `Purchase: ${q[k]} × ${KIND_LABEL[k]}`, s.id, (parseInt(md["price_" + k]) || 0) * q[k]);
     const p = await env.DB.prepare(`SELECT firm, email FROM partners WHERE id = ?1`).bind(md.partner_id).first();
+    if (p) await adminEvent(env, "partners", { title: `💵 Partner payment: ${p.firm} – ${money(s.amount_total || 0)}`, body: `Temporary residence forms: ${q.tr} · Permanent residence: ${q.pr}` });
     if (p) await sendEmail(env, env.ADMIN_EMAIL, `Partner payment: ${p.firm} – ${money(s.amount_total || 0)}`,
       `${p.firm} (${p.email}) bought intake form credits.\n\nTemporary residence: ${q.tr}\nPermanent residence: ${q.pr}\nPaid: ${money(s.amount_total || 0)} ${String(s.currency || "cad").toUpperCase()}\nStripe session: ${s.id}`);
   }

@@ -17,6 +17,7 @@ import { replyPromise, hoursLine, WORK_HOURS } from "../../../assets/reply-windo
 import { alert as tgAlert } from "../../_telegram.js";
 import { ensureTable, DOC_KINDS } from "../../_students.js";
 import { ensureStudyTables, matchAll, LEVELS as STUDY_LEVELS } from "../../_study.js";
+import { adminEvent } from "../../_admin_push.js";
 
 const MODELS = ["@cf/meta/llama-4-scout-17b-16e-instruct", "@cf/mistralai/mistral-small-3.1-24b-instruct"];
 export const KINDS = { tenth: "10th (Secondary)", twelfth: "12th (Senior Secondary)", diploma: "Diploma", bachelors: "Bachelor's degree", masters: "Master's / Post-graduation", english: "English test", other: "Other education document" };
@@ -328,6 +329,7 @@ One of our education consultants will get in touch with you by email, phone or W
 
 WorkerPool Student Pool
 ${site}/student-pool/`);
+  await adminEvent(env, "students", { title: `🎓 Shortlist from ${p.name} (${p.ref})`, body: "Get in touch to finalize their options." });
   if (env.ADMIN_EMAIL) await sendEmail(env, env.ADMIN_EMAIL, `Student Pool ${p.ref}: shortlist from ${p.name}`,
 `${p.name} sent a shortlist (${p.ref}). Get in touch to finalize.
 

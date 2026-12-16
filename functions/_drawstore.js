@@ -24,5 +24,7 @@ export async function refreshDraws(env, request, ids, { full = false, stamp = fa
   if (full) { out.checked = new Date().toISOString(); delete out.refreshed; delete out.refreshedOnly; }
   else if (stamp && (readBefore || sources.some((s) => want.includes(s.id) && s.ok))) out.checked = new Date().toISOString();
   await env.DB.prepare(`INSERT OR REPLACE INTO site_data (k, v, updated) VALUES ('draws', ?1, ?2)`).bind(JSON.stringify(out), new Date().toISOString()).run();
+  // new draws → admin push notification (Latest draws tab)
+  try { const { checkNewDraws } = await import("./_admin_push.js"); await checkNewDraws(env, await autoDraws(request, env)); } catch { /* never blocks the refresh */ }
   return { ok: true, sources: sources.filter((s) => want.includes(s.id)), total: out.draws.length };
 }

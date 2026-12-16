@@ -1,5 +1,6 @@
 // Saves a pathway-tool assessment that the candidate agreed to share with a licensed RCIC organization.
 import { json, str, readJson, getUser, sendEmail, id } from "../../_lib.js";
+import { adminEvent } from "../../_admin_push.js";
 const PROVINCES = ["BC", "AB", "MB"];
 export async function onRequestPost({ request, env }) {
   const u = await getUser(request, env);
@@ -18,6 +19,7 @@ export async function onRequestPost({ request, env }) {
     await env.DB.prepare(`INSERT INTO assessments (id, user_id, province, name, summary, inputs, consent_at, created, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?7)`)
       .bind(id(), u.id, prov, str(b.name, 120), summary, inputs, now).run();
     const s = b.summary || {};
+    await adminEvent(env, "assessments", { title: `📊 Shared ${prov} assessment: ${str(b.name, 80) || u.name}`, body: `CRS ${s.crs ?? "-"}` });
     await sendEmail(env, env.ADMIN_EMAIL, `Shared ${prov} assessment: ${str(b.name, 80) || u.name}`,
       `${u.name} (${u.email}, ${u.phone}) agreed to share their ${prov} pathway assessment with a licensed RCIC organization.\n\nCandidate: ${str(b.name, 120)}\nCRS: ${s.crs ?? "-"} · FSW grid: ${s.fsw ?? "-"}\n${s.pnpLabel || "Provincial score"}: ${s.pnp ?? "-"}\nRCIP: ${s.rcip ? `${s.rcip} (${s.rcipPoints != null ? s.rcipPoints + " community points" : "first come, first served"})` : "-"}\n\nFull details: ${env.SITE_URL || "https://workerpool.ca"}/admin/ (Shared assessments tab)`, u.email);
   }

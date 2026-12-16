@@ -38,8 +38,20 @@ export async function logPay(env, request, { vid, product = "profile-scanner", s
       .bind(new Date().toISOString(), ID.test(vid || "") ? vid : null, str(product, 40) || "profile-scanner", str(step, 30), sid ? String(sid).slice(0, 200) : null,
         Number.isFinite(+amount) && amount !== null ? Math.round(+amount) : null, detail ? String(detail).slice(0, 200) : null,
         device(ua), str(cf.country, 4) || null, str(cf.region, 60) || null, str(cf.city, 60) || null, src ? str(src, 60) : null).run();
+    // admin push (Payment attempts tab): the steps that matter, not every price view
+    const head = PUSH_STEPS[step];
+    if (head) {
+      const { adminEvent } = await import("./_admin_push.js");
+      const where = [str(cf.city, 60), str(cf.region, 60), str(cf.country, 4)].filter(Boolean).join(", ");
+      await adminEvent(env, "payatt", { title: `${head} · ${PRODUCT_LABEL[product] || product}`,
+        body: [Number.isFinite(+amount) && amount !== null ? "$" + (amount / 100).toFixed(2) : "", detail ? String(detail).slice(0, 120) : "", device(ua), where].filter(Boolean).join(" · "),
+        group: /paid/.test(step) ? null : { key: `pay:${vid || sid || "x"}:${step}`, minutes: 30 } });
+    }
   } catch (e) { console.warn("pay_events log failed", e.message); }
 }
+const PUSH_STEPS = { buy: "🛒 Pressed Unlock", checkout: "💳 Stripe checkout opened", checkout_error: "⚠️ Checkout error", cancelled: "↩️ Came back from Stripe without paying",
+  coupon_bad: "🏷️ Coupon didn't work", play_open: "📱 Google Play payment opened", play_error: "⚠️ Google Play payment failed", paid: "✅ Payment confirmed",
+  play_paid: "✅ Google Play payment confirmed", free_coupon: "🎁 Free coupon used" };
 
 const PRODUCT_LABEL = { "profile-scanner": "Profile Scanner", "noc-scanner": "NOC Scanner", esign: "eSign subscription", "partner-credits": "Partner form credits", gill_invoice: "Invoice" };
 const productOf = (s) => (s.metadata && (s.metadata.product || s.metadata.kind)) || (s.client_reference_id ? "gill_invoice" : "other");
