@@ -355,7 +355,7 @@ async function load(){
     else if(tab==="analytics") data.visits=await api("visits?days="+days);
     else if(tab==="news"){ if(newsEdit||nmDirty) return; data.news=await api("news"); try{ const r=(await api("news-main"))[0]||null; data.newsMainHistory=(r&&r.history)||[]; data.newsMain=r&&r.title!==undefined?r:null; }catch(x){ data.newsMain=null; } }
     else if(tab==="scanner"){ data.passes=await api("scanner-passes"); data.shop=await shopPost({action:"list"}); }
-    else if(tab==="draws"){ if(drEdit) return; const r=await fetch("/api/admin/draws",{headers:{"x-admin-key":KEY}}); if(r.status===401) throw new Error("auth"); data.draws=await r.json(); if(!drRun&&!drLooked&&data.draws.canRefresh){ drLooked=true; drResume(); } }
+    else if(tab==="draws"){ if(drEdit) return; const r=await fetch("/api/admin/draws",{headers:{"x-admin-key":KEY}}); if(r.status===401) throw new Error("auth"); data.draws=await r.json(); if(data.draws.auto) DR_AUTO=data.draws.auto; if(!drRun&&!drLooked&&data.draws.canRefresh){ drLooked=true; drResume(); } }
     else if(tab==="forum"){
       const r=await fetch("/api/admin/forum",{headers:{"x-admin-key":KEY}});
       if(r.status===401) throw new Error("auth");
@@ -1206,7 +1206,16 @@ function renderDraws(body){
   const D=data.draws||{draws:[],sources:[]}, all=D.draws||[];
   const mt=iso=>iso?new Date(iso).toLocaleString("en-CA",{timeZone:"America/Edmonton",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" MT":"never";
   const fails=(D.sources||[]).filter(s=>!s.ok&&!s.waiting), waiting=(D.sources||[]).filter(s=>!s.ok&&s.waiting), hand=(D.sources||[]).filter(s=>s.manual), changed=(D.sources||[]).filter(s=>s.watch&&s.changed&&Date.now()-new Date(s.changed)<14*864e5);
-  const head=`<h3>${all.filter(d=>d.origin!=="hidden").length} draws on the home page · last checked ${mt(D.checked)}</h3>
+  const ago=iso=>{ if(!iso) return ""; const m=Math.max(0,Math.round((Date.now()-new Date(iso))/60000)); return m<1?"just now":m<60?m+" min ago":m<1440?Math.round(m/60)+" h ago":Math.round(m/1440)+" d ago"; };
+  const busy=drLive(drRun);
+  const head=`<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;margin-bottom:10px;border:1px solid var(--line);border-radius:12px;background:var(--surface)">
+      <div><small style="display:block;color:var(--muted);font-size:.72rem;letter-spacing:.08em;text-transform:uppercase">Scores last checked</small>
+        <b style="font-size:1.15rem">${mt(D.checked)}</b>${D.checked?` <small style="color:var(--muted)">· ${ago(D.checked)}</small>`:""}
+        <small style="display:block;color:var(--muted)">${all.filter(d=>d.origin!=="hidden").length} draws on the home page · automatic at 8 am, 2 pm, 8 pm MT</small></div>
+      <div class="nw-btns" style="flex-wrap:wrap">
+        <button class="dl" type="button" data-rf="ee" title="Read the IRCC Express Entry rounds page again now"${busy?" disabled":""}>↻ Express Entry</button>
+        <button class="dl" type="button" data-rf="${esc(DR_AUTO.filter(id=>id!=="ee").join(","))}" title="Read every provincial, Québec, RCIP and FCIP page again now"${busy||!DR_AUTO.length?" disabled":""}>↻ PNP &amp; other draws</button>
+        <button class="dl" type="button" data-rf="" style="background:var(--accent);color:var(--surface);border-color:var(--accent)" title="Read every official page again now"${busy?" disabled":""}>${busy?"⏳ Refreshing…":"↻ Refresh all"}</button></div></div>
     <p style="color:var(--muted);font-size:.85rem;margin:4px 0 12px">The list updates itself at 8 am, 2 pm and 8 pm Mountain time from official government pages only. Your edits, hidden draws and draws you add by hand are kept through every update. "Use official" undoes your edit and shows exactly what the government page says.</p>
     ${D.ready===false?`<div class="nw-item" style="border-color:#c47a1a"><div><b>One step left:</b> run <code>schema-draws.sql</code> in the D1 console so edits can be saved.</div></div>`:""}
     ${drBanner()}
@@ -1241,10 +1250,10 @@ function renderDraws(body){
 }
 /* "Refresh now": re-reads the official pages inside Cloudflare for all sources or the ones picked (functions/_drawstore.js). Was: GitHub, then waits for the
    site to publish the new data (about 2–4 minutes) and reloads this list. Needs the GITHUB_TOKEN secret in Cloudflare. */
-let drRun=null, drLooked=false;
+let drRun=null, drLooked=false, DR_AUTO=[];
 const drLive=r=>r&&/^(queued|running|deploying)$/.test(r.state);
 const drSrc=()=>(data.draws&&data.draws.sources)||[];
-const drName=ids=>ids&&ids.length?ids.map(id=>(drSrc().find(s=>s.id===id)||{}).program||id).join(", "):"all sources";
+const drName=ids=>!ids||!ids.length?"all sources":ids.length>3?(ids.includes("ee")?"":"PNP & other draws: ")+ids.length+" sources":ids.map(id=>(drSrc().find(s=>s.id===id)||{}).program||id).join(", ");
 async function drGet(route){ const r=await fetch("/api/admin/"+route,{headers:{"x-admin-key":KEY}}); if(r.status===401) throw new Error("auth"); const j=await r.json(); if(!j.ok) throw new Error(j.error||"Request failed"); return j; }
 function drWire(body){
   body.querySelectorAll("[data-rf]").forEach(b=>b.onclick=e=>{ e.preventDefault(); drRefresh(b.dataset.rf.split(",").filter(Boolean)); });
@@ -1267,14 +1276,16 @@ async function drRefresh(ids){ // reads the official pages inside Cloudflare, a 
   const r=drRun={at:new Date().toISOString(),ids:ids||[],state:"running",msg:"Reading the official pages…"}; if(tab==="draws"&&!drEdit) render();
   try{
     const info=await newsPost("draws-refresh",{sources:[]}), all=ids&&ids.length?ids:(info.all||[]), size=info.batch||6, got=[];
+    if(info.all) DR_AUTO=info.all;
     for(let i=0;i<all.length;i+=size){
       r.msg=`Reading ${Math.min(i+size,all.length)} of ${all.length} source${all.length>1?"s":""}…`; if(tab==="draws"&&!drEdit) render();
-      try{ const j=await newsPost("draws-refresh",{sources:all.slice(i,i+size)}); got.push(...(j.sources||[])); }
+      // the last batch also moves "last checked" to now (admin and the public Latest draws page) when anything was read
+      try{ const j=await newsPost("draws-refresh",{sources:all.slice(i,i+size),final:i+size>=all.length,readBefore:got.some(s=>s.ok)}); got.push(...(j.sources||[])); }
       catch(x){ if(x.message==="auth") throw x; all.slice(i,i+size).forEach(id=>got.push({id,program:id,ok:false,error:x.message})); }
     }
-    data.draws=await drGet("draws");
+    data.draws=await drGet("draws"); if(data.draws.auto) DR_AUTO=data.draws.auto;
     const bad=got.filter(s=>!s.ok), good=got.filter(s=>s.ok);
-    r.msg=(r.ids.length?got.map(s=>`${s.ok?"✅":"⚠️"} ${esc(s.program)}: ${s.ok?(s.watch?"page checked":s.found+" draws read"):esc(s.error||"couldn't be read")}`).join(" · ")
+    r.msg=(r.ids.length&&r.ids.length<=3?got.map(s=>`${s.ok?"✅":"⚠️"} ${esc(s.program)}: ${s.ok?(s.watch?"page checked":s.found+" draws read"):esc(s.error||"couldn't be read")}`).join(" · ")
       :`${good.length} sources read, ${bad.length} failed${bad.length?": "+bad.map(s=>esc(s.program)).join(", "):""}.`)
       +(bad.length?" If the page is down, enter the draw by hand with “+ Add draw”.":" The home page now shows the latest scores.");
     r.state=bad.length?"failed":"done";

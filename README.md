@@ -382,6 +382,7 @@ The reader (`scripts/draws/core.mjs`, run by the `workerpool-cron` Worker; see "
 - **↻ Refresh now** re-reads every source. **↻ Retry failed sources** (or *retry* next to one source, or **↻ Refresh** on the Sources view) re-reads only those; every other source keeps its last result. The tab shows progress and reloads by itself when the site has published the new scores, usually 2–4 minutes later.
 - Pages that block automated readers (PEI, NL, Yukon, North Bay, Brandon) can't be refreshed automatically. Their **+ add** / **+ Add draw** buttons open the draw form already filled in with the province, program and official link, so you only type the date, stream, invitations and score.
 - **↻ Refresh now** reads the pages right away inside Cloudflare, a few sources at a time, and shows each result.
+- The top of the tab shows **Scores last checked** (time and how long ago) with **↻ Express Entry** (IRCC rounds page only), **↻ PNP & other draws** (every other automatic source) and **↻ Refresh all**. When a manual refresh reads at least one source, "last checked" moves to that time, on the admin tab and on the public Latest draws page (`/api/draws`, cached 60 seconds).
 
 No GitHub token needed any more.
 

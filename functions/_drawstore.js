@@ -12,7 +12,9 @@ export async function ensureSiteData(env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS site_data (k TEXT PRIMARY KEY, v TEXT NOT NULL, updated TEXT)`).run();
 }
 // ids: source ids to re-read (at most BATCH). full: this batch finishes a scheduled run of every source.
-export async function refreshDraws(env, request, ids, { full = false } = {}) {
+// stamp: this batch ends a manual refresh from admin, so "last checked" (admin tab and public Latest draws page) moves to now,
+// when this batch or an earlier batch of the same refresh (readBefore) read at least one source.
+export async function refreshDraws(env, request, ids, { full = false, stamp = false, readBefore = false } = {}) {
   await ensureSiteData(env);
   Object.assign(NET, { tries: 2, wait: 1500, timeout: 25000 });
   const want = ids.filter((x) => AUTO_SOURCE_IDS.includes(x)).slice(0, BATCH);
@@ -20,6 +22,7 @@ export async function refreshDraws(env, request, ids, { full = false } = {}) {
   const old = await autoDraws(request, env);
   const { out, sources } = await runDraws(old, { only: want });
   if (full) { out.checked = new Date().toISOString(); delete out.refreshed; delete out.refreshedOnly; }
+  else if (stamp && (readBefore || sources.some((s) => want.includes(s.id) && s.ok))) out.checked = new Date().toISOString();
   await env.DB.prepare(`INSERT OR REPLACE INTO site_data (k, v, updated) VALUES ('draws', ?1, ?2)`).bind(JSON.stringify(out), new Date().toISOString()).run();
   return { ok: true, sources: sources.filter((s) => want.includes(s.id)), total: out.draws.length };
 }
