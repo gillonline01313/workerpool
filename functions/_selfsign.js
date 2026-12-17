@@ -45,6 +45,8 @@ export async function ensureSelfSign(env) {
     `CREATE TABLE IF NOT EXISTS selfsign_events (id INTEGER PRIMARY KEY AUTOINCREMENT, doc_id TEXT NOT NULL, actor TEXT, action TEXT, detail TEXT,
       ip TEXT, ua TEXT, geo TEXT, at TEXT, hash TEXT)`,
     `CREATE INDEX IF NOT EXISTS selfsign_events_doc ON selfsign_events (doc_id, id)`,
+    // signature and initials kept per signer email for next time; only handed out after that email is verified again
+    `CREATE TABLE IF NOT EXISTS selfsign_saved (email TEXT PRIMARY KEY, name TEXT, sig_png TEXT, init_png TEXT, sig_kind TEXT, init_kind TEXT, created TEXT, updated TEXT, uses INTEGER DEFAULT 0)`,
   ]) await env.DB.prepare(q).run();
   ready = true;
 }
