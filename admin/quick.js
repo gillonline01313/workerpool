@@ -320,6 +320,7 @@
           ${docs.length ? `<button class="qk-btn red" type="button" id="qkDestroy" title="Deletes every uploaded file and keeps the answers">Destroy documents</button>` : ""}
           <button class="qk-btn red" type="button" id="qkDel">Delete form</button></div>
         <div class="qk-err" id="qkIErr"></div></div>
+      <div class="wpa-card" id="qkDrive"><h3>Send to Google Drive</h3><span class="qk-sum">Checking Google Drive…</span></div>
       ${spec.docs.length ? `<div class="qk-sec"><h4>Documents</h4>${spec.docs.map((x) => { const f = docs.filter((y) => y.doc_key === x.k);
           return `<div class="qk-doc"><div style="min-width:0;overflow-wrap:anywhere"><b>${esc(x.l)}</b>${!f.length ? ` <span class="qk-bd${Q.when(x.if, d) ? " warn" : ""}">${Q.when(x.if, d) ? "Missing" : "Not needed (per answers)"}</span>` : ""}
             ${f.map((y) => `<div style="margin-top:4px">${esc(y.name)} <span class="qk-sum">· ${kb(y.size)} · ${when(y.uploaded)}</span> <button class="dl" type="button" data-view="${y.id}" data-name="${esc(y.name)}">View</button> <button class="dl" type="button" data-get="${y.id}" data-name="${esc(y.name)}">Download</button></div>`).join("")}</div></div>`; }).join("")}</div>` : ""}
@@ -348,6 +349,47 @@
     act("#qkDel", async () => { if (!confirm(`Delete ${r.name}'s temporary form, all answers and ${docs.length} file(s)? The link stops working. This can't be undone.`)) return; await post("delete", { id: r.id }); back(); });
     act("#qkZip", async () => { const b = $("#qkZip"); b.textContent = "Building ZIP…"; try { await getZip(r.id); } finally { b.textContent = "Download all (ZIP)"; } });
     $("#qkPrint").onclick = () => printView(r, spec, A, docs);
+    driveCard($("#qkDrive"), r, docs);
+  }
+
+  /* ---------- Send to Google Drive: into the client's existing folder (paste the link copied from their intake form) ---------- */
+  let DRV = null;
+  async function driveCard(el, r, docs) {
+    const head = `<h3>Send to Google Drive</h3>`;
+    try { if (!DRV) { const x = await fetch("/api/gdrive/status", { headers: { "x-admin-key": KEY } }); DRV = await x.json(); if (!DRV.ok) throw new Error(DRV.error || "Google Drive check failed"); } }
+    catch (e) { DRV = null; el.innerHTML = head + `<span class="qk-sum">${esc(e.message)}</span>`; return; }
+    if (!DRV.ready || !DRV.connected) { el.innerHTML = head + `<span class="qk-sum">Google Drive isn't connected yet. Connect it from any intake form (Intake forms → open a form → Send to Google Drive), then come back.</span>`; return; }
+    let sug = [];
+    try { sug = (await call("drive-suggest?id=" + encodeURIComponent(r.id))).rows || []; } catch (e) {}
+    const last = r.drive_link ? `<p class="qk-sum" style="margin:0 0 8px">Last sent ${when(r.drive_at)} · <a href="${esc(r.drive_link)}" target="_blank" rel="noopener">Open in Drive ↗</a>${r.drive_parent ? ` (inside <a href="${esc(r.drive_parent)}" target="_blank" rel="noopener">this folder</a>)` : ""}</p>` : "";
+    el.innerHTML = head + `<p class="qk-sum" style="margin:0 0 8px">Copies the answers summary PDF and ${docs.length} document${docs.length === 1 ? "" : "s"} into a new “Temporary form” folder <b>inside the folder you paste</b>, e.g. the folder this client's intake form was sent to (copy its link on the intake form).</p>${last}
+      ${sug.length ? `<div class="qk-sum" style="margin:0 0 6px">This client's intake folders:</div><div class="qk-acts" style="margin-bottom:8px">${sug.map((x) => `<button class="qk-btn g" type="button" data-sug="${esc(x.drive_link)}" title="${esc(x.drive_link)}">📁 ${esc(x.form_key || "Intake")} · ${when(x.drive_at)}</button>`).join("")}</div>` : ""}
+      <div class="qk-url"><input class="qk-in" id="qkDrvIn" placeholder="Paste the Google Drive folder link" value="${esc(r.drive_parent || "")}" aria-label="Google Drive folder link"><button class="qk-btn" type="button" id="qkDrvGo"${r.docs_destroyed_at ? " disabled" : ""}>Send to this folder</button></div>
+      <div id="qkDrvOut" class="qk-sum" style="margin-top:8px"></div>`;
+    const inp = el.querySelector("#qkDrvIn"), out = el.querySelector("#qkDrvOut");
+    el.querySelectorAll("[data-sug]").forEach((b) => b.onclick = () => { inp.value = b.dataset.sug; inp.focus(); });
+    el.querySelector("#qkDrvGo").onclick = async (e) => {
+      const b = e.target, link = inp.value.trim();
+      if (!link) { out.innerHTML = `<span style="color:#b42318">Paste the folder link first.</span>`; return; }
+      b.disabled = true; const fails = [];
+      try {
+        b.textContent = "Checking the folder…";
+        const st = await post("drive-start", { id: r.id, folder: link });
+        if (!st.ok) throw new Error(st.error || "Couldn't start.");
+        for (let i = 0; i < st.docs.length; i++) {
+          const d = st.docs[i]; b.textContent = `Copying ${i + 1} of ${st.docs.length}…`;
+          let j = await post("drive-doc", { id: r.id, doc: d.doc, folder: st.folder, name: d.name }).catch((x) => ({ ok: false, error: x.message }));
+          if (!j.ok) j = await post("drive-doc", { id: r.id, doc: d.doc, folder: st.folder, name: d.name }).catch((x) => ({ ok: false, error: x.message }));
+          if (!j.ok) fails.push(d.name + ": " + (j.error || "failed"));
+        }
+        const done = await post("drive-done", { id: r.id, folder: st.folder, parent: st.parent });
+        if (!done.ok) throw new Error(done.error || "Couldn't finish.");
+        r.drive_link = done.link; r.drive_at = new Date().toISOString(); r.drive_parent = done.parentLink || link;
+        out.innerHTML = `<div style="border:1px solid var(--accent);border-radius:12px;padding:10px 12px;color:var(--fg)"><b>${fails.length ? "Sent, with problems" : "Sent ✓"}</b> · summary + ${st.docs.length - fails.length} of ${st.docs.length} documents · <a href="${esc(done.link)}" target="_blank" rel="noopener">Open in Drive ↗</a>
+          ${fails.length ? `<ul style="color:#b42318;margin:6px 0 0">${fails.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}</div>`;
+      } catch (x) { out.innerHTML = `<span style="color:#b42318">${esc(x.message)}</span>`; if (/connect/i.test(x.message)) DRV = null; }
+      b.textContent = "Send to this folder"; b.disabled = false;
+    };
   }
   async function getFile(id, name, view) {
     const w = view ? window.open("", "_blank") : null;

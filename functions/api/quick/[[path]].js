@@ -12,6 +12,7 @@ import { tgQuick } from "../../_telegram.js";
 import { sectionOn, fieldOn, missing, progress } from "../../../assets/intake-config.js";
 import { buildSpec, QUICK_CONSENT } from "../../../assets/quick-config.js";
 import { summaryPdf, zip } from "../../_intake_file.js";
+import { makeFolder, upload as driveUpload, folderAlive } from "../../_gdrive.js";
 
 const MAX_FILES = 80, MAX_PER_DOC = 15, ATTACH_MAX = 25 * 1024 * 1024, ZIP_MAX = 95 * 1024 * 1024;
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
@@ -256,23 +257,9 @@ async function admin({ request, env }, route, m) {
   if (route === "zip" && m === "GET") {   // answers summary PDF plus every uploaded document, built on the spot
     const r = await env.DB.prepare(`SELECT * FROM quick_forms WHERE id = ?1`).bind(url.searchParams.get("id") || "").first();
     if (!r || !env.RESUMES) return json({ ok: false, error: "Not found." }, 404);
-    const spec = P(r.spec, { sections: [], docs: [] }), data = P(r.data, {}), docs = await docsOf(env, r.id), name = r.name || "Client";
-    const B = [{ t: "title", a: name }, { t: "sub", a: `Temporary form: ${spec.title}. Created ${fmt(r.created)}; submitted ${fmt(r.resubmitted || r.submitted)} (Edmonton time).${r.email ? " Email " + r.email + "." : ""}${r.phone ? " Phone " + r.phone + "." : ""}` },
-      { t: "p", a: "Confidential client information. WorkerPool." }];
-    for (const b of answerBlocks(spec, data)) {
-      B.push({ t: "h", a: b.title });
-      if (b.reps) { if (!b.reps.length) B.push({ t: "p", a: "None" }); b.reps.forEach((p, i) => { B.push({ t: "n", a: `${i + 1}.` }); p.forEach(([a, v]) => B.push({ t: "kv", a, b: v })); }); }
-      else if (!b.pairs.length) B.push({ t: "p", a: "Not answered" }); else b.pairs.forEach(([a, v]) => B.push({ t: "kv", a, b: v }));
-    }
-    B.push({ t: "h", a: "Documents" });
-    const out = [], used = new Set(); let total = 0;
-    spec.docs.forEach((d, i) => {
-      const mine = docs.filter((x) => x.doc_key === d.k);
-      B.push({ t: "kv", a: d.l, b: mine.length ? mine.map((x) => x.name).join("\n") : "Not uploaded" });
-      mine.forEach((x) => { let n = `${String(i + 1).padStart(2, "0")} ${safe(d.l.split(/[:(]/)[0])}/${safe(x.name)}`; let k = 2; while (used.has(n)) n = n.replace(/(\.[^./]+)?$/, ` (${k++})$1`); used.add(n); out.push({ name: n, doc: x }); });
-    });
-    if (r.consent_at) { B.push({ t: "h", a: "Consent recorded" }); B.push({ t: "kv", a: "Given", b: fmt(r.consent_at) }); B.push({ t: "p", a: r.consent_text || QUICK_CONSENT }); }
-    const files = [{ name: `00 Summary - ${safe(name)}.pdf`, data: summaryPdf(B) }];
+    const { name, files: summary, out } = await pack(env, r);
+    const files = summary.slice();
+    let total = 0;
     for (const f of out) {
       const obj = await env.RESUMES.get(f.doc.r2_key); if (!obj) continue;
       const buf = new Uint8Array(await obj.arrayBuffer()); total += buf.length;
@@ -281,6 +268,17 @@ async function admin({ request, env }, route, m) {
     }
     const ascii = (t) => safe(t).normalize("NFKD").replace(/[^\x20-\x7e]/g, "").trim();
     return new Response(zip(files), { headers: { "content-type": "application/zip", "content-disposition": `attachment; filename="${(ascii(name) || "Client").replace(/"/g, "")} - temporary form.zip"`, "cache-control": "private, no-store" } });
+  }
+  if (route === "drive-suggest" && m === "GET") {   // intake-form Drive folders already made for this person (match by email, then name)
+    const r = await env.DB.prepare(`SELECT name, email FROM quick_forms WHERE id = ?1`).bind(url.searchParams.get("id") || "").first();
+    if (!r) return json({ ok: false, error: "Not found." }, 404);
+    let rows = [];
+    try {
+      rows = (await env.DB.prepare(`SELECT i.id, i.form_key, i.drive_link, i.drive_at, u.name, u.email FROM intakes i JOIN users u ON u.id = i.user_id
+        WHERE i.drive_link IS NOT NULL AND i.drive_link != '' AND ((?1 != '' AND lower(u.email) = ?1) OR (?2 != '' AND lower(trim(u.name)) = ?2)) ORDER BY i.drive_at DESC LIMIT 6`)
+        .bind(String(r.email || "").toLowerCase(), String(r.name || "").trim().toLowerCase()).all()).results;
+    } catch (e) { rows = []; }
+    return json({ ok: true, rows });
   }
   if (m !== "POST") return json({ ok: false, error: "Not found." }, 404);
   const b = await readJson(request, 60000) || {};
@@ -315,6 +313,45 @@ async function admin({ request, env }, route, m) {
   const r = await env.DB.prepare(`SELECT * FROM quick_forms WHERE id = ?1`).bind(str(b.id, 60)).first();
   if (!r) return json({ ok: false, error: "Not found." }, 404);
   const spec = P(r.spec, { title: "your form" }), now = new Date().toISOString();
+  /* ---- Send to Google Drive: into a folder the admin pastes (e.g. the folder an intake form was sent to) ----
+     drive-start {id, folder: link or id} → checks the folder, makes "Temporary form - <title> - <date>" inside it,
+       uploads the answers summary PDF and returns the documents to copy
+     drive-doc {id, doc, folder, name} → copies one document (one per request, so big files never pile up)
+     drive-done {id, folder, parent} → records the folder on the form */
+  if (route.startsWith("drive-")) {
+    for (const c of ["drive_link TEXT", "drive_at TEXT", "drive_parent TEXT"]) { try { await env.DB.prepare(`ALTER TABLE quick_forms ADD COLUMN ${c}`).run(); } catch (e) {} }
+    try {
+      if (route === "drive-start") {
+        if (!env.RESUMES) return json({ ok: false, error: "File storage isn't connected." }, 503);
+        const raw = str(b.folder, 400);
+        const fid = (raw.match(/\/folders\/([A-Za-z0-9_-]{10,})/) || raw.match(/[?&]id=([A-Za-z0-9_-]{10,})/) || raw.match(/^([A-Za-z0-9_-]{10,})$/) || [])[1];
+        if (!fid) return json({ ok: false, error: "Paste a Google Drive folder link (it looks like https://drive.google.com/drive/folders/…)." }, 400);
+        const parent = await folderAlive(env, fid);
+        if (!parent) return json({ ok: false, error: "WorkerPool can't open that folder. It can only add to folders it made itself, such as the folder an intake form was sent to (copy that link from the intake form). Also check the folder isn't in the trash and Google Drive is still connected." }, 404);
+        const { spec, files, out } = await pack(env, r);
+        const stamp = new Date().toLocaleString("sv-SE", { timeZone: "America/Edmonton" }).slice(0, 16).replace(" ", " at ").replace(":", "h");
+        const folder = await makeFolder(env, `Temporary form - ${spec.title || "information"} - ${stamp}`.replace(/[\\/]/g, "-").slice(0, 200), fid);
+        for (const f of files) await driveUpload(env, folder.id, f.name, "application/pdf", f.data);
+        return json({ ok: true, folder: folder.id, parent: fid, parentLink: parent.webViewLink, docs: out.map((f) => ({ doc: f.doc.id, name: f.name.replace("/", " - "), size: f.doc.size })) });
+      }
+      if (route === "drive-doc") {
+        const d = await env.DB.prepare(`SELECT * FROM quick_docs WHERE id = ?1 AND form_id = ?2`).bind(str(b.doc, 60), r.id).first();
+        if (!d) return json({ ok: false, error: "That document isn't on this form." }, 404);
+        const obj = await env.RESUMES.get(d.r2_key);
+        if (!obj) return json({ ok: false, error: `${d.name} was removed from storage.` }, 404);
+        await driveUpload(env, str(b.folder, 100), str(b.name, 220).replace(/[\\/]/g, "-") || d.name, d.type || "application/octet-stream", await obj.arrayBuffer());
+        return json({ ok: true });
+      }
+      if (route === "drive-done") {
+        const f = await folderAlive(env, str(b.folder, 100));
+        if (!f) return json({ ok: false, error: "The Drive folder couldn't be found." }, 404);
+        const pf = await folderAlive(env, str(b.parent, 100));
+        await env.DB.prepare(`UPDATE quick_forms SET drive_link = ?1, drive_at = ?2, drive_parent = ?3 WHERE id = ?4`).bind(f.webViewLink || "", now, (pf && pf.webViewLink) || "", r.id).run();
+        return json({ ok: true, link: f.webViewLink, parentLink: pf && pf.webViewLink });
+      }
+    } catch (e) { return json({ ok: false, error: String(e.message || e).slice(0, 300) }, 502); }
+    return json({ ok: false, error: "Not found." }, 404);
+  }
   if (route === "status") {
     const st = ["new", "reviewing", "need-info", "done"].includes(b.status) ? b.status : r.admin_status;
     await env.DB.prepare(`UPDATE quick_forms SET admin_status = ?1, admin_note = ?2, admin_seen = COALESCE(admin_seen, ?3) WHERE id = ?4`)
@@ -356,6 +393,27 @@ async function admin({ request, env }, route, m) {
   }
   return json({ ok: false, error: "Not found." }, 404);
 }
+// The answers summary PDF and the list of uploaded files (named "NN Document/file"), for the ZIP and for Google Drive.
+async function pack(env, r) {
+  const spec = P(r.spec, { sections: [], docs: [] }), data = P(r.data, {}), docs = await docsOf(env, r.id), name = r.name || "Client";
+    const B = [{ t: "title", a: name }, { t: "sub", a: `Temporary form: ${spec.title}. Created ${fmt(r.created)}; submitted ${fmt(r.resubmitted || r.submitted)} (Edmonton time).${r.email ? " Email " + r.email + "." : ""}${r.phone ? " Phone " + r.phone + "." : ""}` },
+      { t: "p", a: "Confidential client information. WorkerPool." }];
+    for (const b of answerBlocks(spec, data)) {
+      B.push({ t: "h", a: b.title });
+      if (b.reps) { if (!b.reps.length) B.push({ t: "p", a: "None" }); b.reps.forEach((p, i) => { B.push({ t: "n", a: `${i + 1}.` }); p.forEach(([a, v]) => B.push({ t: "kv", a, b: v })); }); }
+      else if (!b.pairs.length) B.push({ t: "p", a: "Not answered" }); else b.pairs.forEach(([a, v]) => B.push({ t: "kv", a, b: v }));
+    }
+    B.push({ t: "h", a: "Documents" });
+    const out = [], used = new Set();
+    spec.docs.forEach((d, i) => {
+      const mine = docs.filter((x) => x.doc_key === d.k);
+      B.push({ t: "kv", a: d.l, b: mine.length ? mine.map((x) => x.name).join("\n") : "Not uploaded" });
+      mine.forEach((x) => { let n = `${String(i + 1).padStart(2, "0")} ${safe(d.l.split(/[:(]/)[0])}/${safe(x.name)}`; let k = 2; while (used.has(n)) n = n.replace(/(\.[^./]+)?$/, ` (${k++})$1`); used.add(n); out.push({ name: n, doc: x }); });
+    });
+    if (r.consent_at) { B.push({ t: "h", a: "Consent recorded" }); B.push({ t: "kv", a: "Given", b: fmt(r.consent_at) }); B.push({ t: "p", a: r.consent_text || QUICK_CONSENT }); }
+    return { name, spec, files: [{ name: `00 Summary - ${safe(name)}.pdf`, data: summaryPdf(B) }], out };
+}
+
 async function emailLink(env, r, spec, again) {
   const ok = await sendR(env, r.rcic_id, r.email, again ? "Please update your information" : "Information and documents needed",
     `Hi ${first(r.name)},\n\nPlease use this secure link to ${again ? "add or change" : "fill in"} the information and upload the documents we need${spec.title ? ` (${spec.title})` : ""}:\n\n${linkOf(env, r.token)}\n\nNo account or sign-up is needed. Your answers save as you go, so you can come back to the same link until ${day(r.expires)}.${r.message ? `\n\nMessage from our team:\n${r.message}` : ""}\n\nIf you have questions, reply to this email.\n\nWorkerPool`);

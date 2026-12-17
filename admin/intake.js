@@ -308,11 +308,16 @@
         `Keep everything confidential: send files in the chat only, no shared links.`,
       ].join("\n");
     };
-    const last = r.drive_link ? `<div class="ik-note" style="margin-bottom:8px">Last sent ${when(r.drive_at)} · <a href="${esc(r.drive_link)}" target="_blank" rel="noopener">Open in Drive ↗</a></div>` : "";
+    const linkBox = (l, at) => `<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px"><div class="ik-note" style="margin:0 0 6px">📁 Google Drive folder${at ? ` · sent ${when(at)}` : ""}. Copy the link to send this client's Temporary forms to the same folder (Temporary forms → open the form → Send to Google Drive → paste).</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><input class="ik-in" readonly value="${esc(l)}" aria-label="Google Drive folder link" style="flex:1;min-width:200px" onfocus="this.select()">
+      <button class="ik-btn" type="button" data-dvcp="${esc(l)}">Copy link</button><a class="ik-btn g" href="${esc(l)}" target="_blank" rel="noopener">Open in Drive ↗</a></div></div>`;
+    const last = r.drive_link ? linkBox(r.drive_link, r.drive_at) : "";
     el.innerHTML = head + `<p class="ik-note" style="margin:0 0 8px">Copies the answers summary, a machine-readable answers file and all ${docs.length} document${docs.length === 1 ? "" : "s"} into a new folder in <b>${esc(DRV.email || "your Google Drive")}</b> → WorkerPool Client Files. Then paste the message below into your Claude chat.</p>${last}
       <div class="ik-acts"><button class="ik-btn" type="button" id="dvGo"${r.docs_destroyed_at ? " disabled" : ""}>${r.drive_link ? "Send again (new folder)" : "Send to Google Drive"}</button><button class="ik-btn g" type="button" id="dvOff">Disconnect Drive</button></div>
       <div id="dvOut" class="ik-note" style="margin-top:8px"></div>`;
     const out = el.querySelector("#dvOut");
+    const wireCp = () => el.querySelectorAll("[data-dvcp]").forEach((b) => b.onclick = () => copy(b.dataset.dvcp, b));
+    wireCp();
     el.querySelector("#dvOff").onclick = async () => { if (!confirm("Disconnect Google Drive? Folders already in your Drive stay there.")) return; try { await driveApi("disconnect", "POST"); DRV = null; driveCard(el, r, name, form, docs, ctx); } catch (e) { alert(e.message); } };
     el.querySelector("#dvGo").onclick = async (e) => {
       const b = e.target; b.disabled = true; const fails = [];
@@ -327,11 +332,12 @@
         const done = await post("drive-done", { id: r.id, folder: st.folder });
         r.drive_link = done.link; r.drive_at = new Date().toISOString();
         const m = msgFor(st.folderName);
-        out.innerHTML = `<div style="border:1px solid var(--accent);border-radius:12px;padding:12px;margin-top:4px;color:var(--fg)"><b>${fails.length ? "Sent, with problems" : "Sent ✓"}</b> · ${st.docs.length - fails.length} of ${st.docs.length} documents copied · <a href="${esc(done.link)}" target="_blank" rel="noopener">Open in Drive ↗</a>
+        out.innerHTML = linkBox(done.link, r.drive_at) + `<div style="border:1px solid var(--accent);border-radius:12px;padding:12px;margin-top:4px;color:var(--fg)"><b>${fails.length ? "Sent, with problems" : "Sent ✓"}</b> · ${st.docs.length - fails.length} of ${st.docs.length} documents copied · <a href="${esc(done.link)}" target="_blank" rel="noopener">Open in Drive ↗</a>
           ${fails.length ? `<ul style="color:#b42318">${fails.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}
           <div style="margin-top:8px">Paste this into your Claude chat:</div><textarea class="ik-in" id="dvMsg" rows="8" style="width:100%;margin-top:4px">${esc(m)}</textarea>
           <button class="ik-btn" type="button" id="dvCopy" style="margin-top:6px">Copy message for Claude</button></div>`;
         out.querySelector("#dvCopy").onclick = (ev) => copy(out.querySelector("#dvMsg").value, ev.target);
+        wireCp();
         b.textContent = "Send again (new folder)";
       } catch (x) { out.innerHTML = `<span style="color:#b42318">${esc(x.message)}</span>`; b.textContent = "Send to Google Drive"; if (/connect/i.test(x.message)) DRV = null; }
       b.disabled = false;
