@@ -243,8 +243,8 @@ const round1 = (n) => Math.round(n * 10) / 10;
 
 /* ======================= PDF: stamp fields + certificate ======================= */
 // Characters the standard Helvetica font can't draw are replaced.
-const latin = (s) => String(s ?? "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/…/g, "...").replace(/[^\x20-\x7e\xa0-\xff]/g, "?");
-const b64bytes = (dataUrl) => { const s = String(dataUrl || "").replace(/^data:image\/png;base64,/, ""); const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+export const latin = (s) => String(s ?? "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/…/g, "...").replace(/[^\x20-\x7e\xa0-\xff]/g, "?");
+export const b64bytes = (dataUrl) => { const s = String(dataUrl || "").replace(/^data:image\/png;base64,/, ""); const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
 export function pngOk(dataUrl, maxBytes = 300000) {
   if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/png;base64,") || dataUrl.length > maxBytes * 1.4) return false;
   try { const b = b64bytes(dataUrl); return b.length > 60 && PNG_MAGIC(b); } catch { return false; }
@@ -252,13 +252,13 @@ export function pngOk(dataUrl, maxBytes = 300000) {
 const BLUE = rgb(0.13, 0.32, 0.6), GREY = rgb(0.4, 0.42, 0.45), INK = rgb(0.07, 0.1, 0.18), LINE = rgb(0.8, 0.83, 0.85);
 
 // Maps a point given in the page's displayed frame (points from the top-left, after rotation) to PDF user space.
-function mapper(page) {
+export function mapper(page) {
   const b = page.getCropBox(), r = ((page.getRotation().angle % 360) + 360) % 360, W = b.width, H = b.height;
   const Dw = r === 90 || r === 270 ? H : W, Dh = r === 90 || r === 270 ? W : H;
   const pt = (X, Y) => r === 0 ? { x: b.x + X, y: b.y + H - Y } : r === 90 ? { x: b.x + Y, y: b.y + X } : r === 180 ? { x: b.x + W - X, y: b.y + Y } : { x: b.x + W - Y, y: b.y + H - X };
   return { r, Dw, Dh, pt, rot: degrees(r) };
 }
-function fitText(font, text, maxW, maxSize) {
+export function fitText(font, text, maxW, maxSize) {
   let size = maxSize;
   while (size > 4 && font.widthOfTextAtSize(text, size) > maxW) size -= 0.5;
   return size;
