@@ -432,6 +432,8 @@ async function api(path){
   const j=await r.json(); if(!j.ok) throw new Error(j.error||"Request failed"); return j.rows;
 }
 async function load(){
+  // The tabs' scripts come after this one: a window opened straight onto a tool (/admin/#tab=…) waits for them.
+  if(document.readyState==="loading") await new Promise(r=>addEventListener("DOMContentLoaded",r,{once:true}));
   const days = range===0?3650:Math.max(range,1);
   try{
     if(tab==="chat"){ await chatList(); render(); return; }
