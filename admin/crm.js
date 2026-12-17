@@ -105,6 +105,7 @@
   // Optional RCIC on an intake link sent from CRM: the client's emails then come from "RCIC | organization · powered by
   // WorkerPool Canada" (functions/_rcic.js). The last one picked is the default (shared with the other tabs).
   let RCL = null;
+  addEventListener("wp-rcics", (e) => { RCL = e.detail; });
   async function fillRcic() {
     const sel = document.getElementById("aRcic"); if (!sel) return;
     if (!RCL) { try { const r = await fetch("/api/intake/admin/rcics", { headers: { "x-admin-key": KEY } }); RCL = (await r.json()).rows || []; } catch (e) { return; } }

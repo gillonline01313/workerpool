@@ -94,6 +94,7 @@
   // Optional RCIC: the client's emails for this form come from "RCIC | organization · powered by WorkerPool Canada".
   // The last one picked is the default (shared with the other tabs).
   let RCL = null;
+  addEventListener("wp-rcics", (e) => { RCL = e.detail; });
   const lastRcic = () => { try { return localStorage.getItem("wp_last_rcic") || ""; } catch (e) { return ""; } };
   const rcicOpts = () => `<option value="">No RCIC: send as WorkerPool</option>` + (RCL || []).map((x) => `<option value="${esc(x.id)}"${x.id === lastRcic() ? " selected" : ""}>${esc(x.name)}${x.firm ? " · " + esc(x.firm) : ""}</option>`).join("");
   async function fillRcic() {

@@ -215,6 +215,7 @@
 
   /* ---------- RCIC for this file (saved profiles, picked per form) ---------- */
   let RC = null;
+  addEventListener("wp-rcics", (e) => { RC = e.detail; });   // an RCIC added from the console (admin/console.js)
   async function rcicCard(el, r, ctx) {
     if (!el) return;
     const head = `<h3>RCIC for this file</h3>`;

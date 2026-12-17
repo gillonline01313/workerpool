@@ -252,6 +252,52 @@
     if (RCICS.some((x) => x.id === last)) sel.value = last;
     sel.addEventListener("change", () => { try { localStorage.setItem("wp_last_rcic", sel.value); } catch (e) {} });
   }
+  /* "＋ Add a new RCIC…" at the end of every "Send as RCIC" list (Intake, CRM, Temporary forms, Card requests, Chats,
+     eSign): a small form saves the profile (the same list Final review and Intake forms use) and picks it there. */
+  const RCIC_SELECTS = "#ikRcic,#qkRcic,#aRcic,#bRcic,#cnRcic,#ccRcic";
+  const addOpt = (sel) => { if (sel && sel.matches(RCIC_SELECTS) && !sel.querySelector('option[value="__new"]')) { const o = document.createElement("option"); o.value = "__new"; o.textContent = "＋ Add a new RCIC…"; sel.appendChild(o); } };
+  ["mousedown", "focusin", "keydown"].forEach((ev) => document.addEventListener(ev, (e) => addOpt(e.target && e.target.closest && e.target.closest("select")), true));
+  document.addEventListener("change", (e) => {
+    const sel = e.target; if (!sel.matches || !sel.matches(RCIC_SELECTS) || sel.value !== "__new") return;
+    e.stopImmediatePropagation();
+    const prev = sel.dataset.prev || ""; sel.value = prev;
+    rcicForm(async (rc) => {
+      if (!rc) return;
+      const o = document.createElement("option"); o.value = rc.id; o.textContent = rc.name + (rc.firm ? " · " + rc.firm : "");
+      sel.insertBefore(o, sel.querySelector('option[value="__new"]')); sel.value = rc.id; sel.dataset.prev = rc.id;
+      sel.dispatchEvent(new Event("change", { bubbles: true }));   // the tab saves the choice as usual
+    });
+  }, true);
+  document.addEventListener("change", (e) => { if (e.target.matches && e.target.matches(RCIC_SELECTS) && e.target.value !== "__new") e.target.dataset.prev = e.target.value; });
+  function rcicForm(done) {
+    let ov = $("#admRcicOv"); if (ov) ov.remove();
+    ov = document.createElement("div"); ov.id = "admRcicOv"; ov.className = "adm-ov";
+    const f = (k, l, ph, t) => `<label class="adm-fl">${l}<input id="arc_${k}" ${t ? `type="${t}"` : ""} placeholder="${ph}" autocomplete="off"></label>`;
+    ov.innerHTML = `<form class="adm-find" id="arcF" style="gap:10px;padding:16px"><b style="font-size:1.05rem">Add a new RCIC</b>
+      <p class="adm-hint" style="margin:0">Saved to your RCIC list for every tab. Client emails for files with this RCIC come from “name | organization · powered by WorkerPool Canada”.</p>
+      <div class="adm-fg">${f("name", "Name *", "e.g. Ritesh Vaid")}${f("licence", "CICC licence #", "R712345")}${f("firm", "Organization", "e.g. Ruby Immigration Ltd")}
+        ${f("email", "Email", "rcic@firm.ca", "email")}${f("phone", "Phone", "+1 306 …")}${f("address", "Address", "Street, city, province")}</div>
+      <div style="display:flex;gap:8px;align-items:center"><button class="adm-chip on" type="submit" id="arcSave" style="padding:8px 16px">Save and use</button><button class="adm-chip" type="button" id="arcX" style="padding:8px 16px">Cancel</button><span id="arcErr" style="color:#c0392b;font-size:.84rem"></span></div></form>`;
+    document.body.appendChild(ov);
+    const close = (rc) => { ov.remove(); done(rc || null); };
+    ov.addEventListener("pointerdown", (e) => { if (e.target === ov) close(); });
+    $("#arcX").onclick = () => close();
+    ov.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+    $("#arc_name").focus();
+    $("#arcF").onsubmit = async (e) => {
+      e.preventDefault();
+      const rc = {}; ["name", "licence", "firm", "email", "phone", "address"].forEach((k) => (rc[k] = $("#arc_" + k).value.trim()));
+      if (!rc.name) { $("#arcErr").textContent = "Enter the RCIC's name."; return; }
+      $("#arcSave").disabled = true;
+      try {
+        const r = await fetch("/api/intake/admin/rcic-save", { method: "POST", headers: { "x-admin-key": (window.__admKey && window.__admKey()) || "", "content-type": "application/json" }, body: JSON.stringify({ rcic: rc }) });
+        const j = await r.json(); if (!r.ok || !j.ok) throw new Error(j.error || "Couldn't save.");
+        RCICS = j.rows || null;
+        window.dispatchEvent(new CustomEvent("wp-rcics", { detail: j.rows || [] }));   // tabs with their own copy of the list refresh it
+        close({ ...rc, id: j.id });
+      } catch (x) { $("#arcErr").textContent = x.message; $("#arcSave").disabled = false; }
+    };
+  }
   window.WPRecent = { client };
   window.WPConsole = { init, intercept, goTool, render, views, rcicSelect };
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", init); else init();

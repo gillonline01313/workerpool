@@ -310,6 +310,9 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
 .adm-hit{font:inherit;display:flex;justify-content:space-between;gap:10px;align-items:center;text-align:left;border:0;background:transparent;color:var(--fg);padding:9px 10px;border-radius:8px;cursor:pointer;font-size:.92rem}
 .adm-hit small{color:var(--muted);font-size:.76rem;white-space:nowrap}.adm-hit.on,.adm-hit:hover{background:var(--accent-soft)}
 .adm-hint{margin:2px 4px 0;font-size:.72rem;color:var(--muted)}
+.adm-fg{display:grid;grid-template-columns:1fr 1fr;gap:8px}.adm-fl{display:flex;flex-direction:column;gap:3px;font-size:.78rem;color:var(--muted);font-weight:600}
+.adm-fl input{font:inherit;font-size:.92rem;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}
+@media (max-width:600px){.adm-fg{grid-template-columns:1fr}}
 .adm-views{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--surface);align-self:flex-start;max-width:100%;overflow-x:auto}
 .adm-views button{font:inherit;font-size:.9rem;font-weight:600;border:0;border-radius:9px;background:transparent;color:var(--muted);padding:8px 14px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
 .adm-views button:hover{color:var(--fg)}
@@ -1916,15 +1919,15 @@ if(KEY) start();
 })();
 </script>
 <script src="/assets/cc-media.js?v=1"></script>
-<script src="/admin/console.js?v=4"></script>
+<script src="/admin/console.js?v=5"></script>
 <script src="/admin/client-chat.js?v=4"></script>
 <script src="/admin/history.js?v=3"></script>
 <script src="/admin/review.js?v=5"></script>
-<script src="/admin/quick.js?v=5"></script>
+<script src="/admin/quick.js?v=6"></script>
 <script src="/admin/cards.js?v=4"></script>
 <script src="/admin/assemble.js?v=2"></script>
-<script src="/admin/intake.js?v=19"></script>
-<script src="/admin/crm.js?v=15"></script>
+<script src="/admin/intake.js?v=20"></script>
+<script src="/admin/crm.js?v=16"></script>
 <script src="/admin/phones.js?v=1"></script>
 <script src="/admin/partners.js?v=4"></script>
 <script src="/admin/jobs.js?v=10"></script>
