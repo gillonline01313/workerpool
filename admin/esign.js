@@ -38,8 +38,11 @@
     const b = wrap.querySelector("#esPartBody");
     if (part === "env") {
       if (!window.WPEsign) { b.innerHTML = `<div class="wpa-empty">eSign didn't load. Refresh the page.</div>`; return; }
+      const fresh = !ui;
       if (!ui) { const d = document.createElement("div"); ui = window.WPEsign.mount(d, { base: "/api/esign/admin/", headers: { "x-admin-key": KEY }, admin: true }); ui.el = d; }
-      b.innerHTML = ""; b.appendChild(ui.el); return;
+      b.innerHTML = ""; b.appendChild(ui.el);
+      if (pending) { const id = pending; pending = null; setTimeout(() => ui.open(id), fresh ? 600 : 0); }   // after the list's first load
+      return;
     }
     b.innerHTML = `<div class="wpa-empty">Loading…</div>`;
     try { bill = await call("bill"); } catch (e) { b.innerHTML = `<div class="wpa-empty">Couldn't load: ${esc(e.message)}</div>`; return; }
@@ -162,5 +165,8 @@
     });
   }
 
-  window.WPEsignAdmin = { load };
+  // Console search: open this envelope next time the tab draws.
+  let pending = null;
+  function focus(id) { pending = id; part = "env"; if (wrap) { drawNav(); show(); } }
+  window.WPEsignAdmin = { load, focus };
 })();

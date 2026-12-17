@@ -2,6 +2,7 @@
    cc*   = client chat links (/c/<token>, admin → Chats)
    live* = website live chat (admin → Live chat) */
 import { sendEmail } from "./_lib.js";
+import { asRcic } from "./_rcic.js";
 import { logTouch } from "./_crm_bridge.js";
 
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
@@ -34,8 +35,12 @@ export async function ccEmailClient(env, link, text, force) {
   if (link.partner_id) {
     try { const p = await env.DB.prepare(`SELECT firm FROM partners WHERE id = ?1`).bind(link.partner_id).first(); if (p && p.firm) brand = p.firm; } catch {}
   }
-  return sendEmail(env, link.email, `You have a new message from ${brand}`,
-    `Hi ${first(link.name)},\n\n${text}\n\nOpen your chat: ${site(env)}/c/${link.token}\n\nKeep this link private. It opens your conversation.\n\n${brand}`);
+  const body = `Hi ${first(link.name)},\n\n${text}\n\nOpen your chat: ${site(env)}/c/${link.token}\n\nKeep this link private. It opens your conversation.\n\n${brand}`;
+  if (!link.partner_id && link.rcic_id) {   // a chat with an RCIC: the email comes from them (functions/_rcic.js)
+    const x = await asRcic(env, link.rcic_id, body);
+    if (x.rc) return sendEmail(env, link.email, `You have a new message from ${x.rc.name}`, x.text, undefined, x.opts);
+  }
+  return sendEmail(env, link.email, `You have a new message from ${brand}`, body);
 }
 export async function ccReply(env, linkId, text) {
   const link = await env.DB.prepare(`SELECT * FROM cc_links WHERE id = ?1`).bind(linkId).first();

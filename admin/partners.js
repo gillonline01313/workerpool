@@ -185,6 +185,8 @@
   function label() { const t = document.getElementById("ptTab"); if (!t || !D) return; const n = D.rows.filter((p) => p.status === "pending").length; t.textContent = n ? `Partners (${n} to approve)` : "Partners"; t.style.fontWeight = n ? "700" : ""; }
   let bIv = null;
   async function badge(key) { if (key) KEY = key; if (!KEY) return; try { D = await call("list"); label(); } catch (e) {} if (!bIv) bIv = setInterval(() => { if (!document.hidden && !body) badge(); }, 60000); }
-  window.WPPartners = { load, badge };
+  // Console search: open this partner's details next time the tab draws.
+  function focus(id) { open = id; detail = null; q = ""; }
+  window.WPPartners = { load, badge, focus };
 })();
 try { const k = sessionStorage.getItem("wp_admin"); if (k) window.WPPartners.badge(k); } catch (e) {}

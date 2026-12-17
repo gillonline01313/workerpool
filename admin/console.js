@@ -14,7 +14,7 @@
   const $ = (s) => document.querySelector(s);
   const narrow = () => matchMedia("(max-width: 900px)").matches || matchMedia("(display-mode: standalone)").matches;
   const mode = () => ls.get("wp_open_mode", narrow() ? "here" : "window");
-  const CLIENT_TABS = { crm: "CRM", intake: "Intake form", quick: "Temporary form", review: "Final review", cards: "Card request", leads: "Lead", cchat: "Chat" };
+  const CLIENT_TABS = { crm: "CRM", intake: "Intake form", quick: "Temporary form", review: "Final review", cards: "Card request", leads: "Lead", cchat: "Chat", esign: "eSign", partners: "Partner" };
   let lastAct = Date.now();
   ["pointerdown", "keydown", "wheel", "touchstart"].forEach((e) => addEventListener(e, () => (lastAct = Date.now()), { passive: true, capture: true }));
 
@@ -117,20 +117,42 @@
     let ov = $("#admFindOv");
     if (!ov) { ov = document.createElement("div"); ov.id = "admFindOv"; ov.className = "adm-ov"; document.body.appendChild(ov); ov.addEventListener("pointerdown", (e) => { if (e.target === ov) ov.hidden = true; }); }
     ov.hidden = false;
-    ov.innerHTML = `<div class="adm-find" role="dialog" aria-label="Go to a tool or client"><input id="admQ" placeholder="Type a tool or a recent client…" autocomplete="off"><div id="admRes"></div>
+    ov.innerHTML = `<div class="adm-find" role="dialog" aria-label="Go to a tool or client"><input id="admQ" placeholder="Type a tool, or any client, signer, RCIC or partner: name, email or phone…" autocomplete="off"><div id="admRes"></div>
       <p class="adm-hint">Enter opens · Shift+Enter opens in the other place (${mode() === "window" ? "this window" : "a new window"}) · Esc closes</p></div>`;
-    const q = $("#admQ"), res = $("#admRes"); let sel = 0, list = [];
+    const q = $("#admQ"), res = $("#admRes"); let sel = 0, list = [], found = { q: "", rows: [], busy: false }, timer = 0;
+    // Records from every tab (server search: admin API "search"), for 2+ letters or 4+ digits.
+    const ask = (s) => {
+      clearTimeout(timer);
+      if (s.length < 2) { found = { q: s, rows: [], busy: false }; return; }
+      found.busy = true;
+      timer = setTimeout(async () => {
+        try { const r = await fetch("/api/admin/search?q=" + encodeURIComponent(s), { headers: { "x-admin-key": (window.__admKey && window.__admKey()) || "" } });
+          const j = await r.json(); if (q.value.trim().toLowerCase() === s) { found = { q: s, rows: j.rows || [], busy: false }; draw(); } }
+        catch (e) { found.busy = false; draw(); }
+      }, 220);
+    };
     const draw = () => {
       const s = q.value.trim().toLowerCase(), r = R();
-      const C = Object.values(r.clients).sort((a, b) => b.at - a.at).filter((c) => !s || (c.name + " " + c.sub).toLowerCase().includes(s)).map((c) => ({ k: "c", c, t: c.name, sub: c.sub }));
-      const T = tools().filter((x) => !s || (x.name + " " + x.group).toLowerCase().includes(s)).map((x) => ({ k: "t", id: x.id, t: x.name, sub: x.group, at: r.tools[x.id] || 0 }))
+      const C = Object.values(r.clients).sort((a, b) => b.at - a.at).filter((c) => !s || (c.name + " " + c.sub).toLowerCase().includes(s)).map((c) => ({ k: "c", c, t: c.name, sub: c.sub, g: "Recent" }));
+      const have = new Set(C.map((x) => x.c.type + ":" + x.c.id));
+      const F = found.q === s ? found.rows.filter((x) => !have.has(x.type + ":" + x.id)).map((x) => x.type.startsWith("tool:") ? { k: "t", id: x.type.slice(5), t: x.name, sub: x.sub, g: "Records" }
+        : { k: "c", c: { type: x.type, id: x.id, name: x.name, sub: x.sub }, t: x.name, sub: x.sub + (x.at ? " · " + x.at : ""), g: "Records" }) : [];
+      const T = tools().filter((x) => !s || (x.name + " " + x.group).toLowerCase().includes(s)).map((x) => ({ k: "t", id: x.id, t: x.name, sub: x.group, at: r.tools[x.id] || 0, g: "Tools" }))
         .sort((a, b) => (s ? 0 : b.at - a.at));
-      list = [...C, ...T].slice(0, 14); sel = Math.min(sel, Math.max(0, list.length - 1));
-      res.innerHTML = list.length ? list.map((x, i) => `<button type="button" class="adm-hit${i === sel ? " on" : ""}" data-i="${i}"><span>${x.k === "c" ? "👤 " : ""}${esc(x.t)}</span><small>${esc(x.sub)}</small></button>`).join("") : `<p class="adm-empty">Nothing matches.</p>`;
+      list = [...C, ...T.slice(0, s ? 4 : 14), ...F].slice(0, 40);
+      // tools that match come first only when nothing else does; with a name typed, records lead
+      if (s && (C.length || F.length)) list = [...C, ...F, ...T.slice(0, 4)].slice(0, 40);
+      sel = Math.min(sel, Math.max(0, list.length - 1));
+      let g = "";
+      res.innerHTML = (list.length ? list.map((x, i) => { const head = s && x.g !== g ? `<div class="adm-gh" style="padding:8px 10px 2px">${(g = x.g) === "Records" ? "In every tab" : g === "Recent" ? "Recent clients" : "Tools"}</div>` : "";
+        return head + `<button type="button" class="adm-hit${i === sel ? " on" : ""}" data-i="${i}"><span>${x.k === "c" ? "👤 " : ""}${esc(x.t)}</span><small>${esc(x.sub)}</small></button>`; }).join("") : found.busy ? "" : `<p class="adm-empty">Nothing matches.</p>`)
+        + (found.busy && s.length >= 2 ? `<p class="adm-empty">Searching every tab…</p>` : "");
       res.querySelectorAll("[data-i]").forEach((b) => (b.onclick = (e) => pick(list[+b.dataset.i], e.shiftKey || e.ctrlKey || e.metaKey)));
+      const on = res.querySelector(".adm-hit.on"); if (on) on.scrollIntoView({ block: "nearest" });
     };
-    const pick = (x, other) => { if (!x) return; ov.hidden = true; const nw = (mode() === "window") !== !!other; x.k === "c" ? goClient(x.c, nw) : goTool(x.id, nw && x.id !== current()); };
-    q.oninput = () => { sel = 0; draw(); };
+    const pick = (x, other) => { if (!x) return; ov.hidden = true;
+      if (x.k === "c" && CLIENT_TABS[x.c.type]) { const r = R(); r.clients[x.c.type + ":" + x.c.id] = { type: x.c.type, id: x.c.id, name: String(x.c.name).slice(0, 80), sub: String(x.c.sub).slice(0, 90), at: Date.now() }; ls.set("wp_recent", r); } const nw = (mode() === "window") !== !!other; x.k === "c" ? goClient(x.c, nw) : goTool(x.id, nw && x.id !== current()); };
+    q.oninput = () => { sel = 0; ask(q.value.trim().toLowerCase()); draw(); };
     q.onkeydown = (e) => {
       if (e.key === "ArrowDown") { sel = Math.min(list.length - 1, sel + 1); draw(); e.preventDefault(); }
       else if (e.key === "ArrowUp") { sel = Math.max(0, sel - 1); draw(); e.preventDefault(); }
@@ -220,7 +242,17 @@
     };
     bar._apply = apply; bar._V = V; apply();
   }
+  /* Fills a "Send as RCIC (optional)" <select> with the saved RCICs; the last one picked (any tab) is the default. */
+  let RCICS = null;
+  async function rcicSelect(sel) {
+    if (!sel) return;
+    if (!RCICS) { try { const r = await fetch("/api/intake/admin/rcics", { headers: { "x-admin-key": (window.__admKey && window.__admKey()) || "" } }); RCICS = (await r.json()).rows || []; } catch (e) { RCICS = null; return; } }
+    let last = ""; try { last = localStorage.getItem("wp_last_rcic") || ""; } catch (e) {}
+    sel.innerHTML = `<option value="">No RCIC: send as WorkerPool</option>` + RCICS.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.firm ? " · " + esc(x.firm) : ""}</option>`).join("");
+    if (RCICS.some((x) => x.id === last)) sel.value = last;
+    sel.addEventListener("change", () => { try { localStorage.setItem("wp_last_rcic", sel.value); } catch (e) {} });
+  }
   window.WPRecent = { client };
-  window.WPConsole = { init, intercept, goTool, render, views };
+  window.WPConsole = { init, intercept, goTool, render, views, rcicSelect };
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", init); else init();
 })();

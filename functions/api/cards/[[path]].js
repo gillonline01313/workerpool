@@ -15,6 +15,9 @@
 // Client routes take the link's token (?t=). Admin routes are under /api/cards/admin/ and need x-admin-key.
 // Tables card_vault and card_requests are created automatically.
 import { json, readJson, str, isEmail, sendEmail, randomToken } from "../../_lib.js";
+import { rcicTables, rcicList, asRcic } from "../../_rcic.js";
+// Client emails for a request with an RCIC go out in the RCIC's name (functions/_rcic.js); none: as WorkerPool.
+async function sendR(env, rcicId, to, subject, text, replyTo, opts) { const x = await asRcic(env, rcicId, text, opts); return sendEmail(env, to, subject, x.text, replyTo, x.opts); }
 import { tgCard } from "../../_telegram.js";
 
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
@@ -200,8 +203,9 @@ async function admin({ request, env }, route, m) {
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'open', ?10, ?11, ?12, ?13)`)
       .bind(id, token, name, email, phone, str(b.purpose, 200) || "Application fees", str(b.amount, 40), str(b.message, 1000), str(b.note, 1000),
         now.toISOString(), new Date(now.getTime() + days * DAY).toISOString(), wipe, JSON.stringify([{ t: now.toISOString(), a: "Link created" }])).run();
+    if (b.rcic) { await rcicTables(env); await env.DB.prepare(`UPDATE card_requests SET rcic_id = ?1 WHERE id = ?2`).bind(str(b.rcic, 40), id).run(); }   // optional: email in the RCIC's name
     let emailed = false;
-    if (b.send && email) emailed = await emailLink(env, { name, email, purpose: str(b.purpose, 200), amount: str(b.amount, 40), message: str(b.message, 1000) }, token, days);
+    if (b.send && email) emailed = await emailLink(env, { name, email, purpose: str(b.purpose, 200), amount: str(b.amount, 40), message: str(b.message, 1000), rcic_id: str(b.rcic, 40) || null }, token, days);
     return json({ ok: true, id, link: linkOf(env, token), emailed });
   }
 
@@ -262,7 +266,7 @@ async function admin({ request, env }, route, m) {
 
 async function emailLink(env, r, token, days) {
   const amt = r.amount ? ` (${r.amount})` : "";
-  return sendEmail(env, r.email, "Secure link to send your card details",
+  return sendR(env, r.rcic_id, r.email, "Secure link to send your card details",
     `Hi ${first(r.name)},\n\nPlease use this secure link to send the card details for ${r.purpose || "your application fees"}${amt}:\n${linkOf(env, token)}\n\n` +
     `${r.message ? r.message + "\n\n" : ""}Your card number, expiry date and CVV are encrypted on your own device before they are sent, and are deleted once the payment is made. ` +
     `Please don't send card details by email, text or WhatsApp.\n\nThe link works for ${days} day${days > 1 ? "s" : ""}.\n\nWorkerPool`);

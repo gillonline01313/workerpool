@@ -504,8 +504,8 @@ let iv=null;
 // Direct links from phone alerts: /admin/#intake=<id> intake form, #crm=<id> CRM contact, #quick=<id> temporary form, #leads=<id> lead.
 function intakeHash(){ const th=location.hash.match(/^#tab=([a-z0-9]{2,20})$/); if(th&&document.querySelector(`#tabs button[data-t="${th[1]}"]`)){ tab=th[1]; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t===tab)); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){} if(window.WPPush) window.WPPush.seen(tab); return true; }
   if(location.hash==="#jobs"){ tab="jobs"; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t==="jobs")); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){} return true; }
-  const h=location.hash.match(/^#(intake|crm|quick|cards|leads|review|cchat)=([\w-]{8,64})$/); if(!h) return false;
-  const t=h[1], id=h[2], mod=()=>({crm:window.WPCrm,quick:window.WPQuick,cards:window.WPCards,leads:window.WPLeads,intake:window.WPIntake,review:window.WPReview,cchat:window.WPClientChat})[t];
+  const h=location.hash.match(/^#(intake|crm|quick|cards|leads|review|cchat|esign|partners)=([\w-]{6,64})$/); if(!h) return false;
+  const t=h[1], id=h[2], mod=()=>({crm:window.WPCrm,quick:window.WPQuick,cards:window.WPCards,leads:window.WPLeads,intake:window.WPIntake,review:window.WPReview,cchat:window.WPClientChat,esign:window.WPEsignAdmin,partners:window.WPPartners})[t];
   tab=t; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t===t)); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){}
   if(mod()&&mod().focus) mod().focus(id);
   else addEventListener("DOMContentLoaded",()=>{ if(!mod()||!mod().focus) return; mod().focus(id); $("#wpaBody").innerHTML=`<div class="wpa-empty">Opening…</div>`; load(); },{once:true}); // tab scripts load after this one
@@ -1916,17 +1916,17 @@ if(KEY) start();
 })();
 </script>
 <script src="/assets/cc-media.js?v=1"></script>
-<script src="/admin/console.js?v=2"></script>
-<script src="/admin/client-chat.js?v=3"></script>
+<script src="/admin/console.js?v=4"></script>
+<script src="/admin/client-chat.js?v=4"></script>
 <script src="/admin/history.js?v=3"></script>
 <script src="/admin/review.js?v=5"></script>
 <script src="/admin/quick.js?v=5"></script>
-<script src="/admin/cards.js?v=3"></script>
+<script src="/admin/cards.js?v=4"></script>
 <script src="/admin/assemble.js?v=2"></script>
 <script src="/admin/intake.js?v=19"></script>
 <script src="/admin/crm.js?v=15"></script>
 <script src="/admin/phones.js?v=1"></script>
-<script src="/admin/partners.js?v=3"></script>
+<script src="/admin/partners.js?v=4"></script>
 <script src="/admin/jobs.js?v=10"></script>
 <script src="/admin/leads.js?v=4"></script>
 <script src="/admin/profile-scan.js?v=2"></script>
@@ -1947,7 +1947,7 @@ if(KEY) start();
 <script src="/admin/futures-engine.js?v=1"></script>
 <script src="/admin/invest.js?v=3"></script>
 <script src="/assets/esign-ui.js?v=10"></script>
-<script src="/admin/esign.js?v=1"></script>
+<script src="/admin/esign.js?v=2"></script>
 <script src="/admin/pay-attempts.js?v=1"></script>
 <script src="/admin/alerts.js?v=5"></script>
 <script src="/admin/push.js?v=1"></script>

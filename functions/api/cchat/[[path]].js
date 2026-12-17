@@ -7,6 +7,10 @@
 // x-admin-key. Tables are created automatically. Files and voice notes live privately in the RESUMES R2 bucket under cchat/.
 // Optional TURN relay for calls on strict networks: TURN_KEY_ID + TURN_KEY_API_TOKEN (Cloudflare Realtime → TURN).
 import { json, readJson, str, isEmail, sendEmail, randomToken, voiceCheck, fileResponse } from "../../_lib.js";
+import { rcicTables, asRcic } from "../../_rcic.js";
+// A chat with an RCIC: its emails come from the RCIC and name them instead of "the WorkerPool team" (functions/_rcic.js).
+async function sendChat(env, rcicId, to, subject, text) { const x = await asRcic(env, rcicId, text); const n = x.rc && x.rc.name;
+  return sendEmail(env, to, n ? subject.replace("WorkerPool", n) : subject, n ? x.text.replace(/the WorkerPool team/g, n) : x.text, undefined, x.opts); }
 import { ccAddMsg as addMsg, ccEmailClient as emailClient } from "../../_chat_core.js";
 import { tgClientChat } from "../../_telegram.js";
 import { ensureCrmBridge, logTouch } from "../../_crm_bridge.js";
@@ -321,10 +325,12 @@ async function admin({ request, env }, route, m) {
     const id = crypto.randomUUID(), token = randomToken().slice(0, 32);
     await env.DB.prepare(`INSERT INTO cc_links (id, token, name, phone, email, about, state, created, updated, partner_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'active', ?7, ?7, '')`)
       .bind(id, token, name, str(b.phone, 40) || null, email || null, str(b.about, 200) || null, t).run();
+    const rcicId = str(b.rcic, 40) || null;   // optional: the client's emails for this chat come from this RCIC
+    if (rcicId) { await rcicTables(env); await env.DB.prepare(`UPDATE cc_links SET rcic_id = ?1 WHERE id = ?2`).bind(rcicId, id).run(); }
     await logTouch(env, { partner_id: "", name, phone: str(b.phone, 40), email, source: "Client chat", type: "query", channel: "Consultation chat", linkId: id, ref: "cc_link:" + id, detail: `Consultation chat and call link created${str(b.about, 200) ? " · " + str(b.about, 200) : ""}.` });
     const hello = str(b.hello, 2000);
     if (hello) await addMsg(env, { id }, "admin", { body: hello });
-    if (b.sendEmail && email) await sendEmail(env, email, "Your private chat with WorkerPool",
+    if (b.sendEmail && email) await sendChat(env, rcicId, email, "Your private chat with WorkerPool",
       `Hi ${first(name)},\n\nThis is your private chat link with the WorkerPool team. Use it for anything about your file: send messages, documents and voice notes, or call us.\n\n${linkOf(env, token)}\n\nThe link keeps your whole conversation, so you can come back to it any time. Please keep it private.\n\nWorkerPool`);
     return json({ ok: true, id, token, link: linkOf(env, token) });
   }
@@ -387,7 +393,7 @@ async function admin({ request, env }, route, m) {
   }
   if (route === "email-link" && m === "POST") {
     if (!link.email) return json({ ok: false, error: "Add the client's email first." }, 400);
-    const ok = await sendEmail(env, link.email, "Your private chat with WorkerPool",
+    const ok = await sendChat(env, link.rcic_id, link.email, "Your private chat with WorkerPool",
       `Hi ${first(link.name)},\n\nHere is your private chat link with the WorkerPool team. Use it for anything about your file: messages, documents, voice notes and calls.\n\n${linkOf(env, link.token)}\n\nThe link keeps your whole conversation, so you can come back to it any time. Please keep it private.\n\nWorkerPool`);
     return ok ? json({ ok: true }) : json({ ok: false, error: "The email couldn't be sent. Check RESEND_API_KEY." }, 502);
   }

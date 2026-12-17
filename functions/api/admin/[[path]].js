@@ -22,6 +22,7 @@ export async function onRequestGet({ request, env, params }) {
   const url = new URL(request.url);
   const days = Math.min(3650, Math.max(1, parseInt(url.searchParams.get("days")) || 30));
   const since = new Date(Date.now() - days * 864e5).toISOString();
+  if (route === "search") return json(await globalSearch(env, url.searchParams.get("q") || ""));
   if (route === "visits") {
     await ensureVisitBotCols(env);
     // is_bot: cloud servers, crawlers and link previews (see functions/_bots.js). Admin hides them unless "Show bots" is on.
@@ -614,4 +615,66 @@ async function drawsAction(request, env, route, b) {
     }
     return json({ ok: false, error: "Unknown action." }, 400);
   } catch { return json({ ok: false, error: "Run schema-draws.sql in the D1 console first." }, 500); }
+}
+
+
+/* ---------- console search (admin/console.js, Ctrl/⌘+K): a name, email or phone across every tab ----------
+   Client, signer, RCIC or partner: CRM, Intake forms (and links not started yet), Temporary forms, Final review,
+   Card requests, Lead Desk, Chats, eSign and Partners. Each hit opens through /admin/#<tab>=<id>. A table that
+   doesn't exist yet is skipped. */
+export async function globalSearch(env, raw) {
+  const q = String(raw).trim().toLowerCase().slice(0, 80);
+  if (q.length < 2) return { ok: true, rows: [] };
+  const like = "%" + q.replace(/[%_\\]/g, (c) => "\\" + c) + "%", digits = q.replace(/\D/g, "");
+  const ph = digits.length >= 4 ? "%" + digits + "%" : "~";   // phone numbers match on their digits ("~" matches none)
+  const PH = (c) => `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(${c},''),' ',''),'-',''),'(',''),')',''),'+','')`;
+  const L = (c) => `LOWER(COALESCE(${c},'')) LIKE ?1 ESCAPE '\\'`;
+  const day = (t) => (t ? String(t).slice(0, 10) : "");
+  const run = async (sql, map) => { try { return (await env.DB.prepare(sql).bind(like, ph).all()).results.map(map); } catch (e) { if (env.SEARCH_DEBUG) console.log("search:", e.message); return []; } };
+  let all = [];
+  try { all = (await env.DB.prepare(`SELECT id, name, firm FROM rcic_profiles`).all()).results; } catch (e) {}
+  const rcics = all.filter((r) => (String(r.name || "") + " " + String(r.firm || "")).toLowerCase().includes(q));
+  const rIds = rcics.map((r) => r.id), rIn = (al) => rIds.length ? `${al ? al + "." : ""}rcic_id IN (${rIds.map((x) => `'${String(x).replace(/'/g, "")}'`).join(",")})` : "0";
+  const rName = (id) => (all.find((r) => r.id === id) || {}).name;
+  const sets = await Promise.all([
+    run(`SELECT id, name, email, phone, service, status, rcic_name, COALESCE(updated, created) AS at FROM crm_contacts
+         WHERE ${L("name")} OR ${L("email")} OR ${L("referred_by")} OR ${L("rcic_name")} OR ${L("rcic_firm")} OR ${PH("phone")} LIKE ?2 OR ${PH("whatsapp")} LIKE ?2 ORDER BY at DESC LIMIT 8`,
+      (r) => ({ type: "crm", id: r.id, name: r.name || r.email || r.phone, sub: ["CRM", r.service, r.status, r.rcic_name ? "RCIC " + r.rcic_name : ""].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT i.id, i.form_key, i.status, i.rcic_id, u.name AS uname, u.email,
+           TRIM(COALESCE(json_extract(i.data,'$.personal.given_names'),'') || ' ' || COALESCE(json_extract(i.data,'$.personal.family_name'),'')) AS applicant,
+           COALESCE(i.submitted, i.updated, i.created) AS at
+         FROM intakes i JOIN users u ON u.id = i.user_id
+         WHERE ${L("u.name")} OR ${L("u.email")} OR ${PH("u.phone")} LIKE ?2
+           OR LOWER(COALESCE(json_extract(i.data,'$.personal.given_names'),'') || ' ' || COALESCE(json_extract(i.data,'$.personal.family_name'),'')) LIKE ?1 ESCAPE '\\'
+           OR ${rIn("i")} ORDER BY at DESC LIMIT 8`,
+      (r) => ({ type: "intake", id: r.id, name: r.applicant || r.uname, sub: ["Intake form", r.form_key, r.status, r.applicant && r.uname && r.applicant !== r.uname ? "account " + r.uname : "", rName(r.rcic_id) ? "RCIC " + rName(r.rcic_id) : ""].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT v.code, v.label, v.email, v.form_key, v.rcic_id, v.created AS at FROM intake_invites v
+         WHERE v.archived = 0 AND v.partner_id IS NULL AND NOT EXISTS (SELECT 1 FROM intakes i WHERE i.invite_code = v.code)
+           AND (${L("v.label")} OR ${L("v.email")} OR ${rIn("v")}) ORDER BY at DESC LIMIT 5`,
+      (r) => ({ type: "tool:intake", id: r.code, name: r.label || r.email, sub: ["Intake link sent, not started", r.form_key, rName(r.rcic_id) ? "RCIC " + rName(r.rcic_id) : ""].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT id, name, email, state, rcic_id, json_extract(spec,'$.title') AS title, COALESCE(updated, created) AS at FROM quick_forms
+         WHERE ${L("name")} OR ${L("email")} OR ${PH("phone")} LIKE ?2 OR ${rIn()} ORDER BY at DESC LIMIT 8`,
+      (r) => ({ type: "quick", id: r.id, name: r.name, sub: ["Temporary form", r.title, r.state, rName(r.rcic_id) ? "RCIC " + rName(r.rcic_id) : ""].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT id, client_name, client_email, title, status, json_extract(rcic,'$.name') AS rc, COALESCE(updated, created) AS at FROM fr_reviews
+         WHERE ${L("client_name")} OR ${L("client_email")} OR ${PH("client_phone")} LIKE ?2 OR ${L("json_extract(rcic,'$.name')")} OR ${L("json_extract(rcic,'$.firm')")} ORDER BY at DESC LIMIT 8`,
+      (r) => ({ type: "review", id: r.id, name: r.client_name, sub: ["Final review", r.title, r.status, r.rc ? "RCIC " + r.rc : ""].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT id, name, email, purpose, created AS at FROM card_requests WHERE ${L("name")} OR ${L("email")} OR ${PH("phone")} LIKE ?2 ORDER BY at DESC LIMIT 5`,
+      (r) => ({ type: "cards", id: r.id, name: r.name || r.email, sub: ["Card request", r.purpose].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT id, num, client_name, email, service, status, rcic_name, COALESCE(updated, created) AS at FROM leads
+         WHERE ${L("client_name")} OR ${L("email")} OR ${L("rcic_name")} OR ${PH("phone")} LIKE ?2 OR ${PH("whatsapp")} LIKE ?2 ORDER BY at DESC LIMIT 8`,
+      (r) => ({ type: "leads", id: r.id, name: r.client_name, sub: ["Lead #" + r.num, r.service, r.status, r.rcic_name ? "RCIC " + r.rcic_name : ""].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT id, name, email, about, created AS at FROM cc_links WHERE ${L("name")} OR ${L("email")} OR ${PH("phone")} LIKE ?2 ORDER BY at DESC LIMIT 5`,
+      (r) => ({ type: "cchat", id: r.id, name: r.name || r.email, sub: ["Chat", r.about].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT e.id, e.title, e.status, e.rcic_id, r.name, r.email, r.role, COALESCE(e.updated, e.created) AS at
+         FROM esign_recipients r JOIN esign_envelopes e ON e.id = r.env_id
+         WHERE e.owner = 'admin' AND (${L("r.name")} OR ${L("r.email")} OR ${rIn("e")}) ORDER BY at DESC LIMIT 8`,
+      (r) => ({ type: "esign", id: r.id, name: r.name || r.email, sub: [r.role === "cc" ? "eSign copy" : "eSign signer", r.title, r.status, rName(r.rcic_id) ? "RCIC " + rName(r.rcic_id) : ""].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT id, firm, contact, email, status, created AS at FROM partners WHERE ${L("firm")} OR ${L("contact")} OR ${L("email")} OR ${L("licence")} OR ${PH("phone")} LIKE ?2 ORDER BY at DESC LIMIT 5`,
+      (r) => ({ type: "partners", id: r.id, name: r.firm, sub: ["Partner", r.contact, r.status].filter(Boolean).join(" · "), at: r.at })),
+  ]);
+  // esign: one row per envelope
+  const seen = new Set(), rows = [];
+  for (const r of sets.flat()) { const k = r.type + ":" + r.id; if (seen.has(k) || !r.name) continue; seen.add(k); rows.push({ ...r, at: day(r.at) }); }
+  rows.sort((a, b) => (b.at || "").localeCompare(a.at || ""));
+  return { ok: true, rows: rows.slice(0, 40), rcics: rcics.map((r) => ({ name: r.name, firm: r.firm })) };
 }

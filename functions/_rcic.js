@@ -9,7 +9,7 @@ let ready = false;
 export async function rcicTables(env) {
   if (ready) return;
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS rcic_profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, licence TEXT, firm TEXT, address TEXT, phone TEXT, email TEXT, updated TEXT)`).run();
-  for (const t of ["intakes", "intake_invites", "quick_forms", "esign_envelopes"]) { try { await env.DB.prepare(`ALTER TABLE ${t} ADD COLUMN rcic_id TEXT`).run(); } catch (e) {} }
+  for (const t of ["intakes", "intake_invites", "quick_forms", "esign_envelopes", "card_requests", "cc_links"]) { try { await env.DB.prepare(`ALTER TABLE ${t} ADD COLUMN rcic_id TEXT`).run(); } catch (e) {} }
   ready = true;
 }
 export async function rcicList(env) { await rcicTables(env); return (await env.DB.prepare(`SELECT * FROM rcic_profiles ORDER BY name`).all()).results; }

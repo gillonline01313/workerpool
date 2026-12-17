@@ -233,12 +233,14 @@
       <label>Email<input class="cc-in" id="ccEmail" type="email" maxlength="160"></label>
       <label>File or service<input class="cc-in" id="ccAbout" maxlength="200" placeholder="e.g. Work permit restoration"></label>
       <label class="w">First message (optional, shown in the chat)<textarea class="cc-in" id="ccHello" rows="2" maxlength="2000" placeholder="Hi, please send your passport, current permit and job offer here. You can also call us from this chat."></textarea></label>
+      <label class="w">Send as RCIC (optional): emails about this chat come from them<select class="cc-in" id="ccRcic"></select></label>
       <label class="w" style="flex-direction:row;align-items:center;gap:8px;color:var(--fg);font-weight:500"><input type="checkbox" id="ccMail"> Email the link to the client</label>
       <div class="w cc-top"><button class="cc-btn" type="submit">Create chat link</button><button class="cc-btn g" type="button" id="ccFX">Cancel</button><span class="cc-err" id="ccFErr" style="padding:0"></span></div></form>`;
     $("#ccFX").onclick = () => { S.form = false; drawForm(); };
+    if (window.WPConsole && window.WPConsole.rcicSelect) window.WPConsole.rcicSelect($("#ccRcic"));
     $("#ccF").onsubmit = async (e) => {
       e.preventDefault(); const b = e.target.querySelector("[type=submit]"); b.disabled = true; $("#ccFErr").textContent = "";
-      const d = { name: $("#ccName").value.trim(), phone: $("#ccPhone").value.trim(), email: $("#ccEmail").value.trim(), about: $("#ccAbout").value.trim(), hello: $("#ccHello").value.trim(), sendEmail: $("#ccMail").checked };
+      const d = { name: $("#ccName").value.trim(), phone: $("#ccPhone").value.trim(), email: $("#ccEmail").value.trim(), about: $("#ccAbout").value.trim(), hello: $("#ccHello").value.trim(), sendEmail: $("#ccMail").checked, rcic: ($("#ccRcic") || {}).value || "" };
       try { const j = await post("create", d); S.form = false; S.made = { ...d, id: j.id, link: j.link, emailed: d.sendEmail && d.email }; S.filter = "active"; await poll(); drawAll(); }
       catch (x) { $("#ccFErr").textContent = x.message === "auth" ? "Admin key expired. Unlock again." : x.message; b.disabled = false; }
     };

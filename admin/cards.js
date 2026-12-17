@@ -211,6 +211,7 @@
         <div class="cr-grid">
           <label class="cr-l">Client name *<input class="cr-in" id="cnName" maxlength="120"></label>
           <label class="cr-l">Email<input class="cr-in" id="cnEmail" type="email" maxlength="160"></label>
+          <label class="cr-l">Send as RCIC (optional)<select class="cr-in" id="cnRcic"></select></label>
           <label class="cr-l">Phone / WhatsApp<input class="cr-in" id="cnPhone" maxlength="40"></label>
           <label class="cr-l">Payment for<input class="cr-in" id="cnPurpose" maxlength="200" value="IRCC application fees" list="crPurposes"></label>
           <label class="cr-l">Amount (optional)<input class="cr-in" id="cnAmount" maxlength="40" placeholder="e.g. $255 CAD"></label>
@@ -231,7 +232,7 @@
       if (send && !v("cnEmail")) { err.textContent = "Add the client's email, or press Create link and copy it."; $("#cnEmail").focus(); return; }
       err.textContent = ""; S.busy = true;
       try {
-        const j = await call("create", { name: v("cnName"), email: v("cnEmail"), phone: v("cnPhone"), purpose: v("cnPurpose"), amount: v("cnAmount"), days: v("cnDays"), wipe: v("cnWipe"), message: v("cnMsg"), note: v("cnNote"), send });
+        const j = await call("create", { rcic: ($("#cnRcic") || {}).value || "", name: v("cnName"), email: v("cnEmail"), phone: v("cnPhone"), purpose: v("cnPurpose"), amount: v("cnAmount"), days: v("cnDays"), wipe: v("cnWipe"), message: v("cnMsg"), note: v("cnNote"), send });
         S.made = { ...j, name: v("cnName"), phone: v("cnPhone"), purpose: v("cnPurpose"), amount: v("cnAmount"), sentTo: send && j.emailed ? v("cnEmail") : "" };
         ["cnName", "cnEmail", "cnPhone", "cnAmount", "cnMsg", "cnNote"].forEach((id) => { $("#" + id).value = ""; });
         drawMade(); S.list = (await call("list")).rows; S.filter = "open"; drawList();
@@ -240,6 +241,7 @@
       S.busy = false;
     };
     $("#cnMake").onclick = () => mk(false); $("#cnSend").onclick = () => mk(true);
+    if (window.WPConsole && window.WPConsole.rcicSelect) window.WPConsole.rcicSelect($("#cnRcic"));
     drawMade(); drawList();
   }
   // Card requests on top (under the vault), a new request one click away (admin/console.js).
