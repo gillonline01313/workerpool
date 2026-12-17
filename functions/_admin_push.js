@@ -10,7 +10,7 @@ import { sendPush, vapid, ensureAlertTables } from "./_flights.js";
 // Admin tab ids (data-t in admin/index.html) that can raise events, with their labels.
 export const PUSH_TABS = {
   intake: "Intake forms", quick: "Temporary forms", cchat: "Chats", chat: "Live chat", inbox: "Mail (new emails)", leads: "Lead Desk",
-  invoices: "Invoices", review: "Final review", cards: "Card requests", esign: "eSign", students: "Student Pool",
+  invoices: "Invoices", review: "Final review", fstatus: "File status", cards: "Card requests", esign: "eSign", students: "Student Pool",
   submissions: "Candidates", interest: "Employer interest", scanner: "Scanner passes", payatt: "Payment attempts",
   jobs: "Job Network", partners: "Partners", b2b: "B2B applications", assessments: "Shared assessments", forum: "Forum", draws: "Latest draws",
   analytics: "Analytics (visitors reading a page, daily report)",
@@ -19,7 +19,7 @@ export const PUSH_TABS = {
 export const EVENT_TAB = {
   start: "intake", upload: "intake", submit: "intake", reopen: "intake", esign_signed: "esign", esign_done: "esign", esign_declined: "esign",
   chat_live: "chat", chat_client: "cchat", quick: "quick", leads: "leads", invoice: "invoices", mail: "inbox", inquiry: "jobs",
-  dwell: "analytics", analytics: "analytics", scanner: "scanner", review: "review", student: "students", cards: "cards",
+  dwell: "analytics", analytics: "analytics", scanner: "scanner", review: "review", student: "students", cards: "cards", fstatus: "fstatus",
 };
 const DAYS_KEPT = 30;
 const ready = new WeakSet();

@@ -620,7 +620,7 @@ async function drawsAction(request, env, route, b) {
 
 /* ---------- console search (admin/console.js, Ctrl/⌘+K): a name, email or phone across every tab ----------
    Client, signer, RCIC or partner: CRM, Intake forms (and links not started yet), Temporary forms, Final review,
-   Card requests, Lead Desk, Chats, eSign and Partners. Each hit opens through /admin/#<tab>=<id>. A table that
+   Card requests, Lead Desk, Chats, eSign, File status and Partners. Each hit opens through /admin/#<tab>=<id>. A table that
    doesn't exist yet is skipped. */
 export async function globalSearch(env, raw) {
   const q = String(raw).trim().toLowerCase().slice(0, 80);
@@ -669,6 +669,9 @@ export async function globalSearch(env, raw) {
          FROM esign_recipients r JOIN esign_envelopes e ON e.id = r.env_id
          WHERE e.owner = 'admin' AND (${L("r.name")} OR ${L("r.email")} OR ${rIn("e")}) ORDER BY at DESC LIMIT 8`,
       (r) => ({ type: "esign", id: r.id, name: r.name || r.email, sub: [r.role === "cc" ? "eSign copy" : "eSign signer", r.title, r.status, rName(r.rcic_id) ? "RCIC " + rName(r.rcic_id) : ""].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT id, name, email, title, app_no, status, req_open, COALESCE(last_update, created) AS at FROM fs_files
+         WHERE ${L("name")} OR ${L("email")} OR ${L("app_no")} OR ${L("title")} OR ${PH("phone")} LIKE ?2 OR ${rIn()} ORDER BY at DESC LIMIT 8`,
+      (r) => ({ type: "fstatus", id: r.id, name: r.name || r.email, sub: ["File status", r.title, r.app_no, r.status, r.req_open ? "update requested" : ""].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT id, firm, contact, email, status, created AS at FROM partners WHERE ${L("firm")} OR ${L("contact")} OR ${L("email")} OR ${L("licence")} OR ${PH("phone")} LIKE ?2 ORDER BY at DESC LIMIT 5`,
       (r) => ({ type: "partners", id: r.id, name: r.firm, sub: ["Partner", r.contact, r.status].filter(Boolean).join(" · "), at: r.at })),
   ]);

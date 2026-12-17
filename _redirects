@@ -5,6 +5,7 @@
 /consult/:code  /consult/?c=:code  302
 /r/:token  /review/?t=:token  302
 /rf/:token  /review/?f=:token  302
+/fs/:token  /file-status/?t=:token  302
 /post-jobs   /job-network/  302
 /post-jobs/  /job-network/  302
 
