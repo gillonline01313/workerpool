@@ -151,7 +151,7 @@ const stLabel = (k) => (STATUS.find((s) => s[0] === k) || [0, k || "New"])[1];
 const KINDS = [["rcic", "Regulated Canadian Immigration Consultant (RCIC)"], ["lawyer", "Lawyer"], ["paralegal", "Paralegal (Law Society of Ontario)"], ["notary", "Notary (Quebec)"], ["firm", "Immigration law or consulting firm"]];
 const PROV = ["Alberta", "British Columbia", "Manitoba", "New Brunswick", "Newfoundland and Labrador", "Nova Scotia", "Ontario", "Prince Edward Island", "Quebec", "Saskatchewan", "Northwest Territories", "Nunavut", "Yukon", "Outside Canada"];
 
-let ME = null, D = null, tab = "forms", S = { filter: "new", q: "", pick: null, made: null, item: null };
+let ME = null, D = null, tab = location.hash === "#messages" ? "messages" : "forms", S = { filter: "new", q: "", pick: null, made: null, item: null };
 const qs = new URLSearchParams(location.search);
 
 async function api(path, opts = {}) {
@@ -216,6 +216,8 @@ async function authView(mode = "signup", notice = "") {
         <div class="f"><label for="aCity">City</label><input id="aCity" autocomplete="address-level2"></div>
         <div class="f"><label for="aProv">Province</label><select id="aProv"><option value="">Choose…</option>${PROV.map((p) => `<option>${p}</option>`).join("")}</select></div>
         <div class="f full"><label for="aWeb">Website (optional)</label><input id="aWeb" type="url" placeholder="https://"></div>
+        <div class="f"><label for="aRN">RCIC name on client emails (optional)</label><input id="aRN" placeholder="Default: contact person"></div>
+        <div class="f"><label for="aNE">Email for client messages (optional)</label><input id="aNE" type="email" placeholder="Default: work email"></div>
         <div class="f full"><label for="aPass">Password</label><input id="aPass" type="password" autocomplete="new-password" placeholder="At least 10 characters"></div>
         <div class="f full"><label class="cb"><input type="checkbox" id="aAgree"><span id="aTerms"></span></label></div></div>`
       : `<div class="f"><label for="aEmail">Work email</label><input id="aEmail" type="email" autocomplete="email"></div>
@@ -260,7 +262,7 @@ async function authView(mode = "signup", notice = "") {
     const b = { email: v("aEmail").toLowerCase(), password: $("#aPass").value };
     if (!/^\S+@\S+\.\S+$/.test(b.email)) return err("Enter a valid email address.");
     if (mode === "signup") {
-      Object.assign(b, { firm: v("aFirm"), kind: v("aKind"), licence: v("aLic"), contact: v("aContact"), phone: v("aPhone"), city: v("aCity"), province: v("aProv"), website: v("aWeb"), agree: $("#aAgree").checked });
+      Object.assign(b, { firm: v("aFirm"), kind: v("aKind"), licence: v("aLic"), contact: v("aContact"), phone: v("aPhone"), city: v("aCity"), province: v("aProv"), website: v("aWeb"), rcic_name: v("aRN"), notify_email: v("aNE"), agree: $("#aAgree").checked });
       if (!b.firm) return err("Enter your firm or practice name.");
       if (!b.kind) return err("Choose what kind of representative you are.");
       if (!b.licence) return err("Enter your licence number.");
@@ -317,13 +319,14 @@ async function dash() {
   const R = D.rows, newN = R.filter((x) => x.status === "submitted" && !x.partner_seen).length;
   view.innerHTML = `<div><span class="eyebrow">${esc(ME.partner.kind_label)} · ${esc(ME.partner.licence)}</span><h1>${esc(ME.partner.firm)}</h1></div>
     <div class="nav2" role="tablist">
-      ${[["forms", `Client forms${newN ? ` (${newN} new)` : ""}`], ["crm", "CRM & Calls"], ["send", "Send a form"], ["credits", "Credits & billing"], ["account", "Account"]].map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`).join("")}</div>
+      ${[["forms", `Client forms${newN ? ` (${newN} new)` : ""}`], ["crm", "CRM & Calls"], ["send", "Send a form"], ["messages", `Messages${S.unread ? ` (${S.unread})` : ""}`], ["credits", "Credits & billing"], ["account", "Account"]].map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`).join("")}</div>
     ${S.flash ? `<div class="note" style="margin-bottom:14px">${esc(S.flash)}</div>` : ""}
     <div id="pane"></div>`;
   S.flash = "";
-  view.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { tab = b.dataset.tab; S.item = null; if (window.WPPartnerCrm) window.WPPartnerCrm.leave(); dash(); });
+  view.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { tab = b.dataset.tab; S.item = null; S.thread = null; if (window.WPPartnerCrm) window.WPPartnerCrm.leave(); dash(); });
   if (tab === "crm") { if (window.WPPartnerCrm) window.WPPartnerCrm.mount($("#pane")); else $("#pane").innerHTML = `<div class="card"><p class="err">CRM didn't load. Refresh the page.</p></div>`; return; }
-  ({ forms: formsPane, send: sendPane, credits: creditsPane, account: accountPane })[tab]();
+  ({ forms: formsPane, send: sendPane, messages: messagesPane, credits: creditsPane, account: accountPane })[tab]();
+  api("threads").then((t) => { if (t.ok && t.j.unread !== (S.unread || 0)) { S.unread = t.j.unread; const b = view.querySelector('[data-tab="messages"]'); if (b) b.textContent = `Messages${S.unread ? ` (${S.unread})` : ""}`; } });
 }
 
 /* ---- client forms ---- */
@@ -549,26 +552,78 @@ function sendPane() {
 
 /* ---- credits ---- */
 function creditsPane() {
-  const pane = $("#pane"), pr = ME.prices, c = ME.partner.credits;
+  const pane = $("#pane"), T = ME.tools, pr = T.prices, bal = T.balances, live = T.live;
+  const KEYS = Object.keys(T.tools), PK = Object.keys(T.plans_catalog);
+  const buyable = KEYS.filter((k) => live[k] && pr.credit[k] !== null && pr.credit[k] !== 0 && (k !== "pr" || ME.ready.pr));
+  const pl = (k) => T.active[k];
   pane.innerHTML = `<div class="stack">
-    <div class="card"><h2>Buy form credits</h2>${c.free && (c.free.tr || c.free.pr) ? `<div class="note">You have ${[c.free.tr && `${c.free.tr} complimentary Temporary residence form${c.free.tr === 1 ? "" : "s"}`, c.free.pr && `${c.free.pr} complimentary Permanent residence & citizenship form${c.free.pr === 1 ? "" : "s"}`].filter(Boolean).join(" and ")} from WorkerPool. They're used first, before paid credits.</div>` : ""}<p class="muted" style="margin:0">One credit = one personal client link. Credits don't expire. Prices in Canadian dollars${ME.payments ? "; you pay securely with Stripe and get a receipt by email" : ""}.</p>
-      ${ME.payments ? `<div>
-        <div class="qty"><div><b>Temporary residence forms</b><div class="muted">${pr.tr === 0 ? "Free for your firm · nothing to buy" : `${money(pr.tr)} each · you have ${c.tr}${c.free && c.free.tr ? ` (${c.free.tr} complimentary)` : ""}`}</div></div><input id="qTr" type="number" min="0" max="200" value="${c.tr || pr.tr === 0 ? 0 : 5}" ${pr.tr === 0 ? "disabled" : ""} aria-label="Temporary residence forms"><b id="sTr"></b></div>
-        <div class="qty"><div><b>Permanent residence & citizenship forms</b><div class="muted">${pr.pr === 0 ? "Free for your firm · nothing to buy" : `${money(pr.pr)} each · you have ${c.pr}${c.free && c.free.pr ? ` (${c.free.pr} complimentary)` : ""}`}${ME.ready.pr ? "" : " · coming soon"}</div></div><input id="qPr" type="number" min="0" max="200" value="0" ${ME.ready.pr && pr.pr !== 0 ? "" : "disabled"} aria-label="Permanent residence and citizenship forms"><b id="sPr"></b></div>
+    <div class="card"><h2>Your tools and prices</h2>${T.complimentary ? `<div class="note">Every tool is complimentary for ${esc(ME.partner.firm)}: nothing to buy.</div>` : ""}
+      <div class="tbl"><table style="min-width:0"><thead><tr><th>Tool</th><th>Price per use</th><th>Credits left</th><th>Monthly plan</th></tr></thead><tbody>
+      ${KEYS.map((k) => { const P = pl(T.tools[k].plan); return `<tr><td><b>${esc(T.tools[k].label)}</b>${live[k] ? "" : ` <span class="muted">· coming to your portal</span>`}</td>
+        <td>${pr.credit[k] === null ? "–" : pr.credit[k] === 0 ? "Free for your firm" : money(pr.credit[k]) + " / " + esc(T.tools[k].unit)}</td>
+        <td>${pr.credit[k] === 0 || P ? "Unlimited" : bal[k].total + (bal[k].free ? ` (${bal[k].free} complimentary)` : "")}</td>
+        <td>${P ? (P.comp ? "Complimentary" : `Active until ${when(P.until)}`) : "–"}</td></tr>`; }).join("")}
+      </tbody></table></div></div>
+    <div class="card"><h2>Monthly plans</h2><p class="muted" style="margin:0">Unlimited use of a tool for a monthly price. Cancel any time: the plan runs to the end of the month you paid for.</p>
+      ${PK.filter((k) => pr.monthly[k] !== null).length ? PK.filter((k) => pr.monthly[k] !== null).map((k) => { const P = pl(k); return `<div class="qty"><div><b>${esc(T.plans_catalog[k].label)}</b><div class="muted">${pr.monthly[k] === 0 ? "Complimentary for your firm" : money(pr.monthly[k]) + " / month"}${T.live_plans[k] ? "" : " · coming to your portal"}</div></div>
+        <div>${P ? (P.comp ? `<span class="muted">Always on</span>` : `<span class="muted">Active until ${when(P.until)}${P.cancel_at_end ? " · cancels then" : ""}</span>${P.source === "stripe" && !P.cancel_at_end ? ` <button class="btn ghost sm" type="button" data-pcancel="${P.id}">Cancel</button>` : ""}`)
+          : pr.monthly[k] === 0 || !T.live_plans[k] ? "" : ME.payments ? `<button class="btn sm" type="button" data-psub="${k}">Subscribe</button>` : `<span class="muted">Email info@workerpool.ca to start</span>`}</div></div>`; }).join("") : `<p class="muted" style="margin:0">No monthly plans are offered yet.</p>`}
+      <div class="err" id="plErr"></div></div>
+    <div class="card"><h2>Buy credits</h2>
+      ${!buyable.length ? `<p class="muted" style="margin:0">Nothing to buy right now.</p>` : ME.payments ? `<div>
+        ${buyable.map((k) => `<div class="qty"><div><b>${esc(T.tools[k].label)}</b><div class="muted">${money(pr.credit[k])} each · you have ${bal[k].total}</div></div><input data-q="${k}" type="number" min="0" max="200" value="0" style="width:90px"><b data-s="${k}">$0.00</b></div>`).join("")}
         <div class="row sp" style="margin-top:12px"><b style="font-size:1.1rem">Total <span id="tot"></span></b><button class="btn" type="button" id="pay">Pay with card</button></div><div class="err" id="payErr"></div></div>`
       : `<div class="note">Online payment isn't switched on yet. Email ${esc("info@workerpool.ca")} to add credits to your account.</div>`}</div>
     <div class="card"><h2>Credit history</h2>${D.ledger.length ? `<div class="tbl"><table><thead><tr><th>Date</th><th>Change</th><th>Details</th></tr></thead><tbody>
-      ${D.ledger.map((x) => `<tr><td>${when(x.created)}</td><td><b>${x.delta > 0 ? "+" : ""}${x.delta}</b> ${x.kind === "pr" ? "Permanent" : "Temporary"}${x.comp ? " · complimentary" : ""}</td><td>${esc(x.reason || "")}${x.amount ? ` · ${money(x.amount)}` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted" style="margin:0">No credits yet.</p>`}</div></div>`;
-  if (!ME.payments) return;
-  const calc = () => { const t = Math.max(0, +$("#qTr").value || 0), p = Math.max(0, +$("#qPr").value || 0); $("#sTr").textContent = money(t * pr.tr); $("#sPr").textContent = money(p * pr.pr); $("#tot").textContent = money(t * pr.tr + p * pr.pr); $("#pay").disabled = !(t + p); };
-  $("#qTr").oninput = calc; $("#qPr").oninput = calc; calc();
-  $("#pay").onclick = async (e) => { e.target.disabled = true; e.target.textContent = "Opening secure checkout…";
-    const r = await api("checkout", { method: "POST", body: JSON.stringify({ tr: +$("#qTr").value || 0, pr: +$("#qPr").value || 0 }) });
+      ${D.ledger.map((x) => `<tr><td>${when(x.created)}</td><td><b>${x.delta > 0 ? "+" : ""}${x.delta}</b> ${esc((T.tools[x.kind] || {}).label || x.kind)}${x.comp ? " · complimentary" : ""}</td><td>${esc(x.reason || "")}${x.amount ? ` · ${money(x.amount)}` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted" style="margin:0">No credits yet.</p>`}</div></div>`;
+  pane.querySelectorAll("[data-psub]").forEach((b) => b.onclick = async () => { b.disabled = true; b.textContent = "Opening secure checkout…";
+    const r = await api("plan-checkout", { method: "POST", body: JSON.stringify({ plan: b.dataset.psub }) });
+    if (!r.ok) { b.disabled = false; b.textContent = "Subscribe"; return $("#plErr").textContent = r.j.error || "Couldn't open checkout."; } location.href = r.j.url; });
+  pane.querySelectorAll("[data-pcancel]").forEach((b) => b.onclick = async () => { if (!confirm("Cancel this plan? It stays on until the end of the month you paid for, then stops.")) return;
+    const r = await api("plan-cancel", { method: "POST", body: JSON.stringify({ id: b.dataset.pcancel }) }); if (!r.ok) return $("#plErr").textContent = r.j.error; await refreshMe(); creditsPane(); });
+  if (!ME.payments || !buyable.length) return;
+  const calc = () => { let t = 0; buyable.forEach((k) => { const n = Math.max(0, +pane.querySelector(`[data-q="${k}"]`).value || 0); pane.querySelector(`[data-s="${k}"]`).textContent = money(n * pr.credit[k]); t += n * pr.credit[k]; });
+    $("#tot").textContent = money(t); $("#pay").disabled = !t; };
+  pane.querySelectorAll("[data-q]").forEach((i) => i.oninput = calc); calc();
+  $("#pay").onclick = async (e) => { e.target.disabled = true; e.target.textContent = "Opening secure checkout…"; const buy = {};
+    buyable.forEach((k) => buy[k] = +pane.querySelector(`[data-q="${k}"]`).value || 0);
+    const r = await api("checkout", { method: "POST", body: JSON.stringify({ buy }) });
     if (!r.ok) { e.target.disabled = false; e.target.textContent = "Pay with card"; return $("#payErr").textContent = r.j.error || "Couldn't open checkout."; }
     location.href = r.j.url; };
 }
-
-/* ---- account ---- */
+/* Client messages: one conversation per client. Clients' replies to your emails, and messages they send, land here
+   and in your email; your replies (here or by replying to that email) go to them from your RCIC name. */
+async function messagesPane() {
+  const pane = $("#pane");
+  if (S.thread) {
+    const r = await api("thread?id=" + encodeURIComponent(S.thread));
+    if (!r.ok) { S.thread = null; return messagesPane(); }
+    const t = r.j.thread;
+    pane.innerHTML = `<div class="stack"><div><button class="btn ghost sm" type="button" id="mBack">← All conversations</button></div>
+      <div class="card"><h2>${esc(t.client_name || t.client_email)}</h2><p class="muted" style="margin:0">${esc(t.client_email)}</p>
+        <div class="stack" style="gap:10px">${r.j.msgs.map((m) => `<div style="align-self:${m.dir === "firm" ? "flex-end" : "flex-start"};max-width:85%;background:${m.dir === "firm" ? "var(--accent-soft)" : "var(--field)"};border:1px solid var(--line);border-radius:12px;padding:10px 12px">
+          <div class="muted" style="font-size:.76rem">${m.dir === "firm" ? (m.via === "notice" ? "Email you sent" : "You") : esc(t.client_name || "Client")} · ${when(m.at)}${m.via === "email" ? " · by email" : ""}${m.subject && m.via === "notice" ? " · " + esc(m.subject) : ""}</div>
+          <div style="white-space:pre-wrap">${esc(m.body)}</div></div>`).join("") || `<p class="muted">No messages yet.</p>`}</div>
+        <div class="f"><label for="mTxt">Reply</label><textarea id="mTxt" rows="4" maxlength="8000"></textarea></div>
+        <div class="row"><button class="btn" type="button" id="mSend">Send</button><span class="muted">Emailed to ${esc(t.client_email)} from ${esc(ME.partner.from_name || ME.partner.firm)}.</span></div><div class="err" id="mErr"></div></div></div>`;
+    $("#mBack").onclick = () => { S.thread = null; messagesPane(); };
+    $("#mSend").onclick = async (e) => { const text = $("#mTxt").value.trim(); if (!text) return; e.target.disabled = true;
+      const x = await api("message", { method: "POST", body: JSON.stringify({ id: t.id, text }) }); if (!x.ok) { e.target.disabled = false; return $("#mErr").textContent = x.j.error; } messagesPane(); };
+    return;
+  }
+  const r = await api("threads"); const R = r.ok ? r.j.rows : [];
+  pane.innerHTML = `<div class="stack"><div class="card"><h2>Client messages</h2>
+      <p class="muted" style="margin:0">When a client replies to one of your emails, it's saved here and emailed to ${esc(ME.partner.notify_email || ME.partner.email)}. Reply here, or just reply to that email: it goes to your client from ${esc(ME.partner.from_name || ME.partner.firm)}.</p>
+      ${R.length ? `<div class="tbl"><table style="min-width:0"><tbody>${R.map((x) => `<tr class="click${x.unread ? " new" : ""}" data-th="${x.id}" tabindex="0"><td><b>${esc(x.client_name || x.client_email)}</b>${x.unread ? ` <span class="pill">${x.unread} new</span>` : ""}<br><span class="muted">${esc(x.client_email)}</span></td>
+        <td class="muted">${x.last_dir === "client" ? "" : "You: "}${esc(x.last_body || "")}</td><td class="muted" style="white-space:nowrap">${when(x.last_at)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted" style="margin:0">No messages yet.</p>`}</div>
+    <div class="card"><h2>Message a client</h2><div class="grid"><div class="f"><label for="nmN">Client name</label><input id="nmN"></div><div class="f"><label for="nmE">Client email</label><input id="nmE" type="email"></div>
+      <div class="f full"><label for="nmT">Message</label><textarea id="nmT" rows="3" maxlength="8000"></textarea></div></div>
+      <div class="row"><button class="btn" type="button" id="nmGo">Send</button></div><div class="err" id="nmErr"></div></div></div>`;
+  pane.querySelectorAll("[data-th]").forEach((tr) => tr.onclick = () => { S.thread = tr.dataset.th; messagesPane(); });
+  $("#nmGo").onclick = async (e) => { e.target.disabled = true;
+    const x = await api("message", { method: "POST", body: JSON.stringify({ name: $("#nmN").value, email: $("#nmE").value, text: $("#nmT").value }) });
+    if (!x.ok) { e.target.disabled = false; return $("#nmErr").textContent = x.j.error; } S.thread = x.j.id; messagesPane(); };
+}
 function accountPane() {
   const p = ME.partner, pane = $("#pane");
   pane.innerHTML = `<div class="card" style="max-width:640px"><h2>Account</h2>
@@ -576,10 +631,15 @@ function accountPane() {
     <p class="muted" style="margin:0">To change the firm name, licence or sign-in email, email info@workerpool.ca.</p>
     <div class="grid"><div class="f"><label for="pC">Contact person</label><input id="pC" value="${esc(p.contact)}"></div><div class="f"><label for="pP">Phone</label><input id="pP" value="${esc(p.phone)}"></div>
       <div class="f full"><label for="pW">Website</label><input id="pW" value="${esc(p.website || "")}"></div>
+      <div class="f"><label for="pRN">RCIC name on your client emails</label><input id="pRN" value="${esc(p.rcic_name || "")}" placeholder="${esc(p.contact)}"></div>
+      <div class="f"><label for="pRL">RCIC licence (if not the firm's)</label><input id="pRL" value="${esc(p.rcic_licence || "")}" placeholder="${esc(p.licence)}"></div>
+      <div class="f full"><label for="pNE">Email for client messages</label><input id="pNE" type="email" value="${esc(p.notify_email || "")}" placeholder="${esc(p.email)}"></div>
+      <div class="f full"><label class="cb"><input type="checkbox" id="pME"${p.msg_email ? " checked" : ""}><span>Email me each client message (you can reply to that email). Off: read them under Messages.</span></label></div>
+      <p class="muted full" style="margin:0">Your clients get emails from <b>${esc(p.from_name || p.firm)}</b>.</p>
       <div class="f"><label for="pCur">Current password (to change it)</label><input id="pCur" type="password" autocomplete="current-password"></div><div class="f"><label for="pNew">New password</label><input id="pNew" type="password" autocomplete="new-password" placeholder="At least 10 characters"></div></div>
     <div class="row"><button class="btn" type="button" id="pSave">Save</button><span class="muted" id="pMsg"></span></div></div>`;
   $("#pSave").onclick = async () => {
-    const b = { contact: $("#pC").value, phone: $("#pP").value, website: $("#pW").value };
+    const b = { contact: $("#pC").value, phone: $("#pP").value, website: $("#pW").value, rcic_name: $("#pRN").value, rcic_licence: $("#pRL").value, notify_email: $("#pNE").value, msg_email: $("#pME").checked };
     if ($("#pNew").value) { b.password = $("#pNew").value; b.current = $("#pCur").value; }
     const r = await api("profile", { method: "POST", body: JSON.stringify(b) });
     $("#pMsg").textContent = r.ok ? "Saved ✓" : r.j.error; if (r.ok) { $("#pCur").value = ""; $("#pNew").value = ""; await refreshMe(); }

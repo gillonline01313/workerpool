@@ -15,6 +15,47 @@
   const custom = (p) => own(p, "tr") || own(p, "pr");
   const pm = (c) => c === 0 ? "Free" : money(c);
   const notSetUp = (p) => p.added_by === "admin" && !p.agreed_at;
+  const d2 = (c) => (c === null || c === undefined ? "" : (c / 100).toFixed(2));
+  const pz = (c) => (c === null || c === undefined ? "Not offered" : c === 0 ? "Free" : money(c));
+  const TK = () => Object.keys(D.tools || {}), PK = () => Object.keys(D.plans_catalog || {});
+  // Standard price of every tool: per use (credits) and monthly plan. Empty = not offered; 0 = free for every firm.
+  function stdHtml() {
+    if (!D.std) return "";
+    return `<form id="ptStd" style="display:flex;flex-direction:column;gap:10px"><b style="font-size:.9rem">Standard prices (every firm without its own price)</b>
+      <div class="wpa-tbl"><table style="min-width:0"><thead><tr><th>Tool</th><th>Per use ($ CAD)</th><th>Unit</th><th>In partner portal</th></tr></thead><tbody>
+      ${TK().map((k) => `<tr><td>${esc(D.tools[k].label)}</td><td><input class="ik-in" data-sc="${k}" type="number" step="0.01" min="0" value="${d2(D.std.credit[k])}" placeholder="not offered" style="width:130px"></td><td class="ik-note">one ${esc(D.tools[k].unit)}</td><td class="ik-note">${D.live[k] ? "Live" : "Phase 2 (priced now)"}</td></tr>`).join("")}
+      </tbody></table></div>
+      <div class="wpa-tbl"><table style="min-width:0"><thead><tr><th>Monthly plan (unlimited use)</th><th>$ CAD / month</th><th>In partner portal</th></tr></thead><tbody>
+      ${PK().map((k) => `<tr><td>${esc(D.plans_catalog[k].label)}</td><td><input class="ik-in" data-sm="${k}" type="number" step="0.01" min="0" value="${d2(D.std.monthly[k])}" placeholder="not offered" style="width:130px"></td><td class="ik-note">${D.live_plans[k] ? "Live" : "Phase 2 (priced now)"}</td></tr>`).join("")}
+      </tbody></table></div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="ik-btn" type="submit">Save standard prices</button><span class="ik-note" id="ptStdMsg">Empty = not offered. 0 = free for every firm. Otherwise $0.50 to $5,000. Intake per-use prices can't be empty.</span></div></form>`;
+  }
+  // One firm: its own price per tool (empty = standard, 0 = complimentary), balances and monthly plans.
+  function firmToolsHtml(p) {
+    if (!p.own) return "";
+    const act = (k) => (D.plans || []).filter((x) => x.partner_id === p.id && x.plan === k && (!x.period_end || x.period_end > new Date().toISOString()))[0];
+    return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b style="font-size:.85rem">Prices and plans for this firm</b>${p.complimentary ? `<span class="ik-badge sub">Complimentary firm: everything free</span>` : `<span class="ik-badge edit">Paying firm</span>`}</div>
+      <form id="ptTP" style="display:flex;flex-direction:column;gap:10px"><div class="wpa-tbl"><table style="min-width:0"><thead><tr><th>Tool</th><th>Own price per use</th><th>They pay</th><th>Credits left</th></tr></thead><tbody>
+      ${TK().map((k) => `<tr><td>${esc(D.tools[k].label)}</td><td><input class="ik-in" data-fc="${k}" type="number" step="0.01" min="0" value="${d2(p.own.credit[k])}" placeholder="${D.std.credit[k] === null ? "standard: not offered" : "standard " + d2(D.std.credit[k])}" style="width:150px"></td>
+        <td>${pz(p.eff.credit[k])}</td><td>${p.balances[k].total}${p.balances[k].free ? ` <span class="ik-note">(${p.balances[k].free} free)</span>` : ""}</td></tr>`).join("")}
+      </tbody></table></div>
+      <div class="wpa-tbl"><table style="min-width:0"><thead><tr><th>Monthly plan</th><th>Own price / month</th><th>They pay</th><th>Plan</th><th></th></tr></thead><tbody>
+      ${PK().map((k) => { const a = act(k); return `<tr><td>${esc(D.plans_catalog[k].label)}</td><td><input class="ik-in" data-fm="${k}" type="number" step="0.01" min="0" value="${d2(p.own.monthly[k])}" placeholder="${D.std.monthly[k] === null ? "standard: not offered" : "standard " + d2(D.std.monthly[k])}" style="width:150px"></td>
+        <td>${pz(p.eff.monthly[k])}</td><td>${p.eff.monthly[k] === 0 ? "Complimentary (always on)" : a ? `Active until ${when(a.period_end)}${a.source === "stripe" ? " · Stripe" : a.note ? " · " + esc(a.note) : " · given by you"}${a.cancel_at_end ? " · cancels at end" : ""}` : "None"}</td>
+        <td style="white-space:nowrap">${p.eff.monthly[k] === 0 ? "" : `<button class="ik-btn g" type="button" data-pg="${k}">Give months</button>${a ? ` <button class="ik-btn red" type="button" data-pe="${a.id}">End</button>` : ""}`}</td></tr>`; }).join("")}
+      </tbody></table></div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="ik-btn" type="submit">Save this firm's prices</button>
+      <span class="ik-note">Empty = standard price. <b>0</b> = complimentary: that tool is free for this firm (per use: unlimited, no credits; monthly: plan always on). A firm with every tool at 0 is a complimentary firm.</span></div></form></div>
+    <div style="border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px">
+      <b style="font-size:.85rem">Client emails and messages</b>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
+        ${lbl("RCIC name on client emails", `<input class="ik-in" id="ptRN" value="${esc(p.rcic_name)}" placeholder="${esc(p.contact)}" style="width:200px">`)}
+        ${lbl("RCIC licence", `<input class="ik-in" id="ptRL" value="${esc(p.rcic_licence)}" placeholder="${esc(p.licence)}" style="width:140px">`)}
+        ${lbl("Email for client messages", `<input class="ik-in" id="ptNE" type="email" value="${esc(p.notify_email)}" placeholder="${esc(p.email)}" style="width:230px">`)}
+        <button class="ik-btn g" type="button" id="ptDet">Save</button></div>
+      <span class="ik-note">Their clients' emails come from <b id="ptFrom">${esc(p.from_name)}</b>. Clients' replies, and messages they send, are emailed to ${esc(p.notify_email || p.email)} and kept in the firm's portal; the firm's email replies go back to the client. These messages don't come to your Mail or Gmail.</span></div>`;
+  }
   const credText = (p, k) => `${k.toUpperCase()} ${(p["credits_" + k] || 0) + (p["free_" + k] || 0)}${p["free_" + k] ? ` <span class="ik-note">(${p["free_" + k]} free)</span>` : ""}`;
 
   async function call(path, opts = {}) {
@@ -48,15 +89,12 @@
     const L = R.slice().sort((a, b) => (b.status === "pending") - (a.status === "pending")).filter((p) => !f || [p.firm, p.contact, p.email, p.licence, p.phone, p.city].some((x) => String(x || "").toLowerCase().includes(f)));
     const tot = { pending: R.filter((p) => p.status === "pending").length, firms: R.length, active: R.filter((p) => p.status === "active").length, paid: R.reduce((a, p) => a + (p.paid || 0), 0), submitted: R.reduce((a, p) => a + p.submitted, 0) };
     body.innerHTML = `<div style="display:flex;flex-direction:column;gap:16px">
-      <div class="wpa-card wide"><h3>Partner intake forms</h3>
+      <div class="wpa-card wide"><h3>Partner firms</h3>
         <p class="sub" style="margin:0">RCICs and law firms sign up at <a href="/partners/" target="_blank" rel="noopener">workerpool.ca/partners/</a>, buy form credits and send personal links to their own clients. They see only their own clients' forms; you see every form under <b>Intake forms → Partner firms</b>.</p>
         ${tot.pending ? `<div style="background:#f6ebdc;color:#5a3a12;border-radius:12px;padding:10px 14px;font-size:.9rem"><b>${tot.pending} firm${tot.pending > 1 ? "s" : ""} waiting for your approval.</b> Check the licence, then open the firm below and press Approve. They can't buy credits or send forms until you do.</div>` : ""}
         <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:.9rem"><span><b>${tot.firms}</b> firms (${tot.active} active)</span><span><b>${tot.submitted}</b> forms submitted</span><span><b>${money(tot.paid)}</b> paid online</span>
           <span>${D.stripe ? "Stripe payments: on" : "<b style='color:#b3412e'>Stripe payments: off</b> (set STRIPE_SECRET_KEY; until then add credits by hand)"}</span></div>
-        <form id="ptPrice" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
-          <label style="display:flex;flex-direction:column;gap:4px;font-size:.78rem;font-weight:600;color:var(--muted)">Temporary residence form ($ CAD)<input class="ik-in" id="ptTr" type="number" step="0.01" min="0.5" value="${(D.prices.tr / 100).toFixed(2)}" style="width:150px"></label>
-          <label style="display:flex;flex-direction:column;gap:4px;font-size:.78rem;font-weight:600;color:var(--muted)">Permanent residence & citizenship form ($ CAD)<input class="ik-in" id="ptPr" type="number" step="0.01" min="0.5" value="${(D.prices.pr / 100).toFixed(2)}" style="width:150px"></label>
-          <button class="ik-btn" type="submit">Save standard prices</button><span class="ik-note" id="ptPriceMsg">Standard prices for every firm without its own price. ${D.ready.pr ? "" : "Permanent residence and citizenship forms aren't built yet, so firms can't buy them yet."}</span></form>
+        ${stdHtml()}
         <div><button class="ik-btn${adding ? " g" : ""}" type="button" id="ptAdd">${adding ? "Close" : "+ Sign up a partner firm"}</button></div>
         ${made ? madeHtml() : ""}${adding ? addHtml() : ""}</div>
       <div class="wpa-card wide"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><h3>Firms</h3>
@@ -65,7 +103,7 @@
           ${L.map((p) => `<tr class="ik-row${open === p.id ? " new" : ""}" data-p="${p.id}" tabindex="0"><td><b>${esc(p.firm)}</b><br><span class="ik-note">${esc(p.kind_label)} · ${esc(p.licence)}</span></td>
             <td>${esc(p.contact)}<br><span class="ik-note">${esc(p.email)} · ${esc(p.phone)}</span></td>
             <td>${p.status === "active" && notSetUp(p) ? `<span class="ik-badge edit" title="You signed them up; they haven't set their password yet">Invited · not set up</span>` : p.status === "active" ? `<span class="ik-badge sub">Active</span>` : p.status === "pending" ? `<span class="ik-badge new" style="background:var(--accent);color:var(--surface);border-color:var(--accent)">Needs approval</span>` : p.status === "declined" ? `<span class="ik-badge">Declined</span>` : `<span class="ik-badge edit">Paused</span>`}</td>
-            <td>TR ${pm(priceOf(p, "tr"))} · PR ${pm(priceOf(p, "pr"))}${custom(p) ? `<br><span class="ik-badge sub">Own price</span>` : ""}</td>
+            <td>TR ${pm(priceOf(p, "tr"))} · PR ${pm(priceOf(p, "pr"))}${p.complimentary ? `<br><span class="ik-badge sub">Complimentary</span>` : custom(p) || (p.own && (Object.values(p.own.credit).some((v) => v !== null) || Object.values(p.own.monthly).some((v) => v !== null))) ? `<br><span class="ik-badge sub">Own prices</span>` : ""}</td>
             <td>${credText(p, "tr")} · ${credText(p, "pr")}</td><td>${p.links}</td><td>${p.submitted} submitted${p.filling ? ` · ${p.filling} filling` : ""}</td><td>${money(p.paid)}</td>
             <td>${when(p.created)}<br><span class="ik-note">Last sign-in ${when(p.last_login)}</span></td></tr>
             ${open === p.id ? `<tr><td colspan="9" style="background:var(--surface)">${detailHtml(p)}</td></tr>` : ""}`).join("")}
@@ -84,22 +122,16 @@
       ${notSetUp(p) ? `<div style="background:#f6ebdc;color:#5a3a12;border-radius:12px;padding:10px 14px;font-size:.88rem;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
         <span><b>Not set up yet.</b> You signed this firm up ${when(p.invited_at || p.created)}; they haven't chosen a password. A set-up link works for 14 days.</span>
         <button class="ik-btn g" type="button" id="ptLink">New set-up link</button><button class="ik-btn g" type="button" id="ptLinkSend">Email a new set-up link</button></div>` : ""}
+      ${firmToolsHtml(p)}
       <div style="border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px">
-        <b style="font-size:.85rem">Price for this firm</b>
-        <form id="ptFP" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
-          ${lbl("Temporary residence ($ CAD)", `<input class="ik-in" id="ptFTr" type="number" step="0.01" min="0" placeholder="${(D.prices.tr / 100).toFixed(2)} standard" value="${own(p, "tr") ? (p.price_tr / 100).toFixed(2) : ""}" style="width:170px">`)}
-          ${lbl("Permanent residence & citizenship ($ CAD)", `<input class="ik-in" id="ptFPr" type="number" step="0.01" min="0" placeholder="${(D.prices.pr / 100).toFixed(2)} standard" value="${own(p, "pr") ? (p.price_pr / 100).toFixed(2) : ""}" style="width:170px">`)}
-          <button class="ik-btn" type="submit">Save price</button>${custom(p) ? `<button class="ik-btn g" type="button" id="ptFPStd">Use standard prices</button>` : ""}</form>
-        <span class="ik-note">Leave a box empty for the standard price. Enter <b>0</b> to make that form type free for this firm: unlimited client links, no credits needed. Otherwise the lowest price is $0.50 (card payments). Applies to their next purchases and links; credits they already have stay.</span></div>
-      <div style="border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px">
-        <b style="font-size:.85rem">Forms on the account</b>
+        <b style="font-size:.85rem">Credits on the account</b>
         <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:.88rem"><span>Complimentary: <b>TR ${p.free_tr || 0} · PR ${p.free_pr || 0}</b> left${p.comp_used ? ` · ${p.comp_used} used` : ""}</span><span>Paid credits: <b>TR ${p.credits_tr || 0} · PR ${p.credits_pr || 0}</b></span></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
           ${lbl("Type", `<select class="ik-in" id="ptT"><option value="comp">Complimentary (free)</option><option value="paid">Paid credits (e.g. e-Transfer)</option></select>`)}
-          ${lbl("Form", `<select class="ik-in" id="ptK"><option value="tr">Temporary residence</option><option value="pr">Permanent residence & citizenship</option></select>`)}
+          ${lbl("Tool", `<select class="ik-in" id="ptK">${TK().map((k) => `<option value="${k}">${esc(D.tools[k].label)}</option>`).join("")}</select>`)}
           ${lbl("Add (or −remove)", `<input class="ik-in" id="ptN" type="number" value="1" style="width:110px">`)}
           ${lbl("Reason (shown to the firm)", `<input class="ik-in" id="ptWhy" placeholder="e.g. welcome offer, paid by e-Transfer">`, ";flex:1;min-width:180px")}
-          <button class="ik-btn" type="button" id="ptGrant">Update forms</button></div>
+          <button class="ik-btn" type="button" id="ptGrant">Update credits</button></div>
         <label class="ik-note" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ptNotify" checked> Email the firm when I add complimentary forms</label>
         <span class="ik-note">Complimentary forms are used first whenever the firm creates a client link; then paid credits. A complimentary link turned off before the client starts it goes back as complimentary.</span></div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
@@ -128,7 +160,11 @@
         ${lbl("City", i("nCity"))}
         ${lbl("Province", `<select class="ik-in" id="nProv"><option value="">Choose…</option>${PROV.map((x) => `<option>${x}</option>`).join("")}</select>`)}
         ${lbl("Website", i("nWeb", "https://"))}
+        ${lbl("RCIC name on client emails", i("nRN", "default: contact person"))}
+        ${lbl("RCIC licence (if not the firm's)", i("nRL", "default: licence above"))}
+        ${lbl("Email for client messages", i("nNE", "default: sign-in email", "email"))}
       </div>
+      <label class="ik-note" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="nComp"> <b>Complimentary firm:</b>&nbsp;every tool free for them ($0). Leave off and set prices per tool after sign-up, or use the standard prices.</label>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
         ${lbl("Price · Temporary residence ($)", i("nPTr", (D.prices.tr / 100).toFixed(2) + " standard · 0 = free", "number", 'step="0.01" min="0"'))}
         ${lbl("Price · Permanent residence & citizenship ($)", i("nPPr", (D.prices.pr / 100).toFixed(2) + " standard · 0 = free", "number", 'step="0.01" min="0"'))}
@@ -150,14 +186,18 @@
 
   function wire() {
     const $ = (s) => body.querySelector(s);
-    $("#ptPrice").onsubmit = async (e) => { e.preventDefault(); try { await post("prices", { tr: $("#ptTr").value, pr: $("#ptPr").value }); $("#ptPriceMsg").textContent = "Saved ✓"; D = await call("list"); } catch (x) { $("#ptPriceMsg").textContent = x.message; } };
+    const sf = $("#ptStd"); if (sf) sf.onsubmit = async (e) => { e.preventDefault(); const credit = {}, monthly = {};
+      body.querySelectorAll("[data-sc]").forEach((i) => credit[i.dataset.sc] = i.value); body.querySelectorAll("[data-sm]").forEach((i) => monthly[i.dataset.sm] = i.value);
+      try { await post("prices", { credit, monthly }); D = await call("list"); draw(); const m = body.querySelector("#ptStdMsg"); if (m) m.textContent = "Saved ✓"; } catch (x) { $("#ptStdMsg").textContent = x.message; } };
     $("#ptAdd").onclick = () => { adding = !adding; draw(); if (adding) $("#nFirm").focus(); };
     const mx = $("#ptMadeX"); if (mx) mx.onclick = () => { made = null; draw(); };
     const cp = $("#ptCopy"); if (cp) cp.onclick = async () => { const v = $("#ptMade").value; try { await navigator.clipboard.writeText(v); } catch (e) { $("#ptMade").select(); document.execCommand("copy"); } cp.textContent = "Copied ✓"; setTimeout(() => cp.textContent = "Copy link", 1500); };
     const nf = $("#ptNew"); if (nf) nf.onsubmit = async (e) => {
       e.preventDefault(); const v = (id) => $("#" + id).value.trim(), err = (t) => $("#nMsg").textContent = t;
       const b = { firm: v("nFirm"), kind: v("nKind"), licence: v("nLic"), contact: v("nContact"), email: v("nEmail").toLowerCase(), phone: v("nPhone"), city: v("nCity"), province: v("nProv"), website: v("nWeb"),
-        price_tr: v("nPTr"), price_pr: v("nPPr"), free_tr: v("nFTr"), free_pr: v("nFPr"), note: v("nNote"), send: $("#nSend").checked };
+        price_tr: v("nPTr"), price_pr: v("nPPr"), free_tr: v("nFTr"), free_pr: v("nFPr"), note: v("nNote"), send: $("#nSend").checked,
+        rcic_name: v("nRN"), rcic_licence: v("nRL"), notify_email: v("nNE").toLowerCase() };
+      if ($("#nComp").checked) { const c = {}; TK().forEach((k) => c[k] = "0"); b.tool_prices = { credit: c }; b.price_tr = "0"; b.price_pr = "0"; }
       if (!b.firm) return err("Enter the firm name."); if (!b.kind) return err("Choose the type."); if (!b.licence) return err("Enter the licence number.");
       if (!b.contact) return err("Enter the contact person."); if (!/^\S+@\S+\.\S+$/.test(b.email)) return err("Enter a valid email.");
       const btn = nf.querySelector('button[type="submit"]'); btn.disabled = true;
@@ -170,9 +210,15 @@
     if (!open) return;
     const p = D.rows.find((x) => x.id === open), msg = (t) => $("#ptMsg").textContent = t;
     const refresh = async () => { D = await call("list"); detail = await call("ledger?id=" + encodeURIComponent(open)); draw(); };
+    const tp = $("#ptTP"); if (tp) tp.onsubmit = async (e) => { e.preventDefault(); const credit = {}, monthly = {};
+      body.querySelectorAll("[data-fc]").forEach((i) => credit[i.dataset.fc] = i.value); body.querySelectorAll("[data-fm]").forEach((i) => monthly[i.dataset.fm] = i.value);
+      try { await post("tool-prices", { id: open, credit, monthly }); await refresh(); msg("Prices saved ✓"); } catch (x) { msg(x.message); } };
+    body.querySelectorAll("[data-pg]").forEach((b) => b.onclick = async () => { const k = b.dataset.pg, n = prompt(`Give ${p.firm} the ${D.plans_catalog[k].label} plan for how many months? (paid another way, or as a gift)`, "1"); if (!n) return;
+      const note = prompt("Note (e.g. paid by e-Transfer, trial)", "") || ""; try { const r = await post("plan-grant", { id: open, plan: k, months: n, note }); await refresh(); msg(`Plan active until ${when(r.until)} ✓`); } catch (x) { msg(x.message); } });
+    body.querySelectorAll("[data-pe]").forEach((b) => b.onclick = async () => { if (!confirm("End this plan? A Stripe plan cancels at the end of the month they paid for; a plan you gave ends now.")) return;
+      try { await post("plan-end", { id: open, plan_id: b.dataset.pe }); await refresh(); msg("Plan ended ✓"); } catch (x) { msg(x.message); } });
+    const dt = $("#ptDet"); if (dt) dt.onclick = async () => { try { const r = await post("details", { id: open, rcic_name: $("#ptRN").value, rcic_licence: $("#ptRL").value, notify_email: $("#ptNE").value }); await refresh(); msg(`Saved ✓ Client emails come from ${r.from_name}; messages go to ${r.inbox}.`); } catch (x) { msg(x.message); } };
     $("#ptGrant").onclick = async () => { const n = parseInt($("#ptN").value); if (!n) return msg("Enter a number."); try { await post("grant", { id: open, kind: $("#ptK").value, qty: n, note: $("#ptWhy").value, comp: $("#ptT").value === "comp", notify: $("#ptNotify").checked }); await refresh(); } catch (e) { msg(e.message); } };
-    $("#ptFP").onsubmit = async (e) => { e.preventDefault(); try { await post("firm-prices", { id: open, tr: $("#ptFTr").value, pr: $("#ptFPr").value }); await refresh(); } catch (x) { msg(x.message); } };
-    const std = $("#ptFPStd"); if (std) std.onclick = async () => { try { await post("firm-prices", { id: open, tr: "", pr: "" }); await refresh(); } catch (x) { msg(x.message); } };
     const sl = async (send) => { try { const r = await post("setup-link", { id: open, send }); made = { title: `New set-up link for ${p.firm}`, firm: p.firm, contact: p.contact || "", email: p.email, link: r.link, emailed: r.emailed, tried: send }; await refresh(); window.scrollTo({ top: 0, behavior: "smooth" }); } catch (x) { msg(x.message); } };
     const l1 = $("#ptLink"), l2 = $("#ptLinkSend"); if (l1) l1.onclick = () => sl(false); if (l2) l2.onclick = () => sl(true);
     $("#ptSaveNote").onclick = async () => { try { await post("status", { id: open, note: $("#ptNote").value }); msg("Saved ✓"); p.admin_note = $("#ptNote").value; } catch (e) { msg(e.message); } };
