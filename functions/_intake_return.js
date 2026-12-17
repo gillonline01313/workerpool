@@ -2,6 +2,7 @@
 // sends one or more sections back to the client. The form unlocks for the client, but only those sections (and the
 // questions that follow from them, see returnScope in intake-config.js) can change; everything else stays as reviewed.
 // Used by the admin intake API and the partner portal API.
+import { mailAsFirmOr } from "./_ptools.js";
 import { json, str, sendEmail } from "./_lib.js";
 import { rcicGet, rcicFromName, rcicSignoff } from "./_rcic.js";
 import { applicantName, upgradeIntake, returnLabels, RETURN_DOCS, ASK_SEC, ASK_TYPES } from "../assets/intake-config.js";
@@ -57,9 +58,11 @@ export async function emailReturn(env, r, t, again) {
   const { form } = await intakeForm(env, r), who = applicantName(parse(r.data)), first = String(acct.name || "").split(" ")[0] || "there";
   const by = acct.firm || "Our team";
   const x = r.partner_id ? null : await rcicGet(env, r.rcic_id).catch(() => null);
-  const ok = await sendEmail(env, acct.email, `${again ? "Reminder: " : ""}Please review part of your ${form.name} form`,
-    `Hi ${first},\n\n${x ? x.name : by} reviewed your ${form.name} form${who && who !== acct.name ? ` (applicant: ${who})` : ""} and sent back ${secTitles(form, t.sections).length === 1 ? "this part" : "these parts"} for you to check, correct or complete:\n\n${secTitles(form, t.sections).map((x) => "  - " + x).join("\n")}\n${t.message ? `\nMessage:\n${t.message}\n` : ""}\nSign in and open your form here:\n${site(env)}/intake/?o=${r.id}\n\nOnly what's listed above can be changed. The rest of your form stays as it is. When you're done, press Send back.\n\n${acct.firm ? `WorkerPool (secure intake for ${acct.firm})` : "WorkerPool"}`.replace(/\n+WorkerPool\s*$/, x ? "" : "\n\nWorkerPool") + (x ? rcicSignoff(x) : ""),
-    acct.firm_email || undefined, x ? { fromName: rcicFromName(x) } : {});
+  const subj = `${again ? "Reminder: " : ""}Please review part of your ${form.name} form`;
+  const txt =
+    `Hi ${first},\n\n${x ? x.name : by} reviewed your ${form.name} form${who && who !== acct.name ? ` (applicant: ${who})` : ""} and sent back ${secTitles(form, t.sections).length === 1 ? "this part" : "these parts"} for you to check, correct or complete:\n\n${secTitles(form, t.sections).map((x) => "  - " + x).join("\n")}\n${t.message ? `\nMessage:\n${t.message}\n` : ""}\nSign in and open your form here:\n${site(env)}/intake/?o=${r.id}\n\nOnly what's listed above can be changed. The rest of your form stays as it is. When you're done, press Send back.\n\n${acct.firm ? `WorkerPool (secure intake for ${acct.firm})` : "WorkerPool"}`.replace(/\n+WorkerPool\s*$/, x ? "" : "\n\nWorkerPool") + (x ? rcicSignoff(x) : "");
+  const ok = await mailAsFirmOr(env, r.partner_id, { to: acct.email, name: acct.name, subject: subj, text: txt, ref_type: "intake", ref_id: r.id },
+    () => sendEmail(env, acct.email, subj, txt, acct.firm_email || undefined, x ? { fromName: rcicFromName(x) } : {}));
   if (ok) await env.DB.prepare(`UPDATE intake_returns SET emailed = ?1 WHERE id = ?2`).bind(new Date().toISOString(), t.id).run();
   return ok;
 }

@@ -23,6 +23,8 @@ import { stripe } from "../../_scanpass.js";
 import { adminEvent } from "../../_admin_push.js";
 import { ensureIntake, getPartner, createPartnerSession, partnerCookie, partnerToken, addCredits, spendCredit, creditView, prices, kindOf, money,
   KIND_LABEL, MAX_QTY, partnerCatalog, PARTNER_TERMS, PARTNER_TERMS_V } from "../../_partners.js";
+import { ptoolsTables, TOOLS, PLANS, LIVE, LIVE_PLANS, standardPrices, saveStandardPrices, firmPrices, saveFirmPrices, isComplimentary, addToolCredits, balances,
+  plansOf, planActive, planCheckout, planPaid, planCancel, planGrant, useTool, rcicOfFirm, firmFromName, firmInbox, firmMail, firmSend, threadFor } from "../../_ptools.js";
 
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
 const parse = (s) => { try { return upgradeIntake(JSON.parse(s || "{}")); } catch { return {}; } };
@@ -37,7 +39,15 @@ const isAdmin = (request, env) => !!env.ADMIN_KEY && same(request.headers.get("x
 const withCookie = (o, cookie) => new Response(JSON.stringify(o), { headers: { "content-type": "application/json", "cache-control": "no-store", "set-cookie": cookie } });
 const readyKinds = () => ({ tr: Object.keys(FORMS).some((k) => kindOf(k) === "tr"), pr: Object.keys(FORMS).some((k) => kindOf(k) === "pr") });
 const pub = (p) => ({ id: p.id, firm: p.firm, kind: p.kind, kind_label: KINDS[p.kind] || p.kind, licence: p.licence, contact: p.contact, email: p.email, phone: p.phone,
-  website: p.website, city: p.city, province: p.province, status: p.status, credits: creditView(p), created: p.created });
+  website: p.website, city: p.city, province: p.province, status: p.status, credits: creditView(p), created: p.created,
+  rcic_name: p.rcic_name || "", rcic_licence: p.rcic_licence || "", notify_email: p.notify_email || "", msg_email: p.msg_email !== 0, rcic: rcicOfFirm(p), from_name: firmFromName(p), balances: balances(p) });
+// Everything a firm (or the admin, for a firm) needs to see about its tools: prices, balances, plans.
+async function toolInfo(env, p) {
+  const fp = await firmPrices(env, p), plans = await plansOf(env, p.id), on = {};
+  for (const k of Object.keys(PLANS)) { const a = await planActive(env, p, k, fp); on[k] = a.on ? { comp: !!a.comp, until: a.row ? a.row.period_end : null, id: a.row ? a.row.id : null, source: a.row ? a.row.source : "comp", cancel_at_end: a.row ? !!a.row.cancel_at_end : false } : null; }
+  return { tools: TOOLS, plans_catalog: PLANS, live: LIVE, live_plans: LIVE_PLANS, prices: { credit: fp.credit, monthly: fp.monthly }, own: fp.own, std: fp.std,
+    balances: balances(p), plans: plans.slice(0, 50), active: on, complimentary: await isComplimentary(env, p, fp) };
+}
 const SETUP_DAYS = 14;
 // A set-password link for a firm the admin signed up (or a fresh one to resend). Replaces any older link.
 async function setupLink(env, pid) {
@@ -46,12 +56,20 @@ async function setupLink(env, pid) {
   await env.DB.prepare(`INSERT INTO partner_resets (token_hash, partner_id, expires) VALUES (?1, ?2, ?3)`).bind(await sha256hex(token), pid, new Date(Date.now() + SETUP_DAYS * 864e5).toISOString()).run();
   return `${site(env)}/partners/?setup=${token}`;
 }
+// The RCIC the firm's client emails come from (default: the contact person and the firm's licence), and the email
+// that gets client messages (default: the sign-in email).
+async function saveDetails(env, id, b, f) {
+  const ne = str(b.notify_email, 120).toLowerCase();
+  await env.DB.prepare(`UPDATE partners SET rcic_name = ?1, rcic_licence = ?2, notify_email = ?3 WHERE id = ?4`)
+    .bind(str(b.rcic_name, 120) || (f.kind === "rcic" ? f.contact : null) || null, str(b.rcic_licence, 40) || null, isEmail(ne) ? ne : null, id).run();
+}
 const cents = (v) => { const t = String(v ?? "").trim(); if (!t) return null; const n = Math.round(parseFloat(t) * 100); return Number.isFinite(n) ? n : NaN; };
 
 export async function onRequest(ctx) {
   const { request, env, params } = ctx;
   if (!env.DB) return json({ ok: false, error: "Database not connected." }, 503);
   await ensureIntake(env);
+  await ptoolsTables(env);
   const route = (params.path || []).join("/"), m = request.method;
   try {
     if (route.startsWith("admin/")) {
@@ -123,7 +141,41 @@ async function partner({ request, env }, route, m) {
 
   if (route === "me" && m === "GET") {
     const pr = await prices(env, p), rk = readyKinds();
-    return json({ ok: true, partner: pub(p), prices: pr, ready: rk, payments: !!env.STRIPE_SECRET_KEY, catalog: partnerCatalog(), forms: Object.keys(FORMS) });
+    return json({ ok: true, partner: pub(p), prices: pr, ready: rk, payments: !!env.STRIPE_SECRET_KEY, catalog: partnerCatalog(), forms: Object.keys(FORMS), tools: await toolInfo(env, p) });
+  }
+  // Monthly plans: subscribe (Stripe Checkout), cancel at the end of the paid month.
+  if (route === "plan-checkout" && m === "POST") {
+    if (!env.STRIPE_SECRET_KEY) return json({ ok: false, error: "Online payment isn't switched on yet. Contact WorkerPool to start a plan." }, 503);
+    const b = await readJson(request, 500) || {};
+    if (!LIVE_PLANS[b.plan]) return json({ ok: false, error: "This plan isn't available in your portal yet." }, 400);
+    try { return json({ ok: true, url: await planCheckout(env, p, b.plan, await firmPrices(env, p)) }); } catch (e) { return json({ ok: false, error: e.message }, 400); }
+  }
+  if (route === "plan-cancel" && m === "POST") {
+    const b = await readJson(request, 500) || {};
+    try { await planCancel(env, p, b.id); return json({ ok: true, tools: await toolInfo(env, p) }); } catch (e) { return json({ ok: false, error: e.message }, 400); }
+  }
+  /* ---- client messages: one thread per client, by email both ways ---- */
+  if (route === "threads" && m === "GET") {
+    const r = await env.DB.prepare(`SELECT t.id, t.client_email, t.client_name, t.ref_type, t.subject, t.created, t.last_at, t.unread,
+        (SELECT body FROM pmsg x WHERE x.thread_id = t.id ORDER BY x.at DESC LIMIT 1) AS last_body, (SELECT dir FROM pmsg x WHERE x.thread_id = t.id ORDER BY x.at DESC LIMIT 1) AS last_dir
+      FROM pmsg_threads t WHERE t.partner_id = ?1 ORDER BY t.last_at DESC LIMIT 500`).bind(p.id).all();
+    return json({ ok: true, rows: r.results.map((x) => ({ ...x, last_body: String(x.last_body || "").slice(0, 160) })), unread: r.results.reduce((a, x) => a + (x.unread || 0), 0) });
+  }
+  if (route === "thread" && m === "GET") {
+    const t = await env.DB.prepare(`SELECT * FROM pmsg_threads WHERE id = ?1 AND partner_id = ?2`).bind(str(url.searchParams.get("id"), 60), p.id).first();
+    if (!t) return json({ ok: false, error: "Conversation not found." }, 404);
+    const msgs = await env.DB.prepare(`SELECT at, dir, body, subject, via, emailed FROM pmsg WHERE thread_id = ?1 ORDER BY at`).bind(t.id).all();
+    if (t.unread) await env.DB.prepare(`UPDATE pmsg_threads SET unread = 0 WHERE id = ?1`).bind(t.id).run();
+    return json({ ok: true, thread: { id: t.id, client_email: t.client_email, client_name: t.client_name, subject: t.subject }, msgs: msgs.results });
+  }
+  if (route === "message" && m === "POST") {   // { id } an existing conversation, or { email, name } a new one; { text }
+    const b = await readJson(request, 12000) || {}, text = String(b.text || "").trim().slice(0, 8000);
+    if (!text) return json({ ok: false, error: "Write your message." }, 400);
+    let t = b.id ? await env.DB.prepare(`SELECT * FROM pmsg_threads WHERE id = ?1 AND partner_id = ?2`).bind(str(b.id, 60), p.id).first() : null;
+    if (!t && !b.id) { if (!isEmail(String(b.email || "").trim())) return json({ ok: false, error: "Enter your client's email." }, 400); t = await threadFor(env, p, { email: b.email, name: str(b.name, 120) }); }
+    if (!t) return json({ ok: false, error: "Conversation not found." }, 404);
+    const ok = await firmSend(env, p, t, text, "portal");
+    return json({ ok, id: t.id, error: ok ? undefined : "The email couldn't be sent. Try again." }, ok ? 200 : 502);
   }
   if (route === "dash" && m === "GET") {
     const links = await env.DB.prepare(`SELECT v.code, v.form_key, v.label, v.email, v.note, v.created, v.opens, v.last_open, v.archived, v.refunded, v.price_kind,
@@ -140,18 +192,22 @@ async function partner({ request, env }, route, m) {
   if (route === "checkout" && m === "POST") {
     if (!env.STRIPE_SECRET_KEY) return json({ ok: false, error: "Online payment isn't switched on yet. Contact WorkerPool to add credits." }, 503);
     const b = await readJson(request, 1000) || {}, pr = await prices(env, p), rk = readyKinds();
-    const q = { tr: Math.max(0, Math.min(MAX_QTY, parseInt(b.tr) || 0)), pr: Math.max(0, Math.min(MAX_QTY, parseInt(b.pr) || 0)) };
+    const fp = await firmPrices(env, p), q = {};
+    for (const k of Object.keys(TOOLS)) q[k] = Math.max(0, Math.min(MAX_QTY, parseInt((b.buy && b.buy[k]) ?? b[k]) || 0));
     if (q.pr && !rk.pr) return json({ ok: false, error: "Permanent residence forms aren't available yet." }, 400);
-    for (const k of ["tr", "pr"]) if (pr[k] === 0) q[k] = 0;   // free for this firm: nothing to buy
-    if (!q.tr && !q.pr) return json({ ok: false, error: "Choose how many forms to buy." }, 400);
+    for (const k of Object.keys(TOOLS)) if (q[k] && (!LIVE[k] || fp.credit[k] === null)) return json({ ok: false, error: `${TOOLS[k].label} credits can't be bought yet.` }, 400);
+    for (const k of Object.keys(TOOLS)) if (fp.credit[k] === 0) q[k] = 0;   // free for this firm: nothing to buy
+    if (!Object.values(q).some(Boolean)) return json({ ok: false, error: "Choose how many credits to buy." }, 400);
     const items = {}; let i = 0;
-    for (const k of ["tr", "pr"]) if (q[k]) items[i++] = { quantity: q[k], price_data: { currency: "cad", unit_amount: pr[k],
-      product_data: { name: `${KIND_LABEL[k]} intake form`, description: `WorkerPool client intake form credit (${money(pr[k])} each). One credit = one personal client link.` } } };
+    for (const k of Object.keys(TOOLS)) if (q[k]) items[i++] = { quantity: q[k], price_data: { currency: "cad", unit_amount: fp.credit[k],
+      product_data: { name: `${TOOLS[k].label} credit`, description: `WorkerPool partner credit (${money(fp.credit[k])} each). One credit = one ${TOOLS[k].unit}.` } } };
+    const md = { product: "partner-credits", partner_id: p.id };
+    for (const k of Object.keys(TOOLS)) if (q[k]) { md[k] = String(q[k]); md["price_" + k] = String(fp.credit[k]); }
     const s = await stripe(env, "POST", "checkout/sessions", {
       mode: "payment", line_items: items, customer_email: p.email,
       success_url: `${site(env)}/partners/?paid={CHECKOUT_SESSION_ID}`, cancel_url: `${site(env)}/partners/?cancelled=1`,
-      metadata: { product: "partner-credits", partner_id: p.id, tr: String(q.tr), pr: String(q.pr), price_tr: String(pr.tr), price_pr: String(pr.pr) },
-      payment_intent_data: { description: `WorkerPool intake form credits – ${p.firm}`, metadata: { product: "partner-credits", partner_id: p.id } },
+      metadata: md,
+      payment_intent_data: { description: `WorkerPool partner credits – ${p.firm}`, metadata: { product: "partner-credits", partner_id: p.id } },
       ...(env.STRIPE_TAX === "on" ? { automatic_tax: { enabled: "true" } } : {}),
     });
     return json({ ok: true, url: s.url });
@@ -162,16 +218,17 @@ async function partner({ request, env }, route, m) {
     const label = str(b.label, 120), email = str(b.email, 120).toLowerCase();
     if (!label) return json({ ok: false, error: "Enter your client's name." }, 400);
     if (email && !isEmail(email)) return json({ ok: false, error: "That email doesn't look right." }, 400);
-    const kind = kindOf(fk), pr = await prices(env, p), code = randomToken().slice(0, 14);
-    // $0 price for this firm: the link is free and uses no credit (comp = 2 marks it, so turning it off gives nothing back)
-    const spent = pr[kind] === 0 ? { comp: false, free: true } : await spendCredit(env, p.id, kind, `Client link: ${FORMS[fk].name} – ${label}`, code);
-    if (!spent) return json({ ok: false, error: `You have no ${KIND_LABEL[kind]} form credits left. Buy more to create this link.`, need: kind }, 402);
+    const kind = kindOf(fk), code = randomToken().slice(0, 14);
+    // $0 for this firm or a monthly plan: the link uses no credit (comp = 2 free, 3 plan: turning it off gives nothing back)
+    const use = await useTool(env, p, kind, `Client link: ${FORMS[fk].name} – ${label}`, code);
+    if (!use) return json({ ok: false, error: `You have no ${KIND_LABEL[kind]} form credits left. Buy credits or a monthly plan to create this link.`, need: kind }, 402);
+    const spent = { comp: use.how === "comp", free: use.how === "free" || use.how === "plan", plan: use.how === "plan" }, pr = { [kind]: use.price };
     await env.DB.prepare(`INSERT INTO intake_invites (code, form_key, label, email, note, created, partner_id, price_kind, price_cents, comp) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`)
-      .bind(code, fk, label, email || null, str(b.note, 500) || null, new Date().toISOString(), p.id, kind, spent.comp || spent.free ? 0 : pr[kind], spent.free ? 2 : spent.comp ? 1 : null).run();
+      .bind(code, fk, label, email || null, str(b.note, 500) || null, new Date().toISOString(), p.id, kind, spent.comp || spent.free ? 0 : pr[kind], spent.plan ? 3 : spent.free ? 2 : spent.comp ? 1 : null).run();
     const link = `${site(env)}/intake/?i=${code}`;
     let emailed = false;
-    if (b.send && email) emailed = await sendEmail(env, email, `${p.firm}: your ${FORMS[fk].name} form`,
-      `Hi ${label.split(/\s+/)[0]},\n\n${p.firm} asked you to fill in your information and upload your documents for: ${FORMS[fk].name}.\n\nUse this secure link:\n${link}\n\nCreate an account (or sign in), then fill the form. Your answers save as you go, so you can come back any time before you submit. When you submit, your information is shared securely with ${p.firm}.\n\nIf you have questions about your application, reply to this email to reach ${p.firm}.\n\nWorkerPool (secure intake for ${p.firm})`, p.email);
+    if (b.send && email) emailed = await firmMail(env, p, { to: email, name: label, ref_type: "intake", ref_id: code, subject: `${p.firm}: your ${FORMS[fk].name} form`, text:
+      `Hi ${label.split(/\s+/)[0]},\n\n${p.firm} asked you to fill in your information and upload your documents for: ${FORMS[fk].name}.\n\nUse this secure link:\n${link}\n\nCreate an account (or sign in), then fill the form. Your answers save as you go, so you can come back any time before you submit. When you submit, your information is shared securely with ${p.firm}.\n\nIf you have questions about your application, reply to this email to reach ${p.firm}.` });
     return json({ ok: true, code, link, emailed, credits: await credits(env, p.id) });
   }
   if (route === "link-off" && m === "POST") {
@@ -180,9 +237,9 @@ async function partner({ request, env }, route, m) {
     if (!v) return json({ ok: false, error: "Link not found." }, 404);
     if (v.archived) return json({ ok: true, already: true });
     const started = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM intakes WHERE invite_code = ?1`).bind(v.code).first()).n;
-    const back = !started && v.comp !== 2;   // a free ($0) link used no credit
+    const back = !started && v.comp !== 2 && v.comp !== 3;   // a free ($0) or monthly-plan link used no credit
     await env.DB.prepare(`UPDATE intake_invites SET archived = 1, refunded = ?1 WHERE code = ?2`).bind(back ? 1 : 0, v.code).run();
-    if (back && v.price_kind) await addCredits(env, p.id, v.price_kind, 1, `Refund: link turned off before use – ${v.label || ""}`, v.code, null, !!v.comp);
+    if (back && v.price_kind) await addToolCredits(env, p.id, v.price_kind, 1, `Refund: link turned off before use – ${v.label || ""}`, v.code, null, !!v.comp);
     return json({ ok: true, refunded: back, credits: await credits(env, p.id) });
   }
   if (route === "profile" && m === "POST") {
@@ -192,8 +249,12 @@ async function partner({ request, env }, route, m) {
       if (String(b.password).length < 10) return json({ ok: false, error: "New password needs at least 10 characters." }, 400);
       await env.DB.prepare(`UPDATE partners SET pass_hash = ?1 WHERE id = ?2`).bind(await hashPassword(String(b.password)), p.id).run();
     }
-    await env.DB.prepare(`UPDATE partners SET contact = ?1, phone = ?2, website = ?3 WHERE id = ?4`)
-      .bind(str(b.contact, 120) || p.contact, str(b.phone, 40) || p.phone, str(b.website, 200), p.id).run();
+    const ne = str(b.notify_email, 120).toLowerCase();
+    if (ne && !isEmail(ne)) return json({ ok: false, error: "The email for client messages doesn't look right." }, 400);
+    await env.DB.prepare(`UPDATE partners SET contact = ?1, phone = ?2, website = ?3, rcic_name = ?4, rcic_licence = ?5, notify_email = ?6, msg_email = ?7 WHERE id = ?8`)
+      .bind(str(b.contact, 120) || p.contact, str(b.phone, 40) || p.phone, str(b.website, 200), b.rcic_name !== undefined ? str(b.rcic_name, 120) || null : p.rcic_name,
+        b.rcic_licence !== undefined ? str(b.rcic_licence, 40) || null : p.rcic_licence, b.notify_email !== undefined ? ne || null : p.notify_email,
+        b.msg_email === undefined ? (p.msg_email ?? 1) : b.msg_email ? 1 : 0, p.id).run();
     return json({ ok: true });
   }
 
@@ -292,6 +353,7 @@ async function signup(request, env) {
   await env.DB.prepare(`INSERT INTO partners (id, firm, kind, licence, contact, email, phone, website, city, province, pass_hash, status, created, agreed_at, agreed_text, ip_hash)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'pending', ?12, ?12, ?13, ?14)`)
     .bind(id, f.firm, f.kind, f.licence, f.contact, f.email, f.phone, f.website || null, f.city || null, f.province || null, await hashPassword(pass), now, `[${PARTNER_TERMS_V}] ${PARTNER_TERMS}`, ipHash).run();
+  await saveDetails(env, id, b, f);
   await adminEvent(env, "partners", { title: `🤝 New partner to approve: ${f.firm}`, body: `${KINDS[f.kind] || f.kind} · ${f.licence}\n${f.contact} · ${f.email}` });
   await sendEmail(env, env.ADMIN_EMAIL, `Approve new intake partner: ${f.firm}`,
     `A firm applied for a partner account for intake forms. It can't buy credits or send forms until you approve it.\n\nFirm: ${f.firm}\nType: ${KINDS[f.kind]}\nLicence: ${f.licence}${f.kind === "rcic" ? " (check it on the CICC public register at https://college-ic.ca/)" : ""}\nContact: ${f.contact} (${f.email}, ${f.phone})\nWebsite: ${f.website || "-"}\nLocation: ${[f.city, f.province].filter(Boolean).join(", ") || "-"}\n\nApprove or decline it in the admin dashboard: ${site(env)}/admin/ (Partners tab)`, f.email);
@@ -325,17 +387,28 @@ async function paid(env, sessionId) {
   if (!sessionId || !env.STRIPE_SECRET_KEY) return json({ ok: false, error: "Payment not found." }, 400);
   const s = await stripe(env, "GET", "checkout/sessions/" + encodeURIComponent(sessionId));
   const md = s.metadata || {};
+  if (md.product === "partner-plan") {
+    let row; try { row = await planPaid(env, s); } catch (e) { return json({ ok: false, error: e.message }, 402); }
+    if (row && row.first) {
+      const p = await env.DB.prepare(`SELECT firm, email FROM partners WHERE id = ?1`).bind(md.partner_id).first();
+      if (p) await adminEvent(env, "partners", { title: `💳 Partner plan: ${p.firm} – ${PLANS[md.plan] ? PLANS[md.plan].label : md.plan}`, body: `${money(parseInt(md.price) || 0)}/month` });
+      if (p) await sendEmail(env, env.ADMIN_EMAIL, `Partner plan started: ${p.firm} – ${PLANS[md.plan] ? PLANS[md.plan].label : md.plan}`,
+        `${p.firm} (${p.email}) started a monthly plan.\n\nPlan: ${PLANS[md.plan] ? PLANS[md.plan].label : md.plan}\nPrice: ${money(parseInt(md.price) || 0)}/month\nStripe subscription: ${row.stripe_sub}`);
+    }
+    return json({ ok: true, plan: md.plan, first: !!(row && row.first) });
+  }
   if (md.product !== "partner-credits" || !md.partner_id) return json({ ok: false, error: "Payment not found." }, 404);
   if (s.payment_status !== "paid" && s.payment_status !== "no_payment_required") return json({ ok: false, error: "The payment isn't complete yet." }, 402);
-  const q = { tr: parseInt(md.tr) || 0, pr: parseInt(md.pr) || 0 };
+  const q = {}; for (const k of Object.keys(TOOLS)) q[k] = parseInt(md[k]) || 0;
   const ins = await env.DB.prepare(`INSERT OR IGNORE INTO partner_payments (session_id, partner_id, tr, pr, amount, currency, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`)
     .bind(s.id, md.partner_id, q.tr, q.pr, s.amount_total || 0, s.currency || "cad", new Date().toISOString()).run();
   if (ins.meta && ins.meta.changes) {
-    for (const k of ["tr", "pr"]) if (q[k]) await addCredits(env, md.partner_id, k, q[k], `Purchase: ${q[k]} × ${KIND_LABEL[k]}`, s.id, (parseInt(md["price_" + k]) || 0) * q[k]);
+    for (const k of Object.keys(TOOLS)) if (q[k]) await addToolCredits(env, md.partner_id, k, q[k], `Purchase: ${q[k]} × ${TOOLS[k].label}`, s.id, (parseInt(md["price_" + k]) || 0) * q[k]);
     const p = await env.DB.prepare(`SELECT firm, email FROM partners WHERE id = ?1`).bind(md.partner_id).first();
-    if (p) await adminEvent(env, "partners", { title: `💵 Partner payment: ${p.firm} – ${money(s.amount_total || 0)}`, body: `Temporary residence forms: ${q.tr} · Permanent residence: ${q.pr}` });
+    const what = Object.keys(TOOLS).filter((k) => q[k]).map((k) => `${TOOLS[k].label}: ${q[k]}`).join("\n");
+    if (p) await adminEvent(env, "partners", { title: `💵 Partner payment: ${p.firm} – ${money(s.amount_total || 0)}`, body: what });
     if (p) await sendEmail(env, env.ADMIN_EMAIL, `Partner payment: ${p.firm} – ${money(s.amount_total || 0)}`,
-      `${p.firm} (${p.email}) bought intake form credits.\n\nTemporary residence: ${q.tr}\nPermanent residence: ${q.pr}\nPaid: ${money(s.amount_total || 0)} ${String(s.currency || "cad").toUpperCase()}\nStripe session: ${s.id}`);
+      `${p.firm} (${p.email}) bought partner credits.\n\n${what}\nPaid: ${money(s.amount_total || 0)} ${String(s.currency || "cad").toUpperCase()}\nStripe session: ${s.id}`);
   }
   return json({ ok: true, added: q, first: !!(ins.meta && ins.meta.changes) });
 }
@@ -353,7 +426,13 @@ async function admin({ request, env }, route, m) {
         (SELECT COALESCE(SUM(amount), 0) FROM partner_payments x WHERE x.partner_id = p.id) AS paid
       FROM partners p ORDER BY p.created DESC LIMIT 1000`).all();
     const pay = await env.DB.prepare(`SELECT x.session_id, x.tr, x.pr, x.amount, x.currency, x.created, p.firm FROM partner_payments x LEFT JOIN partners p ON p.id = x.partner_id ORDER BY x.created DESC LIMIT 200`).all();
-    return json({ ok: true, rows: r.results.map((x) => ({ ...x, kind_label: KINDS[x.kind] || x.kind })), payments: pay.results, prices: await prices(env), stripe: !!env.STRIPE_SECRET_KEY, ready: readyKinds() });
+    const full = (await env.DB.prepare(`SELECT * FROM partners ORDER BY created DESC LIMIT 1000`).all()).results, byId = new Map(full.map((x) => [x.id, x]));
+    const std = await standardPrices(env), rows = [];
+    for (const x of r.results) { const f = byId.get(x.id) || x, fp = await firmPrices(env, f, std);
+      rows.push({ ...x, kind_label: KINDS[x.kind] || x.kind, rcic_name: f.rcic_name || "", rcic_licence: f.rcic_licence || "", notify_email: f.notify_email || "", from_name: firmFromName(f),
+        own: fp.own, eff: { credit: fp.credit, monthly: fp.monthly }, balances: balances(f), complimentary: await isComplimentary(env, f, fp) }); }
+    const plans = (await env.DB.prepare(`SELECT * FROM partner_plans WHERE status IN ('active', 'past_due') ORDER BY created DESC LIMIT 2000`).all()).results;
+    return json({ ok: true, rows, payments: pay.results, prices: await prices(env), std, tools: TOOLS, plans_catalog: PLANS, live: LIVE, live_plans: LIVE_PLANS, plans, stripe: !!env.STRIPE_SECRET_KEY, ready: readyKinds() });
   }
   if (route === "ledger" && m === "GET") {
     const pid = url.searchParams.get("id") || "";
@@ -364,6 +443,10 @@ async function admin({ request, env }, route, m) {
   }
   if (m !== "POST") return json({ ok: false, error: "Not found." }, 404);
   const b = await readJson(request, 6000) || {};
+  if (route === "prices" && (b.credit || b.monthly)) {   // standard price of every tool, per use and monthly
+    const err = await saveStandardPrices(env, b); if (err) return json({ ok: false, error: err }, 400);
+    return json({ ok: true, std: await standardPrices(env), prices: await prices(env) });
+  }
   if (route === "prices") {
     const c = (v) => Math.round(parseFloat(v) * 100);
     const tr = c(b.tr), pr = c(b.pr);
@@ -387,14 +470,33 @@ async function admin({ request, env }, route, m) {
     return json({ ok: true });
   }
   if (route === "grant") { // comp: complimentary forms (free, used first) · otherwise paid credits (e.g. paid by e-Transfer)
-    const kind = b.kind === "pr" ? "pr" : "tr", qty = parseInt(b.qty) || 0, comp = b.comp === true;
+    const kind = TOOLS[b.kind] ? b.kind : "tr", qty = parseInt(b.qty) || 0, comp = b.comp === true;
     if (!qty || Math.abs(qty) > 1000) return json({ ok: false, error: "Enter a number of forms (use a minus sign to remove)." }, 400);
     const what = comp ? (qty > 0 ? "Complimentary forms from WorkerPool" : "Complimentary forms removed by WorkerPool") : `${qty > 0 ? "Added" : "Removed"} by WorkerPool`;
-    const okd = await addCredits(env, p.id, kind, qty, `${what}${b.note ? ": " + str(b.note, 200) : ""}`, null, null, comp);
+    const okd = await addToolCredits(env, p.id, kind, qty, `${what}${b.note ? ": " + str(b.note, 200) : ""}`, null, null, comp);
     if (!okd) return json({ ok: false, error: comp ? "They don't have that many complimentary forms to remove." : "They don't have that many paid credits to remove." }, 400);
     if (comp && qty > 0 && b.notify && p.status === "active") await sendEmail(env, p.email, `${qty} complimentary ${KIND_LABEL[kind]} form${qty === 1 ? "" : "s"} added to your WorkerPool account`,
       `Hi ${String(p.contact || "").split(" ")[0] || "there"},\n\nWe added ${qty} complimentary ${KIND_LABEL[kind]} intake form${qty === 1 ? "" : "s"} to ${p.firm}'s WorkerPool partner account${b.note ? ` (${str(b.note, 200)})` : ""}. They're used before your paid credits whenever you create a client link.\n\nSign in: ${site(env)}/partners/\n\nWorkerPool`);
     return json({ ok: true, credits: await credits(env, p.id) });
+  }
+  if (route === "tool-prices") {   // this firm's own price per tool, per use and monthly; empty = standard, 0 = complimentary
+    const err = await saveFirmPrices(env, p, b); if (err) return json({ ok: false, error: err }, 400);
+    const f = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(p.id).first();
+    return json({ ok: true, tools: await toolInfo(env, f) });
+  }
+  if (route === "tools" ) return json({ ok: true, tools: await toolInfo(env, p) });
+  if (route === "plan-grant") {   // { plan, months, note }: a plan paid another way, or complimentary
+    try { const until = await planGrant(env, p, b.plan, b.months, b.note); return json({ ok: true, until, tools: await toolInfo(env, p) }); } catch (e) { return json({ ok: false, error: e.message }, 400); }
+  }
+  if (route === "plan-end") {
+    try { await planCancel(env, p, b.plan_id); return json({ ok: true, tools: await toolInfo(env, p) }); } catch (e) { return json({ ok: false, error: e.message }, 400); }
+  }
+  if (route === "details") {   // the firm's RCIC, licence and the email that gets client messages
+    const ne = str(b.notify_email, 120).toLowerCase();
+    if (ne && !isEmail(ne)) return json({ ok: false, error: "The email for client messages doesn't look right." }, 400);
+    await env.DB.prepare(`UPDATE partners SET rcic_name = ?1, rcic_licence = ?2, notify_email = ?3 WHERE id = ?4`).bind(str(b.rcic_name, 120) || null, str(b.rcic_licence, 40) || null, ne || null, p.id).run();
+    const f = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(p.id).first();
+    return json({ ok: true, from_name: firmFromName(f), inbox: firmInbox(f) });
   }
   if (route === "firm-prices") { // this firm's own prices; empty = standard price
     const tr = cents(b.tr), pr = cents(b.pr);
@@ -438,6 +540,8 @@ async function adminCreate(env, b) {
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'active', ?12, ?13, ?14, ?15, 'admin', ?12)`)
     .bind(id, f.firm, f.kind, f.licence, f.contact, f.email, f.phone || null, f.website || null, f.city || null, f.province || null,
       await hashPassword(randomToken() + randomToken()), now, str(b.note, 3000) || null, tr, pr).run();   // unusable password until they set their own
+  await saveDetails(env, id, b, f);
+  if (b.tool_prices) { const pp = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(id).first(); const err = await saveFirmPrices(env, pp, b.tool_prices); if (err) return json({ ok: false, id, error: "Firm saved, but " + err }, 400); }
   for (const k of ["tr", "pr"]) if (free[k]) await addCredits(env, id, k, free[k], `Complimentary forms from WorkerPool${b.free_note ? ": " + str(b.free_note, 200) : " (welcome)"}`, null, null, true);
   const p = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(id).first();
   const link = await setupLink(env, id);

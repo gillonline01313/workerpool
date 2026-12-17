@@ -6,6 +6,7 @@
 // clicked or scrolled in the last minute. The team writes to the client from Admin → Intake forms: while the client is
 // Editing, the message pops up on their form page as a chat; while Away or Filling, it is emailed (and still pops up the
 // next time they open the form). When the pop-up is on screen, the message is marked read and the admin sees the time.
+import { mailAsFirmOr } from "./_ptools.js";
 import { json, str, sendEmail } from "./_lib.js";
 import { asRcic } from "./_rcic.js";
 import { alert } from "./_telegram.js";
@@ -97,7 +98,8 @@ export async function adminNudge(env, r, b, { formName, applicant }) {
       const pct = r.progress || 0;
       const body = `Hi ${first},\n\n${text}\n\nContinue your ${formName} form here${applicant && applicant !== acct.name ? ` (applicant: ${applicant})` : ""}. Sign in with ${acct.email}; your answers so far are saved${pct ? ` (${pct}% done)` : ""}:\n${site(env)}/intake/?o=${encodeURIComponent(r.id)}\n\nYou can also reply to this email.\n\n${acct.firm ? `WorkerPool (secure intake for ${acct.firm})` : "WorkerPool"}`;
       const x = await asRcic(env, r.partner_id ? null : r.rcic_id, body);
-      emailed = await sendEmail(env, acct.email, `Reminder: your ${formName} form`, x.text, acct.firm_email || undefined, x.opts);
+      emailed = await mailAsFirmOr(env, r.partner_id, { to: acct.email, name: acct.name, subject: `Reminder: your ${formName} form`, text: body, ref_type: "intake", ref_id: r.id },
+        () => sendEmail(env, acct.email, `Reminder: your ${formName} form`, x.text, acct.firm_email || undefined, x.opts));
       if (emailed) await env.DB.prepare(`UPDATE intake_msgs SET emailed = ?1 WHERE id = ?2`).bind(new Date().toISOString(), id).run();
     }
     if (!emailed) return json({ ok: true, via, emailed: false, presence: p, warn: "The email couldn't be sent. The message will still pop up the next time the client opens the form.", msgs: await thread(env, r.id) });

@@ -12,6 +12,7 @@
 // Email Routing → Routing rules → Catch-all address → Action "Send to a Worker" → workerpool-mail.
 //
 // Gmail copies:
+// - Partner firm ↔ client messages (c-TOKEN@ / f-TOKEN@workerpool.ca) are routed by the website and never forwarded.
 // - Every email to info@ (and any other address) is forwarded.
 // - eSign "<name> signed: <document>" notices from noreply@ to admin@ are NOT forwarded: they stay in
 //   WorkerPool Mail and come as Telegram alerts. "Completed:" and every other email still are. This keeps bursts of
@@ -27,7 +28,7 @@ export default {
   async email(message, env, ctx) {
     const site = (env.SITE_URL || "https://workerpool.ca").replace(/\/$/, "");
     const raw = new Uint8Array(await new Response(message.raw).arrayBuffer());
-    let saved = false, savedId = "", error = "";
+    let saved = false, savedId = "", routed = false, error = "";
     for (let attempt = 0; attempt < 3 && !saved; attempt++) {
       try {
         const r = await fetch(site + "/api/mail/inbound", {
@@ -36,7 +37,7 @@ export default {
           body: raw,
         });
         saved = r.ok;
-        if (saved) { try { savedId = ((await r.json()) || {}).id || ""; } catch {} }
+        if (saved) { try { const j = (await r.json()) || {}; savedId = j.id || ""; routed = !!j.routed; } catch {} }
         else error = r.status + " " + (await r.text()).slice(0, 200);
       } catch (e) { error = String(e); }
       if (!saved) await new Promise((res) => setTimeout(res, 800 * (attempt + 1)));
@@ -44,7 +45,9 @@ export default {
     const from = String(message.from || "").toLowerCase(), to = String(message.to || "").toLowerCase();
     const subject = message.headers.get("subject") || "";
     // Only skip when the email is safely saved in WorkerPool Mail.
-    const skip = saved && SKIP_FORWARD.some((r) => r.from === from && r.to === to && r.subject.test(subject));
+    // Partner firm ↔ client messages (c-…@ / f-…@) are private to the firm: never forwarded to the admin's Gmail.
+    const privateAddr = /^(c|f)-[a-z0-9_-]{20,40}@workerpool\.ca$/i.test(to);   // even if saving failed
+    const skip = privateAddr || saved && (routed || SKIP_FORWARD.some((r) => r.from === from && r.to === to && r.subject.test(subject)));
     const backups = skip ? [] : (env.FORWARD_TO || "").split(/[,\s]+/).filter(Boolean);
     for (const dest of backups) {
       try { await message.forward(dest); }
