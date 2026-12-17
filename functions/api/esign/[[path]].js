@@ -296,11 +296,11 @@ async function ownerRoutes({ request, env }, owner, route, m) {
     const seen = new Set();
     for (const r of rs) {
       const to = String(r.email || "").toLowerCase(); if (!to || seen.has(to)) continue; seen.add(to);
-      if (wasDone) await mail(env, { to: r.email, subject: `Voided: ${e.title} (signed document cancelled)`, fromName: (await senderOf(env, e)).fromName, replyTo: e.owner_email,
+      if (wasDone) await mail(env, { to: r.email, subject: `Voided: ${e.title} (signed document cancelled)`, fromName: (await senderOf(env, e)).fromName, replyTo: (await senderOf(env, e)).replyTo || e.owner_email,
         text: `${e.owner_name} voided "${e.title}", which was completed on ${fmtTime(e.completed_at)}. The signed copy you received should no longer be relied on.\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}\nAnyone who checks the signed copy at ${SITE(env)}/esign/verify/ will see that it was voided.`,
         html: emailHtml({ heading: "A signed document was voided", lines: [`${esc(e.owner_name)} voided <b>${esc(e.title)}</b>, which was completed on ${esc(fmtTime(e.completed_at))}.`, "The signed copy you received should no longer be relied on.", `Reason: ${esc(reason)}`],
           foot: [`Envelope ID: ${e.id}`, `Anyone who checks the signed copy at ${SITE(env)}/esign/verify/ will see that it was voided.`] }) });
-      else await mail(env, { to: r.email, subject: `Voided: ${e.title}`, fromName: (await senderOf(env, e)).fromName, replyTo: e.owner_email,
+      else await mail(env, { to: r.email, subject: `Voided: ${e.title}`, fromName: (await senderOf(env, e)).fromName, replyTo: (await senderOf(env, e)).replyTo || e.owner_email,
         text: `${e.owner_name} voided "${e.title}". You no longer need to sign it.\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}`,
         html: emailHtml({ heading: "This document was voided", lines: [`${esc(e.owner_name)} voided <b>${esc(e.title)}</b>. You no longer need to sign it.`, `Reason: ${esc(reason)}`], foot: [`Envelope ID: ${e.id}`] }) });
     }

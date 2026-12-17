@@ -73,7 +73,8 @@ export const publicUser = (u) => ({ name: u.name, email: u.email, phone: u.phone
 // opts.attachments: [{ filename, content (base64) }], passed to Resend as is. opts.html: an HTML body sent with the text one.
 export async function sendEmail(env, to, subject, text, replyTo, opts = {}) {
   if (!env.RESEND_API_KEY || !to) return false;
-  const reply = [replyTo, env.REPLY_TO, env.ADMIN_EMAIL].find((e) => e && isEmail(e) && e !== to) || env.REPLY_TO || env.ADMIN_EMAIL;
+  // opts.replyTo wins: emails sent as an RCIC always reply to info@ (functions/_rcic.js)
+  const reply = [opts.replyTo, replyTo, env.REPLY_TO, env.ADMIN_EMAIL].find((e) => e && isEmail(e) && e !== to) || env.REPLY_TO || env.ADMIN_EMAIL;
   let from = env.MAIL_FROM || "WorkerPool <noreply@workerpool.ca>";
   if (opts.fromName) { const addr = (from.match(/<([^>]+)>/) || [, from])[1]; from = `"${String(opts.fromName).replace(/[<>"\\\r\n]/g, "").trim()}" <${addr}>`; }
   try {
