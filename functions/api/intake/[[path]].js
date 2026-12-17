@@ -99,6 +99,8 @@ async function client({ request, env }, route, m) {
       if (inv) { fk = inv.form_key; partnerId = inv.partner_id || null; rcicId = partnerId ? null : inv.rcic_id || null; } else code = null;
     }
     if (!FORMS[fk]) return json({ ok: false, error: "This form isn't available yet." }, 400);
+    // a general link with &r=<RCIC>: the client's emails for this form come from that RCIC (only a saved profile counts)
+    if (!partnerId && !rcicId && b.r) { await rcicTables(env); const p = await env.DB.prepare(`SELECT id FROM rcic_profiles WHERE id = ?1`).bind(str(b.r, 40)).first(); if (p) rcicId = p.id; }
     if (partnerId) { // a partner's link is paid per form: it opens one form, for the first account that starts it
       const used = await env.DB.prepare(`SELECT id, user_id FROM intakes WHERE invite_code = ?1 LIMIT 1`).bind(code).first();
       if (used && used.user_id === u.id) return json({ ok: true, id: used.id });

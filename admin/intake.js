@@ -77,7 +77,8 @@
   let SB = null;
   async function cfg() { if (!C) C = await import("/assets/intake-config.js?v=13"); if (!SB) SB = await import("/assets/intake-sendback.js?v=5"); return C; }
   const site = () => location.origin;
-  const genLink = (k) => `${site()}/intake/?f=${encodeURIComponent(k)}`;
+  // &r=<RCIC id>: forms started from the link send the client's emails in that RCIC's name (functions/_rcic.js)
+  const genLink = (k) => { const r = lastRcic(); return `${site()}/intake/?f=${encodeURIComponent(k)}${r ? "&r=" + encodeURIComponent(r) : ""}`; };
   const formName = (k) => (C.FORMS[k] && C.FORMS[k].name) || ((C.catalogEntry(k) || {}).form || {}).name || k;
 
   /* ---------- badge on the tab ---------- */
@@ -115,7 +116,10 @@
     const sel = body.querySelector("#ikRcic"); if (!sel) return;
     if (!RC) { try { RC = (await call("rcics")).rows; } catch (e) { return; } }
     const v = sel.value; sel.innerHTML = rcicOpts(); if (v) sel.value = v;
-    sel.onchange = () => { try { localStorage.setItem("wp_last_rcic", sel.value); } catch (e) {} };
+    sel.onchange = () => { try { localStorage.setItem("wp_last_rcic", sel.value); } catch (e) {}
+      // the general link carries the RCIC too: refresh it and its WhatsApp / preview buttons
+      const g = body.querySelector("#ikGen"); if (g && S.pick) { const old = g.value, nu = genLink(S.pick); g.value = nu;
+        body.querySelectorAll("#ikLink a").forEach((a) => { if (a.href.includes(encodeURIComponent(old)) || a.href === old) a.href = a.href === old ? nu : a.href.replace(encodeURIComponent(old), encodeURIComponent(nu)); }); } };
   }
   function linkHtml() {
     const k = S.pick, e = C.catalogEntry(k);
@@ -127,6 +131,8 @@
     const wa = (u) => `https://wa.me/?text=${encodeURIComponent(`Please fill your ${f.name} form here: ${u}`)}`;
     return `<div class="ik-link" id="ikLink">
       <div><small class="ik-note">${esc(where)}</small><h3>${esc(f.name)}: client link</h3></div>
+      <label class="ik-note" style="display:flex;flex-direction:column;gap:4px;max-width:440px;font-weight:600">Send as RCIC (optional): for this link and personal links below
+        <select class="ik-in" id="ikRcic">${rcicOpts()}</select></label>
       <div class="ik-url"><input readonly id="ikGen" value="${esc(genLink(k))}" aria-label="Client link"><button class="ik-btn" type="button" data-copy="ikGen">Copy link</button>
         <a class="ik-btn g" href="${esc(wa(genLink(k)))}" target="_blank" rel="noopener">WhatsApp</a><a class="ik-btn g" href="${esc(genLink(k))}" target="_blank" rel="noopener">Preview ↗</a></div>
       <p class="ik-note" style="margin:0">Send this link to any client. They create an account (or sign in), then fill the form and upload documents. ${f.sections.length} sections and up to ${f.docs.length} document types; questions and the document list adapt to their answers.</p>
@@ -134,7 +140,6 @@
         <div class="ik-inv" style="margin-top:10px">
           <label>Client name<input class="ik-in" id="ikName" placeholder="e.g. Jaspreet Kaur"></label>
           <label>Client email (optional)<input class="ik-in" id="ikEmail" type="email" placeholder="client@email.com"></label>
-          <label>Send as RCIC (optional)<select class="ik-in" id="ikRcic">${rcicOpts()}</select></label>
           <label>Private note (only you see it)<input class="ik-in" id="ikNote" placeholder="e.g. referred by …"></label>
           <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="ik-btn" type="button" id="ikMake">Create link</button><button class="ik-btn g" type="button" id="ikMakeSend" title="Creates the link and emails it to the client">Create &amp; email</button></div>
         </div><div class="ik-note" id="ikInvErr"></div>

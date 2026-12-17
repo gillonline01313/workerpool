@@ -143,7 +143,7 @@ const day = (t) => t ? new Date(t).toLocaleDateString("en-CA", { year: "numeric"
 $("#countries").innerHTML = COUNTRIES.map((c) => `<option value="${esc(c)}">`).join("");
 
 const qs = new URLSearchParams(location.search);
-let link = { code: qs.get("i") || "", form: qs.get("f") || "" }, linkInfo = null, me = null;
+let link = { code: qs.get("i") || "", form: qs.get("f") || "", rcic: (qs.get("r") || "").slice(0, 40) }, linkInfo = null, me = null;
 let cur = null, form = null, data = {}, docs = [], asked = new Set(), reqs = [], ret = null, scope = null, saveTimer = null, saving = false, dirty = false;
 const locked = (id) => !!scope && !scope.has(id);   // while sections are sent back, everything else is read-only
 
@@ -338,7 +338,7 @@ async function list(auto) {
   const an = $("#another"); if (an) an.onclick = () => start(true);
 }
 async function start(other) {
-  const r = await api("/api/intake/start", { method: "POST", body: JSON.stringify({ f: link.form, i: link.code, other }) });
+  const r = await api("/api/intake/start", { method: "POST", body: JSON.stringify({ f: link.form, i: link.code, other, ...(link.rcic ? { r: link.rcic } : {}) }) });
   if (!r.ok) { view.innerHTML = `<div class="card"><p class="err">${esc(r.j.error || "Couldn't start the form.")}</p><div><button class="btn ghost sm" id="toMine" type="button">See my forms</button></div></div>`; $("#toMine").onclick = () => { linkInfo = null; link = { code: "", form: "" }; list(); }; return; }
   open(r.j.id);
 }
