@@ -78,6 +78,7 @@ async function ensure(env) {
       opened_at TEXT, last_open TEXT, opens INTEGER DEFAULT 0)`),
     env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS fr_forwards_token ON fr_forwards (token)`),
   ]);
+  try { await env.DB.prepare(`ALTER TABLE fr_forwards ADD COLUMN audience TEXT`).run(); } catch (e) {}   // 'client' = the client's own 30-day copy
   ready = true;
 }
 const event = (env, id, kind, text) => env.DB.prepare(`INSERT INTO fr_events (review_id, at, kind, text) VALUES (?1, ?2, ?3, ?4)`).bind(id, now(), kind, text).run();
@@ -201,7 +202,8 @@ async function client(ctx, route, m) {
     ]);
     await event(env, r.id, decision, decision === "approve" ? `Client certified the file as good to go (signed "${name}")` : `Client asked for changes (${Object.keys(docComments).length} document note(s)${ups.length ? `, ${ups.length} file(s) attached` : ""})`);
     const resp = { decision, name, comments, docComments, docs: snap, files: ups };
-    ctx.waitUntil(Promise.all([tgReview(env, r, decision, resp).catch(() => {}), adminEmail(env, r, resp).catch(() => {})]));
+    ctx.waitUntil(Promise.all([tgReview(env, r, decision, resp).catch(() => {}), adminEmail(env, r, resp).catch(() => {}),
+      ...(decision === "approve" ? [clientCopy(env, r, id).catch(() => {})] : [])]));
     return json({ ok: true, ...(await clientView(env, { ...r, status: decision === "approve" ? "approved" : "changes" })) });
   }
   return json({ ok: false, error: "Not found." }, 404);
@@ -262,7 +264,7 @@ async function admin(ctx, route, m) {
       env.DB.prepare(`SELECT id, round, response_id, name, type, size, created FROM fr_uploads WHERE review_id = ?1 ORDER BY created`).bind(r.id).all().then((x) => x.results),
       env.DB.prepare(`SELECT at, kind, text FROM fr_events WHERE review_id = ?1 ORDER BY id DESC LIMIT 300`).bind(r.id).all().then((x) => x.results),
     ]);
-    const forwards = (await env.DB.prepare(`SELECT id, response_id, round, token, name, email, phone, created, expires, revoked, emailed_at, emailed_to, opened_at, last_open, opens
+    const forwards = (await env.DB.prepare(`SELECT id, response_id, round, token, name, email, phone, audience, created, expires, revoked, emailed_at, emailed_to, opened_at, last_open, opens
       FROM fr_forwards WHERE review_id = ?1 ORDER BY created DESC`).bind(r.id).all()).results.map((f) => ({ ...f, link: forwardLink(env, f.token), state: fwdState(f) }));
     return json({ ok: true, review: { ...r, rcic: rcicOf(r), link: reviewLink(env, r.token), link_state: linkState(r) }, docs, views,
       responses: responses.map((x) => ({ ...x, doc_comments: P(x.doc_comments, {}), docs: P(x.docs, []), files: P(x.files, []) })), uploads, events, forwards,
@@ -527,6 +529,57 @@ ${message ? `<p style="margin:0 0 12px;white-space:pre-wrap;background:#f3f6f5;b
   return res.ok ? { ok: true, attached, note } : res;
 }
 
+/* ======================= the client's own copy of the certified file (30 days) ======================= */
+const CLIENT_DAYS = 30;
+// The RCIC the client should contact once the link has ended: the saved profile as it is now, else the one on the review.
+async function rcicContact(env, r) {
+  let rc = null;
+  if (r.rcic_id) { try { rc = await env.DB.prepare(`SELECT name, licence, firm, email, phone FROM rcic_profiles WHERE id = ?1`).bind(r.rcic_id).first(); } catch (e) {} }
+  rc = rc || rcicOf(r) || null;
+  return rc && rc.name ? { name: rc.name, licence: rc.licence || "", firm: rc.firm || "", email: rc.email || "", phone: rc.phone || "" } : null;
+}
+const contactLine = (c) => c ? [c.name, c.firm, c.email, c.phone].filter(Boolean).join(", ") : "your consultant";
+// When the client certifies the file as good to go: a private link to the complete certified file, emailed to them
+// (from the RCIC), working for 30 days. After that the page tells them to contact the RCIC.
+export async function clientCopy(env, r, responseId) {
+  if (!r.client_email || !isEmail(r.client_email)) return;
+  const resp = await env.DB.prepare(`SELECT * FROM fr_responses WHERE id = ?1`).bind(responseId).first();
+  if (!resp) return;
+  const id = crypto.randomUUID(), token = randomToken(), t = now(), exp = new Date(Date.now() + CLIENT_DAYS * 864e5).toISOString();
+  await env.DB.prepare(`INSERT INTO fr_forwards (id, review_id, response_id, round, token, name, email, created, expires, opens, audience) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, 'client')`)
+    .bind(id, r.id, resp.id, resp.round, token, r.client_name, r.client_email, t, exp).run();
+  const c = await rcicContact(env, r), link = forwardLink(env, token), until = day(exp), docs = P(resp.docs, []).length;
+  const base = FROM(env), from = (base.match(/<([^>]+)>/) || [])[1] || base;
+  const fromHdr = c ? quotedFrom(rcicFromName(c), from) : `WorkerPool <${from}>`;
+  const notice = `IMPORTANT: this link works for ${CLIENT_DAYS} days, until ${until}. Please download your complete file before then. After ${until}, to view the complete file, contact ${c ? `${c.name}${c.firm ? ` (${c.firm})` : ""}${c.email ? `, email ${c.email}` : ""}${c.phone ? `, phone ${c.phone}` : ""}` : "your consultant"}.`;
+  const subject = `Your certified application file: ${r.title}`;
+  const text = `${notice}\n\nHi ${first(r.client_name)},\n\nThank you for certifying your final application file for ${r.title} as good to go (signed "${resp.name}" on ${new Date(resp.at).toLocaleString("en-CA", { timeZone: "America/Edmonton", dateStyle: "long", timeStyle: "short" })}).\n\nHere is your complete certified file: the ${docs} document${docs === 1 ? "" : "s"} you approved and your signed certification. You can view and download every document, or all of them at once:\n\n${link}\n\nKeep this link private.` +
+    (c ? `\n\n${c.name}, Regulated Canadian Immigration Consultant${c.licence ? ` (CICC licence ${c.licence})` : ""}${c.firm ? `\n${c.firm}` : ""}${c.email ? `\nEmail: ${c.email}` : ""}${c.phone ? `\nPhone: ${c.phone}` : ""}\nPowered by WorkerPool Canada · workerpool.ca` : "\n\nWorkerPool");
+  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#f3f6f5"><div style="max-width:600px;margin:0 auto;padding:24px 16px;font-family:Segoe UI,Arial,sans-serif;font-size:15px;line-height:1.55;color:#1b2628">
+<div style="background:#fff6e5;border:1px solid #e8c37a;border-radius:12px;padding:14px 16px;margin-bottom:14px;font-size:14px"><b>⚠️ This link works for ${CLIENT_DAYS} days, until ${escH(until)}.</b> Please download your complete file before then.<br>After ${escH(until)}, to view the complete file, contact <b>${escH(c ? c.name : "your consultant")}</b>${c && c.firm ? `, ${escH(c.firm)}` : ""}${c && c.email ? `<br>Email: <a href="mailto:${escH(c.email)}">${escH(c.email)}</a>` : ""}${c && c.phone ? `<br>Phone: ${escH(c.phone)}` : ""}</div>
+<div style="background:#ffffff;border:1px solid #d3dcda;border-radius:12px;padding:24px">
+<div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#2f7a4f;font-weight:700;margin-bottom:6px">✓ Certified as good to go</div>
+<div style="font-weight:700;font-size:20px;margin-bottom:14px">${escH(r.title)}</div>
+<p style="margin:0 0 12px">Hi ${escH(first(r.client_name))},</p>
+<p style="margin:0 0 12px">Thank you for certifying your final application file as good to go. Here is your complete certified file: the ${docs} document${docs === 1 ? "" : "s"} you approved and your signed certification. You can view and download every document, or all of them at once.</p>
+<p style="margin:0 0 18px"><a href="${escH(link)}" style="display:inline-block;background:#24514b;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px">Open my certified file</a></p>
+<p style="margin:0;font-size:13px;color:#5a696b">Keep this link private. If the button doesn't work, copy this link: ${escH(link)}</p>
+${c ? `<p style="margin:16px 0 0;font-size:13px;color:#5a696b">${escH(c.name)}, Regulated Canadian Immigration Consultant${c.licence ? ` (CICC licence ${escH(c.licence)})` : ""}${c.firm ? `<br>${escH(c.firm)}` : ""}<br>Powered by WorkerPool Canada</p>` : ""}</div></div></body></html>`;
+  const msg = { from: fromHdr, to: [r.client_email], reply_to: env.BULK_REPLY_TO || from, subject, text, html };
+  let res = { ok: false, error: "Email isn't set up (RESEND_API_KEY)." };
+  if (env.RESEND_API_KEY) {
+    try { const x = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(msg) });
+      const j = await x.json().catch(() => ({})); res = x.ok ? { ok: true } : { ok: false, error: (j.message || String(x.status)).slice(0, 300) }; } catch (e) { res = { ok: false, error: String(e.message || e).slice(0, 300) }; }
+  }
+  if (res.ok) await env.DB.prepare(`UPDATE fr_forwards SET emailed_at = ?1, emailed_to = ?2 WHERE id = ?3`).bind(now(), r.client_email, id).run();
+  await event(env, r.id, "forward", res.ok ? `Certified file link emailed to the client (${r.client_email}), works until ${until}` : `Couldn't email the client their certified file link: ${res.error}`);
+  try {
+    await ensureMailTables(env);
+    await logSend(env, { id: "review-copy-" + crypto.randomUUID(), subject, body: text, audience: "Final review certified copy: " + r.client_name, total: 1, sent: res.ok ? 1 : 0, failed: res.ok ? 0 : 1,
+      skipped: 0, error: res.error || null, style: "review", sender: c ? c.name : "WorkerPool", from: msg.from }, [msg], [{ name: r.client_name }], [res]);
+  } catch {}
+}
+
 /* ======================= RCIC (forwarded certified file) ======================= */
 async function forwarded(ctx, route, m) {
   const { request, env } = ctx;
@@ -535,8 +588,12 @@ async function forwarded(ctx, route, m) {
   const f = await env.DB.prepare(`SELECT * FROM fr_forwards WHERE token = ?1`).bind(token).first();
   if (!f) return json({ ok: false, error: "This link isn't valid. Ask the person who sent it for a new one." }, 404);
   const st = fwdState(f);
-  if (st !== "on") return json({ ok: false, error: st === "expired" ? "This link has expired. Ask the person who sent it for a new one." : "This link has been turned off. Ask the person who sent it for a new one." }, 410);
   const r = await env.DB.prepare(`SELECT * FROM fr_reviews WHERE id = ?1`).bind(f.review_id).first();
+  if (st !== "on" && f.audience === "client") {   // the client's 30 days are over: who to contact
+    const c = r ? await rcicContact(env, r) : null;
+    return json({ ok: false, error: `This link ${st === "expired" ? `ended on ${day(f.expires)}` : "has been turned off"}. To view your complete file, contact ${contactLine(c)}.` }, 410);
+  }
+  if (st !== "on") return json({ ok: false, error: st === "expired" ? "This link has expired. Ask the person who sent it for a new one." : "This link has been turned off. Ask the person who sent it for a new one." }, 410);
   const resp = r && await env.DB.prepare(`SELECT * FROM fr_responses WHERE id = ?1`).bind(f.response_id).first();
   if (!r || !resp || r.status === "void") return json({ ok: false, error: "This file is no longer available. Ask the person who sent it." }, 410);
   const docs = await forwardDocs(env, r, resp);
@@ -545,7 +602,7 @@ async function forwarded(ctx, route, m) {
     await env.DB.prepare(`UPDATE fr_forwards SET opened_at = COALESCE(opened_at, ?1), last_open = ?1, opens = COALESCE(opens, 0) + 1 WHERE id = ?2`).bind(t, f.id).run();
     if (!f.opened_at) await event(env, r.id, "forward", `${f.name || "The RCIC"} opened the forwarded certified file${place(request) ? " from " + place(request) : ""}`);
     const rc = rcicOf(r);
-    return json({ ok: true, rcicMode: true,
+    return json({ ok: true, rcicMode: true, audience: f.audience || "rcic", ...(f.audience === "client" ? { contact: await rcicContact(env, r) } : {}),
       review: { title: r.title, client: r.client_name, round: resp.round, expires: f.expires, to: f.name || "", rcic: rc ? { name: rc.name, licence: rc.licence || "", firm: rc.firm || "" } : null },
       cert: { name: resp.name, at: resp.at, place: resp.place || "", declaration: resp.declaration },
       record: !!f.record_key,

@@ -376,22 +376,27 @@ function drawDone(head) {
 }
 /* ---------- RCIC: certified file (read-only) ---------- */
 function drawRcic() {
-  const { review: r, cert: c, docs } = D, rc = r.rcic;
+  const { review: r, cert: c, docs } = D, rc = r.rcic, mine = D.audience === "client", k = D.contact;
   document.title = `Certified file · ${r.client} · WorkerPool`;
   const flag = (d) => d.missing ? ' · <span style="color:var(--warn);font-weight:600">removed after certification</span>' : d.changed ? ' · <span style="color:var(--warn);font-weight:600">changed after certification</span>' : "";
-  view.innerHTML = `<div><div class="eyebrow">✓ Certified by the client${r.round > 1 ? ` · version ${r.round}` : ""}</div>
-    <h1>${esc(r.client)} · ${esc(r.title)}</h1>
-    <p class="lede">${r.to ? `Hello ${esc(String(r.to).split(/\s+/)[0])}, ` : ""}${esc(r.client)} reviewed every document in this final file and certified it as good to go for submission to IRCC.</p></div>
-    <div class="card"><h2>Client's certification</h2>
-      <div class="okbox" style="background:var(--ok-soft)"><b style="color:var(--ok)">✅ Good to go: certified by the client</b>
+  // The client's own 30-day copy: the notice and who to contact afterwards come first.
+  const notice = mine ? `<div class="card" style="background:var(--warn-soft);border-color:var(--warn)"><b>⚠️ This link works for 30 days, until ${fd(r.expires)}.</b>
+      <p style="margin:0">Please download your complete file before then (<b>Download all</b> below). After ${fd(r.expires)}, to view the complete file, contact:</p>
+      <p style="margin:0">${k ? `<b>${esc(k.name)}</b>${k.licence ? `, RCIC (CICC licence ${esc(k.licence)})` : ""}${k.firm ? `<br>${esc(k.firm)}` : ""}${k.email ? `<br>Email: <a href="mailto:${esc(k.email)}">${esc(k.email)}</a>` : ""}${k.phone ? `<br>Phone: <a href="tel:${esc(k.phone.replace(/[^\d+]/g, ""))}">${esc(k.phone)}</a>` : ""}` : "your consultant"}</p></div>` : "";
+  view.innerHTML = `${notice}<div><div class="eyebrow">✓ Certified ${mine ? "by you" : "by the client"}${r.round > 1 ? ` · version ${r.round}` : ""}</div>
+    <h1>${mine ? esc(r.title) : `${esc(r.client)} · ${esc(r.title)}`}</h1>
+    <p class="lede">${mine ? `Hello ${esc(String(r.client).split(/\s+/)[0])}, this is your complete application file. You reviewed every document and certified it as good to go for submission to IRCC.`
+      : `${r.to ? `Hello ${esc(String(r.to).split(/\s+/)[0])}, ` : ""}${esc(r.client)} reviewed every document in this final file and certified it as good to go for submission to IRCC.`}</p></div>
+    <div class="card"><h2>${mine ? "Your certification" : "Client's certification"}</h2>
+      <div class="okbox" style="background:var(--ok-soft)"><b style="color:var(--ok)">✅ Good to go: certified ${mine ? "by you" : "by the client"}</b>
         <p style="margin:6px 0 0">Signed “${esc(c.name)}” on ${fw(c.at)}${c.place ? ` · ${esc(c.place)} (approximate)` : ""}</p></div>
-      <p style="margin:0;font-size:.86rem;color:var(--muted)"><b>Declaration the client agreed to:</b> ${esc(c.declaration)}</p>
+      <p style="margin:0;font-size:.86rem;color:var(--muted)"><b>Declaration ${mine ? "you" : "the client"} agreed to:</b> ${esc(c.declaration)}</p>
       ${D.record ? `<button class="btn sm" id="recDl" style="align-self:flex-start">Download certification record (PDF)</button>` : ""}
       ${rc ? `<p style="margin:0;font-size:.84rem;color:var(--muted)">File prepared for ${esc(rc.name)}${rc.licence ? `, CICC licence ${esc(rc.licence)}` : ""}${rc.firm ? `, ${esc(rc.firm)}` : ""}.</p>` : ""}</div>
     <div class="card"><h2>Certified documents (${docs.length})</h2>
-      <p style="margin:0;font-size:.86rem;color:var(--muted)">The exact copies the client was shown. The SHA-256 fingerprint of each matches the certification record. This link works until ${fd(r.expires)}.</p>
+      <p style="margin:0;font-size:.86rem;color:var(--muted)">The exact copies ${mine ? "you approved" : "the client was shown"}. The SHA-256 fingerprint of each matches the certification record. This link works until ${fd(r.expires)}.</p>
       <div class="docs">${docs.map((d, i) => `<div class="doc"><div class="doc-h"><span class="num">${i + 1}</span><div class="t"><b>${esc(d.name)}</b>
-        <small>${esc(KIND[d.kind] || "Document")}${d.pages ? ` · ${d.pages} page${d.pages === 1 ? "" : "s"}` : ""}${d.size ? ` · ${kb(d.size)}` : ""}${d.viewed_by_client ? " · opened by the client" : ""}${flag(d)}</small>
+        <small>${esc(KIND[d.kind] || "Document")}${d.pages ? ` · ${d.pages} page${d.pages === 1 ? "" : "s"}` : ""}${d.size ? ` · ${kb(d.size)}` : ""}${d.viewed_by_client ? (mine ? " · opened by you" : " · opened by the client") : ""}${flag(d)}</small>
         ${d.sha256 ? `<small style="display:block;font-family:ui-monospace,monospace;font-size:.68rem;word-break:break-all">SHA-256 ${esc(d.sha256)}</small>` : ""}</div></div>
         <div class="doc-a">${d.missing ? "" : `${d.type && viewable(d) ? `<button class="btn sm" data-v="${d.id}">View</button>` : ""}<button class="btn ghost sm" data-dl="${d.id}">Download</button>`}</div></div>`).join("")}</div>
       <button class="btn ghost sm" id="zipAll" style="align-self:flex-start">Download all</button></div>`;
