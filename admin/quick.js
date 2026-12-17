@@ -148,7 +148,7 @@
         <label class="qk-l">Phone / WhatsApp<input class="qk-in" id="qkPhone" value="${esc(f.phone)}" placeholder="+1 780 … or +91 …"></label>
         <label class="qk-l">Email<input class="qk-in" id="qkEmail" type="email" value="${esc(f.email)}" placeholder="client@email.com"></label>
         <label class="qk-l">Private note (only you see it)<input class="qk-in" id="qkNote" value="${esc(f.note)}" placeholder="e.g. Gurdeep's file, TRV"></label>
-        <label class="qk-l">Send as RCIC (optional)<select class="qk-in" id="qkRcic">${rcicOpts()}</select></label>
+        ${window.WP_PORTAL ? "" : `<label class="qk-l">Send as RCIC (optional)<select class="qk-in" id="qkRcic">${rcicOpts()}</select></label>`}
       </div>
       <h4 style="margin:16px 0 6px;font-family:var(--display)">What do you need from them?</h4>
       <div class="qk-pre"><span class="qk-sum">Quick picks:</span>${PRESETS.map((p, i) => `<button type="button" class="qk-chip" data-pre="${i}">+ ${esc(p[0])}</button>`).join("")}<button type="button" class="qk-chip x" id="qkClear">Clear all</button></div>
@@ -320,7 +320,7 @@
           ${docs.length ? `<button class="qk-btn red" type="button" id="qkDestroy" title="Deletes every uploaded file and keeps the answers">Destroy documents</button>` : ""}
           <button class="qk-btn red" type="button" id="qkDel">Delete form</button></div>
         <div class="qk-err" id="qkIErr"></div></div>
-      <div class="wpa-card" id="qkDrive"><h3>Send to Google Drive</h3><span class="qk-sum">Checking Google Drive…</span></div>
+      ${window.WP_PORTAL ? "" : `<div class="wpa-card" id="qkDrive"><h3>Send to Google Drive</h3><span class="qk-sum">Checking Google Drive…</span></div>`}
       ${spec.docs.length ? `<div class="qk-sec"><h4>Documents</h4>${spec.docs.map((x) => { const f = docs.filter((y) => y.doc_key === x.k);
           return `<div class="qk-doc"><div style="min-width:0;overflow-wrap:anywhere"><b>${esc(x.l)}</b>${!f.length ? ` <span class="qk-bd${Q.when(x.if, d) ? " warn" : ""}">${Q.when(x.if, d) ? "Missing" : "Not needed (per answers)"}</span>` : ""}
             ${f.map((y) => `<div style="margin-top:4px">${esc(y.name)} <span class="qk-sum">· ${kb(y.size)} · ${when(y.uploaded)}</span> <button class="dl" type="button" data-view="${y.id}" data-name="${esc(y.name)}">View</button> <button class="dl" type="button" data-get="${y.id}" data-name="${esc(y.name)}">Download</button></div>`).join("")}</div></div>`; }).join("")}</div>` : ""}
@@ -349,7 +349,7 @@
     act("#qkDel", async () => { if (!confirm(`Delete ${r.name}'s temporary form, all answers and ${docs.length} file(s)? The link stops working. This can't be undone.`)) return; await post("delete", { id: r.id }); back(); });
     act("#qkZip", async () => { const b = $("#qkZip"); b.textContent = "Building ZIP…"; try { await getZip(r.id); } finally { b.textContent = "Download all (ZIP)"; } });
     $("#qkPrint").onclick = () => printView(r, spec, A, docs);
-    driveCard($("#qkDrive"), r, docs);
+    if ($("#qkDrive")) driveCard($("#qkDrive"), r, docs);
   }
 
   /* ---------- Send to Google Drive: into the client's existing folder (paste the link copied from their intake form) ---------- */

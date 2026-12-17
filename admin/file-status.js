@@ -97,7 +97,8 @@ textarea.fs-in{min-height:90px;resize:vertical}
     el.textContent = t; el.hidden = false; clearTimeout(el._t); el._t = setTimeout(() => { el.hidden = true; }, 3500); }
   const chip = (f) => { const c = f.status === "approved" ? "ok" : f.status === "refused" ? "bad" : f.final ? "off" : ""; return `<span class="fs-chip ${c}">${esc(f.label || S.statuses[f.status] || f.status)}</span>`; };
   // cur: an RCIC id, "none" (send as WorkerPool) or "" (not chosen yet: the admin must pick one).
-  const rcicOpts = (cur) => { const has = S.rcics.some((r) => r.id === cur); return `<option value=""${!has && cur !== "none" ? " selected" : ""} disabled>Choose the RCIC…</option>${S.rcics.map((r) => `<option value="${esc(r.id)}"${r.id === cur ? " selected" : ""}>${esc(r.name)}${r.firm ? " · " + esc(r.firm) : ""}</option>`).join("")}<option value="none"${cur === "none" ? " selected" : ""}>No RCIC: send as WorkerPool</option>`; };
+  const rcicOpts = (cur) => window.WP_PORTAL ? `<option value="none" selected>Your firm (${esc(window.WP_PORTAL.from || "your RCIC")})</option>` : rcicOpts0(cur);
+  const rcicOpts0 = (cur) => { const has = S.rcics.some((r) => r.id === cur); return `<option value=""${!has && cur !== "none" ? " selected" : ""} disabled>Choose the RCIC…</option>${S.rcics.map((r) => `<option value="${esc(r.id)}"${r.id === cur ? " selected" : ""}>${esc(r.name)}${r.firm ? " · " + esc(r.firm) : ""}</option>`).join("")}<option value="none"${cur === "none" ? " selected" : ""}>No RCIC: send as WorkerPool</option>`; };
   const lastRcic = () => { try { const v = localStorage.getItem("wp_last_rcic") || ""; return S.rcics.some((r) => r.id === v) ? v : ""; } catch (e) { return ""; } };
   const rcicVal = (sel) => (!sel || sel.value === "__new" ? "" : sel.value);
   const fileRcic = (f) => (f.rcic_id && S.rcics.some((r) => r.id === f.rcic_id) ? f.rcic_id : lastRcic());
@@ -287,7 +288,7 @@ textarea.fs-in{min-height:90px;resize:vertical}
       <div class="fs-acts"><button class="fs-btn g" type="button" id="fsBack">← All files</button></div>
       <div class="fs-card"><div class="fs-acts" style="justify-content:space-between"><h3>${esc(f.name)}</h3><span>${chip(f)}</span></div>
         <dl class="fs-kv"><dt>Email</dt><dd>${esc(f.email)}</dd>${f.phone ? `<dt>Phone</dt><dd>${esc(f.phone)}</dd>` : ""}<dt>File</dt><dd>${esc(f.title || "–")}</dd>
-          <dt>Application number</dt><dd>${esc(f.app_no || "–")}</dd><dt>Submitted</dt><dd>${dayOf(f.submitted_on)}</dd><dt>RCIC</dt><dd>${f.rcic_name ? esc(f.rcic_name + (f.rcic_firm ? " · " + f.rcic_firm : "")) : "None (as WorkerPool)"}</dd>
+          <dt>Application number</dt><dd>${esc(f.app_no || "–")}</dd><dt>Submitted</dt><dd>${dayOf(f.submitted_on)}</dd><dt>${window.WP_PORTAL ? "Emails from" : "RCIC"}</dt><dd>${window.WP_PORTAL ? esc(window.WP_PORTAL.from) : f.rcic_name ? esc(f.rcic_name + (f.rcic_firm ? " · " + f.rcic_firm : "")) : "None (as WorkerPool)"}</dd>
           <dt>Client page</dt><dd>${f.opens ? `opened ${f.opens}× · last ${when(f.last_open)}` : "not opened yet"}</dd>${f.note ? `<dt>Note</dt><dd>${esc(f.note)}</dd>` : ""}${f.closed_at ? `<dt>Closed</dt><dd>${dayOf(f.closed_at)}</dd>` : ""}</dl>
         <div class="fs-link"><input class="fs-in" readonly value="${esc(f.link)}" id="fsLink"><button class="fs-btn g" type="button" id="fsCopy">Copy client link</button><button class="fs-btn g" type="button" id="fsResend">Email the link again</button></div></div>
       ${reqs.length ? `<div class="fs-ask"><b>🙋 ${esc(f.name)} asked for a status update · ${when(reqs[0].at)}${reqs.length > 1 ? ` (${reqs.length} requests)` : ""}</b>${reqs.filter((e) => e.body).map((e) => `<p>“${esc(e.body)}”</p>`).join("")}
@@ -298,7 +299,7 @@ textarea.fs-in{min-height:90px;resize:vertical}
         <div class="fs-grid"><label class="fs-l">Status<select class="fs-in" id="u_status">${stOpts}</select></label>
           <label class="fs-l">Email comes from (RCIC) *<select class="fs-in" id="fsURcic">${rcicOpts(fileRcic(f))}</select></label>
           <label class="fs-l">Send<select class="fs-in" id="u_delay"><option value="10">In 10 minutes (recall cancels it)</option><option value="30">In 30 minutes (recall cancels it)</option><option value="60">In 1 hour (recall cancels it)</option><option value="0">Now</option></select></label>
-          ${f.rcic_id ? "" : `<span class="fs-mut fs-l full">This file had no RCIC: the one you pick is saved on it.</span>`}
+          ${f.rcic_id || window.WP_PORTAL ? "" : `<span class="fs-mut fs-l full">This file had no RCIC: the one you pick is saved on it.</span>`}
           <label class="fs-l full">Message to the client<textarea class="fs-in" id="u_msg" placeholder="e.g. IRCC has requested your biometrics. Please book an appointment within 30 days; the letter is attached."></textarea></label></div>
         <div><div class="fs-l" style="margin-bottom:6px">Documents (the email lists them by the name you type; the client downloads them from their secure status page, and a recall blocks them)</div><div id="u_docs" style="display:flex;flex-direction:column;gap:8px"></div>
           <button class="fs-btn g" type="button" id="u_add" style="margin-top:8px">＋ Add a document</button></div>

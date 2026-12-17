@@ -80,6 +80,38 @@ a{color:var(--accent-2)}
 .credits{display:flex;gap:8px;flex-wrap:wrap}
 .chip{font-size:.8rem;font-weight:700;padding:4px 11px;border-radius:999px;background:var(--accent-soft);color:var(--fg)}
 .chip.zero{background:var(--warn-soft)}
+/* the shared tool screens (admin/quick.js, review.js, cards.js, file-status.js) use the admin console's card classes */
+.wpa-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.wpa-card.wide{grid-column:1/-1}
+.wpa-card h3{font-family:var(--display);font-size:1rem;font-weight:600;margin:0}
+.wpa-card .sub{font-size:.8rem;color:var(--muted);margin-top:-8px}
+.wpa-bars{display:flex;flex-direction:column;gap:7px}
+.wpa-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 46px;gap:10px;align-items:center;font-size:.85rem}
+.wpa-row .l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wpa-row .t{height:8px;border-radius:4px;background:var(--accent-soft);overflow:hidden}
+.wpa-row .t i{display:block;height:100%;border-radius:4px;background:var(--accent)}
+.wpa-row .v{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.wpa-chart{position:relative;overflow-x:auto}
+.wpa-chart svg{display:block;width:100%;min-width:520px;height:auto}
+.wpa-chart rect.b{fill:var(--accent)}
+.wpa-chart rect.b:hover{opacity:.75}
+.wpa-chart text{fill:var(--muted);font-size:11px;font-family:var(--body)}
+.wpa-chart line{stroke:var(--line)}
+.wpa-tip{position:absolute;pointer-events:none;background:var(--fg);color:var(--bg);font-size:.75rem;padding:4px 8px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-110%)}
+.wpa-tbl{overflow-x:auto}
+.wpa-tbl table{width:100%;border-collapse:collapse;font-size:.82rem;min-width:620px}
+.wpa-tbl th{text-align:left;font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line)}
+.wpa-tbl td{padding:8px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.wpa-empty{background:var(--surface);border:1px dashed var(--line);border-radius:14px;padding:28px;color:var(--muted);text-align:center}
+.wpa-note{font-size:.78rem;color:var(--muted)}
+/* drill-down: every number opens the visits behind it */
+[data-drill]{cursor:pointer}
+.wpa-row[data-drill]{border-radius:8px;margin:-3px -6px;padding:3px 6px}
+.wpa-row[data-drill]:hover,.wpa-row[data-drill]:focus-visible{background:var(--accent-soft);outline:none}
+.wpa-row[data-drill] .v{color:var(--accent);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.wpa-kpi[data-drill]:hover,.wpa-kpi[data-drill]:focus-visible{border-color:var(--accent);outline:none}
+.wpa-kpi[data-drill] b{color:var(--accent)}
+.wpa-tbl tr[data-drill]:hover td{background:var(--accent-soft)}
 table{width:100%;border-collapse:collapse;font-size:.88rem}
 .tbl{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .tbl table{min-width:640px}
@@ -128,13 +160,17 @@ footer a{color:var(--muted)}
 <body>
 <header><div class="in nav">
   <a class="logo" href="/"><svg width="34" height="34" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="var(--accent)"/><circle cx="10" cy="12" r="2.4" fill="var(--accent-fg)"/><circle cx="15" cy="12" r="2.4" fill="var(--accent-fg)" opacity=".75"/><circle cx="20" cy="12" r="2.4" fill="var(--accent-fg)" opacity=".5"/><path d="M7 19c2.6 2 5.4 2 8 0s5.4-2 8 0" fill="none" stroke="var(--accent-fg)" stroke-width="2" stroke-linecap="round"/></svg>
-    <span><b>WorkerPool</b><small>Partner intake forms</small></span></a>
+    <span><b>WorkerPool</b><small>Partner portal</small></span></a>
   <div class="who" id="who" hidden><span id="whoFirm" style="font-weight:600;color:var(--fg)"></span><span class="credits" id="whoCredits"></span><button class="linkbtn" id="logout" type="button">Sign out</button></div>
 </div></header>
 <main class="in" id="view"><div class="card"><p class="muted" style="margin:0">Loading…</p></div></main>
 <footer><div class="in">WorkerPool is an Alberta-based data processing company. We collect and organize application information and documents for licensed representatives. We are not immigration representatives and do not give immigration advice. · <a href="/privacy/">Privacy policy</a> · <a href="/terms/">Terms of use</a></div></footer>
 <script src="/assets/cc-media.js?v=1"></script>
 <script src="/partners/crm.js?v=1"></script>
+<script src="/admin/quick.js?v=pt1"></script>
+<script src="/admin/review.js?v=pt1"></script>
+<script src="/admin/cards.js?v=pt1"></script>
+<script src="/admin/file-status.js?v=pt1"></script>
 <script type="module">
 import { FORMS, formOf, sectionOn, fieldOn, when as cond, applicantName, returnLabels } from "/assets/intake-config.js?v=13";
 import { pickerHtml, pickerWire, pickerValue, questionsHtml, questionsWire, questionsValue } from "/assets/intake-sendback.js?v=5";
@@ -151,7 +187,7 @@ const stLabel = (k) => (STATUS.find((s) => s[0] === k) || [0, k || "New"])[1];
 const KINDS = [["rcic", "Regulated Canadian Immigration Consultant (RCIC)"], ["lawyer", "Lawyer"], ["paralegal", "Paralegal (Law Society of Ontario)"], ["notary", "Notary (Quebec)"], ["firm", "Immigration law or consulting firm"]];
 const PROV = ["Alberta", "British Columbia", "Manitoba", "New Brunswick", "Newfoundland and Labrador", "Nova Scotia", "Ontario", "Prince Edward Island", "Quebec", "Saskatchewan", "Northwest Territories", "Nunavut", "Yukon", "Outside Canada"];
 
-let ME = null, D = null, tab = location.hash === "#messages" ? "messages" : "forms", S = { filter: "new", q: "", pick: null, made: null, item: null };
+let ME = null, D = null, tab = location.hash === "#messages" ? "messages" : "clients", S = { filter: "new", q: "", pick: null, made: null, item: null };
 const qs = new URLSearchParams(location.search);
 
 async function api(path, opts = {}) {
@@ -319,13 +355,15 @@ async function dash() {
   const R = D.rows, newN = R.filter((x) => x.status === "submitted" && !x.partner_seen).length;
   view.innerHTML = `<div><span class="eyebrow">${esc(ME.partner.kind_label)} · ${esc(ME.partner.licence)}</span><h1>${esc(ME.partner.firm)}</h1></div>
     <div class="nav2" role="tablist">
-      ${[["forms", `Client forms${newN ? ` (${newN} new)` : ""}`], ["crm", "CRM & Calls"], ["send", "Send a form"], ["messages", `Messages${S.unread ? ` (${S.unread})` : ""}`], ["credits", "Credits & billing"], ["account", "Account"]].map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`).join("")}</div>
+      ${[["clients", "Clients"], ["forms", `Intake forms${newN ? ` (${newN} new)` : ""}`], ["send", "Send a form"], ...TOOL_TABS.filter(([k]) => toolOn(k)).map(([k, l]) => [k, l]), ["messages", `Messages${S.unread ? ` (${S.unread})` : ""}`], ["crm", "CRM & Calls"], ["credits", "Credits & billing"], ["account", "Account"]].map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`).join("")}</div>
     ${S.flash ? `<div class="note" style="margin-bottom:14px">${esc(S.flash)}</div>` : ""}
     <div id="pane"></div>`;
   S.flash = "";
-  view.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { tab = b.dataset.tab; S.item = null; S.thread = null; if (window.WPPartnerCrm) window.WPPartnerCrm.leave(); dash(); });
+  view.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { leaveTool(); tab = b.dataset.tab; S.item = null; S.thread = null; if (window.WPPartnerCrm) window.WPPartnerCrm.leave(); dash(); });
   if (tab === "crm") { if (window.WPPartnerCrm) window.WPPartnerCrm.mount($("#pane")); else $("#pane").innerHTML = `<div class="card"><p class="err">CRM didn't load. Refresh the page.</p></div>`; return; }
-  ({ forms: formsPane, send: sendPane, messages: messagesPane, credits: creditsPane, account: accountPane })[tab]();
+  window.WP_PORTAL = { from: ME.partner.from_name || ME.partner.firm, firm: ME.partner.firm };
+  if (TOOL_MOD[tab]) return toolPane(tab);
+  ({ clients: clientsPane, forms: formsPane, send: sendPane, messages: messagesPane, credits: creditsPane, account: accountPane })[tab]();
   api("threads").then((t) => { if (t.ok && t.j.unread !== (S.unread || 0)) { S.unread = t.j.unread; const b = view.querySelector('[data-tab="messages"]'); if (b) b.textContent = `Messages${S.unread ? ` (${S.unread})` : ""}`; } });
 }
 
@@ -551,6 +589,46 @@ function sendPane() {
 }
 
 /* ---- credits ---- */
+/* ---------- the other four tools: the same screens WorkerPool's admin uses, limited to your firm's own files ---------- */
+const TOOL_TABS = [["quick", "Temporary forms"], ["review", "Final review"], ["cards", "Card requests"], ["fstatus", "File status"]];
+const TOOL_MOD = { quick: "WPQuick", review: "WPReview", cards: "WPCards", fstatus: "WPFileStatus" };
+const TOOL_KIND = { quick: ["qf", "qf"], review: ["fr", "fr"], cards: ["cc", "cc"], fstatus: ["fs", "fs"] };
+// A tool's tab shows when the firm can use it: a price per use or a monthly plan is offered (or it's free for them).
+function toolOn(t) { const T = ME.tools; if (!T) return false; const [k, pl] = TOOL_KIND[t]; return T.prices.credit[k] !== null || T.prices.monthly[pl] !== null || !!T.active[pl]; }
+function toolPane(t) {
+  const pane = $("#pane"), mod = window[TOOL_MOD[t]];
+  if (!mod) { pane.innerHTML = `<div class="card"><p class="err">This tool didn't load. Refresh the page.</p></div>`; return; }
+  const T = ME.tools, [k, pl] = TOOL_KIND[t], P = T.active[pl], price = T.prices.credit[k], left = T.balances[k].total;
+  const cost = price === 0 ? "Free for your firm" : P ? (P.comp ? "Included for your firm" : `Monthly plan until ${when(P.until)}`) : price === null ? "Monthly plan only" : `${money(price)} each · ${left} credit${left === 1 ? "" : "s"} left`;
+  pane.innerHTML = `<div class="note" style="margin-bottom:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center"><span><b>${esc(T.tools[k].label)}:</b> ${cost}.</span>${price !== 0 && !P && (price === null || !left) ? `<button class="btn sm" type="button" id="toBuy">Buy credits or a plan</button>` : ""}</div><div id="toolBody"></div>`;
+  const tb = $("#toBuy"); if (tb) tb.onclick = () => { leaveTool(); tab = "credits"; dash(); };
+  if (S.focus && S.focus.tool === t && mod.focus) { mod.focus(S.focus.id); S.focus = null; }
+  mod.load("", $("#toolBody"));
+}
+function leaveTool() { for (const n of Object.values(TOOL_MOD)) { try { if (window[n] && window[n].leave) window[n].leave(); } catch (e) {} } }
+/* ---------- Clients: one file per person, across every tool ---------- */
+const TOOL_NAME = { intake: "Intake form", quick: "Temporary form", review: "Final review", cards: "Card request", fstatus: "File status", messages: "Messages" };
+async function clientsPane() {
+  const pane = $("#pane");
+  pane.innerHTML = `<div class="card"><p class="muted" style="margin:0">Loading your clients…</p></div>`;
+  const r = await api("clients"); const R = r.ok ? r.j.rows : [];
+  const draw = () => {
+    const q = (S.cq || "").trim().toLowerCase(), L = R.filter((x) => !q || [x.name, x.email, x.phone, ...x.items.map((i) => i.title)].join(" ").toLowerCase().includes(q));
+    pane.innerHTML = `<div class="stack"><div class="card"><div class="row sp"><h2>Clients</h2><input id="cq" type="search" placeholder="Find a client: name, email, phone…" value="${esc(S.cq || "")}" style="max-width:300px"></div>
+      <p class="muted" style="margin:0">Everything your firm has for each person: intake forms, temporary forms, final reviews, card requests, file status and messages. Only your firm can see these.</p>
+      ${L.length ? L.map((x) => `<details class="sec"${S.copen === x.key ? " open" : ""} data-k="${esc(x.key)}"><summary style="cursor:pointer;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><span><b>${esc(x.name || x.email)}</b> <span class="muted">${esc(x.email || "")}${x.phone ? " · " + esc(x.phone) : ""}</span></span><span class="muted">${x.items.length} item${x.items.length === 1 ? "" : "s"} · ${when(x.last)}</span></summary>
+        <div class="tbl"><table style="min-width:0"><tbody>${x.items.map((i) => `<tr class="click" data-tool="${i.tool}" data-id="${esc(i.id)}" data-email="${esc(x.email || "")}" tabindex="0"><td><b>${TOOL_NAME[i.tool]}</b></td><td>${esc(i.title || "")}</td><td class="muted">${esc(i.status || "")}</td><td class="muted" style="white-space:nowrap">${when(i.at)}</td></tr>`).join("")}</tbody></table></div></details>`).join("")
+        : `<p class="muted" style="margin:0">${R.length ? "No client matches." : "No clients yet. Send a form or start a final review, card request or file status and they appear here."}</p>`}</div></div>`;
+    const qi = $("#cq"); qi.oninput = () => { S.cq = qi.value; const pos = qi.selectionStart; draw(); const n = $("#cq"); n.focus(); n.setSelectionRange(pos, pos); };
+    pane.querySelectorAll("details[data-k]").forEach((d) => d.ontoggle = () => { if (d.open) S.copen = d.dataset.k; });
+    pane.querySelectorAll("[data-tool]").forEach((tr) => tr.onclick = async () => {
+      const t = tr.dataset.tool, id = tr.dataset.id;
+      if (t === "intake") { tab = "forms"; await dash(); return openItem(id); }
+      if (t === "messages") { tab = "messages"; S.thread = id; return dash(); }
+      S.focus = { tool: t, id }; tab = t; dash(); });
+  };
+  draw();
+}
 function creditsPane() {
   const pane = $("#pane"), T = ME.tools, pr = T.prices, bal = T.balances, live = T.live;
   const KEYS = Object.keys(T.tools), PK = Object.keys(T.plans_catalog);

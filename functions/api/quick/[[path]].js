@@ -4,10 +4,22 @@
 // with the answers and, when they fit, the documents attached.
 //
 // Client routes take the link's token (?t= or the x-quick-token header). Admin routes are under /api/quick/admin/
-// and need x-admin-key. Tables are created automatically. Files live privately in the RESUMES R2 bucket under quick/.
+// and need x-admin-key, or a signed-in partner firm (functions/_scope.js): a firm sees only its own forms, uses one
+// credit (or its plan) per form, its clients' emails come from the firm, and submissions go to the firm only (no
+// WorkerPool email, Telegram alert or Google Drive). Tables are created automatically. Files live privately in the RESUMES R2 bucket under quick/.
+import { scopeOf, own, charge, needCredit, asFirmOr } from "../../_scope.js";
+import { firmInbox } from "../../_ptools.js";
 import { json, readJson, str, isEmail, sendEmail, randomToken, fileName, fileCheck, fileResponse, FILE_MAX } from "../../_lib.js";
 import { rcicTables, rcicList, asRcic } from "../../_rcic.js";
 async function sendR(env, rcicId, to, subject, text, replyTo, opts) { const x = await asRcic(env, rcicId, text, opts); return sendEmail(env, to, subject, x.text, replyTo, x.opts); }
+// The consent a client gives: to WorkerPool, or (a partner firm's form) to that firm.
+async function consentOf(env, r) {
+  if (!r.partner_id) return { consent: QUICK_CONSENT };
+  const f = await env.DB.prepare(`SELECT firm FROM partners WHERE id = ?1`).bind(r.partner_id).first(), firm = (f && f.firm) || "my representative";
+  return { firm, consent: `I confirm the information I give in this form is true and complete. I give my consent to ${firm} to use this information and these documents only to prepare my application. WorkerPool stores them securely for ${firm} and doesn't use them for anything else.` };
+}
+// To a form's client: from its partner firm, else from its RCIC (or WorkerPool).
+const sendQ = (env, r, subject, text) => asFirmOr(env, r.partner_id, { to: r.email, name: r.name, subject, text, ref_type: "quick", ref_id: r.id }, () => sendR(env, r.rcic_id, r.email, subject, text));
 import { tgQuick } from "../../_telegram.js";
 import { sectionOn, fieldOn, missing, progress } from "../../../assets/intake-config.js";
 import { buildSpec, QUICK_CONSENT } from "../../../assets/quick-config.js";
@@ -40,6 +52,7 @@ async function ensure(env) {
   await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS quick_forms_token ON quick_forms (token)`).run();
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS quick_docs (id TEXT PRIMARY KEY, form_id TEXT NOT NULL, doc_key TEXT, name TEXT, size INTEGER, type TEXT, r2_key TEXT, uploaded TEXT)`).run();
   await env.DB.prepare(`CREATE INDEX IF NOT EXISTS quick_docs_form ON quick_docs (form_id)`).run();
+  for (const c of ["partner_id TEXT", "rcic_id TEXT"]) { try { await env.DB.prepare(`ALTER TABLE quick_forms ADD COLUMN ${c}`).run(); } catch (e) {} }
   ready = true;
 }
 // "expired" is worked out on read, so no clean-up job is needed.
@@ -54,8 +67,9 @@ export async function onRequest(ctx) {
   const route = (params.path || []).join("/"), m = request.method;
   try {
     if (route.startsWith("admin/")) {
-      if (!isAdmin(request, env)) return json({ ok: false, error: "Wrong admin key." }, 401);
-      return await admin(ctx, route.slice(6), m);
+      const sc = await scopeOf(request, env);
+      if (!sc) return json({ ok: false, error: isAdmin(request, env) ? "Wrong admin key." : "Sign in again: your session ended." }, 401);
+      return await admin(ctx, route.slice(6), m, sc);
     }
     return await client(ctx, route, m);
   } catch (e) {
@@ -82,10 +96,10 @@ async function client({ request, env }, route, m) {
     if (state === "closed" || state === "expired") return json({ ok: false, error: closedMsg[state] }, 410);
     const now = new Date().toISOString();
     await env.DB.prepare(`UPDATE quick_forms SET opens = opens + 1, last_open = ?1, first_open = COALESCE(first_open, ?1) WHERE id = ?2`).bind(now, r.id).run();
-    if (!r.first_open) await tgQuick(env, r, "opened");
+    if (!r.first_open) if (!r.partner_id) await tgQuick(env, r, "opened");
     const docs = (await docsOf(env, r.id)).map(({ r2_key, ...d }) => d);
     return json({ ok: true, name: first(r.name), full_name: r.name || "", title: spec.title, message: r.message || "", state, expires: r.expires,
-      submitted: r.submitted, done: r.admin_status === "done", spec: { sections: spec.sections, docs: spec.docs }, data, docs, consent: QUICK_CONSENT });
+      submitted: r.submitted, done: r.admin_status === "done", spec: { sections: spec.sections, docs: spec.docs }, data, docs, ...(await consentOf(env, r)) });
   }
   if (route === "doc" && m === "GET") {   // the client re-opens a file they uploaded through this link
     const d = await env.DB.prepare(`SELECT * FROM quick_docs WHERE id = ?1 AND form_id = ?2`).bind(url.searchParams.get("id") || "", r.id).first();
@@ -100,7 +114,7 @@ async function client({ request, env }, route, m) {
     if (state !== "submitted") return json({ ok: true, already: true });
     if (r.admin_status === "done") return json({ ok: false, error: "Our team has finished with this form. Contact us to make a change." }, 409);
     await env.DB.prepare(`UPDATE quick_forms SET state = 'open', updated = ?1 WHERE id = ?2`).bind(new Date().toISOString(), r.id).run();
-    await tgQuick(env, r, "reopen");
+    if (!r.partner_id) await tgQuick(env, r, "reopen");
     return json({ ok: true });
   }
   if (state !== "open") return json({ ok: false, error: "This form was already submitted. Press Make changes to edit it." }, 409);
@@ -129,7 +143,7 @@ async function client({ request, env }, route, m) {
       .bind(id, r.id, dk, name, buf.byteLength, chk.type, key, now).run();
     const pct = progress(spec, data, keysOf(await docsOf(env, r.id)));
     await env.DB.prepare(`UPDATE quick_forms SET progress = ?1, updated = ?2 WHERE id = ?3`).bind(pct, now, r.id).run();
-    await tgQuick(env, r, "upload", { doc: (spec.docs.find((d) => d.k === dk) || {}).l || dk, docId: id, total: ((c && c.n) || 0) + 1 });
+    if (!r.partner_id) await tgQuick(env, r, "upload", { doc: (spec.docs.find((d) => d.k === dk) || {}).l || dk, docId: id, total: ((c && c.n) || 0) + 1 });
     return json({ ok: true, doc: { id, doc_key: dk, name, size: buf.byteLength, uploaded: now }, progress: pct });
   }
   if (route === "doc" && m === "DELETE") {
@@ -148,12 +162,12 @@ async function client({ request, env }, route, m) {
     if (miss.length && b.partial !== true) return json({ ok: false, error: `${miss.length} item${miss.length === 1 ? " is" : "s are"} still missing. Confirm you want to send what you have so far.`, missing: miss }, 400);
     const now = new Date().toISOString(), resub = !!r.submitted;
     await env.DB.prepare(`UPDATE quick_forms SET state = 'submitted', progress = ?1, missing_n = ?2, updated = ?3, submitted = COALESCE(submitted, ?3), resubmitted = ?4,
-        consent_at = ?3, consent_text = ?5, admin_seen = NULL WHERE id = ?6`).bind(pct, miss.length, now, resub ? now : null, QUICK_CONSENT, r.id).run();
+        consent_at = ?3, consent_text = ?5, admin_seen = NULL WHERE id = ?6`).bind(pct, miss.length, now, resub ? now : null, (await consentOf(env, r)).consent, r.id).run();
     const row = { ...r, state: "submitted", progress: pct, missing_n: miss.length, submitted: r.submitted || now, resubmitted: resub ? now : null, consent_at: now };
     const sent = await notify(env, row, spec, data, docs, miss, resub);
-    await tgQuick(env, r, "submit", { resub, partial: !!miss.length, pct, files: docs.length, missing: miss.length });
+    if (!r.partner_id) await tgQuick(env, r, "submit", { resub, partial: !!miss.length, pct, files: docs.length, missing: miss.length });
     if (sent) await env.DB.prepare(`UPDATE quick_forms SET notified = ?1 WHERE id = ?2`).bind(now, r.id).run();
-    if (r.email) await sendR(env, r.rcic_id, r.email, `We received your information`,
+    if (r.email) await sendQ(env, r, `We received your information`,
       `Hi ${first(r.name)},\n\nThank you. We received ${resub ? "the changes to " : ""}your information${docs.length ? ` and ${docs.length} document${docs.length === 1 ? "" : "s"}` : ""} (${spec.title}).${miss.length ? `\n\nYou sent what you had so far. Open your link again any time before ${day(r.expires)} to add the rest:\n${linkOf(env, r.token)}` : ""}\n\nOur team will review everything and contact you if anything else is needed.\n\nWorkerPool`);
     return json({ ok: true, partial: !!miss.length });
   }
@@ -187,7 +201,11 @@ function b64(bytes) {
   return btoa(s);
 }
 async function notify(env, r, spec, data, docs, miss, resub) {
-  const to = notifyTo(env);
+  let to = notifyTo(env);
+  if (r.partner_id) {   // a partner firm's client: the submission goes to the firm only
+    const f = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(r.partner_id).first();
+    if (!f) return false; to = firmInbox(f);
+  }
   if (!env.RESEND_API_KEY || !isEmail(to)) return false;
   const attach = [], left = [];
   let total = 0;
@@ -212,7 +230,7 @@ ${attach.length ? `\n${attach.length} file${attach.length === 1 ? " is" : "s are
 ANSWERS
 ${spec.sections.length ? answersText(spec, data) : "(documents only)"}
 
-Open it in the admin dashboard: ${site(env)}/admin/ (Temporary forms tab)`;
+${r.partner_id ? `Open it in your partner portal: ${site(env)}/partners/ (Temporary forms)` : `Open it in the admin dashboard: ${site(env)}/admin/ (Temporary forms tab)`}`;
   const subject = `${resub ? "Updated" : "New"}${miss.length ? " (partial)" : ""} temporary form: ${r.name || "client"} – ${spec.title}`.slice(0, 200);
   const body = { from: env.MAIL_FROM || "WorkerPool <noreply@workerpool.ca>", to: [to], subject, text, ...(r.email && isEmail(r.email) ? { reply_to: r.email } : {}), ...(attach.length ? { attachments: attach } : {}) };
   try {
@@ -227,27 +245,29 @@ Open it in the admin dashboard: ${site(env)}/admin/ (Temporary forms tab)`;
 
 /* ======================= admin ======================= */
 const LIST_COLS = `id, token, name, email, phone, note, message, state, progress, missing_n, created, expires, updated, opens, first_open, last_open, submitted, resubmitted, admin_seen, admin_status, admin_note, emailed, notified`;
-async function admin({ request, env }, route, m) {
-  const url = new URL(request.url);
+async function admin({ request, env }, route, m, sc) {
+  const url = new URL(request.url), PID = sc.admin ? null : sc.pid, W = PID ? " WHERE partner_id = ?1" : "", A = PID ? " AND partner_id = ?1" : "", BA = PID ? [PID] : [];
+  const one = async (id) => { const r = await env.DB.prepare(`SELECT * FROM quick_forms WHERE id = ?1`).bind(str(id, 60)).first(); return own(sc, r) ? r : null; };
+  if (PID && (route.startsWith("drive-") || route === "rcics")) return route === "rcics" ? json({ ok: true, rows: [] }) : json({ ok: false, error: "Not available in the partner portal." }, 403);
   if (route === "list" && m === "GET") {
     const r = await env.DB.prepare(`SELECT ${LIST_COLS}, json_extract(spec, '$.title') AS title, (SELECT COUNT(*) FROM quick_docs d WHERE d.form_id = q.id) AS files
-      FROM quick_forms q ORDER BY COALESCE(resubmitted, submitted, created) DESC LIMIT 1000`).all();
+      FROM quick_forms q${W} ORDER BY COALESCE(resubmitted, submitted, created) DESC LIMIT 1000`).bind(...BA).all();
     return json({ ok: true, rows: r.results.map((x) => ({ ...x, state: live(x), link: linkOf(env, x.token) })) });
   }
   if (route === "count" && m === "GET") {
-    const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM quick_forms WHERE state = 'submitted' AND admin_seen IS NULL`).first();
+    const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM quick_forms WHERE state = 'submitted' AND admin_seen IS NULL${A}`).bind(...BA).first();
     return json({ ok: true, unseen: (r && r.n) || 0 });
   }
   if (route === "item" && m === "GET") {
-    const r = await env.DB.prepare(`SELECT * FROM quick_forms WHERE id = ?1`).bind(url.searchParams.get("id") || "").first();
+    const r = await one(url.searchParams.get("id") || "");
     if (!r) return json({ ok: false, error: "Not found." }, 404);
     if (r.state === "submitted" && !r.admin_seen) await env.DB.prepare(`UPDATE quick_forms SET admin_seen = ?1 WHERE id = ?2`).bind(new Date().toISOString(), r.id).run();
     const spec = P(r.spec, { sections: [], docs: [] }), data = P(r.data, {}), docs = (await docsOf(env, r.id)).map(({ r2_key, ...d }) => d);
     return json({ ok: true, row: { ...r, spec: undefined, data: undefined, pick: P(r.pick, {}), state: live(r), link: linkOf(env, r.token) }, spec, data, docs, missing: missing(spec, data, keysOf(docs)) });
   }
   if (route === "doc" && m === "GET") {
-    const d = await env.DB.prepare(`SELECT * FROM quick_docs WHERE id = ?1`).bind(url.searchParams.get("id") || "").first();
-    if (!d || !env.RESUMES) return json({ ok: false, error: "Not found." }, 404);
+    const d = await env.DB.prepare(`SELECT d.*, q.partner_id FROM quick_docs d JOIN quick_forms q ON q.id = d.form_id WHERE d.id = ?1`).bind(url.searchParams.get("id") || "").first();
+    if (!own(sc, d) || !env.RESUMES) return json({ ok: false, error: "Not found." }, 404);
     const obj = await env.RESUMES.get(d.r2_key);
     if (!obj) return json({ ok: false, error: "That file was removed." }, 404);
     const inline = url.searchParams.get("view") === "1" && /^(application\/pdf|image\/(png|jpeg))$/.test(d.type || "");
@@ -255,7 +275,7 @@ async function admin({ request, env }, route, m) {
       "content-disposition": `${inline ? "inline" : "attachment"}; filename="${String(d.name).replace(/"/g, "")}"`, "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
   }
   if (route === "zip" && m === "GET") {   // answers summary PDF plus every uploaded document, built on the spot
-    const r = await env.DB.prepare(`SELECT * FROM quick_forms WHERE id = ?1`).bind(url.searchParams.get("id") || "").first();
+    const r = await one(url.searchParams.get("id") || "");
     if (!r || !env.RESUMES) return json({ ok: false, error: "Not found." }, 404);
     const { name, files: summary, out } = await pack(env, r);
     const files = summary.slice();
@@ -299,18 +319,21 @@ async function admin({ request, env }, route, m) {
     if (ids.has("personal") && parts.length > 1) data.personal = { given_names: parts.slice(0, -1).join(" "), family_name: parts[parts.length - 1] };
     if (ids.has("contact") && (email || phone)) data.contact = { ...(email ? { email } : {}), ...(phone ? { phone } : {}) };
     const days = Math.min(90, Math.max(1, parseInt(b.days) || 14)), now = new Date().toISOString();
-    const row = { id: crypto.randomUUID(), token: randomToken().slice(0, 24), name, email: email || null, phone: phone || null, note: str(b.note, 500) || null, message: str(b.message, 2000) || null,
+    const qid = crypto.randomUUID();
+    if (!(await charge(env, sc, "qf", `Temporary form: ${name}`, qid))) return needCredit(json, "Temporary intake form");
+    const row = { id: qid, partner_id: PID, token: randomToken().slice(0, 24), name, email: email || null, phone: phone || null, note: str(b.note, 500) || null, message: str(b.message, 2000) || null,
       created: now, expires: new Date(Date.now() + days * 864e5).toISOString() };
     await env.DB.prepare(`INSERT INTO quick_forms (id, token, name, email, phone, note, pick, spec, message, state, data, progress, created, expires, updated)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'open', ?10, ?11, ?12, ?13, ?12)`)
       .bind(row.id, row.token, row.name, row.email, row.phone, row.note, JSON.stringify(pick), JSON.stringify(spec), row.message, JSON.stringify(data), progress(spec, data, new Set()), now, row.expires).run();
     // optional RCIC: the client's emails then come from them (functions/_rcic.js)
-    if (b.rcic) { await rcicTables(env); row.rcic_id = str(b.rcic, 40); await env.DB.prepare(`UPDATE quick_forms SET rcic_id = ?1 WHERE id = ?2`).bind(row.rcic_id, row.id).run(); }
+    if (PID) await env.DB.prepare(`UPDATE quick_forms SET partner_id = ?1 WHERE id = ?2`).bind(PID, row.id).run();
+    else if (b.rcic) { await rcicTables(env); row.rcic_id = str(b.rcic, 40); await env.DB.prepare(`UPDATE quick_forms SET rcic_id = ?1 WHERE id = ?2`).bind(row.rcic_id, row.id).run(); }
     const emailed = b.send && email ? await emailLink(env, row, spec) : false;
     return json({ ok: true, id: row.id, link: linkOf(env, row.token), title: spec.title, expires: row.expires, emailed });
   }
 
-  const r = await env.DB.prepare(`SELECT * FROM quick_forms WHERE id = ?1`).bind(str(b.id, 60)).first();
+  const r = await one(b.id);
   if (!r) return json({ ok: false, error: "Not found." }, 404);
   const spec = P(r.spec, { title: "your form" }), now = new Date().toISOString();
   /* ---- Send to Google Drive: into a folder the admin pastes (e.g. the folder an intake form was sent to) ----
@@ -415,7 +438,7 @@ async function pack(env, r) {
 }
 
 async function emailLink(env, r, spec, again) {
-  const ok = await sendR(env, r.rcic_id, r.email, again ? "Please update your information" : "Information and documents needed",
+  const ok = await sendQ(env, r, again ? "Please update your information" : "Information and documents needed",
     `Hi ${first(r.name)},\n\nPlease use this secure link to ${again ? "add or change" : "fill in"} the information and upload the documents we need${spec.title ? ` (${spec.title})` : ""}:\n\n${linkOf(env, r.token)}\n\nNo account or sign-up is needed. Your answers save as you go, so you can come back to the same link until ${day(r.expires)}.${r.message ? `\n\nMessage from our team:\n${r.message}` : ""}\n\nIf you have questions, reply to this email.\n\nWorkerPool`);
   if (ok) await env.DB.prepare(`UPDATE quick_forms SET emailed = ?1 WHERE id = ?2`).bind(new Date().toISOString(), r.id).run();
   return ok;

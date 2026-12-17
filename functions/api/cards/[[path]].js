@@ -12,8 +12,11 @@
 // - Card ciphertext is deleted when the admin marks the payment done, wipes it, or automatically N days after the
 //   client submits (default 7). Every copy of a card value is logged with the time.
 //
-// Client routes take the link's token (?t=). Admin routes are under /api/cards/admin/ and need x-admin-key.
+// Client routes take the link's token (?t=). Admin routes are under /api/cards/admin/ and need x-admin-key, or a
+// signed-in partner firm (functions/_scope.js): a firm sees only its own requests, has its own card vault (its own
+// key pair and passphrase: the admin can't read its clients' cards), and its clients' emails come from the firm.
 // Tables card_vault and card_requests are created automatically.
+import { scopeOf, own, charge, needCredit, asFirmOr } from "../../_scope.js";
 import { json, readJson, str, isEmail, sendEmail, randomToken } from "../../_lib.js";
 import { rcicTables, rcicList, asRcic } from "../../_rcic.js";
 // Client emails for a request with an RCIC go out in the RCIC's name (functions/_rcic.js); none: as WorkerPool.
@@ -48,9 +51,13 @@ async function ensure(env) {
       paid_at TEXT, wiped_at TEXT, wipe_reason TEXT, admin_seen TEXT, log TEXT)`),
     env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS card_requests_token ON card_requests (token)`),
   ]);
+  try { await env.DB.prepare(`ALTER TABLE card_requests ADD COLUMN partner_id TEXT`).run(); } catch (e) {}
+  try { await env.DB.prepare(`ALTER TABLE card_requests ADD COLUMN rcic_id TEXT`).run(); } catch (e) {}
   ready = true;
 }
-const vaultOf = (env) => env.DB.prepare(`SELECT * FROM card_vault WHERE id = 'main'`).first();
+// The admin's vault is "main"; each partner firm has its own ("p:<firm id>").
+const vid = (pid) => (pid ? "p:" + pid : "main");
+const vaultOf = (env, pid) => env.DB.prepare(`SELECT * FROM card_vault WHERE id = ?1`).bind(vid(pid)).first();
 const live = (r) => (r.state === "open" && r.expires && Date.parse(r.expires) < Date.now() ? "expired" : r.state);
 const wipeDue = (r) => (r.submitted && r.enc ? new Date(Date.parse(r.submitted) + (r.wipe_days || 7) * DAY).toISOString() : null);
 const addLog = (r, a) => { const l = P(r.log, []); l.push({ t: new Date().toISOString(), a: String(a).slice(0, 160) }); return JSON.stringify(l.slice(-200)); };
@@ -73,8 +80,9 @@ export async function onRequest(ctx) {
   const route = (params.path || []).join("/"), m = request.method;
   try {
     if (route.startsWith("admin/")) {
-      if (!isAdmin(request, env)) return json({ ok: false, error: "Wrong admin key." }, 401);
-      return await admin(ctx, route.slice(6), m);
+      const sc = await scopeOf(request, env);
+      if (!sc) return json({ ok: false, error: isAdmin(request, env) ? "Wrong admin key." : "Sign in again: your session ended." }, 401);
+      return await admin(ctx, route.slice(6), m, sc);
     }
     return await client(ctx, route, m);
   } catch (e) {
@@ -99,18 +107,19 @@ async function client({ request, env, waitUntil }, route, m) {
   if (state === "closed" || state === "expired") return noStore({ ok: false, error: closedMsg[state] }, 410);
 
   if (route === "form" && m === "GET") {
-    const v = await vaultOf(env);
+    const v = await vaultOf(env, r.partner_id);
+    const firm = r.partner_id ? await env.DB.prepare(`SELECT firm FROM partners WHERE id = ?1`).bind(r.partner_id).first() : null;
     if (!v) return noStore({ ok: false, error: "This link isn't ready yet. Contact us." }, 503);
     const now = new Date().toISOString();
     await env.DB.prepare(`UPDATE card_requests SET opens = opens + 1, last_open = ?1, first_open = COALESCE(first_open, ?1) WHERE id = ?2`).bind(now, r.id).run();
     if (!r.first_open) { const p = tgCard(env, r, "opened"); if (waitUntil) waitUntil(p); else await p; }
     return noStore({ ok: true, rid: r.id, name: first(r.name), full_name: r.name || "", email: r.email || "", phone: r.phone || "",
       purpose: r.purpose || "", amount: r.amount || "", message: r.message || "", state, expires: r.expires, submitted: r.submitted,
-      pub: v.pub, fp: v.fp, business: env.CARD_BUSINESS || "WorkerPool" });
+      pub: v.pub, fp: v.fp, business: (firm && firm.firm) || env.CARD_BUSINESS || "WorkerPool" });
   }
   if (route === "submit" && m === "POST") {
     if (state !== "open") return noStore({ ok: false, error: "We already have your details for this link. Contact us if something changed." }, 409);
-    const v = await vaultOf(env);
+    const v = await vaultOf(env, r.partner_id);
     const b = await readJson(request, 40000);
     if (!b || !v) return noStore({ ok: false, error: "Invalid request." }, 400);
     if (b.fp !== v.fp) return noStore({ ok: false, error: "This page is out of date. Refresh it and enter the card again." }, 409);
@@ -133,6 +142,12 @@ async function client({ request, env, waitUntil }, route, m) {
         addLog(r, `Client submitted card details (${brand} ending ${last4})`), r.id).run();
     if (!res.meta || !res.meta.changes) return noStore({ ok: false, error: "We already have your details for this link." }, 409);
     const after = async () => {
+      if (r.partner_id) {   // a partner firm's client: only the firm is told
+        const f = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(r.partner_id).first();
+        if (f) await sendEmail(env, f.notify_email || f.email, `Card details received: ${r.name || holder}`,
+          `${holder} sent card details for ${r.purpose || "a payment"}${r.amount ? ` (${r.amount})` : ""}.\n\nOpen your partner portal → Card requests to copy them (your card vault passphrase is needed):\n${site(env)}/partners/\n\nThe card details are encrypted and are not in this email.\n\nWorkerPool`);
+        return;
+      }
       await tgCard(env, { ...r, holder }, "submitted");
       await sendEmail(env, notifyTo(env), `Card details received: ${r.name || holder}`,
         `${holder} sent card details for ${r.purpose || "a payment"}${r.amount ? ` (${r.amount})` : ""}.\n\nOpen admin → Card requests to copy them (vault passphrase needed):\n${site(env)}/admin/#cards=${r.id}\n\nThe card details are encrypted and are not included in this email.`);
@@ -148,70 +163,72 @@ const ROW = `id, name, email, phone, purpose, amount, state, created, expires, o
   (enc IS NOT NULL) AS has_card, wipe_days`;
 const summary = (r) => ({ ...r, state: live(r), has_card: !!r.has_card, wipe_at: r.has_card ? new Date(Date.parse(r.submitted) + (r.wipe_days || 7) * DAY).toISOString() : null });
 
-async function admin({ request, env }, route, m) {
-  const url = new URL(request.url);
+async function admin({ request, env }, route, m, sc) {
+  const url = new URL(request.url), PID = sc.admin ? null : sc.pid, V = vid(PID);
   if (route === "vault" && m === "GET") {
-    const v = await vaultOf(env);
+    const v = await vaultOf(env, PID);
     return noStore({ ok: true, vault: v ? { pub: v.pub, fp: v.fp, wrapped: P(v.wrapped, null), created: v.created, updated: v.updated } : null });
   }
   if (route === "vault" && (m === "POST" || m === "PUT")) {
     const b = await readJson(request, 20000), w = b && b.wrapped;
     if (!w || ![w.salt, w.iv, w.ct].every((x) => typeof x === "string" && B64.test(x)) || !(w.iter >= 100000)) return json({ ok: false, error: "Invalid vault data." }, 400);
-    const v = await vaultOf(env), now = new Date().toISOString();
+    const v = await vaultOf(env, PID), now = new Date().toISOString();
     if (m === "PUT") {   // new passphrase, same key pair
       if (!v || b.fp !== v.fp) return json({ ok: false, error: "The vault changed. Reload the tab." }, 409);
-      await env.DB.prepare(`UPDATE card_vault SET wrapped = ?1, updated = ?2 WHERE id = 'main'`).bind(JSON.stringify(w), now).run();
+      await env.DB.prepare(`UPDATE card_vault SET wrapped = ?1, updated = ?2 WHERE id = ?3`).bind(JSON.stringify(w), now, V).run();
       return json({ ok: true });
     }
     if (typeof b.pub !== "string" || !B64.test(b.pub) || b.pub.length > 1200 || !/^[0-9a-f]{16,64}$/.test(b.fp || "")) return json({ ok: false, error: "Invalid vault data." }, 400);
     if (v && b.reset !== "RESET") return json({ ok: false, error: "A vault already exists." }, 409);
-    await env.DB.prepare(`INSERT INTO card_vault (id, pub, fp, wrapped, created, updated) VALUES ('main', ?1, ?2, ?3, ?4, ?4)
+    await env.DB.prepare(`INSERT INTO card_vault (id, pub, fp, wrapped, created, updated) VALUES (?5, ?1, ?2, ?3, ?4, ?4)
       ON CONFLICT(id) DO UPDATE SET pub = excluded.pub, fp = excluded.fp, wrapped = excluded.wrapped, created = excluded.created, updated = excluded.updated`)
-      .bind(b.pub, b.fp, JSON.stringify(w), now).run();
-    if (v) {   // old key is gone: cards sealed with it can never be read, so delete them
-      await env.DB.prepare(`UPDATE card_requests SET enc = NULL, wiped_at = ?1, wipe_reason = 'vault reset' WHERE enc IS NOT NULL`).bind(now).run();
+      .bind(b.pub, b.fp, JSON.stringify(w), now, V).run();
+    if (v) {   // old key is gone: cards sealed with it can never be read, so delete them (this vault's only)
+      await env.DB.prepare(`UPDATE card_requests SET enc = NULL, wiped_at = ?1, wipe_reason = 'vault reset' WHERE enc IS NOT NULL AND ${PID ? "partner_id = ?2" : "partner_id IS NULL"}`).bind(now, ...(PID ? [PID] : [])).run();
     }
     return json({ ok: true });
   }
 
   await autoWipe(env);
   if (route === "count" && m === "GET") {
-    const c = await env.DB.prepare(`SELECT COUNT(*) AS n FROM card_requests WHERE state = 'submitted' AND admin_seen IS NULL`).first();
+    const c = await env.DB.prepare(`SELECT COUNT(*) AS n FROM card_requests WHERE state = 'submitted' AND admin_seen IS NULL${PID ? " AND partner_id = ?1" : ""}`).bind(...(PID ? [PID] : [])).first();
     return noStore({ ok: true, unseen: (c && c.n) || 0 });
   }
   if (route === "list" && m === "GET") {
-    const rows = (await env.DB.prepare(`SELECT ${ROW} FROM card_requests ORDER BY COALESCE(submitted, created) DESC LIMIT 500`).all()).results;
+    const rows = (await env.DB.prepare(`SELECT ${ROW}, partner_id FROM card_requests${PID ? " WHERE partner_id = ?1" : ""} ORDER BY COALESCE(submitted, created) DESC LIMIT 500`).bind(...(PID ? [PID] : [])).all()).results;
     return noStore({ ok: true, rows: rows.map(summary) });
   }
   if (route === "get" && m === "GET") {
     const r = await env.DB.prepare(`SELECT * FROM card_requests WHERE id = ?1`).bind(url.searchParams.get("id") || "").first();
-    if (!r) return json({ ok: false, error: "Not found." }, 404);
+    if (!own(sc, r)) return json({ ok: false, error: "Not found." }, 404);
     if (r.state === "submitted" && !r.admin_seen) await env.DB.prepare(`UPDATE card_requests SET admin_seen = ?1 WHERE id = ?2`).bind(new Date().toISOString(), r.id).run();
     const { token, enc, ...rest } = r;
     return noStore({ ok: true, row: { ...rest, state: live(r), link: linkOf(env, token), addr: P(r.addr, {}), log: P(r.log, []), enc: enc ? P(enc, null) : null,
       has_card: !!enc, wipe_at: wipeDue(r) } });
   }
   if (route === "create" && m === "POST") {
-    if (!(await vaultOf(env))) return json({ ok: false, error: "Set up the card vault first." }, 409);
+    if (!(await vaultOf(env, PID))) return json({ ok: false, error: "Set up the card vault first." }, 409);
     const b = await readJson(request, 20000) || {};
     const name = str(b.name, 120), email = str(b.email, 160).toLowerCase(), phone = str(b.phone, 40);
     if (!name) return json({ ok: false, error: "Type the client's name." }, 400);
     if (email && !isEmail(email)) return json({ ok: false, error: "Check the email." }, 400);
     const days = Math.min(30, Math.max(1, parseInt(b.days) || 3)), wipe = Math.min(30, Math.max(1, parseInt(b.wipe) || 7));
     const id = crypto.randomUUID(), token = randomToken(), now = new Date();
+    if (!(await charge(env, sc, "cc", `Card request: ${name}`, id))) return needCredit(json, "Card details capture");
     await env.DB.prepare(`INSERT INTO card_requests (id, token, name, email, phone, purpose, amount, message, note, state, created, expires, wipe_days, log)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'open', ?10, ?11, ?12, ?13)`)
       .bind(id, token, name, email, phone, str(b.purpose, 200) || "Application fees", str(b.amount, 40), str(b.message, 1000), str(b.note, 1000),
         now.toISOString(), new Date(now.getTime() + days * DAY).toISOString(), wipe, JSON.stringify([{ t: now.toISOString(), a: "Link created" }])).run();
-    if (b.rcic) { await rcicTables(env); await env.DB.prepare(`UPDATE card_requests SET rcic_id = ?1 WHERE id = ?2`).bind(str(b.rcic, 40), id).run(); }   // optional: email in the RCIC's name
+    if (PID) await env.DB.prepare(`UPDATE card_requests SET partner_id = ?1 WHERE id = ?2`).bind(PID, id).run();
+    else if (b.rcic) { await rcicTables(env); await env.DB.prepare(`UPDATE card_requests SET rcic_id = ?1 WHERE id = ?2`).bind(str(b.rcic, 40), id).run(); }   // optional: email in the RCIC's name
     let emailed = false;
-    if (b.send && email) emailed = await emailLink(env, { name, email, purpose: str(b.purpose, 200), amount: str(b.amount, 40), message: str(b.message, 1000), rcic_id: str(b.rcic, 40) || null }, token, days);
+    if (b.send && email) emailed = await emailLink(env, { name, email, purpose: str(b.purpose, 200), amount: str(b.amount, 40), message: str(b.message, 1000), rcic_id: PID ? null : str(b.rcic, 40) || null, partner_id: PID, id }, token, days);
     return json({ ok: true, id, link: linkOf(env, token), emailed });
   }
 
   const b = m === "GET" ? {} : await readJson(request, 20000) || {};
   const r = await env.DB.prepare(`SELECT * FROM card_requests WHERE id = ?1`).bind(b.id || url.searchParams.get("id") || "").first();
-  if (!r) return json({ ok: false, error: "Not found." }, 404);
+  if (!own(sc, r)) return json({ ok: false, error: "Not found." }, 404);
   const now = new Date().toISOString();
   const set = (sql, ...v) => env.DB.prepare(`UPDATE card_requests SET ${sql} WHERE id = ?${v.length + 1}`).bind(...v, r.id).run();
 
@@ -266,8 +283,9 @@ async function admin({ request, env }, route, m) {
 
 async function emailLink(env, r, token, days) {
   const amt = r.amount ? ` (${r.amount})` : "";
-  return sendR(env, r.rcic_id, r.email, "Secure link to send your card details",
-    `Hi ${first(r.name)},\n\nPlease use this secure link to send the card details for ${r.purpose || "your application fees"}${amt}:\n${linkOf(env, token)}\n\n` +
+  const text = `Hi ${first(r.name)},\n\nPlease use this secure link to send the card details for ${r.purpose || "your application fees"}${amt}:\n${linkOf(env, token)}\n\n` +
     `${r.message ? r.message + "\n\n" : ""}Your card number, expiry date and CVV are encrypted on your own device before they are sent, and are deleted once the payment is made. ` +
-    `Please don't send card details by email, text or WhatsApp.\n\nThe link works for ${days} day${days > 1 ? "s" : ""}.\n\nWorkerPool`);
+    `Please don't send card details by email, text or WhatsApp.\n\nThe link works for ${days} day${days > 1 ? "s" : ""}.\n\nWorkerPool`;
+  return asFirmOr(env, r.partner_id, { to: r.email, name: r.name, subject: "Secure link to send your card details", text, ref_type: "card", ref_id: r.id },
+    () => sendR(env, r.rcic_id, r.email, "Secure link to send your card details", text));
 }
