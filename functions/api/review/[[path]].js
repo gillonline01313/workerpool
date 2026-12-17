@@ -79,6 +79,8 @@ async function ensure(env) {
     env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS fr_forwards_token ON fr_forwards (token)`),
   ]);
   try { await env.DB.prepare(`ALTER TABLE fr_forwards ADD COLUMN audience TEXT`).run(); } catch (e) {}   // 'client' = the client's own 30-day copy
+  // The untouched original of an IMM (XFA) or fillable form: what the RCIC gets for IRCC (the client sees the flattened copy).
+  for (const c of ["orig_key TEXT", "orig_size INTEGER", "orig_sha TEXT"]) { try { await env.DB.prepare(`ALTER TABLE fr_docs ADD COLUMN ${c}`).run(); } catch (e) {} }
   ready = true;
 }
 const event = (env, id, kind, text) => env.DB.prepare(`INSERT INTO fr_events (review_id, at, kind, text) VALUES (?1, ?2, ?3, ?4)`).bind(id, now(), kind, text).run();
@@ -284,6 +286,7 @@ async function admin(ctx, route, m) {
       "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" } });
   }
   if (route === "doc" && m === "POST") return addDoc(request, env, q("id"));
+  if (route === "doc-orig" && m === "POST") return addOriginal(request, env, q("id"), q("doc"));
   if (route === "forward" && m === "POST") return makeForward(ctx);
   if (m !== "POST") return json({ ok: false, error: "Not found." }, 404);
   const b = await readJson(request, 40000);
@@ -337,6 +340,7 @@ async function admin(ctx, route, m) {
     const d = await env.DB.prepare(`SELECT * FROM fr_docs WHERE id = ?1`).bind(str(b.doc_id, 40)).first();
     if (d) {
       if (d.r2_key && env.RESUMES) await env.RESUMES.delete(d.r2_key).catch(() => {});
+      if (d.orig_key && env.RESUMES) await env.RESUMES.delete(d.orig_key).catch(() => {});
       await env.DB.batch([env.DB.prepare(`DELETE FROM fr_docs WHERE id = ?1`).bind(d.id), env.DB.prepare(`DELETE FROM fr_views WHERE doc_id = ?1`).bind(d.id)]);
       await event(env, d.review_id, "doc", `Removed “${d.name}”`);
     }
@@ -442,7 +446,8 @@ async function admin(ctx, route, m) {
   if (route === "delete") {
     const keys = [...(await docsOf(env, r.id)).map((d) => d.r2_key),
       ...(await env.DB.prepare(`SELECT r2_key FROM fr_uploads WHERE review_id = ?1`).bind(r.id).all()).results.map((u) => u.r2_key),
-      ...(await env.DB.prepare(`SELECT record_key FROM fr_forwards WHERE review_id = ?1`).bind(r.id).all()).results.map((f) => f.record_key)].filter(Boolean);
+      ...(await env.DB.prepare(`SELECT record_key FROM fr_forwards WHERE review_id = ?1`).bind(r.id).all()).results.map((f) => f.record_key),
+      ...(await env.DB.prepare(`SELECT orig_key FROM fr_docs WHERE review_id = ?1`).bind(r.id).all()).results.map((d) => d.orig_key)].filter(Boolean);
     if (env.RESUMES) for (const k of keys) await env.RESUMES.delete(k).catch(() => {});
     await env.DB.batch(["fr_docs", "fr_views", "fr_responses", "fr_uploads", "fr_events", "fr_forwards"].map((tb) => env.DB.prepare(`DELETE FROM ${tb} WHERE review_id = ?1`).bind(r.id))
       .concat([env.DB.prepare(`DELETE FROM fr_reviews WHERE id = ?1`).bind(r.id)]));
@@ -483,7 +488,7 @@ async function makeForward(ctx) {
 async function forwardDocs(env, r, resp) {
   const snap = P(resp.docs, []), docs = await docsOf(env, r.id), byId = new Map(docs.map((d) => [d.id, d]));
   return snap.map((s) => { const d = byId.get(s.id); return { id: s.id, name: (d && d.name) || s.name, kind: s.kind, pages: s.pages, size: (d && d.size) || s.size, sha256: s.sha256,
-    viewed: s.viewed, type: d ? d.type : null, r2_key: d ? d.r2_key : null, missing: !d, changed: !!(d && s.sha256 && d.sha256 && d.sha256 !== s.sha256) }; });
+    viewed: s.viewed, type: d ? d.type : null, r2_key: d ? d.r2_key : null, orig_key: d ? d.orig_key || null : null, orig_size: d ? d.orig_size || null : null, missing: !d, changed: !!(d && s.sha256 && d.sha256 && d.sha256 !== s.sha256) }; });
 }
 
 async function forwardEmail(env, r, f, to, message, attachDocs) {
@@ -496,9 +501,10 @@ async function forwardEmail(env, r, f, to, message, attachDocs) {
   if (f.record_key && env.RESUMES) { const o = await env.RESUMES.get(f.record_key); if (o) { const u = new Uint8Array(await o.arrayBuffer()); size += u.length;
     attachments.push({ filename: `Certification record - ${safeName(r.client_name)}.pdf`, content: b64(u) }); } }
   if (attachDocs && env.RESUMES) {
-    const ok = docs.filter((d) => d.r2_key && !d.changed), total = ok.reduce((a, d) => a + (d.size || 0), 0);
+    const ok = docs.filter((d) => d.r2_key && !d.changed), total = ok.reduce((a, d) => a + ((d.orig_key ? d.orig_size : d.size) || 0), 0);
     if (size + total > ATTACH_MAX) note = "documents not attached: over 20 MB, the RCIC uses the link";
-    else for (const d of ok) { const o = await env.RESUMES.get(d.r2_key); if (!o) continue; const u = new Uint8Array(await o.arrayBuffer()); size += u.length; attachments.push({ filename: safeName(d.name), content: b64(u) }); attached++; }
+    // IMM forms: the original XFA for IRCC
+    else for (const d of ok) { const o = await env.RESUMES.get(d.orig_key || d.r2_key); if (!o) continue; const u = new Uint8Array(await o.arrayBuffer()); size += u.length; attachments.push({ filename: safeName(d.name), content: b64(u) }); attached++; }
   }
   const first = String(f.name || rc.name || "").trim().split(/\s+/)[0] || "there";
   const subject = `Certified by the client: ${r.client_name} – ${r.title}`;
@@ -606,14 +612,18 @@ async function forwarded(ctx, route, m) {
       review: { title: r.title, client: r.client_name, round: resp.round, expires: f.expires, to: f.name || "", rcic: rc ? { name: rc.name, licence: rc.licence || "", firm: rc.firm || "" } : null },
       cert: { name: resp.name, at: resp.at, place: resp.place || "", declaration: resp.declaration },
       record: !!f.record_key,
-      docs: docs.map((d) => ({ id: d.id, name: d.name, kind: d.kind, type: d.type, size: d.size, pages: d.pages, sha256: d.sha256, viewed_by_client: d.viewed, missing: d.missing, changed: d.changed })) });
+      docs: docs.map((d) => ({ id: d.id, name: d.name, kind: d.kind, type: d.type, size: f.audience === "client" || !d.orig_key ? d.size : d.orig_size, pages: d.pages, sha256: d.sha256, viewed_by_client: d.viewed, missing: d.missing, changed: d.changed,
+        ...(f.audience !== "client" && d.orig_key ? { original: true } : {}),
+        ...(f.audience !== "client" && ["xfa", "form"].includes(d.kind) && !d.orig_key ? { no_original: true } : {}) })) });
   }
   const headers = (name, type) => ({ "content-type": type || "application/octet-stream", "content-disposition": `attachment; filename="${safeName(name).replace(/"/g, "")}"`,
     "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" });
   if (route === "file" && m === "GET") {
-    const d = docs.find((x) => x.id === new URL(request.url).searchParams.get("d"));
+    const sp = new URL(request.url).searchParams, d = docs.find((x) => x.id === sp.get("d"));
     if (!d || !d.r2_key || !env.RESUMES) return json({ ok: false, error: "That document isn't available." }, 404);
-    const obj = await env.RESUMES.get(d.r2_key); if (!obj) return json({ ok: false, error: "That document isn't available." }, 404);
+    // The RCIC downloads an IMM form's original (XFA) for IRCC; &flat=1 is the flattened copy, for viewing in the browser.
+    const useOrig = f.audience !== "client" && d.orig_key && sp.get("flat") !== "1";
+    const obj = await env.RESUMES.get(useOrig ? d.orig_key : d.r2_key); if (!obj) return json({ ok: false, error: "That document isn't available." }, 404);
     return new Response(obj.body, { headers: headers(d.name, d.type) });
   }
   if (route === "record" && m === "GET") {
@@ -650,6 +660,22 @@ async function addDoc(request, env, reviewId) {
   await env.DB.prepare(`UPDATE fr_reviews SET updated = ?1 WHERE id = ?2`).bind(t, r.id).run();
   await event(env, r.id, "doc", `Added “${name}”${kind === "xfa" ? " (IMM form flattened for viewing)" : ""}`);
   return json({ ok: true, doc: { id, name, kind, type: k[0], size: buf.byteLength } });
+}
+
+// The original of an IMM (XFA) or fillable form, kept beside its flattened copy: sent to the RCIC, never shown to the client.
+async function addOriginal(request, env, reviewId, docId) {
+  if (!env.RESUMES) return json({ ok: false, error: "File storage (RESUMES bucket) isn't connected." }, 503);
+  const d = await env.DB.prepare(`SELECT * FROM fr_docs WHERE id = ?1 AND review_id = ?2`).bind(String(docId || "").slice(0, 40), String(reviewId || "").slice(0, 40)).first();
+  if (!d) return json({ ok: false, error: "Not found." }, 404);
+  if (!["xfa", "form"].includes(d.kind)) return json({ ok: false, error: "Only IMM and fillable forms keep an original." }, 400);
+  const buf = await request.arrayBuffer(), u = new Uint8Array(buf, 0, Math.min(8, buf.byteLength));
+  if (buf.byteLength > 60 * 1048576) return json({ ok: false, error: "That form is over 60 MB." }, 400);
+  if (buf.byteLength < 8 || String.fromCharCode(...u.slice(0, 4)) !== "%PDF") return json({ ok: false, error: "The original must be a PDF." }, 400);
+  const key = `review/${d.review_id}/${d.id}.orig.pdf`, sha = /^[a-f0-9]{64}$/.test(hdr(request, "x-sha256", 64)) ? hdr(request, "x-sha256", 64) : null;
+  await env.RESUMES.put(key, buf, { httpMetadata: { contentType: "application/pdf" } });
+  await env.DB.prepare(`UPDATE fr_docs SET orig_key = ?1, orig_size = ?2, orig_sha = ?3 WHERE id = ?4`).bind(key, buf.byteLength, sha, d.id).run();
+  await event(env, d.review_id, "doc", `Original ${d.kind === "xfa" ? "IMM (XFA)" : "fillable"} form kept for the RCIC: “${d.name}”`);
+  return json({ ok: true });
 }
 
 // "<RCIC> has sent your file for final review", from info@workerpool.ca, logged in admin → Email with receipts.

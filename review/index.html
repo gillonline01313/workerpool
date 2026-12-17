@@ -195,8 +195,9 @@ function markSeen(id) {
   if ($("#pct")) { $("#pct").textContent = `${seen} of ${D.docs.length} opened`; $(".meter i").style.width = Math.round((seen / D.docs.length) * 100) + "%"; }
   if (decision) drawDecision();
 }
-async function fetchDoc(d, zip) {
-  const r = await fetch(`${BASE}file?d=${encodeURIComponent(d.id)}${zip ? "&z=1" : ""}`, { headers: H() });
+// flat: the RCIC's page shows an IMM form's flattened copy in the viewer; downloads are the original (XFA) for IRCC.
+async function fetchDoc(d, zip, flat) {
+  const r = await fetch(`${BASE}file?d=${encodeURIComponent(d.id)}${zip ? "&z=1" : ""}${flat ? "&flat=1" : ""}`, { headers: H() });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "We couldn't open this document. Try again.");
   return new Uint8Array(await r.arrayBuffer());
 }
@@ -228,7 +229,7 @@ async function openViewer(d) {
   document.addEventListener("keydown", vKey);
   history.pushState({ vw: 1 }, ""); addEventListener("popstate", vPop);
   try {
-    VW.bytes = await fetchDoc(d); markSeen(d.id);
+    VW.bytes = await fetchDoc(d, false, !!d.original); markSeen(d.id);
     if (/^image\//.test(d.type)) {
       const img = new Image(); img.alt = d.name; img.src = URL.createObjectURL(new Blob([VW.bytes], { type: d.type })); VW.img = img;
       const b = $("#vwBody"); b.innerHTML = ""; b.appendChild(img); await img.decode().catch(() => {}); fitImg(); $("#vwPg").textContent = "Image";
@@ -394,9 +395,11 @@ function drawRcic() {
       ${D.record ? `<button class="btn sm" id="recDl" style="align-self:flex-start">Download certification record (PDF)</button>` : ""}
       ${rc ? `<p style="margin:0;font-size:.84rem;color:var(--muted)">File prepared for ${esc(rc.name)}${rc.licence ? `, CICC licence ${esc(rc.licence)}` : ""}${rc.firm ? `, ${esc(rc.firm)}` : ""}.</p>` : ""}</div>
     <div class="card"><h2>Certified documents (${docs.length})</h2>
-      <p style="margin:0;font-size:.86rem;color:var(--muted)">The exact copies ${mine ? "you approved" : "the client was shown"}. The SHA-256 fingerprint of each matches the certification record. This link works until ${fd(r.expires)}.</p>
+      <p style="margin:0;font-size:.86rem;color:var(--muted)">${mine ? "" : "IMM forms download in their original fillable (XFA) format, ready for IRCC; the client saw flattened copies of them. "}The exact copies ${mine ? "you approved" : "the client was shown"}. The SHA-256 fingerprint of each matches the certification record. This link works until ${fd(r.expires)}.</p>
       <div class="docs">${docs.map((d, i) => `<div class="doc"><div class="doc-h"><span class="num">${i + 1}</span><div class="t"><b>${esc(d.name)}</b>
-        <small>${esc(KIND[d.kind] || "Document")}${d.pages ? ` · ${d.pages} page${d.pages === 1 ? "" : "s"}` : ""}${d.size ? ` · ${kb(d.size)}` : ""}${d.viewed_by_client ? (mine ? " · opened by you" : " · opened by the client") : ""}${flag(d)}</small>
+        <small>${d.original ? "IMM form · original fillable (XFA) PDF" : esc(KIND[d.kind] || "Document")}${d.pages ? ` · ${d.pages} page${d.pages === 1 ? "" : "s"}` : ""}${d.size ? ` · ${kb(d.size)}` : ""}${d.viewed_by_client ? (mine ? " · opened by you" : " · opened by the client") : ""}${flag(d)}</small>
+        ${d.original ? `<small style="color:var(--ok);font-weight:600">Download is the original form for IRCC (open it in Adobe Acrobat Reader). View shows a flattened preview.</small>` : ""}
+        ${d.no_original ? `<small style="color:var(--warn);font-weight:600">Flattened copy only: use the original form from your file for IRCC.</small>` : ""}
         ${d.sha256 ? `<small style="display:block;font-family:ui-monospace,monospace;font-size:.68rem;word-break:break-all">SHA-256 ${esc(d.sha256)}</small>` : ""}</div></div>
         <div class="doc-a">${d.missing ? "" : `${d.type && viewable(d) ? `<button class="btn sm" data-v="${d.id}">View</button>` : ""}<button class="btn ghost sm" data-dl="${d.id}">Download</button>`}</div></div>`).join("")}</div>
       <button class="btn ghost sm" id="zipAll" style="align-self:flex-start">Download all</button></div>`;

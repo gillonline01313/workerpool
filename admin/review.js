@@ -225,7 +225,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
       <div class="fr-card"><h3>Documents (${docs.length})</h3>
         <p class="sub">In the order the client will see them. Click a name to rename it: the client sees only these names. IMM forms are flattened so they open on any phone; keep the original XFA form in Drive for IRCC.</p>
         ${docs.length ? `<div class="fr-docs">${docs.map((d, i) => { const v = seen.get(d.id); return `<div class="fr-doc" data-d="${d.id}"><span class="n">${i + 1}</span>
-          <div><input value="${esc(d.name)}" data-name="${d.id}" maxlength="140" aria-label="Document name"><small>${esc(KIND[d.kind] || d.kind)} · ${kb(d.size)}${d.pages ? ` · ${d.pages} page${d.pages === 1 ? "" : "s"}` : ""}${d.source === "drive" ? " · from Google Drive" : ""}${sent ? ` · ${v ? `<span style="color:#2f7a4f">viewed ${fw(v.first_at)}${v.n > 1 ? ` (${v.n}×)` : ""}</span>` : "not opened yet"}` : ""}</small></div>
+          <div><input value="${esc(d.name)}" data-name="${d.id}" maxlength="140" aria-label="Document name"><small>${esc(KIND[d.kind] || d.kind)} · ${kb(d.size)}${d.pages ? ` · ${d.pages} page${d.pages === 1 ? "" : "s"}` : ""}${d.source === "drive" ? " · from Google Drive" : ""}${["xfa", "form"].includes(d.kind) ? (d.orig_key ? ` · <span style="color:#2f7a4f" title="The RCIC gets this original for IRCC; the client sees the flattened copy">original kept for the RCIC ✓</span>` : ` · <button class="fr-ic" data-orig="${d.id}" title="The RCIC should get the original fillable form for IRCC">Add original for the RCIC</button>`) : ""}${sent ? ` · ${v ? `<span style="color:#2f7a4f">viewed ${fw(v.first_at)}${v.n > 1 ? ` (${v.n}×)` : ""}</span>` : "not opened yet"}` : ""}</small></div>
           <div class="acts"><button class="fr-ic" data-up="${i}" ${i ? "" : "disabled"} title="Move up">↑</button><button class="fr-ic" data-dn="${i}" ${i < docs.length - 1 ? "" : "disabled"} title="Move down">↓</button>
           <button class="fr-ic" data-view="${d.id}">View</button><button class="fr-ic" data-del="${d.id}" title="Remove">✕</button></div></div>`; }).join("")}</div>` : `<div class="fr-note">No documents yet. Add the final file's documents from Google Drive or from this computer.</div>`}
         <div class="fr-row"><button class="fr-btn" id="frDrive" ${files_on ? "" : "disabled"}>Add from Google Drive</button>
@@ -275,7 +275,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
     body.querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => adminFile("file", b.dataset.view, true)));
     body.querySelectorAll("[data-cfile]").forEach((b) => (b.onclick = () => adminFile("cfile", b.dataset.cfile, false, b.dataset.fname)));
     body.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => { if (!confirm("Remove this document from the file?")) return; await post("doc-delete", { doc_id: b.dataset.del }); openItem(r.id); }));
-    wireForward(r);
+    wireForward(r); wireOriginals(r);
     body.querySelectorAll("[data-cert]").forEach((b) => (b.onclick = () => certPdf(r, responses.find((x) => x.id === b.dataset.cert), uploads).catch((e) => alert("Couldn't make the record: " + e.message))));
     $("#frDrive").onclick = () => fromDrive(r).catch((e) => { log(e.message, "e"); S.busy = false; drawItem(); });
     $("#frFiles").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length) fromComputer(r, f); };
@@ -366,6 +366,8 @@ textarea.fr-in{min-height:70px;resize:vertical}
     const ensure = async () => {
       if (S.fwdMade) return S.fwdMade;
       err.textContent = "Preparing the certified file…";
+      const left = await ensureOriginals(r);   // IMM forms go to the RCIC in their original format
+      if (left.length && !confirm(`The original form isn't kept for:\n\n${left.join("\n")}\n\nThe RCIC will get the flattened copy of ${left.length === 1 ? "it" : "them"}. Use “Add original for the RCIC” in the document list first, or press OK to forward anyway.`)) { err.textContent = ""; throw new Error("Add the original forms first."); }
       const rec = await certBytes(r, x, S.item.uploads);
       const j = await post("forward", { id: r.id, response_id: x.id, name: v("fwName"), email: v("fwEmail"), phone: v("fwPhone"), days: v("fwDays"), record: b64(rec.bytes) });
       err.textContent = ""; S.fwdMade = { fid: j.fid, link: j.link, name: v("fwName"), phone: v("fwPhone") }; return S.fwdMade;
@@ -518,6 +520,42 @@ textarea.fr-in{min-height:70px;resize:vertical}
     const j = await res.json().catch(() => ({}));
     if (!res.ok || !j.ok) throw new Error(j.error || "upload failed");
     log(`✓ ${name}${p.note ? ` – ${p.note}` : ""} (${kb(p.bytes.byteLength || p.bytes.length)})`, "o");
+    // IMM (XFA) and fillable forms: the original goes to the RCIC for IRCC; the client only ever sees the flattened copy.
+    if (["xfa", "form"].includes(p.kind)) {
+      try { await putOriginal(r.id, j.doc.id, u); log(`   original ${p.kind === "xfa" ? "IMM (XFA)" : "fillable"} form kept for the RCIC`, "o"); }
+      catch (e) { log(`   ⚠ original form not kept (${e.message}): add it from the document list`, "e"); }
+    }
+  }
+  async function putOriginal(rid, docId, u) {
+    if (String.fromCharCode(...u.slice(0, 4)) !== "%PDF") throw new Error("not a PDF");
+    const res = await fetch(`/api/review/admin/doc-orig?id=${encodeURIComponent(rid)}&doc=${encodeURIComponent(docId)}`, { method: "POST", body: u,
+      headers: { "x-admin-key": KEY, "content-type": "application/pdf", "x-sha256": await sha256(u) } });
+    const j = await res.json().catch(() => ({})); if (!res.ok || !j.ok) throw new Error(j.error || "upload failed");
+  }
+  // IMM / fillable forms added before originals were kept: fetch them again from Google Drive (by their Drive id). Returns the names still missing.
+  async function ensureOriginals(r) {
+    const need = (S.item.docs || []).filter((d) => ["xfa", "form"].includes(d.kind) && !d.orig_key);
+    if (!need.length) return [];
+    let cfg = null; const left = [];
+    for (const d of need) {
+      if (!d.drive_id) { left.push(d.name); continue; }
+      try { cfg = cfg || await pickerCfg(); const u = new Uint8Array(await (await gfetch(cfg, `files/${d.drive_id}?alt=media&supportsAllDrives=true`)).arrayBuffer());
+        await putOriginal(r.id, d.id, u); d.orig_key = "1"; }
+      catch (e) { left.push(d.name); }
+    }
+    return left;
+  }
+  // "Add original for the RCIC" on a form: from Google Drive (when it came from there), else pick the PDF on this computer.
+  function wireOriginals(r) {
+    body.querySelectorAll("[data-orig]").forEach((b) => (b.onclick = async () => {
+      const d = S.item.docs.find((x) => x.id === b.dataset.orig); if (!d) return;
+      b.disabled = true; b.textContent = "Adding…";
+      if (d.drive_id) { try { const cfg = await pickerCfg(); await putOriginal(r.id, d.id, new Uint8Array(await (await gfetch(cfg, `files/${d.drive_id}?alt=media&supportsAllDrives=true`)).arrayBuffer())); await openItem(r.id); return; } catch (e) {} }
+      const inp = document.createElement("input"); inp.type = "file"; inp.accept = "application/pdf,.pdf";
+      inp.onchange = async () => { const f = inp.files[0]; if (!f) { b.disabled = false; b.textContent = "Add original for the RCIC"; return; }
+        try { await putOriginal(r.id, d.id, new Uint8Array(await f.arrayBuffer())); await openItem(r.id); } catch (e) { alert(e.message); b.disabled = false; b.textContent = "Add original for the RCIC"; } };
+      inp.click(); setTimeout(() => { if (b.textContent === "Adding…" && !inp.files.length) { b.disabled = false; b.textContent = "Add original for the RCIC"; } }, 60000);
+    }));
   }
   async function fromComputer(r, files) {
     if (S.busy) return; S.busy = true; S.prog = []; drawItem();
