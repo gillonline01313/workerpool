@@ -91,6 +91,16 @@
     return j;
   }
   const post = (path, b) => call(path, { method: "POST", body: JSON.stringify(b) });
+  // Optional RCIC: the client's emails for this form come from "RCIC | organization · powered by WorkerPool Canada".
+  // The last one picked is the default (shared with the other tabs).
+  let RCL = null;
+  const lastRcic = () => { try { return localStorage.getItem("wp_last_rcic") || ""; } catch (e) { return ""; } };
+  const rcicOpts = () => `<option value="">No RCIC: send as WorkerPool</option>` + (RCL || []).map((x) => `<option value="${esc(x.id)}"${x.id === lastRcic() ? " selected" : ""}>${esc(x.name)}${x.firm ? " · " + esc(x.firm) : ""}</option>`).join("");
+  async function fillRcic() {
+    const sel = body.querySelector("#qkRcic"); if (!sel) return;
+    if (!RCL) { try { RCL = (await post("rcics", {})).rows; } catch (e) { return; } sel.innerHTML = rcicOpts(); }
+    sel.onchange = () => { try { localStorage.setItem("wp_last_rcic", sel.value); } catch (e) {} };
+  }
   const $ = (s) => body.querySelector(s);
   function copy(text, btn) {
     const ok = () => { if (btn) { const t = btn.textContent; btn.textContent = "Copied ✓"; setTimeout(() => (btn.textContent = t), 1500); } };
@@ -137,6 +147,7 @@
         <label class="qk-l">Phone / WhatsApp<input class="qk-in" id="qkPhone" value="${esc(f.phone)}" placeholder="+1 780 … or +91 …"></label>
         <label class="qk-l">Email<input class="qk-in" id="qkEmail" type="email" value="${esc(f.email)}" placeholder="client@email.com"></label>
         <label class="qk-l">Private note (only you see it)<input class="qk-in" id="qkNote" value="${esc(f.note)}" placeholder="e.g. Gurdeep's file, TRV"></label>
+        <label class="qk-l">Send as RCIC (optional)<select class="qk-in" id="qkRcic">${rcicOpts()}</select></label>
       </div>
       <h4 style="margin:16px 0 6px;font-family:var(--display)">What do you need from them?</h4>
       <div class="qk-pre"><span class="qk-sum">Quick picks:</span>${PRESETS.map((p, i) => `<button type="button" class="qk-chip" data-pre="${i}">+ ${esc(p[0])}</button>`).join("")}<button type="button" class="qk-chip x" id="qkClear">Clear all</button></div>
@@ -213,7 +224,7 @@
   function wireBuilder() {
     const f = S.f, B = $("#qkBuild");
     const bind = (id, k) => { const el = $(id); if (el) el.oninput = () => { f[k] = el.value; }; };
-    bind("#qkName", "name"); bind("#qkEmail", "email"); bind("#qkPhone", "phone"); bind("#qkNote", "note"); bind("#qkMsg", "message");
+    bind("#qkName", "name"); bind("#qkEmail", "email"); bind("#qkPhone", "phone"); bind("#qkNote", "note"); bind("#qkMsg", "message"); fillRcic();
     $("#qkDays").onchange = (e) => { f.days = e.target.value; };
     const count = () => { const n = f.blocks.size + f.docs.size + f.questions.filter((q) => q.l.trim()).length + f.customDocs.filter((d) => d.l.trim()).length; $("#qkCount").textContent = n ? `${n} item${n === 1 ? "" : "s"} picked` : "Nothing picked yet"; };
     B.querySelectorAll("[data-blk]").forEach((c) => c.onchange = () => {
@@ -246,7 +257,7 @@
     const btns = [$("#qkMake"), $("#qkMakeSend")]; btns.forEach((b) => (b.disabled = true));
     S.busy = true;
     try {
-      const j = await post("create", { name: f.name, email: f.email, phone: f.phone, note: f.note, message: f.message, days: f.days, send,
+      const j = await post("create", { name: f.name, email: f.email, phone: f.phone, note: f.note, message: f.message, days: f.days, send, rcic: ($("#qkRcic") || {}).value || "",
         blocks: [...f.blocks], docs: [...f.docs], questions, customDocs });
       S.made = { ...j, name: f.name.trim(), phone: f.phone, email: f.email };
       S.f = { name: "", email: "", phone: "", note: "", message: "", days: f.days, blocks: new Set(), docs: new Set(), questions: [], customDocs: [] };

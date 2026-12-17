@@ -6,6 +6,8 @@
 // Client routes take the link's token (?t= or the x-quick-token header). Admin routes are under /api/quick/admin/
 // and need x-admin-key. Tables are created automatically. Files live privately in the RESUMES R2 bucket under quick/.
 import { json, readJson, str, isEmail, sendEmail, randomToken, fileName, fileCheck, fileResponse, FILE_MAX } from "../../_lib.js";
+import { rcicTables, rcicList, asRcic } from "../../_rcic.js";
+async function sendR(env, rcicId, to, subject, text, replyTo, opts) { const x = await asRcic(env, rcicId, text, opts); return sendEmail(env, to, subject, x.text, replyTo, x.opts); }
 import { tgQuick } from "../../_telegram.js";
 import { sectionOn, fieldOn, missing, progress } from "../../../assets/intake-config.js";
 import { buildSpec, QUICK_CONSENT } from "../../../assets/quick-config.js";
@@ -150,7 +152,7 @@ async function client({ request, env }, route, m) {
     const sent = await notify(env, row, spec, data, docs, miss, resub);
     await tgQuick(env, r, "submit", { resub, partial: !!miss.length, pct, files: docs.length, missing: miss.length });
     if (sent) await env.DB.prepare(`UPDATE quick_forms SET notified = ?1 WHERE id = ?2`).bind(now, r.id).run();
-    if (r.email) await sendEmail(env, r.email, `We received your information`,
+    if (r.email) await sendR(env, r.rcic_id, r.email, `We received your information`,
       `Hi ${first(r.name)},\n\nThank you. We received ${resub ? "the changes to " : ""}your information${docs.length ? ` and ${docs.length} document${docs.length === 1 ? "" : "s"}` : ""} (${spec.title}).${miss.length ? `\n\nYou sent what you had so far. Open your link again any time before ${day(r.expires)} to add the rest:\n${linkOf(env, r.token)}` : ""}\n\nOur team will review everything and contact you if anything else is needed.\n\nWorkerPool`);
     return json({ ok: true, partial: !!miss.length });
   }
@@ -283,6 +285,7 @@ async function admin({ request, env }, route, m) {
   if (m !== "POST") return json({ ok: false, error: "Not found." }, 404);
   const b = await readJson(request, 60000) || {};
 
+  if (route === "rcics") return json({ ok: true, rows: await rcicList(env) });
   if (route === "create") {
     const name = str(b.name, 120);
     if (!name) return json({ ok: false, error: "Type the client's name." }, 400);
@@ -303,6 +306,8 @@ async function admin({ request, env }, route, m) {
     await env.DB.prepare(`INSERT INTO quick_forms (id, token, name, email, phone, note, pick, spec, message, state, data, progress, created, expires, updated)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'open', ?10, ?11, ?12, ?13, ?12)`)
       .bind(row.id, row.token, row.name, row.email, row.phone, row.note, JSON.stringify(pick), JSON.stringify(spec), row.message, JSON.stringify(data), progress(spec, data, new Set()), now, row.expires).run();
+    // optional RCIC: the client's emails then come from them (functions/_rcic.js)
+    if (b.rcic) { await rcicTables(env); row.rcic_id = str(b.rcic, 40); await env.DB.prepare(`UPDATE quick_forms SET rcic_id = ?1 WHERE id = ?2`).bind(row.rcic_id, row.id).run(); }
     const emailed = b.send && email ? await emailLink(env, row, spec) : false;
     return json({ ok: true, id: row.id, link: linkOf(env, row.token), title: spec.title, expires: row.expires, emailed });
   }
@@ -352,7 +357,7 @@ async function admin({ request, env }, route, m) {
   return json({ ok: false, error: "Not found." }, 404);
 }
 async function emailLink(env, r, spec, again) {
-  const ok = await sendEmail(env, r.email, again ? "Please update your information" : "Information and documents needed",
+  const ok = await sendR(env, r.rcic_id, r.email, again ? "Please update your information" : "Information and documents needed",
     `Hi ${first(r.name)},\n\nPlease use this secure link to ${again ? "add or change" : "fill in"} the information and upload the documents we need${spec.title ? ` (${spec.title})` : ""}:\n\n${linkOf(env, r.token)}\n\nNo account or sign-up is needed. Your answers save as you go, so you can come back to the same link until ${day(r.expires)}.${r.message ? `\n\nMessage from our team:\n${r.message}` : ""}\n\nIf you have questions, reply to this email.\n\nWorkerPool`);
   if (ok) await env.DB.prepare(`UPDATE quick_forms SET emailed = ?1 WHERE id = ?2`).bind(new Date().toISOString(), r.id).run();
   return ok;

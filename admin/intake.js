@@ -104,6 +104,19 @@
         ${g.forms.map((f) => `<button type="button" class="ik-f ${C.FORMS[f.key] ? "ready" : "soon"}" data-pick="${f.key}" aria-pressed="${S.pick === f.key}">${esc(f.name)}</button>`).join("")}
       </div></div>`).join("")}</div>`).join("")}</div>`;
   }
+  // Optional RCIC for a personal link: the client's emails for this form then come from "RCIC | organization · powered by
+  // WorkerPool Canada" (functions/_rcic.js). The last one picked is the default (shared with the other tabs).
+  const lastRcic = () => { try { return localStorage.getItem("wp_last_rcic") || ""; } catch (e) { return ""; } };
+  function rcicOpts() {
+    const cur = lastRcic(), L = RC || [];
+    return `<option value="">No RCIC: send as WorkerPool</option>` + L.map((x) => `<option value="${esc(x.id)}"${x.id === cur ? " selected" : ""}>${esc(x.name)}${x.firm ? " · " + esc(x.firm) : ""}</option>`).join("");
+  }
+  async function fillRcic() {
+    const sel = body.querySelector("#ikRcic"); if (!sel) return;
+    if (!RC) { try { RC = (await call("rcics")).rows; } catch (e) { return; } }
+    const v = sel.value; sel.innerHTML = rcicOpts(); if (v) sel.value = v;
+    sel.onchange = () => { try { localStorage.setItem("wp_last_rcic", sel.value); } catch (e) {} };
+  }
   function linkHtml() {
     const k = S.pick, e = C.catalogEntry(k);
     if (!e) return "";
@@ -121,6 +134,7 @@
         <div class="ik-inv" style="margin-top:10px">
           <label>Client name<input class="ik-in" id="ikName" placeholder="e.g. Jaspreet Kaur"></label>
           <label>Client email (optional)<input class="ik-in" id="ikEmail" type="email" placeholder="client@email.com"></label>
+          <label>Send as RCIC (optional)<select class="ik-in" id="ikRcic">${rcicOpts()}</select></label>
           <label>Private note (only you see it)<input class="ik-in" id="ikNote" placeholder="e.g. referred by …"></label>
           <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="ik-btn" type="button" id="ikMake">Create link</button><button class="ik-btn g" type="button" id="ikMakeSend" title="Creates the link and emails it to the client">Create &amp; email</button></div>
         </div><div class="ik-note" id="ikInvErr"></div>
@@ -182,12 +196,14 @@
     const mk = (send) => async () => {
       const label = body.querySelector("#ikName").value.trim(), email = body.querySelector("#ikEmail").value.trim(), note = body.querySelector("#ikNote").value.trim(), err = body.querySelector("#ikInvErr");
       if (send && !email) { err.textContent = "Add the client's email to send it."; return; }
-      try { const j = await post("invite", { f: S.pick, label, email, note, send }); S.made = { f: S.pick, label, link: `${site()}/intake/?i=${j.code}`, emailed: j.emailed }; S.list = await call("list");
+      const rcSel = body.querySelector("#ikRcic"), rcic = rcSel ? rcSel.value : "";
+      try { const j = await post("invite", { f: S.pick, label, email, note, send, rcic }); S.made = { f: S.pick, label, link: `${site()}/intake/?i=${j.code}`, emailed: j.emailed }; S.list = await call("list");
         body.querySelector("#ikLinkWrap").innerHTML = linkHtml(); wire(); const m = document.getElementById("ikMade"); if (m) { m.select(); copy(m.value); }
         if (send && !j.emailed) body.querySelector("#ikInvErr").textContent = "Link created, but the email couldn't be sent (check RESEND_API_KEY). Copy it instead.";
       } catch (e) { err.textContent = e.message; }
     };
     const m1 = body.querySelector("#ikMake"), m2 = body.querySelector("#ikMakeSend"); if (m1) m1.onclick = mk(false); if (m2) m2.onclick = mk(true);
+    fillRcic();
     body.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { S.filter = b.dataset.f; drawList(); });
     const q = body.querySelector("#ikQ"); if (q) q.oninput = (e) => { S.q = e.target.value; const pos = e.target.selectionStart; drawList(); const n = body.querySelector("#ikQ"); n.focus(); n.setSelectionRange(pos, pos); };
     body.querySelectorAll("[data-open]").forEach((tr) => { tr.onclick = () => openItem(tr.dataset.open); tr.onkeydown = (e) => { if (e.key === "Enter") openItem(tr.dataset.open); }; });

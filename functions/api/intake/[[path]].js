@@ -2,6 +2,9 @@
 // the admin (x-admin-key) creates links, sees every intake and opens the answers and files.
 // Tables are created automatically. Files live privately in the RESUMES R2 bucket under intake/.
 import { json, readJson, str, isEmail, getUser, sendEmail, randomToken, fileName, fileCheck, fileResponse, FILE_MAX } from "../../_lib.js";
+import { rcicTables, rcicList as rcicProfiles, asRcic } from "../../_rcic.js";
+// Client emails for a file with an RCIC go out in the RCIC's name (functions/_rcic.js).
+async function sendR(env, rcicId, to, subject, text, replyTo, opts) { const x = await asRcic(env, rcicId, text, opts); return sendEmail(env, to, subject, x.text, replyTo, x.opts); }
 import { FORMS, FORM_V, formOf, upgradeIntake, missing, progress, applicantName, CONSENT_V, CONSENT_TEXT, KEEP_TEXT, partnerConsent, returnScope, mergeReturned, RETURN_DOCS } from "../../../assets/intake-config.js";
 import { REQ_DAYS, loadRequests, requestByToken, intakeForm, pubRequest } from "../../_intake_req.js";
 import { buildCompleteFile, planCompleteFile, answersJson, flatName, otherName, KEEP_DAYS } from "../../_intake_file.js";
@@ -88,11 +91,12 @@ async function client({ request, env }, route, m) {
   }
   if (route === "start" && m === "POST") {
     const b = await readJson(request, 2000) || {};
-    let fk = str(b.f, 40), code = str(b.i, 40) || null, partnerId = null;
+    let fk = str(b.f, 40), code = str(b.i, 40) || null, partnerId = null, rcicId = null;
     if (code) {
-      const inv = await env.DB.prepare(`SELECT v.form_key, v.partner_id, p.status AS p_status FROM intake_invites v LEFT JOIN partners p ON p.id = v.partner_id WHERE v.code = ?1 AND v.archived = 0`).bind(code).first();
+      await rcicTables(env);
+      const inv = await env.DB.prepare(`SELECT v.form_key, v.partner_id, v.rcic_id, p.status AS p_status FROM intake_invites v LEFT JOIN partners p ON p.id = v.partner_id WHERE v.code = ?1 AND v.archived = 0`).bind(code).first();
       if (inv && inv.partner_id && inv.p_status !== "active") return json({ ok: false, error: "This link is no longer active. Ask for a new one." }, 404);
-      if (inv) { fk = inv.form_key; partnerId = inv.partner_id || null; } else code = null;
+      if (inv) { fk = inv.form_key; partnerId = inv.partner_id || null; rcicId = partnerId ? null : inv.rcic_id || null; } else code = null;
     }
     if (!FORMS[fk]) return json({ ok: false, error: "This form isn't available yet." }, 400);
     if (partnerId) { // a partner's link is paid per form: it opens one form, for the first account that starts it
@@ -107,6 +111,7 @@ async function client({ request, env }, route, m) {
     if (!b.other) { const [g, ...rest] = String(u.name || "").trim().split(/\s+/); if (rest.length) data.personal = { given_names: g, family_name: rest.join(" ") }; data.about = { for_whom: "Myself" }; }
     await env.DB.prepare(`INSERT INTO intakes (id, user_id, form_key, invite_code, status, data, progress, created, updated, partner_id, form_v) VALUES (?1, ?2, ?3, ?4, 'draft', ?5, 0, ?6, ?6, ?7, ?8)`)
       .bind(id, u.id, fk, code, JSON.stringify(data), now, partnerId, FORM_V).run();
+    if (rcicId) await env.DB.prepare(`UPDATE intakes SET rcic_id = ?1 WHERE id = ?2`).bind(rcicId, id).run();
     const firm = partnerId ? ((await env.DB.prepare(`SELECT firm FROM partners WHERE id = ?1`).bind(partnerId).first()) || {}).firm : "";
     await intakeStarted(env, { intakeId: id, who: (applicantName(data) || u.name) + (b.other ? " (filling for someone else)" : ""), form: FORMS[fk].name, firm });
     return json({ ok: true, id });
@@ -207,7 +212,7 @@ async function client({ request, env }, route, m) {
     await intakeSubmitted(env, { intakeId: a.id, who, form: form.name, pct, files, partial, resub, returned: !!ret });
     await sendEmail(env, env.ADMIN_EMAIL, `${ret ? "Sections returned" : resub ? "Updated" : "New"}${partial ? " (partial)" : ""} intake form: ${form.name} – ${who}`,
       `${ret ? "The client reviewed the sections you sent back and returned the form." : resub ? "A client made changes and resubmitted their intake form." : "A client submitted an intake form."}\n${extraLines}\nApplicant: ${who}\nAccount: ${u.name} (${u.email}, ${u.phone})\nForm: ${form.name}\nProgress: ${pct}%\nFiles uploaded: ${files}\nSubmitted: ${now}\nConsent given: yes (documents to be destroyed, complete file to be shared with the client)\nKeep a copy with WorkerPool: ${keep ? "YES" : "NO"}\n\nOpen it in the admin dashboard: ${site(env)}/admin/ (Intake forms tab)`, u.email);
-    await sendEmail(env, u.email, `We received your ${form.name} form`,
+    await sendR(env, a.rcic_id, u.email, `We received your ${form.name} form`,
       `Hi ${String(u.name || "").split(" ")[0] || "there"},\n\nThank you. We received ${resub ? "the changes to " : ""}your information and documents for: ${form.name}${who && who !== u.name ? ` (applicant: ${who})` : ""}.${partial ? `\n\nYou sent what you had so far (${pct}% complete). Sign in at ${site(env)}/intake/ and press Continue filling whenever you're ready to add the rest.` : ""}\n\nOur team will review everything and contact you if anything else is needed. As you agreed, once your file is complete we will share the complete file with you and permanently destroy the documents you uploaded. ${keep ? "You asked us to keep a copy of your complete file in your WorkerPool account." : `You chose not to have us keep a copy, so the complete file will be removed ${KEEP_DAYS} days after we share it. Download it when we tell you it's ready.`}\n\nYou can sign in at ${site(env)}/intake/ any time to see what you sent.\n\nWorkerPool`);
     return json({ ok: true });
   }
@@ -474,12 +479,14 @@ async function admin({ request, env }, route, m) {
     const email = str(b.email, 120).toLowerCase();
     if (email && !isEmail(email)) return json({ ok: false, error: "That email doesn't look right." }, 400);
     const code = randomToken().slice(0, 12), now = new Date().toISOString();
-    await env.DB.prepare(`INSERT INTO intake_invites (code, form_key, label, email, note, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`)
-      .bind(code, fk, str(b.label, 120) || null, email || null, str(b.note, 500) || null, now).run();
+    await rcicTables(env);
+    const rcicId = str(b.rcic, 40) || null;
+    await env.DB.prepare(`INSERT INTO intake_invites (code, form_key, label, email, note, created, rcic_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`)
+      .bind(code, fk, str(b.label, 120) || null, email || null, str(b.note, 500) || null, now, rcicId).run();
     let emailed = false;
     if (b.send && email) {
       const link = `${site(env)}/intake/?i=${code}`, first = (str(b.label, 120).split(/\s+/)[0]) || "there";
-      emailed = await sendEmail(env, email, `Your ${FORMS[fk].name} form`,
+      emailed = await sendR(env, rcicId, email, `Your ${FORMS[fk].name} form`,
         `Hi ${first},\n\nPlease use this secure link to fill in your information and upload your documents for: ${FORMS[fk].name}.\n\n${link}\n\nCreate an account (or sign in), then fill the form. Your answers save as you go, so you can come back to it any time before you submit.\n\nIf you have questions, reply to this email.\n\nWorkerPool`);
     }
     return json({ ok: true, code, link: `${site(env)}/intake/?i=${code}`, emailed });
@@ -517,7 +524,7 @@ async function admin({ request, env }, route, m) {
     const exp = r.keep_file ? null : new Date(Date.now() + KEEP_DAYS * 864e5).toISOString();
     await env.DB.prepare(`UPDATE intakes SET final_key = ?1, final_name = ?2, final_size = ?3, final_at = ?4, final_expires = ?5 WHERE id = ?6`).bind(key, built.name, built.bytes.length, now, exp, r.id).run();
     const form = formOf(r), first = String(acct.name || "").split(" ")[0] || "there";
-    const emailed = b.notify === false ? false : await sendEmail(env, acct.email, `Your complete ${form.name} file is ready`,
+    const emailed = b.notify === false ? false : await sendR(env, r.partner_id ? null : r.rcic_id, acct.email, `Your complete ${form.name} file is ready`,
       `Hi ${first},\n\nYour complete file for ${form.name} is ready: the summary of your answers and every document you submitted, in one ZIP file.\n\nSign in to download it: ${site(env)}/intake/\n\n${r.keep_file ? "As you asked, we will keep a copy in your WorkerPool account for future reference." : `You chose not to have us keep a copy, so it will be removed on ${new Date(exp).toLocaleDateString("en-CA", { dateStyle: "long" })}. Please download it and keep it safe before then.`}\n\nAs you agreed when you submitted, the documents you uploaded will now be permanently destroyed by our team.\n\nWorkerPool`);
     return json({ ok: true, final_at: now, final_size: built.bytes.length, files: built.count, emailed });
   }
@@ -529,7 +536,7 @@ async function admin({ request, env }, route, m) {
     await env.DB.prepare(`DELETE FROM intake_docs WHERE intake_id = ?1`).bind(r.id).run();
     await env.DB.prepare(`UPDATE intakes SET docs_destroyed_at = ?1, docs_destroyed_count = ?2 WHERE id = ?3`).bind(now, docs.length, r.id).run();
     const acct = await env.DB.prepare(`SELECT name, email FROM users WHERE id = ?1`).bind(r.user_id).first();
-    if (acct && b.notify !== false && !r.partner_id) await sendEmail(env, acct.email, "Your uploaded documents were destroyed",
+    if (acct && b.notify !== false && !r.partner_id) await sendR(env, r.rcic_id, acct.email, "Your uploaded documents were destroyed",
       `Hi ${String(acct.name || "").split(" ")[0] || "there"},\n\nAs you agreed, we permanently destroyed the ${docs.length} document${docs.length === 1 ? "" : "s"} you uploaded for ${formOf(r) ? formOf(r).name : "your application"} on ${new Date(now).toLocaleDateString("en-CA", { dateStyle: "long" })}.\n\n${r.final_key ? (r.keep_file ? `Your complete file stays in your WorkerPool account for future reference: ${site(env)}/intake/` : `Your complete file is still available to download until ${new Date(r.final_expires).toLocaleDateString("en-CA", { dateStyle: "long" })}: ${site(env)}/intake/`) : ""}\n\nWorkerPool`);
     return json({ ok: true, destroyed: docs.length });
   }
@@ -594,7 +601,7 @@ async function emailRequest(env, r, q, again) {
   const { form } = await intakeForm(env, r), label = (it) => it.l || ((form.docs.find((d) => d.k === it.k) || {}).l) || it.k;
   const who = applicantName(data), first = String(acct.name || "").split(" ")[0] || "there", by = acct.firm ? acct.firm : "our team";
   const list = q.items.map((it) => `  - ${label(it)}${it.note ? `\n    (${it.note})` : ""}`).join("\n");
-  const ok = await sendEmail(env, to, `${again ? "Reminder: " : ""}Documents needed for your ${form.name} file`,
+  const ok = await sendR(env, r.partner_id ? null : r.rcic_id, to, `${again ? "Reminder: " : ""}Documents needed for your ${form.name} file`,
     `Hi ${first},\n\nTo continue with your ${form.name} file${who && who !== acct.name ? ` (applicant: ${who})` : ""}, ${by} needs these documents:\n\n${list}\n${q.message ? `\nMessage:\n${q.message}\n` : ""}\nUpload them with this secure link. You don't need to sign in, and each document has its own upload button:\n${reqLink(env, q.token)}\n\nYou can also sign in at ${site(env)}/intake/ and upload them from your form. The link works until ${new Date(q.expires).toLocaleDateString("en-CA", { dateStyle: "long" })}.\n\n${acct.firm ? `WorkerPool (secure intake for ${acct.firm})` : "WorkerPool"}`,
     acct.firm_email || undefined);
   if (ok) await env.DB.prepare(`UPDATE intake_requests SET emailed = ?1 WHERE id = ?2`).bind(new Date().toISOString(), q.id).run();

@@ -75,7 +75,7 @@ export async function sendEmail(env, to, subject, text, replyTo, opts = {}) {
   if (!env.RESEND_API_KEY || !to) return false;
   const reply = [replyTo, env.REPLY_TO, env.ADMIN_EMAIL].find((e) => e && isEmail(e) && e !== to) || env.REPLY_TO || env.ADMIN_EMAIL;
   let from = env.MAIL_FROM || "WorkerPool <noreply@workerpool.ca>";
-  if (opts.fromName) { const addr = (from.match(/<([^>]+)>/) || [, from])[1]; from = `${String(opts.fromName).replace(/[<>"\r\n]/g, "")} <${addr}>`; }
+  if (opts.fromName) { const addr = (from.match(/<([^>]+)>/) || [, from])[1]; from = `"${String(opts.fromName).replace(/[<>"\\\r\n]/g, "").trim()}" <${addr}>`; }
   try {
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",

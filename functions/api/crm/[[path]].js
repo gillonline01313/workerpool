@@ -22,6 +22,7 @@
 // Everything a shared login does is written to crm_share_log (admin → CRM → Shared logins → Activity): return visits,
 // each person they open, every change with before → after, and attempts to open or change someone outside their tag.
 import { json, readJson, str, isEmail, sendEmail, randomToken } from "../../_lib.js";
+import { rcicTables, asRcic } from "../../_rcic.js";
 import { getShareUser, hasTag, likeOf, logShare } from "../../_crmshare.js";
 import { ensureIntake } from "../../_partners.js";
 import { FORMS, applicantName, upgradeIntake } from "../../../assets/intake-config.js";
@@ -428,13 +429,16 @@ async function sendIntake(env, c, b) {
   const email = emailKey(str(b.email, 160) || c.email || "");
   if (email && !isEmail(email)) return json({ ok: false, error: "That email doesn't look right." }, 400);
   const code = randomToken().slice(0, 12), now = nowIso(), link = `${site(env)}/intake/?i=${code}`;
-  await env.DB.prepare(`INSERT INTO intake_invites (code, form_key, label, email, note, created, crm_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`)
-    .bind(code, fk, c.name || null, email || null, "Sent from CRM", now, c.id).run();
+  await rcicTables(env);
+  const rcicId = str(b.rcic, 40) || null;   // optional: the client's emails then come from this RCIC (functions/_rcic.js)
+  await env.DB.prepare(`INSERT INTO intake_invites (code, form_key, label, email, note, created, crm_id, rcic_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`)
+    .bind(code, fk, c.name || null, email || null, "Sent from CRM", now, c.id, rcicId).run();
   let emailed = false;
   if (b.send && email) {
     const first = String(c.name || "").split(/\s+/)[0] || "there";
-    emailed = await sendEmail(env, email, `Your ${FORMS[fk].name} form`,
+    const x = await asRcic(env, rcicId,
       `Hi ${first},\n\nPlease use this secure link to fill in your information and upload your documents for: ${FORMS[fk].name}.\n\n${link}\n\nCreate an account (or sign in), then fill the form. Your answers save as you go, so you can come back to it any time before you submit.\n\nIf you have questions, reply to this email.\n\nWorkerPool`);
+    emailed = await sendEmail(env, email, `Your ${FORMS[fk].name} form`, x.text, undefined, x.opts);
   }
   if (email && !c.email) await env.DB.prepare(`UPDATE crm_contacts SET email = ?1 WHERE id = ?2`).bind(email, c.id).run();
   await addEvent(env, c.id, { type: "intake", at: now, detail: `Intake form sent: ${FORMS[fk].name}${emailed ? ` (emailed to ${email})` : " (link copied to send)"}`, meta: { code, form: fk, link } });

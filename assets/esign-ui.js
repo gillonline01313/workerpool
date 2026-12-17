@@ -213,7 +213,7 @@
     function showBuilder(j) {
       S.view = "build";
       const e = j.env;
-      const B = S.B = { id: e.id, title: e.title === "Untitled document" ? "" : e.title, message: e.message || "", seq: !!e.seq, expires_days: e.expires_days || 30, remind_days: e.remind_days ?? 3,
+      const B = S.B = { id: e.id, rcic: e.rcic_id || "", title: e.title === "Untitled document" ? "" : e.title, message: e.message || "", seq: !!e.seq, expires_days: e.expires_days || 30, remind_days: e.remind_days ?? 3,
         pages: e.pages, sizes: e.page_sizes || [], names: e.names || [],
         recipients: j.recipients.map((r) => ({ id: r.id, key: r.id, role: r.role, name: r.name, email: r.email, ord: r.ord, has_access: r.has_access, access: undefined })),
         fields: j.fields.map((f) => ({ ...f, key: f.id })), cur: null, armed: null, sel: null, pageEls: [] };
@@ -233,12 +233,17 @@
         <div class="es-row"><button class="es-btn g sm" type="button" id="bAdd">+ Add recipient</button>${opts.me ? `<button class="es-btn g sm" type="button" id="bMe">+ Add me</button>` : ""}</div>
         <div class="es-note">Each signer gets a personal link and must confirm a one-time code sent to their email before they can see the document. An optional access code (that you tell them by phone or text) adds a second check. “Receives a copy” gets the completed document only.</div></div>
       <div class="es-card"><h3>3 · Message</h3>
+        ${opts.admin ? `<label class="es-note">Send as RCIC (optional): the signers' emails come from “RCIC name | organization · powered by WorkerPool Canada”
+          <select class="es-in" id="bRcic" style="width:100%;margin-top:4px"><option value="">No RCIC: send as WorkerPool</option></select></label>` : ""}
         <textarea class="es-in" id="bMsg" rows="3" maxlength="2000" placeholder="Optional message shown in the email, e.g. Please review and sign by Friday."></textarea>
         <div class="es-row"><label class="es-note">Expires after <input class="es-in" id="bExp" type="number" min="1" max="120" style="width:70px"> days</label>
           <label class="es-note">Remind every <input class="es-in" id="bRem" type="number" min="0" max="30" style="width:64px"> days (0 = no reminders)</label></div></div>
       <div class="es-card"><div class="es-row es-sp"><h3>4 · Place fields</h3><span class="es-note">Pick a field once, then click every spot it goes — it stays selected until Esc (or drag it on). Drag to move, corner to resize, Delete key to remove.</span></div>
         <div class="es-build"><div class="es-pal" id="bPal"></div><div class="es-pages" id="bPages"><div class="es-note">Upload a document to place fields.</div></div></div></div>`;
       const $ = (s) => root.querySelector(s);
+      if ($("#bRcic")) { const sel = $("#bRcic");
+        api("rcics").then((j) => { sel.innerHTML = `<option value="">No RCIC: send as WorkerPool</option>` + (j.rows || []).map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.firm ? " · " + esc(x.firm) : ""}</option>`).join(""); sel.value = B.rcic || ""; }).catch(() => {});
+        sel.onchange = () => { B.rcic = sel.value; dirty(); }; }
       $("#bTitle").value = B.title; $("#bMsg").value = B.message; $("#bSeq").checked = B.seq; $("#bExp").value = B.expires_days; $("#bRem").value = B.remind_days;
       $("#bTitle").oninput = (ev) => { B.title = ev.target.value; dirty(); };
       $("#bMsg").oninput = (ev) => { B.message = ev.target.value; dirty(); };
@@ -274,7 +279,7 @@
     function dirty() { S.dirty = true; const s = root.querySelector("#bSaved"); if (s) s.textContent = "Unsaved changes"; clearTimeout(saveTimer); saveTimer = setTimeout(() => save(true), 2500); }
     function payload() {
       const B = S.B;
-      return { id: B.id, title: B.title.trim() || "Untitled document", message: B.message, seq: B.seq, expires_days: B.expires_days, remind_days: B.remind_days,
+      return { id: B.id, ...(opts.admin ? { rcic: B.rcic || "" } : {}), title: B.title.trim() || "Untitled document", message: B.message, seq: B.seq, expires_days: B.expires_days, remind_days: B.remind_days,
         recipients: B.recipients.map((r) => ({ id: r.id, key: r.key, role: r.role, name: r.name, email: r.email, ord: B.seq ? r.ord : 1, ...(r.access !== undefined ? { access: r.access } : {}) })),
         fields: B.fields.map((f) => ({ rcpt_id: f.rcpt_id, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label })) };
     }

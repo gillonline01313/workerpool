@@ -13,6 +13,7 @@
 // Public
 //   GET plans · POST verify {sha} or GET verify?id= · POST tick (reminders and expiry; called by the cron Worker)
 import { historyDigest } from "../../_history.js";
+import { rcicTables, rcicList } from "../../_rcic.js";
 import { analyticsDigest } from "../../_tg_analytics.js";
 import { json, readJson, str, isEmail, getUser, fileName, sha256hex, randomToken } from "../../_lib.js";
 import { stripe } from "../../_scanpass.js";
@@ -20,8 +21,7 @@ import {
   ensureEsign, now, envId, rid, parse, same, clientIp, clientGeo, clientUa, logEvent, checkChain, mail, emailHtml, sendInvite, signLink,
   recipientFromToken, uploadKind, appendToPdf, pngOk, complete, routeNext, plans, setting, setSetting, findPromo, autoPromo, promoText, planText,
   normCode, syncStripeSub, access, maskEmail, fmtDate, fmtTime, sendCompleted, SITE, BRAND, MAX_ENVELOPE, MAX_RECIPIENTS, MAX_FIELDS, FIELD_TYPES,
-  DISCLOSURE, DISCLOSURE_V, hmac,
-} from "../../_esign.js";
+  DISCLOSURE, DISCLOSURE_V, hmac, senderOf } from "../../_esign.js";
 import { esignSigned, esignDone, esignDeclined } from "../../_telegram.js";
 
 const isAdminKey = (request, env) => !!env.ADMIN_KEY && same(request.headers.get("x-admin-key") || "", env.ADMIN_KEY);
@@ -76,7 +76,7 @@ async function loadEnv(env, owner, id) {
   if (!e || (!owner.admin && e.owner !== owner.id)) return null;
   return e;
 }
-const pubEnv = (e) => ({ id: e.id, owner: e.owner, owner_name: e.owner_name, owner_email: e.owner_email, title: e.title, message: e.message, status: e.status, seq: e.seq,
+const pubEnv = (e) => ({ id: e.id, owner: e.owner, owner_name: e.owner_name, rcic_id: e.rcic_id || null, owner_email: e.owner_email, title: e.title, message: e.message, status: e.status, seq: e.seq,
   expires_days: e.expires_days, remind_days: e.remind_days, names: parse(e.orig_names, []), size: e.orig_size, pages: e.pages, page_sizes: parse(e.page_sizes, []),
   orig_sha: e.orig_sha, final_sha: e.final_sha, cert_sha: e.cert_sha, has_final: !!e.final_key, final_error: e.final_error, created: e.created, updated: e.updated,
   sent_at: e.sent_at, completed_at: e.completed_at, expires_at: e.expires_at, ended_at: e.ended_at, end_reason: e.end_reason, last_hash: e.last_hash });
@@ -117,6 +117,7 @@ async function ownerRoutes({ request, env }, owner, route, m) {
       FROM esign_envelopes e WHERE ${where} ORDER BY COALESCE(e.updated, e.created) DESC LIMIT 1000`).bind(...(owner.admin ? [] : [owner.id])).all();
     return json({ ok: true, rows: r.results, ...(owner.access ? { access: accessView(owner.access) } : {}) });
   }
+  if (route === "rcics" && m === "GET" && owner.admin) return json({ ok: true, rows: await rcicList(env) });   // RCIC choice on admin envelopes
   if (route === "new" && m === "POST") {
     const b = await readJson(request, 4000) || {};
     const id = envId(), t = now();
@@ -218,6 +219,7 @@ async function ownerRoutes({ request, env }, owner, route, m) {
   }
   if (route === "save" && m === "POST") {
     if (!draft) return bad("A sent envelope can't be edited. Void it and make a copy instead.");
+    if (owner.admin && b.rcic !== undefined) { await rcicTables(env); await env.DB.prepare(`UPDATE esign_envelopes SET rcic_id = ?1 WHERE id = ?2`).bind(str(b.rcic, 40) || null, e.id).run(); }
     const rsIn = Array.isArray(b.recipients) ? b.recipients.slice(0, MAX_RECIPIENTS) : [];
     const fsIn = Array.isArray(b.fields) ? b.fields.slice(0, MAX_FIELDS) : [];
     const old = Object.fromEntries((await env.DB.prepare(`SELECT id, access_hash FROM esign_recipients WHERE env_id = ?1`).bind(e.id).all()).results.map((r) => [r.id, r]));
@@ -294,11 +296,11 @@ async function ownerRoutes({ request, env }, owner, route, m) {
     const seen = new Set();
     for (const r of rs) {
       const to = String(r.email || "").toLowerCase(); if (!to || seen.has(to)) continue; seen.add(to);
-      if (wasDone) await mail(env, { to: r.email, subject: `Voided: ${e.title} (signed document cancelled)`, fromName: `${e.owner_name} via ${BRAND}`, replyTo: e.owner_email,
+      if (wasDone) await mail(env, { to: r.email, subject: `Voided: ${e.title} (signed document cancelled)`, fromName: (await senderOf(env, e)).fromName, replyTo: e.owner_email,
         text: `${e.owner_name} voided "${e.title}", which was completed on ${fmtTime(e.completed_at)}. The signed copy you received should no longer be relied on.\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}\nAnyone who checks the signed copy at ${SITE(env)}/esign/verify/ will see that it was voided.`,
         html: emailHtml({ heading: "A signed document was voided", lines: [`${esc(e.owner_name)} voided <b>${esc(e.title)}</b>, which was completed on ${esc(fmtTime(e.completed_at))}.`, "The signed copy you received should no longer be relied on.", `Reason: ${esc(reason)}`],
           foot: [`Envelope ID: ${e.id}`, `Anyone who checks the signed copy at ${SITE(env)}/esign/verify/ will see that it was voided.`] }) });
-      else await mail(env, { to: r.email, subject: `Voided: ${e.title}`, fromName: `${e.owner_name} via ${BRAND}`, replyTo: e.owner_email,
+      else await mail(env, { to: r.email, subject: `Voided: ${e.title}`, fromName: (await senderOf(env, e)).fromName, replyTo: e.owner_email,
         text: `${e.owner_name} voided "${e.title}". You no longer need to sign it.\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}`,
         html: emailHtml({ heading: "This document was voided", lines: [`${esc(e.owner_name)} voided <b>${esc(e.title)}</b>. You no longer need to sign it.`, `Reason: ${esc(reason)}`], foot: [`Envelope ID: ${e.id}`] }) });
     }

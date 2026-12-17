@@ -102,6 +102,17 @@
 .crm .meter{width:70px;height:7px;border-radius:4px;background:var(--line);overflow:hidden;display:inline-block;vertical-align:middle;margin-right:6px}.crm .meter i{display:block;height:100%;background:var(--accent)}
 `;
   function addCss() { if (document.getElementById("crmCss")) return; const s = document.createElement("style"); s.id = "crmCss"; s.textContent = css; document.head.appendChild(s); }
+  // Optional RCIC on an intake link sent from CRM: the client's emails then come from "RCIC | organization · powered by
+  // WorkerPool Canada" (functions/_rcic.js). The last one picked is the default (shared with the other tabs).
+  let RCL = null;
+  async function fillRcic() {
+    const sel = document.getElementById("aRcic"); if (!sel) return;
+    if (!RCL) { try { const r = await fetch("/api/intake/admin/rcics", { headers: { "x-admin-key": KEY } }); RCL = (await r.json()).rows || []; } catch (e) { return; } }
+    let last = ""; try { last = localStorage.getItem("wp_last_rcic") || ""; } catch (e) {}
+    sel.innerHTML = `<option value="">No RCIC: send as WorkerPool</option>` + RCL.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.firm ? " · " + esc(x.firm) : ""}</option>`).join("");
+    if (RCL.some((x) => x.id === last)) sel.value = last;
+    sel.onchange = () => { try { localStorage.setItem("wp_last_rcic", sel.value); } catch (e) {} };
+  }
   async function call(path, b) {
     const h = KEY ? { "x-admin-key": KEY } : {};   // a shared login is signed in by its cookie instead
     const r = await fetch("/api/crm/" + path, b ? { method: "POST", headers: { ...h, "content-type": "application/json" }, body: JSON.stringify(b) } : { headers: h });
@@ -395,8 +406,10 @@
       <label class="full">Notes (optional)<textarea class="in" name="detail" rows="2" placeholder="e.g. Use-of-representative form signed."></textarea></label><div class="full row"><button class="btn" type="submit">Save RCIC retention</button><button class="btn g" type="button" data-cancel>Cancel</button><span class="err" id="aErr"></span></div></form>`;
     if (a === "intake") {
       const cats = C ? C.CATALOG : [];
+      setTimeout(fillRcic, 0);
       return `<form class="box g" id="aF"><label class="full">Intake form<select class="in" name="form" required><option value="">Choose a form…</option>${cats.map((cat) => cat.groups.filter((g) => g.forms.some((f) => C.FORMS[f.key])).map((g) => `<optgroup label="${esc(cat.label.replace(" applications", ""))} · ${esc(g.label)}">${g.forms.filter((f) => C.FORMS[f.key]).map((f) => `<option value="${f.key}">${esc(f.name)}</option>`).join("")}</optgroup>`).join("")).join("")}</select></label>
         <label class="w2">Their email<input class="in" name="email" type="email" value="${esc(c.email || "")}" placeholder="name@email.com"></label>
+        <label class="w2">Send as RCIC (optional)<select class="in" name="rcic" id="aRcic"><option value="">No RCIC: send as WorkerPool</option></select></label>
         <label class="w2" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="send" checked> Email them the link</label>
         <div class="full row"><button class="btn" type="submit">Create link & send</button><button class="btn g" type="button" data-cancel>Cancel</button><span class="err" id="aErr"></span></div></form>`;
     }
