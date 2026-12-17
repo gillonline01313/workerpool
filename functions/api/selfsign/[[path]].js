@@ -5,8 +5,10 @@
 //   GET  admin/list       GET admin/item?id=
 //   GET  admin/file?id=&k=original|signed|certificate[&inline=1]
 //   POST admin/code       {id, name, email, title}   emails a 6-digit code (10 minutes)
-//   POST admin/confirm    {id, code}                 → {sess} (2 hours)
+//   POST admin/confirm    {id, code}                 → {sess} (2 hours) and {saved} signature/initials for that email, if any
 //   POST admin/sign       {id, sess, fields, sig, init, sig_kind, init_kind, tz, consent, email_copy}
+//   GET  admin/saved?email=                       is a signature saved for this email? (no images: those come only with confirm)
+//   POST admin/forget     {email}                  deletes the saved signature
 //   POST admin/email      {id, to, note}             emails the signed PDF + certificate
 //   POST admin/revoke     {id, reason}               signed: marks it revoked (the verify page says so); files kept
 //   POST admin/delete     {id}                       drafts (and revoked ones) only
@@ -150,7 +152,9 @@ const ROUTES = {
     await env.DB.prepare(`UPDATE selfsign_docs SET verified_at = ?1, otp_hash = NULL, otp_expires = NULL, sess_hash = ?2, sess_expires = ?3, updated = ?1 WHERE id = ?4`)
       .bind(t, await sessHash(env, d.id, tok), new Date(Date.now() + 2 * 3600e3).toISOString(), d.id).run();
     await ssLog(env, d, { actor: d.signer_name, action: "Email address verified", detail: `One-time code confirmed for ${d.signer_email}`, request });
-    return json({ ok: true, sess: tok, verified_at: t });
+    const sv = await env.DB.prepare(`SELECT * FROM selfsign_saved WHERE email = ?1`).bind(d.signer_email).first();
+    const saved = sv && (sv.sig_png || sv.init_png) ? { sig: sv.sig_png, init: sv.init_png, sig_kind: sv.sig_kind, init_kind: sv.init_kind, name: sv.name, updated: sv.updated } : null;
+    return json({ ok: true, sess: tok, verified_at: t, saved });
   },
 
   async "POST sign"({ request, env }) {
@@ -173,12 +177,14 @@ const ROUTES = {
     if (needSig && !pngOk(b.sig)) return bad("Adopt a signature first.");
     if (needInit && !pngOk(b.init) && !pngOk(b.sig)) return bad("Adopt initials first.");
     const kinds = ["drawn", "typed", "upload"];
+    const reused = [b.sig_saved && needSig ? "signature" : "", b.init_saved && needInit ? "initials" : ""].filter(Boolean);
     const tz = (() => { const z = str(b.tz, 60); try { new Intl.DateTimeFormat("en-CA", { timeZone: z }); return z; } catch { return ""; } })() || "America/Regina";
     const t = now();
     Object.assign(d, { signed_at: t, tz, ip: clientIp(request), ua: clientUa(request), geo: clientGeo(request),
       sig_png: needSig ? b.sig : null, init_png: needInit ? (pngOk(b.init) ? b.init : b.sig) : null,
       sig_kind: kinds.includes(b.sig_kind) ? b.sig_kind : "drawn", init_kind: kinds.includes(b.init_kind) ? b.init_kind : "drawn" });
     await ssLog(env, d, { actor: d.signer_name, action: "Agreed to sign electronically", detail: CONSENT, request });
+    if (reused.length) await ssLog(env, d, { actor: d.signer_name, action: `Saved ${reused.join(" and ")} reused`, detail: `Adopted at an earlier signing for ${d.signer_email}; offered only after this signing's email verification`, request });
     const cnt = (k) => fields.filter((f) => f.type === k).length;
     await ssLog(env, d, { actor: d.signer_name, action: "Document signed", detail: `${cnt("signature")} signature(s), ${cnt("initials")} initial(s), ${fields.length} field(s) in all, on ${new Set(fields.map((f) => f.page)).size} page(s)`, request });
 
@@ -200,12 +206,35 @@ const ROUTES = {
     await env.DB.prepare(`UPDATE selfsign_docs SET status = 'signed', signed_at = ?1, tz = ?2, ip = ?3, ua = ?4, geo = ?5, sig_png = ?6, init_png = ?7, sig_kind = ?8, init_kind = ?9,
       fields = ?10, cert_no = ?11, signed_key = ?12, signed_sha = ?13, signed_size = ?14, cert_key = ?15, cert_sha = ?16, seal = ?17, sealed_hash = ?18, sess_hash = NULL, updated = ?1 WHERE id = ?19`)
       .bind(t, tz, d.ip, d.ua, d.geo, d.sig_png, d.init_png, d.sig_kind, d.init_kind, JSON.stringify(fields), cert, sk, signedSha, signedBytes.byteLength, ck, d.cert_sha, d.seal, d.sealed_hash, d.id).run();
+    if (b.remember !== false) {
+      const old = await env.DB.prepare(`SELECT * FROM selfsign_saved WHERE email = ?1`).bind(d.signer_email).first();
+      const sp = d.sig_png || (old && old.sig_png) || null, ip = (needInit && pngOk(b.init) ? b.init : null) || (old && old.init_png) || null;
+      const sk = d.sig_png ? d.sig_kind : old && old.sig_kind, ik = needInit && pngOk(b.init) ? d.init_kind : old && old.init_kind;
+      await env.DB.prepare(`INSERT INTO selfsign_saved (email, name, sig_png, init_png, sig_kind, init_kind, created, updated, uses) VALUES (?1,?2,?3,?4,?5,?6,?7,?7,1)
+        ON CONFLICT(email) DO UPDATE SET name = excluded.name, sig_png = excluded.sig_png, init_png = excluded.init_png, sig_kind = excluded.sig_kind, init_kind = excluded.init_kind, updated = excluded.updated, uses = uses + 1`)
+        .bind(d.signer_email, d.signer_name, sp, ip, sk || null, ik || null, t).run();
+    }
     let emailed = false;
     if (b.email_copy !== false) {
       emailed = await sendCopy(env, d, d.signer_email, signedBytes, certBytes);
       if (emailed) await ssLog(env, d, { actor: "WorkerPool", action: "Signed copy and certificate emailed", detail: d.signer_email });
     }
     return json({ ok: true, doc: pub(await getDoc(env, d.id)), emailed });
+  },
+
+  async "GET saved"({ request, env }) {
+    const email = str(new URL(request.url).searchParams.get("email"), 160).toLowerCase();
+    if (!isEmail(email)) return json({ ok: true, exists: false });
+    const sv = await env.DB.prepare(`SELECT name, sig_png IS NOT NULL AS s, init_png IS NOT NULL AS i, updated, uses FROM selfsign_saved WHERE email = ?1`).bind(email).first();
+    return json({ ok: true, exists: !!sv, name: sv && sv.name, has_sig: !!(sv && sv.s), has_init: !!(sv && sv.i), updated: sv && sv.updated, uses: sv && sv.uses });
+  },
+
+  async "POST forget"({ request, env }) {
+    const b = await readJson(request, 1000) || {};
+    const email = str(b.email, 160).toLowerCase();
+    if (!isEmail(email)) return bad("Enter a valid email.");
+    await env.DB.prepare(`DELETE FROM selfsign_saved WHERE email = ?1`).bind(email).run();
+    return json({ ok: true });
   },
 
   async "POST email"({ request, env }) {

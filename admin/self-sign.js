@@ -7,6 +7,9 @@
    3. Place & sign: Signature, Initials, Date, Full name, Email, Text and Checkbox fields; click the page to place, drag
       to move, the corner to resize, × or Delete to remove. Signature and initials are drawn, typed in a chosen style
       or uploaded (photo of a handwritten signature; the paper turns transparent). Consent, then Sign.
+      While scrolling the pages, a floating field dock comes back wherever the scroll stops (bottom of the screen).
+      Signature and initials are remembered per signer email (unless unticked) and offered again in a pop-up the next
+      time that email signs, but only after that email's code is confirmed again.
    4. The server stamps the fields onto the PDF with NO reference number on the pages, and issues a separate
       Certificate of Signature Authenticity (certificate number, fingerprints, verified email, IP, place, device,
       audit trail, seal). Both can be downloaded and are emailed to the signer. /esign/verify/ checks either the
@@ -33,7 +36,8 @@ let ROOT = null, KEY = "", S = fresh(), LIST = null, OPEN = null, PJS = null, RE
 function fresh() {
   return { view: "new", step: 1, files: [], title: "", busy: "", err: "", doc: null, pdfBytes: null,
     signer: { name: "", email: "", title: "" }, codeSent: false, sess: null, verifiedAt: null,
-    fields: [], sel: null, tool: null, sig: null, sigKind: "drawn", init: null, initKind: "drawn", consent: false, emailCopy: true, result: null };
+    fields: [], sel: null, tool: null, sig: null, sigKind: "drawn", init: null, initKind: "drawn", consent: false, emailCopy: true, result: null,
+    saved: null, savedInfo: null, savedAsked: false, sigSaved: false, initSaved: false, remember: true };
 }
 
 /* ---------------- API ---------------- */
@@ -83,7 +87,7 @@ const CSS = `
 .ss-note{font-size:.8rem;color:var(--muted);margin:0}.ss-err{color:#b3412e;font-size:.86rem;font-weight:600;margin:0}.ss-ok{color:#2f7a4f;font-weight:600}
 .ss-busy{font-size:.86rem;color:var(--muted)}
 .ss-code{font:600 1.4rem/1 Consolas,Menlo,monospace!important;letter-spacing:.35em;max-width:200px;text-align:center}
-.ss-bar{position:sticky;top:0;z-index:5;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:8px;box-shadow:0 4px 14px rgba(0,0,0,.06)}
+.ss-bar{position:relative;z-index:5;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:8px;box-shadow:0 4px 14px rgba(0,0,0,.06)}
 .ss-tools{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .ss-tool{font:inherit;font-size:.82rem;font-weight:600;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:8px;padding:6px 10px;cursor:pointer}
 .ss-tool[aria-pressed="true"]{background:#e8a317;border-color:#e8a317;color:#1b2628}
@@ -132,6 +136,17 @@ const CSS = `
 .ss-up{border:1px dashed var(--line);border-radius:10px;padding:16px;text-align:center;background:#fff;min-height:120px;display:flex;align-items:center;justify-content:center;color:#5a696b;cursor:pointer}
 .ss-up img{max-height:120px;max-width:100%}
 .ss-wk{position:fixed;left:-100000px;top:0;background:#fff}
+.ss-dock{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom,0px));transform:translate(-50%,0);z-index:70;max-width:calc(100vw - 20px);
+  background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:6px;display:none;flex-direction:column;gap:5px;
+  transition:opacity .18s,transform .18s;font-family:var(--body)}
+.ss-dock.on{display:flex}.ss-dock.moving{opacity:0;transform:translate(-50%,14px);pointer-events:none}
+.ss-dock .r{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;align-items:center}.ss-dock .r::-webkit-scrollbar{display:none}
+.ss-dock button{flex:none;font:inherit;font-size:.78rem;font-weight:600;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:10px;padding:7px 9px;cursor:pointer;white-space:nowrap}
+.ss-dock button[aria-pressed="true"]{background:#e8a317;border-color:#e8a317;color:#1b2628}
+.ss-dock .h{font-size:.74rem;color:var(--muted);padding:0 6px;white-space:nowrap}.ss-dock .del{color:#b3412e}
+.ss-saved{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--accent-soft);font-size:.84rem}
+.ss-saved img,.ss-pv img{height:46px;max-width:220px;background:#fff;border-radius:6px;padding:4px;border:1px solid var(--line)}
+.ss-pv{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end}.ss-pv div{display:flex;flex-direction:column;gap:4px;font-size:.78rem;color:var(--muted)}
 `;
 
 /* ---------------- top-level render ---------------- */
@@ -145,7 +160,8 @@ function render() {
     <div id="ssBody"></div>`}
   </div>`;
   $$(".ss-seg button").forEach((b) => b.onclick = () => { S.view = b.dataset.v; render(); if (S.view === "list") loadList(); });
-  if (S.view === "list") return renderList();
+  if (S.view === "list") { dockRemove(); return renderList(); }
+  if (S.step !== 3 || S.view !== "new") dockRemove();
   if (S.step === 1) step1(); else if (S.step === 2) step2(); else if (S.step === 3) step3(); else step4();
 }
 const busyHtml = () => S.busy ? `<p class="ss-busy">⏳ ${esc(S.busy)}</p>` : "";
@@ -284,6 +300,45 @@ async function wordPages(bytes, name, out) {
   } finally { wk.remove(); window.WPDocx.release(r); }
 }
 
+/* ---------------- saved signatures (per signer email) ---------------- */
+let LOOKUP_T = 0;
+function savedNoteHtml() {
+  const i = S.savedInfo;
+  if (!i || !i.exists || i.email !== (S.signer.email || "").toLowerCase()) return "";
+  return `<div class="ss-saved">✍ <span><b>Saved signature on file</b> for ${esc(i.email)}${i.name ? ` (${esc(i.name)})` : ""}${i.has_init ? ", with initials" : ""}. It pops up ready to use as soon as the code is confirmed.</span></div>`;
+}
+function lookupSaved(v) {
+  clearTimeout(LOOKUP_T);
+  const email = String(v || "").trim().toLowerCase();
+  LOOKUP_T = setTimeout(async () => {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { S.savedInfo = null; } else {
+      try { const j = await api("saved?email=" + encodeURIComponent(email)); S.savedInfo = { ...j, email }; } catch { S.savedInfo = null; }
+      if (S.savedInfo && S.savedInfo.exists && !S.signer.name.trim() && S.savedInfo.name) { S.signer.name = S.savedInfo.name; const n = $("#ssName"); if (n && !n.value) n.value = S.savedInfo.name; }
+    }
+    const box = $("#ssSavedNote"); if (box) box.innerHTML = savedNoteHtml();
+  }, 350);
+}
+function offerSaved() {
+  const sv = S.saved; if (!sv || S.savedAsked) return;
+  S.savedAsked = true;
+  const m = document.createElement("div"); m.className = "ss-m";
+  m.innerHTML = `<div class="ss-mb" role="dialog" aria-label="Saved signature"><h3>Welcome back, ${esc(S.signer.name)}</h3>
+    <p class="ss-note" style="font-size:.88rem">This signature${sv.init ? " and these initials were" : " was"} saved for <b>${esc(S.signer.email)}</b> ${sv.updated ? `on ${when(sv.updated).replace(/\.$/, "")}` : "earlier"}. The email has just been verified again, so it can be used.</p>
+    <div class="ss-pv">${sv.sig ? `<div><img src="${sv.sig}" alt="Saved signature">Signature</div>` : ""}${sv.init ? `<div><img src="${sv.init}" alt="Saved initials">Initials</div>` : ""}</div>
+    <div class="ss-row"><button class="ss-b p" type="button" data-use>Use saved signature</button><button class="ss-b" type="button" data-new>Create a new one</button><button class="ss-ib" type="button" data-forget style="margin-left:auto;color:#b3412e">Forget it</button></div></div>`;
+  document.body.appendChild(m);
+  m.querySelector("[data-use]").onclick = () => {
+    if (sv.sig) { S.sig = sv.sig; S.sigKind = sv.sig_kind || "drawn"; S.sigSaved = true; }
+    if (sv.init) { S.init = sv.init; S.initKind = sv.init_kind || "drawn"; S.initSaved = true; }
+    m.remove(); refreshFields(); bar(); final();
+  };
+  m.querySelector("[data-new]").onclick = () => m.remove();
+  m.querySelector("[data-forget]").onclick = async () => {
+    if (!confirm(`Delete the saved signature for ${S.signer.email}?`)) return;
+    try { await api("forget", { json: { email: S.signer.email } }); S.saved = null; S.savedInfo = null; S.remember = false; m.remove(); final(); } catch (e) { alert(e.message); }
+  };
+}
+
 /* ---------------- step 2: verify the signer ---------------- */
 function step2() {
   const body = $("#ssBody"), d = S.doc;
@@ -296,17 +351,19 @@ function step2() {
         <label class="ss-f">Signer's email<input id="ssEmail" type="email" value="${esc(S.signer.email)}" autocomplete="email" maxlength="160" ${v ? "disabled" : ""}></label>
         <label class="ss-f">Title / organization <span style="font-weight:400;color:var(--muted)">(optional)</span><input id="ssRole" value="${esc(S.signer.title)}" maxlength="120" placeholder="e.g. RCIC, Director" ${v ? "disabled" : ""}></label>
       </div>
+      <div id="ssSavedNote">${savedNoteHtml()}</div>
       ${v ? `<p class="ss-ok">✓ ${esc(S.signer.email)} verified ${when(S.verifiedAt)}</p><div class="ss-row"><button class="ss-b p" type="button" id="ssNext">Continue to place fields</button></div>` : `
       <div class="ss-row"><button class="ss-b p" type="button" id="ssSend" ${S.busy ? "disabled" : ""}>${S.codeSent ? "Send a new code" : "Email a verification code"}</button></div>
       ${S.codeSent ? `<div class="ss-row"><input id="ssCode" class="ss-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••"><button class="ss-b gold" type="button" id="ssVer" ${S.busy ? "disabled" : ""}>Verify</button></div>
         <p class="ss-note">A 6-digit code was sent to <b>${esc(S.signer.email)}</b>. It works for 10 minutes. Check spam if it doesn't arrive.</p>` : `<p class="ss-note">The signer must enter the code from their email before anything can be signed. That check is recorded on the certificate.</p>`}`}
       ${errHtml()}${busyHtml()}</div>`;
-    const keep = () => { if (S.sess) return; S.signer.name = $("#ssName").value.trim(); S.signer.email = $("#ssEmail").value.trim(); S.signer.title = $("#ssRole").value.trim(); };
+    const keep = () => { if (S.sess) return; S.signer.name = $("#ssName").value.trim(); S.signer.email = $("#ssEmail").value.trim().toLowerCase(); S.signer.title = $("#ssRole").value.trim(); };
     ["#ssName", "#ssEmail", "#ssRole"].forEach((s) => { const el = $(s); if (el) el.oninput = keep; });
+    const em = $("#ssEmail"); if (em && !S.sess) { em.addEventListener("input", () => lookupSaved(em.value)); if (em.value) lookupSaved(em.value); }
     $("#ssRestart").onclick = () => { if (confirm("Start over with a different document?")) { S = fresh(); render(); } };
     const send = $("#ssSend"); if (send) send.onclick = () => { keep(); run("Sending the code…", async () => { await api("code", { json: { id: d.id, name: S.signer.name, email: S.signer.email, title: S.signer.title } }); S.codeSent = true; S.sess = null; }); };
     const ver = $("#ssVer"), code = $("#ssCode");
-    const doVer = () => run("Checking the code…", async () => { const j = await api("confirm", { json: { id: d.id, code: code.value } }); S.sess = j.sess; S.verifiedAt = j.verified_at; S.step = 3; paint = render; });
+    const doVer = () => run("Checking the code…", async () => { const j = await api("confirm", { json: { id: d.id, code: code.value } }); S.sess = j.sess; S.verifiedAt = j.verified_at; S.saved = j.saved || null; S.savedAsked = false; S.step = 3; paint = render; });
     if (ver) ver.onclick = () => { if (code.value.length === 6) doVer(); else S.err = "Enter the 6-digit code.", paint(); };
     if (code) { code.focus(); code.oninput = () => { code.value = code.value.replace(/\D/g, "").slice(0, 6); if (code.value.length === 6) doVer(); }; }
     const nx = $("#ssNext"); if (nx) nx.onclick = () => { S.step = 3; render(); };
@@ -329,8 +386,53 @@ function step3() {
   body.innerHTML = `<div class="ss-bar" id="ssBar"></div><div class="ss-pages" id="ssPages"></div>
     <div class="ss-card ss-final" id="ssFinal"></div>`;
   paint = () => { bar(); final(); };
-  bar(); final(); pagesView();
+  bar(); final(); pagesView(); dockInit();
   document.removeEventListener("keydown", onKey); document.addEventListener("keydown", onKey);
+  setTimeout(offerSaved, 250);
+}
+
+/* floating field dock: the toolbar scrolls away with the page, so a copy floats at the bottom of the screen and comes
+   back each time scrolling stops (it fades out while the page is moving so it never hides what you're looking at) */
+let DOCK = null, DOCK_IO = null, DOCK_T = 0, DOCK_CHK = 0, BAR_IN = true;
+function dockRemove() {
+  if (DOCK) DOCK.remove(); DOCK = null;
+  if (DOCK_IO) DOCK_IO.disconnect(); DOCK_IO = null;
+  window.removeEventListener("scroll", dockScroll, true); clearInterval(DOCK_CHK);
+}
+function dockInit() {
+  dockRemove();
+  DOCK = document.createElement("div"); DOCK.className = "ss-dock"; DOCK.setAttribute("role", "toolbar"); DOCK.setAttribute("aria-label", "Add a field");
+  document.body.appendChild(DOCK);
+  BAR_IN = true;
+  DOCK_IO = new IntersectionObserver(([e]) => { BAR_IN = e.isIntersecting; dockShow(); }, { threshold: 0 });
+  DOCK_IO.observe($("#ssBar"));
+  window.addEventListener("scroll", dockScroll, true);
+  // the console swaps tabs without telling us: drop the dock once this screen is gone
+  DOCK_CHK = setInterval(() => { if (!document.getElementById("ssBar") || S.step !== 3) dockRemove(); }, 800);
+  dockPaint();
+}
+function dockScroll() {
+  if (!DOCK) return;
+  DOCK.classList.add("moving"); clearTimeout(DOCK_T);
+  DOCK_T = setTimeout(() => { if (DOCK) DOCK.classList.remove("moving"); }, 220);
+}
+function dockShow() { if (DOCK) DOCK.classList.toggle("on", !BAR_IN && S.step === 3); }
+function dockPaint() {
+  if (!DOCK) return;
+  const f = S.fields.find((x) => x.id === S.sel);
+  const short = { signature: "✍ Signature", initials: "Initials", date: "📅 Date", name: "Name", email: "Email", text: "Text", checkbox: "☑ Box" };
+  DOCK.innerHTML = `${S.tool ? `<div class="r"><span class="h">Tap the page where <b>${esc(TMAP[S.tool][1])}</b> goes</span><button type="button" data-cancel>Cancel</button></div>` :
+      f ? `<div class="r"><span class="h">${esc(TMAP[f.type][1])} selected</span><button type="button" data-dup>Copy to every page</button><button type="button" class="del" data-del>Remove</button><button type="button" data-done>Done</button></div>` : ""}
+    <div class="r">${TYPES.map(([t]) => `<button type="button" data-dt="${t}" aria-pressed="${S.tool === t}">${short[t]}</button>`).join("")}
+      <button type="button" data-ds="signature" title="Signature">${S.sig ? "✓ Sig" : "Set signature"}</button></div>`;
+  DOCK.querySelectorAll("[data-dt]").forEach((b) => b.onclick = () => { S.tool = S.tool === b.dataset.dt ? null : b.dataset.dt; S.sel = null; bar(); refreshFields(); setPlacing(); });
+  const q = (k) => DOCK.querySelector(k);
+  if (q("[data-cancel]")) q("[data-cancel]").onclick = () => { S.tool = null; bar(); setPlacing(); };
+  if (q("[data-del]")) q("[data-del]").onclick = () => removeField(f.id);
+  if (q("[data-dup]")) q("[data-dup]").onclick = () => { for (let i = 0; i < S.doc.pages; i++) if (i !== f.page) S.fields.push({ ...f, id: uid(), page: i }); refreshFields(); final(); };
+  if (q("[data-done]")) q("[data-done]").onclick = () => { S.sel = null; refreshFields(); bar(); };
+  q("[data-ds]").onclick = () => adopt("signature");
+  dockShow();
 }
 function onKey(e) {
   if (!ROOT || !ROOT.isConnected || S.step !== 3 || !S.sel) return;
@@ -362,6 +464,7 @@ function bar() {
   const sz = $("#ssSize", el); if (sz) sz.onchange = () => { f.size = +sz.value; refreshFields(); };
   const dup = $("#ssDup", el); if (dup) dup.onclick = () => { for (let i = 0; i < S.doc.pages; i++) if (i !== f.page) S.fields.push({ ...f, id: uid(), page: i }); refreshFields(); final(); };
   const del = $("#ssDel", el); if (del) del.onclick = () => removeField(f.id);
+  dockPaint();
 }
 const uid = () => Math.random().toString(36).slice(2, 10);
 function mk(type, page, x, y) {
@@ -467,15 +570,18 @@ function final() {
     <p class="ss-note">${S.fields.length ? `${sigs} signature${sigs === 1 ? "" : "s"}, ${inits} initial${inits === 1 ? "" : "s"}, ${S.fields.length - sigs - inits} other field${S.fields.length - sigs - inits === 1 ? "" : "s"} on ${new Set(S.fields.map((f) => f.page)).size} page(s).` : "No fields yet: pick a field above and click the page where it goes."}</p>
     <label class="ss-cb"><input type="checkbox" id="ssConsent" ${S.consent ? "checked" : ""}><span>I, <b>${esc(S.signer.name)}</b>, agree that the electronic signature and initials I adopt here are the legal equivalent of my handwritten signature and initials on this document, that I am the person named, and that I sign it of my own free will.</span></label>
     <label class="ss-cb"><input type="checkbox" id="ssCopy" ${S.emailCopy ? "checked" : ""}><span>Email the signed document and certificate to ${esc(S.signer.email)}</span></label>
+    <label class="ss-cb"><input type="checkbox" id="ssRemember" ${S.remember ? "checked" : ""}><span>Remember this signature${inits ? " and initials" : ""} for ${esc(S.signer.email)}: it pops up next time, after the code for this email is confirmed</span></label>
+    ${S.sigSaved || S.initSaved ? `<p class="ss-note">Using the saved ${[S.sigSaved ? "signature" : "", S.initSaved ? "initials" : ""].filter(Boolean).join(" and ")} (recorded in the audit trail).</p>` : ""}
     ${miss.length ? `<p class="ss-note">To sign: ${esc(miss.join(", "))}.</p>` : ""}${errHtml()}${busyHtml()}
     <div class="ss-row"><button class="ss-b gold" type="button" id="ssSign" ${miss.length || !S.consent || S.busy ? "disabled" : ""}>✍ Sign and issue certificate</button><button class="ss-ib" type="button" id="ssBack">Back</button></div>`;
   $("#ssConsent").onchange = (e) => { S.consent = e.target.checked; final(); };
   $("#ssCopy").onchange = (e) => { S.emailCopy = e.target.checked; };
-  $("#ssBack").onclick = () => { S.step = 2; render(); };
+  $("#ssRemember").onchange = (e) => { S.remember = e.target.checked; };
+  $("#ssBack").onclick = () => { S.step = 2; dockRemove(); render(); };
   $("#ssSign").onclick = () => run("Signing and sealing the document…", async () => {
-    const j = await api("sign", { json: { id: S.doc.id, sess: S.sess, consent: true, tz: TZ, email_copy: S.emailCopy, sig: S.sig, init: S.init, sig_kind: S.sigKind, init_kind: S.initKind,
+    const j = await api("sign", { json: { id: S.doc.id, sess: S.sess, consent: true, tz: TZ, email_copy: S.emailCopy, sig: S.sig, init: S.init, sig_kind: S.sigKind, init_kind: S.initKind, remember: S.remember, sig_saved: S.sigSaved, init_saved: S.initSaved,
       fields: S.fields.map(({ type, page, x, y, w, h, value, fmt, size }) => ({ type, page, x, y, w, h, value, fmt, size })) } });
-    S.result = j; S.step = 4; LIST = null; paint = render; document.removeEventListener("keydown", onKey); render();
+    S.result = j; S.step = 4; LIST = null; paint = render; document.removeEventListener("keydown", onKey); dockRemove(); render();
   });
 }
 
@@ -560,7 +666,10 @@ function adopt(which) {
   const q = (s) => m.querySelector(s), err = q("[data-err]");
   const close = () => m.remove();
   m.querySelectorAll("[data-close]").forEach((b) => b.onclick = close);
-  m.onclick = (e) => { if (e.target === m) close(); };
+  // close on the backdrop only when the press started there: the tap that placed a field must not close this at once
+  let downOnBg = false;
+  m.onpointerdown = (e) => { downOnBg = e.target === m; };
+  m.onclick = (e) => { if (e.target === m && downOnBg) close(); downOnBg = false; };
   const P = pad(q(".ss-pad"), () => color);
   m.querySelectorAll("[data-ink]").forEach((b) => b.onclick = () => { color = b.dataset.ink; });
   q("[data-clear]").onclick = () => P.clear();
@@ -580,8 +689,8 @@ function adopt(which) {
     else if (mode === "type") { const t = q("[data-typed]").value.trim(); if (!t) { err.textContent = `Type your ${which}.`; return; } png = await typedPng(t, FONTS[styleIx], isSig ? 76 : 70, isSig ? 900 : 360, isSig ? 170 : 150, "#14213d"); }
     else { png = upPng; if (!png) { err.textContent = "Choose an image first."; return; } }
     if (!png || png.length > 400000) { err.textContent = "That image is too large. Try again a little smaller."; return; }
-    if (isSig) { S.sig = png; S.sigKind = mode === "upload" ? "upload" : mode === "type" ? "typed" : "drawn"; }
-    else { S.init = png; S.initKind = mode === "upload" ? "upload" : mode === "type" ? "typed" : "drawn"; }
+    if (isSig) { S.sig = png; S.sigKind = mode === "upload" ? "upload" : mode === "type" ? "typed" : "drawn"; S.sigSaved = false; }
+    else { S.init = png; S.initKind = mode === "upload" ? "upload" : mode === "type" ? "typed" : "drawn"; S.initSaved = false; }
     close(); refreshFields(); bar(); final();
   };
 }
