@@ -2,7 +2,10 @@
    approval or refusal:
    - a search bar like the console's (Ctrl/⌘+K) one, for this tool: name, email, phone, application number or file;
    - send a status update: status, message and documents (each with a name you type), emailed to the client from the
-     chosen RCIC with the documents attached and a link to their file status page;
+     chosen RCIC with a link to their file status page, where the documents are downloaded;
+   - each update shows whether its email was delivered and opened, when the client viewed it on their page and
+     downloaded its documents; one they haven't viewed can be recalled (cancelled at Resend inside the recall window,
+     or taken off their page after it went out), with the result shown as the confirmation;
    - the client can ask for a status update from that page (link in every email): it's emailed to the admin, alerts
      the phone, and shows here until it's answered;
    - Approved / Refused / Withdrawn closes the file.
@@ -73,6 +76,11 @@ textarea.fs-in{min-height:90px;resize:vertical}
 .fs-dl{font:inherit;font-size:.82rem;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:8px;padding:5px 10px;cursor:pointer;margin:6px 6px 0 0}
 .fs-link{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .fs-link input{flex:1;min-width:220px}
+.fs-seen{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.fs-pill{font-size:.74rem;font-weight:600;border-radius:999px;padding:2px 9px;background:var(--line);color:var(--fg)}
+.fs-pill.ok{background:#dcefe3;color:#1f5d39}.fs-pill.wait{background:#f6ebdc;color:#7a4a17}.fs-pill.bad{background:#f6e0da;color:#8a2d1d}
+.fs-tl li.rc{opacity:.6}.fs-tl li.rc .m{text-decoration:line-through}
+.fs-rcl{margin-top:8px;border:1px dashed #b3412e;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:.88rem}
 .fs-toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#1a2629;color:#fff;padding:10px 16px;border-radius:999px;font-size:.88rem;font-weight:600;z-index:99;box-shadow:0 6px 20px rgba(0,0,0,.25)}`;
   const addCss = () => { if (document.getElementById("fsCss")) return; const s = document.createElement("style"); s.id = "fsCss"; s.textContent = css; document.head.appendChild(s); };
   const $ = (s) => body && body.querySelector(s);
@@ -88,8 +96,11 @@ textarea.fs-in{min-height:90px;resize:vertical}
   function toast(t) { let el = document.getElementById("fsToast"); if (!el) { el = document.createElement("div"); el.id = "fsToast"; el.className = "fs-toast"; document.body.appendChild(el); }
     el.textContent = t; el.hidden = false; clearTimeout(el._t); el._t = setTimeout(() => { el.hidden = true; }, 3500); }
   const chip = (f) => { const c = f.status === "approved" ? "ok" : f.status === "refused" ? "bad" : f.final ? "off" : ""; return `<span class="fs-chip ${c}">${esc(f.label || S.statuses[f.status] || f.status)}</span>`; };
-  const rcicOpts = (cur) => `<option value="">No RCIC: send as WorkerPool</option>${S.rcics.map((r) => `<option value="${esc(r.id)}"${r.id === cur ? " selected" : ""}>${esc(r.name)}${r.firm ? " · " + esc(r.firm) : ""}</option>`).join("")}`;
-  const lastRcic = () => { try { return localStorage.getItem("wp_last_rcic") || ""; } catch (e) { return ""; } };
+  // cur: an RCIC id, "none" (send as WorkerPool) or "" (not chosen yet: the admin must pick one).
+  const rcicOpts = (cur) => { const has = S.rcics.some((r) => r.id === cur); return `<option value=""${!has && cur !== "none" ? " selected" : ""} disabled>Choose the RCIC…</option>${S.rcics.map((r) => `<option value="${esc(r.id)}"${r.id === cur ? " selected" : ""}>${esc(r.name)}${r.firm ? " · " + esc(r.firm) : ""}</option>`).join("")}<option value="none"${cur === "none" ? " selected" : ""}>No RCIC: send as WorkerPool</option>`; };
+  const lastRcic = () => { try { const v = localStorage.getItem("wp_last_rcic") || ""; return S.rcics.some((r) => r.id === v) ? v : ""; } catch (e) { return ""; } };
+  const rcicVal = (sel) => (!sel || sel.value === "__new" ? "" : sel.value);
+  const fileRcic = (f) => (f.rcic_id && S.rcics.some((r) => r.id === f.rcic_id) ? f.rcic_id : lastRcic());
   const keepRcic = (sel) => sel && sel.addEventListener("change", () => { if (sel.value && sel.value !== "__new") { try { localStorage.setItem("wp_last_rcic", sel.value); } catch (e) {} } });
   addEventListener("wp-rcics", (e) => { S.rcics = e.detail || S.rcics; });
 
@@ -184,7 +195,7 @@ textarea.fs-in{min-height:90px;resize:vertical}
         <span><b>${esc(f.name)}</b><small>${esc(f.email || "")}${f.phone ? " · " + esc(f.phone) : ""}</small></span>
         <span>${esc(f.title || "–")}<small>${f.app_no ? "App # " + esc(f.app_no) : "No application number"}${f.rcic_name ? " · RCIC " + esc(f.rcic_name) : ""}</small></span>
         <span>${f.req_open ? `<span class="fs-chip rq">Update requested</span><small>${when(f.req_at)}</small>` : chip(f)}</span>
-        <span><small>Last update</small>${dayOf(f.last_update || f.created)}</span></button>`).join("")
+        <span><small>Last update</small>${dayOf(f.last_update || f.created)}<small>${f.seen === "viewed" ? "✅ viewed by client" : f.seen === "opened" ? "📬 email opened, page not viewed" : "⏳ not viewed yet"}</small></span></button>`).join("")
       : `<div class="wpa-empty">${(S.list || []).length ? "Nothing here" + (S.q ? " matching your search" : "") + "." : "No files yet. Press ＋ New file to add a client whose file has been submitted."}</div>`;
     box.querySelectorAll("[data-id]").forEach((b) => (b.onclick = () => openFile(b.dataset.id)));
   }
@@ -205,7 +216,7 @@ textarea.fs-in{min-height:90px;resize:vertical}
           <label class="fs-l">IRCC application number<input class="fs-in" id="n_app" placeholder="e.g. W307123456"></label>
           <label class="fs-l">Date submitted<input class="fs-in" id="n_sub" type="date" value="${new Date().toLocaleDateString("en-CA")}"></label>
           <label class="fs-l">Current status<select class="fs-in" id="n_status">${st.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("")}</select></label>
-          <label class="fs-l">Send as RCIC (optional)<select class="fs-in" id="fsRcic">${rcicOpts(lastRcic())}</select></label>
+          <label class="fs-l">Emails come from (RCIC) *<select class="fs-in" id="fsRcic">${rcicOpts(lastRcic())}</select></label>
           <label class="fs-l">Private note (admin only)<input class="fs-in" id="n_note"></label>
           <label class="fs-l full">Message in the first email (optional)<textarea class="fs-in" id="n_msg" placeholder="e.g. Processing times for this application are currently about 120 days."></textarea></label>
         </div>
@@ -233,10 +244,12 @@ textarea.fs-in{min-height:90px;resize:vertical}
     q.onkeydown = (e) => { if (e.key === "Escape") res.hidden = true; };
     if (pre.q) find();
     $("#n_go").onclick = async () => {
-      const b = $("#n_go"); b.disabled = true; $("#n_err").textContent = "";
+      const b = $("#n_go"); $("#n_err").textContent = "";
+      if (!rcicVal($("#fsRcic"))) { $("#n_err").textContent = "Choose the RCIC the client's emails come from (or No RCIC)."; $("#fsRcic").focus(); return; }
+      b.disabled = true;
       try {
         const j = await call("create", { name: $("#n_name").value, email: $("#n_email").value, phone: $("#n_phone").value, title: $("#n_title").value, app_no: $("#n_app").value,
-          submitted_on: $("#n_sub").value, status: $("#n_status").value, rcic: $("#fsRcic").value === "__new" ? "" : $("#fsRcic").value, note: $("#n_note").value, message: $("#n_msg").value,
+          submitted_on: $("#n_sub").value, status: $("#n_status").value, rcic: rcicVal($("#fsRcic")), note: $("#n_note").value, message: $("#n_msg").value,
           email_client: $("#n_mail").checked, src_type: $("#n_src_type").value, src_id: $("#n_src_id").value });
         toast(j.emailed ? "File created and the client was emailed" : $("#n_mail").checked ? "File created, but the email couldn't be sent" : "File created");
         S.view = "cases"; const l = await call("list"); S.list = l.rows; openFile(j.id);
@@ -252,7 +265,7 @@ textarea.fs-in{min-height:90px;resize:vertical}
     try { const j = await call("file?id=" + encodeURIComponent(id)); S.file = j.file; S.events = j.events; S.statuses = j.statuses; S.rcics = j.rcics || S.rcics; }
     catch (e) { body.innerHTML = `<div class="wpa-empty">${esc(e.message)} <a href="#" id="fsBk">Back to all files</a></div>`; const b = $("#fsBk"); if (b) b.onclick = (x) => { x.preventDefault(); drawList(); }; return; }
     // a minute refresh while you're typing an update leaves the page alone
-    if (quiet && $("#fsUpd") && ($("#u_msg").value.trim() || $("#nt_msg").value.trim() || body.querySelector(".fs-docrow") || body.querySelector("details[open]") || (document.activeElement && body.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)))) return;
+    if (quiet && $("#fsUpd") && ($("#u_msg").value.trim() || $("#nt_msg").value.trim() || body.querySelector(".fs-docrow") || body.querySelector("details[open]") || body.querySelector(".fs-rcl [data-go]") || (document.activeElement && body.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)))) return;
     if (window.WPRecent) window.WPRecent.client("fstatus", S.file.id, S.file.name, ["File status", S.file.title].filter(Boolean).join(" · "));
     drawFile();
   }
@@ -265,15 +278,16 @@ textarea.fs-in{min-height:90px;resize:vertical}
         : e.kind === "note" ? `📝 Private note${e.status ? ` · ${esc(S.statuses[e.status] || e.status)}` : ""}`
         : e.kind === "created" ? `📂 File started · ${esc(S.statuses[e.status] || e.status)}`
         : e.status === "update" ? "✉️ Update" : `✉️ ${esc(S.statuses[e.status] || e.status)}`;
-      const mail = e.by === "admin" && e.kind !== "note" ? (e.emailed ? " · emailed to client" : " · not emailed") : "";
-      return `<li class="${e.kind === "request" ? "cl" : e.kind === "note" ? "nt" : ""}"><div class="w">${when(e.at)}${mail}</div><div><b>${head}</b></div>${e.body ? `<div class="m">${esc(e.body)}</div>` : ""}
-        ${e.docs && e.docs.length ? `<div>${e.docs.map((d) => `<button type="button" class="fs-dl" data-doc="${esc(d.id)}" data-n="${esc(d.name)}">📄 ${esc(d.name)} · ${kb(d.size)}</button>`).join("")}</div>` : ""}</li>`;
+      const mail = e.by === "admin" && e.kind !== "note" && !e.emailed ? " · not emailed" : "";
+      return `<li class="${e.kind === "request" ? "cl" : e.kind === "note" ? "nt" : ""}${e.recalled_at ? " rc" : ""}"><div class="w">${when(e.at)}${mail}</div><div><b>${head}</b>${e.recalled_at ? ` <span class="fs-pill bad">Recalled</span>` : ""}</div>${e.body ? `<div class="m">${esc(e.body)}</div>` : ""}
+        ${e.docs && e.docs.length ? `<div>${e.docs.map((d) => `<button type="button" class="fs-dl" data-doc="${esc(d.id)}" data-n="${esc(d.name)}">📄 ${esc(d.name)} · ${kb(d.size)}${d.downloaded_at ? ` · ⬇ client downloaded ${when(d.downloaded_at)}${d.downloads > 1 ? ` (${d.downloads}×)` : ""}` : e.recalled_at ? "" : " · not downloaded"}</button>`).join("")}</div>` : ""}
+        ${e.kind === "update" || e.kind === "created" ? seenLine(e) : ""}</li>`;
     }).join("");
     body.innerHTML = `<div class="fs-wrap"><div id="fsFindHost"></div>
       <div class="fs-acts"><button class="fs-btn g" type="button" id="fsBack">← All files</button></div>
       <div class="fs-card"><div class="fs-acts" style="justify-content:space-between"><h3>${esc(f.name)}</h3><span>${chip(f)}</span></div>
         <dl class="fs-kv"><dt>Email</dt><dd>${esc(f.email)}</dd>${f.phone ? `<dt>Phone</dt><dd>${esc(f.phone)}</dd>` : ""}<dt>File</dt><dd>${esc(f.title || "–")}</dd>
-          <dt>Application number</dt><dd>${esc(f.app_no || "–")}</dd><dt>Submitted</dt><dd>${dayOf(f.submitted_on)}</dd><dt>RCIC</dt><dd>${esc(f.rcic_name || "None (as WorkerPool)")}</dd>
+          <dt>Application number</dt><dd>${esc(f.app_no || "–")}</dd><dt>Submitted</dt><dd>${dayOf(f.submitted_on)}</dd><dt>RCIC</dt><dd>${f.rcic_name ? esc(f.rcic_name + (f.rcic_firm ? " · " + f.rcic_firm : "")) : "None (as WorkerPool)"}</dd>
           <dt>Client page</dt><dd>${f.opens ? `opened ${f.opens}× · last ${when(f.last_open)}` : "not opened yet"}</dd>${f.note ? `<dt>Note</dt><dd>${esc(f.note)}</dd>` : ""}${f.closed_at ? `<dt>Closed</dt><dd>${dayOf(f.closed_at)}</dd>` : ""}</dl>
         <div class="fs-link"><input class="fs-in" readonly value="${esc(f.link)}" id="fsLink"><button class="fs-btn g" type="button" id="fsCopy">Copy client link</button><button class="fs-btn g" type="button" id="fsResend">Email the link again</button></div></div>
       ${reqs.length ? `<div class="fs-ask"><b>🙋 ${esc(f.name)} asked for a status update · ${when(reqs[0].at)}${reqs.length > 1 ? ` (${reqs.length} requests)` : ""}</b>${reqs.filter((e) => e.body).map((e) => `<p>“${esc(e.body)}”</p>`).join("")}
@@ -282,9 +296,11 @@ textarea.fs-in{min-height:90px;resize:vertical}
         <div class="fs-acts"><button class="fs-btn g" type="button" id="fsReopen">Reopen the file</button></div></div>` : ""}
       <div class="fs-card" id="fsUpd"><h3>Send a status update</h3>
         <div class="fs-grid"><label class="fs-l">Status<select class="fs-in" id="u_status">${stOpts}</select></label>
-          <label class="fs-l">Send as RCIC<select class="fs-in" id="fsURcic">${rcicOpts(f.rcic_id)}</select></label><span></span>
+          <label class="fs-l">Email comes from (RCIC) *<select class="fs-in" id="fsURcic">${rcicOpts(fileRcic(f))}</select></label>
+          <label class="fs-l">Send<select class="fs-in" id="u_delay"><option value="10">In 10 minutes (recall cancels it)</option><option value="30">In 30 minutes (recall cancels it)</option><option value="60">In 1 hour (recall cancels it)</option><option value="0">Now</option></select></label>
+          ${f.rcic_id ? "" : `<span class="fs-mut fs-l full">This file had no RCIC: the one you pick is saved on it.</span>`}
           <label class="fs-l full">Message to the client<textarea class="fs-in" id="u_msg" placeholder="e.g. IRCC has requested your biometrics. Please book an appointment within 30 days; the letter is attached."></textarea></label></div>
-        <div><div class="fs-l" style="margin-bottom:6px">Documents (sent as attachments; each one gets the name you type)</div><div id="u_docs" style="display:flex;flex-direction:column;gap:8px"></div>
+        <div><div class="fs-l" style="margin-bottom:6px">Documents (the email lists them by the name you type; the client downloads them from their secure status page, and a recall blocks them)</div><div id="u_docs" style="display:flex;flex-direction:column;gap:8px"></div>
           <button class="fs-btn g" type="button" id="u_add" style="margin-top:8px">＋ Add a document</button></div>
         <label style="display:flex;gap:8px;align-items:center;font-size:.9rem"><input type="checkbox" id="u_mail" checked> Email this to ${esc(f.email)}</label>
         <div class="fs-err" id="u_err"></div>
@@ -299,7 +315,7 @@ textarea.fs-in{min-height:90px;resize:vertical}
           <label class="fs-l">File<input class="fs-in" id="e_title" value="${esc(f.title || "")}"></label>
           <label class="fs-l">IRCC application number<input class="fs-in" id="e_app" value="${esc(f.app_no || "")}"></label>
           <label class="fs-l">Date submitted<input class="fs-in" id="e_sub" type="date" value="${esc(f.submitted_on || "")}"></label>
-          <label class="fs-l">RCIC<select class="fs-in" id="fsERcic">${rcicOpts(f.rcic_id)}</select></label>
+          <label class="fs-l">RCIC<select class="fs-in" id="fsERcic">${rcicOpts(f.rcic_id || "none")}</select></label>
           <label class="fs-l" style="grid-column:span 2">Private note<input class="fs-in" id="e_note" value="${esc(f.note || "")}"></label></div>
         <div class="fs-err" id="e_err"></div>
         <div class="fs-acts"><button class="fs-btn" type="button" id="e_go">Save details</button><button class="fs-btn red" type="button" id="e_del" style="margin-left:auto">Delete file</button></div></details></div>`;
@@ -321,12 +337,54 @@ textarea.fs-in{min-height:90px;resize:vertical}
     $("#u_go").onclick = sendUpdate;
     $("#nt_go").onclick = () => { const m = $("#nt_msg").value.trim(); if (!m) return; act($("#nt_go"), () => call("note", { id: f.id, message: m }), "Note added"); };
     body.querySelectorAll("[data-doc]").forEach((b) => (b.onclick = () => download(b.dataset.doc, b.dataset.n, b)));
+    body.querySelectorAll("[data-recall]").forEach((b) => (b.onclick = () => recallBox(b.dataset.recall)));
     $("#e_go").onclick = () => act($("#e_go"), () => call("edit", { id: f.id, name: $("#e_name").value, email: $("#e_email").value, phone: $("#e_phone").value, title: $("#e_title").value,
-      app_no: $("#e_app").value, submitted_on: $("#e_sub").value, rcic: $("#fsERcic").value === "__new" ? f.rcic_id : $("#fsERcic").value, note: $("#e_note").value }), "Details saved", true, "#e_err");
+      app_no: $("#e_app").value, submitted_on: $("#e_sub").value, rcic: rcicVal($("#fsERcic")) || undefined, note: $("#e_note").value }), "Details saved", true, "#e_err");
     $("#e_del").onclick = async () => {
       if (!confirm(`Delete the file status for ${f.name}? Every update, request and document in it is deleted for good, and their link stops working.`)) return;
       try { await call("delete", { id: f.id, confirm: "DELETE" }); toast("File deleted"); S.list = (S.list || []).filter((x) => x.id !== f.id); S.open = null; drawList(); }
       catch (e) { $("#e_err").textContent = e.message; }
+    };
+  }
+  // Delivered / opened / viewed for one update, and its Recall button.
+  const STATE = { scheduled: ["wait", "⏳ Email scheduled"], queued: ["wait", "Email queued"], sent: ["", "✉️ Email sent"], delivered: ["ok", "✉️ Email delivered"],
+    opened: ["ok", "📬 Email opened"], clicked: ["ok", "📬 Link clicked"], delivery_delayed: ["wait", "Email delayed"], bounced: ["bad", "Email bounced"], complained: ["bad", "Marked as spam"], canceled: ["bad", "Email cancelled"] };
+  function seenLine(e) {
+    if (e.recalled_at) return `<div class="fs-seen"><span class="fs-pill bad">↩ Recalled ${when(e.recalled_at)}</span><span class="fs-pill">${esc(e.recall_note || "")}</span></div>`;
+    const now = Date.now(), waiting = e.send_at && Date.parse(e.send_at) > now, P = [];
+    if (e.emailed) {
+      if (waiting) P.push(`<span class="fs-pill wait">⏳ Goes out ${when(e.send_at)} · recall cancels it</span>`);
+      else if (e.email_state && STATE[e.email_state] && !(e.opened_at && ["sent", "delivered"].includes(e.email_state))) P.push(`<span class="fs-pill ${STATE[e.email_state][0]}">${STATE[e.email_state][1]}</span>`);
+      if (e.opened_at) P.push(`<span class="fs-pill ok">📬 Email opened ${when(e.opened_at)}${e.opens > 1 ? ` (${e.opens}×)` : ""}</span>`);
+      else if (!waiting) P.push(`<span class="fs-pill">Email not opened yet</span>`);
+    }
+    P.push(e.viewed_at ? `<span class="fs-pill ok">👁 Viewed on status page ${when(e.viewed_at)}</span>` : waiting ? "" : `<span class="fs-pill wait">👁 Not viewed on status page yet</span>`);
+    const can = e.kind === "update" && !e.viewed_at;
+    return `<div class="fs-seen">${P.join("")}${can ? `<button type="button" class="fs-dl" data-recall="${esc(e.id)}" style="margin:0;border-color:#b3412e;color:#b3412e">↩ Recall</button>` : ""}</div><div data-rbox="${esc(e.id)}"></div>`;
+  }
+  function recallBox(id) {
+    const e = S.events.find((x) => x.id === id), box = body.querySelector(`[data-rbox="${id}"]`); if (!e || !box) return;
+    const waiting = e.send_at && Date.parse(e.send_at) > Date.now() && e.resend_id, sent = e.emailed && !waiting;
+    box.innerHTML = `<div class="fs-rcl"><b>Recall this update?</b>
+      <span>${waiting ? `The email hasn't gone out yet (it goes at ${when(e.send_at)}). Recall cancels it at the email service, so ${esc(S.file.name)} never gets it. You'll see the service's confirmation.`
+        : sent ? `The email already went out${e.opened_at ? ` and was <b>opened ${when(e.opened_at)}</b>` : ""}. It can't be taken back out of their inbox. Recall takes the update off their status page, blocks its documents${e.status !== "update" ? " and puts the status back" : ""}.`
+        : `This update wasn't emailed. Recall takes it off their status page and blocks its documents.`}</span>
+      ${sent ? `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-notify checked> Also email them “please disregard” (from the same RCIC)</label>` : ""}
+      <div class="fs-acts"><button class="fs-btn red" type="button" data-go>↩ Recall now</button><button class="fs-btn g" type="button" data-no>Keep it</button></div><div class="fs-err" data-err></div></div>`;
+    box.querySelector("[data-no]").onclick = () => (box.innerHTML = "");
+    box.querySelector("[data-go]").onclick = async (ev) => {
+      const b = ev.target; b.disabled = true; b.textContent = "Recalling…";
+      try {
+        const n = box.querySelector("[data-notify]");
+        const j = await call("recall", { id: S.file.id, event: id, notify: n ? n.checked : false });
+        S.lastRecall = { id, j };
+        const l = await call("list"); S.list = l.rows; await openFile(S.file.id); badge();
+        const msg = j.result === "cancelled" ? `✅ Recall confirmed: the email service reports the email as cancelled. ${S.file.name} won't receive it.`
+          : j.result === "sent" ? `↩ Taken off the status page and documents blocked. The email had already gone out (email service: ${j.state || "sent"}), so it stays in their inbox${j.notified ? "; a “please disregard” email was sent" : ""}.`
+          : "↩ Taken off the status page and documents blocked.";
+        const nb = body.querySelector(`[data-rbox="${id}"]`); if (nb) nb.innerHTML = `<div class="fs-rcl" style="border-style:solid;border-color:${j.result === "cancelled" ? "#2f7a4f" : "#9a5b1e"}">${esc(msg)}</div>`;
+        toast(j.result === "cancelled" ? "Recall confirmed" : "Update recalled from the status page");
+      } catch (x) { box.querySelector("[data-err]").textContent = x.message; b.disabled = false; b.textContent = "↩ Recall now"; }
     };
   }
   async function act(btn, fn, done, reload = true, errSel) {
@@ -354,6 +412,7 @@ textarea.fs-in{min-height:90px;resize:vertical}
       if (x.file.size > MAX) { err.textContent = `${x.file.name} is over 10 MB.`; return; }
     }
     if (status === "update" && !msg && !rows.length) { err.textContent = "Pick a status, write a message or add a document."; return; }
+    if (!rcicVal($("#fsURcic"))) { err.textContent = "Choose the RCIC this email comes from (or No RCIC)."; $("#fsURcic").focus(); return; }
     if (S.final.includes(status) && !confirm(`Mark this file ${S.statuses[status]}? That closes the file: ${f.name} can no longer ask for updates (you can reopen it).`)) return;
     btn.disabled = true; const ids = [];
     try {
@@ -365,9 +424,9 @@ textarea.fs-in{min-height:90px;resize:vertical}
         ids.push(j.doc.id);
       }
       btn.textContent = "Sending…";
-      const rc = $("#fsURcic").value === "__new" ? f.rcic_id : $("#fsURcic").value;
-      const j = await call("update", { id: f.id, status, message: msg, docs: ids, rcic: rc, email_client: $("#u_mail").checked });
-      toast(j.emailed ? `Update emailed to ${f.email}${j.docs ? ` with ${j.attached} of ${j.docs} document(s) attached` : ""}` : $("#u_mail").checked ? "Saved, but the email couldn't be sent" : "Update saved (not emailed)");
+      const rc = rcicVal($("#fsURcic"));
+      const j = await call("update", { id: f.id, status, message: msg, docs: ids, rcic: rc, email_client: $("#u_mail").checked, delay: +$("#u_delay").value });
+      toast(j.scheduled ? `Update goes to ${f.email} at ${when(j.scheduled)}: you can recall it until then` : j.emailed ? `Update emailed to ${f.email}` : $("#u_mail").checked ? "Saved, but the email couldn't be sent" : "Update saved (not emailed)");
       const l = await call("list"); S.list = l.rows; await openFile(f.id); badge();
     } catch (e) {
       err.textContent = e.message; btn.disabled = false; btn.textContent = "Send update";

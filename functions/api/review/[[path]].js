@@ -18,7 +18,7 @@
 //     doc-order, doc-delete, file, cfile, send, link, seen, email (correct the client's email after sending), void, unvoid, delete.
 // Tables (created automatically): fr_reviews, fr_docs, fr_views, fr_responses, fr_uploads, fr_events, fr_forwards.
 import { json, readJson, str, isEmail, randomToken, fileName, fileCheck, FILE_MAX, sendEmail } from "../../_lib.js";
-import { rcicFromName, quotedFrom } from "../../_rcic.js";
+import { rcicFromName, quotedFrom, rcicReplyTo } from "../../_rcic.js";
 import { FROM, ensureMailTables, logSend } from "../../_mail.js";
 import { tgReview } from "../../_telegram.js";
 
@@ -571,7 +571,7 @@ export async function clientCopy(env, r, responseId) {
 <p style="margin:0 0 18px"><a href="${escH(link)}" style="display:inline-block;background:#24514b;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px">Open my certified file</a></p>
 <p style="margin:0;font-size:13px;color:#5a696b">Keep this link private. If the button doesn't work, copy this link: ${escH(link)}</p>
 ${c ? `<p style="margin:16px 0 0;font-size:13px;color:#5a696b">${escH(c.name)}, Regulated Canadian Immigration Consultant${c.licence ? ` (CICC licence ${escH(c.licence)})` : ""}${c.firm ? `<br>${escH(c.firm)}` : ""}<br>Powered by WorkerPool Canada</p>` : ""}</div></div></body></html>`;
-  const msg = { from: fromHdr, to: [r.client_email], reply_to: env.BULK_REPLY_TO || from, subject, text, html };
+  const msg = { from: fromHdr, to: [r.client_email], reply_to: c ? rcicReplyTo(env) : env.BULK_REPLY_TO || from, subject, text, html };
   let res = { ok: false, error: "Email isn't set up (RESEND_API_KEY)." };
   if (env.RESEND_API_KEY) {
     try { const x = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(msg) });
@@ -710,7 +710,7 @@ ${extra.map((p) => `<p style="margin:0 0 12px;white-space:pre-wrap">${escH(p)}</
 <b style="color:#1b2628">Sent by ${escH(rc.name)}</b><br>Regulated Canadian Immigration Consultant${rc.licence ? ` · CICC licence ${escH(rc.licence)}` : ""}${rc.firm ? `<br>${escH(rc.firm)}` : ""}</div></div>
 <p style="font-size:12px;color:#5a696b;margin:16px 4px 0">Sent through WorkerPool (workerpool.ca) on behalf of ${escH(rc.name)}. If the button doesn't work, copy this link into your browser: ${escH(link)}<br>Reply to this email with any question.</p>
 <img src="${site(env)}/api/mail-open?k=${track}" width="1" height="1" alt="" data-wp-open style="display:block;width:1px;height:1px;border:0;opacity:0"></div></body></html>`;
-  const msg = { from: rc.name ? quotedFrom(rcicFromName(rc), from) : `WorkerPool <${from}>`, to: [r.client_email], reply_to: env.BULK_REPLY_TO || from, subject, text, html };
+  const msg = { from: rc.name ? quotedFrom(rcicFromName(rc), from) : `WorkerPool <${from}>`, to: [r.client_email], reply_to: rc.name ? rcicReplyTo(env) : env.BULK_REPLY_TO || from, subject, text, html };
   let res;
   try {
     const x = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(msg) });
