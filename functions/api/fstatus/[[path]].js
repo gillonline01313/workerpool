@@ -97,7 +97,17 @@ const label = (s) => STATUSES[s] || s || "";
 const ext = (n) => ((String(n).match(/\.([a-z0-9]+)$/i) || [])[1] || "").toLowerCase();
 // The client's download name: the name the admin typed, with the file's own extension.
 const dlName = (d) => { const e = ext(d.orig_name); const base = String(d.name || "document").replace(/[^\w .()\-]/g, "_").slice(0, 100); return e && !base.toLowerCase().endsWith("." + e) ? `${base}.${e}` : base; };
-async function sendR(env, rcicId, to, subject, text, replyTo, opts) { const x = await asRcic(env, rcicId, text, opts); return sendEmail(env, to, subject, x.text, replyTo, x.opts); }
+// Every email to the client: from the file's RCIC ("Name | Firm · powered by WorkerPool Canada"), replies to info@ (FSTATUS_REPLY_TO).
+const replyTo = (env) => env.FSTATUS_REPLY_TO || "info@workerpool.ca";
+async function sendR(env, rcicId, to, subject, text, _r, opts) { const x = await asRcic(env, rcicId, text, opts); return sendEmail(env, to, subject, x.text, replyTo(env), x.opts); }
+// The RCIC picked in admin: an RCIC id, or "none" for WorkerPool. "" = not chosen. Returns { id } or { error }.
+async function pickRcic(env, v, required) {
+  v = str(v, 40);
+  if (v === "none") return { id: null };
+  if (!v) return required ? { error: "Choose the RCIC the client's emails come from (or No RCIC)." } : { id: undefined };
+  if (!(await rcicGet(env, v).catch(() => null))) return { error: "That RCIC isn't in your RCIC list any more. Pick another." };
+  return { id: v };
+}
 const fileLine = (f) => [f.title || "your immigration file", f.app_no ? `IRCC application ${f.app_no}` : ""].filter(Boolean).join(", ");
 
 /* ======================= client (no sign-in: the link's token is the key) ======================= */
@@ -187,9 +197,10 @@ async function admin({ request, env, waitUntil }, route, m) {
     if (!name) return json({ ok: false, error: "Enter the client's name." }, 400);
     if (!email || !isEmail(email)) return json({ ok: false, error: "Enter the client's email: updates are sent there." }, 400);
     const status = STATUSES[b.status] ? b.status : "submitted";
+    const pr = await pickRcic(env, b.rcic, true); if (pr.error) return json({ ok: false, error: pr.error }, 400);
     const id = uid(), token = randomToken(), at = nowIso();
     const f = { id, token, name, email, phone: str(b.phone, 40) || null, title: str(b.title, 140) || null, app_no: str(b.app_no, 60) || null,
-      submitted_on: /^\d{4}-\d{2}-\d{2}$/.test(b.submitted_on || "") ? b.submitted_on : null, rcic_id: str(b.rcic, 40) || null, status,
+      submitted_on: /^\d{4}-\d{2}-\d{2}$/.test(b.submitted_on || "") ? b.submitted_on : null, rcic_id: pr.id, status,
       src_type: str(b.src_type, 20) || null, src_id: str(b.src_id, 64) || null, note: str(b.note, 2000) || null };
     await env.DB.prepare(`INSERT INTO fs_files (id, token, name, email, phone, title, app_no, submitted_on, rcic_id, status, closed_at, src_type, src_id, note, last_update, created, updated)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15, ?15)`)
@@ -209,9 +220,10 @@ async function admin({ request, env, waitUntil }, route, m) {
     if (!email || !isEmail(email)) return json({ ok: false, error: "Enter a valid email." }, 400);
     const v = (k, n) => (b[k] !== undefined ? str(b[k], n) || null : f[k]);
     const name = v("name", 120); if (!name) return json({ ok: false, error: "Enter the client's name." }, 400);
+    const pe = await pickRcic(env, b.rcic, false); if (pe.error) return json({ ok: false, error: pe.error }, 400);
     const sub = b.submitted_on !== undefined ? (/^\d{4}-\d{2}-\d{2}$/.test(b.submitted_on || "") ? b.submitted_on : null) : f.submitted_on;
     await env.DB.prepare(`UPDATE fs_files SET name = ?1, email = ?2, phone = ?3, title = ?4, app_no = ?5, submitted_on = ?6, rcic_id = ?7, note = ?8, updated = ?9 WHERE id = ?10`)
-      .bind(name, email, v("phone", 40), v("title", 140), v("app_no", 60), sub, b.rcic !== undefined ? str(b.rcic, 40) || null : f.rcic_id, v("note", 2000), nowIso(), f.id).run();
+      .bind(name, email, v("phone", 40), v("title", 140), v("app_no", 60), sub, pe.id === undefined ? f.rcic_id : pe.id, v("note", 2000), nowIso(), f.id).run();
     return json({ ok: true });
   }
   // Upload one document for the next update (body = the file; x-file-name; x-doc-name = the name the client sees).
@@ -243,7 +255,8 @@ async function admin({ request, env, waitUntil }, route, m) {
     const ids = (Array.isArray(b.docs) ? b.docs : []).map((x) => str(x, 64)).filter(Boolean).slice(0, 20);
     const docs = ids.length ? (await env.DB.prepare(`SELECT * FROM fs_docs WHERE file_id = ?1 AND event_id IS NULL AND id IN (${ids.map((_, i) => "?" + (i + 2)).join(",")})`).bind(f.id, ...ids).all()).results : [];
     if (status === "update" && !msg && !docs.length) return json({ ok: false, error: "Pick a status, write a message or add a document." }, 400);
-    const rcicId = b.rcic !== undefined ? str(b.rcic, 40) || null : f.rcic_id;
+    const pu = await pickRcic(env, b.rcic, false); if (pu.error) return json({ ok: false, error: pu.error }, 400);
+    const rcicId = pu.id === undefined ? f.rcic_id : pu.id;
     const at = nowIso(), evId = uid(), newStatus = status === "update" ? f.status : status, closing = FINAL.has(newStatus);
     // email first, so the log says whether it went
     let emailed = false;

@@ -88,8 +88,11 @@ textarea.fs-in{min-height:90px;resize:vertical}
   function toast(t) { let el = document.getElementById("fsToast"); if (!el) { el = document.createElement("div"); el.id = "fsToast"; el.className = "fs-toast"; document.body.appendChild(el); }
     el.textContent = t; el.hidden = false; clearTimeout(el._t); el._t = setTimeout(() => { el.hidden = true; }, 3500); }
   const chip = (f) => { const c = f.status === "approved" ? "ok" : f.status === "refused" ? "bad" : f.final ? "off" : ""; return `<span class="fs-chip ${c}">${esc(f.label || S.statuses[f.status] || f.status)}</span>`; };
-  const rcicOpts = (cur) => `<option value="">No RCIC: send as WorkerPool</option>${S.rcics.map((r) => `<option value="${esc(r.id)}"${r.id === cur ? " selected" : ""}>${esc(r.name)}${r.firm ? " · " + esc(r.firm) : ""}</option>`).join("")}`;
-  const lastRcic = () => { try { return localStorage.getItem("wp_last_rcic") || ""; } catch (e) { return ""; } };
+  // cur: an RCIC id, "none" (send as WorkerPool) or "" (not chosen yet: the admin must pick one).
+  const rcicOpts = (cur) => { const has = S.rcics.some((r) => r.id === cur); return `<option value=""${!has && cur !== "none" ? " selected" : ""} disabled>Choose the RCIC…</option>${S.rcics.map((r) => `<option value="${esc(r.id)}"${r.id === cur ? " selected" : ""}>${esc(r.name)}${r.firm ? " · " + esc(r.firm) : ""}</option>`).join("")}<option value="none"${cur === "none" ? " selected" : ""}>No RCIC: send as WorkerPool</option>`; };
+  const lastRcic = () => { try { const v = localStorage.getItem("wp_last_rcic") || ""; return S.rcics.some((r) => r.id === v) ? v : ""; } catch (e) { return ""; } };
+  const rcicVal = (sel) => (!sel || sel.value === "__new" ? "" : sel.value);
+  const fileRcic = (f) => (f.rcic_id && S.rcics.some((r) => r.id === f.rcic_id) ? f.rcic_id : lastRcic());
   const keepRcic = (sel) => sel && sel.addEventListener("change", () => { if (sel.value && sel.value !== "__new") { try { localStorage.setItem("wp_last_rcic", sel.value); } catch (e) {} } });
   addEventListener("wp-rcics", (e) => { S.rcics = e.detail || S.rcics; });
 
@@ -205,7 +208,7 @@ textarea.fs-in{min-height:90px;resize:vertical}
           <label class="fs-l">IRCC application number<input class="fs-in" id="n_app" placeholder="e.g. W307123456"></label>
           <label class="fs-l">Date submitted<input class="fs-in" id="n_sub" type="date" value="${new Date().toLocaleDateString("en-CA")}"></label>
           <label class="fs-l">Current status<select class="fs-in" id="n_status">${st.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("")}</select></label>
-          <label class="fs-l">Send as RCIC (optional)<select class="fs-in" id="fsRcic">${rcicOpts(lastRcic())}</select></label>
+          <label class="fs-l">Emails come from (RCIC) *<select class="fs-in" id="fsRcic">${rcicOpts(lastRcic())}</select></label>
           <label class="fs-l">Private note (admin only)<input class="fs-in" id="n_note"></label>
           <label class="fs-l full">Message in the first email (optional)<textarea class="fs-in" id="n_msg" placeholder="e.g. Processing times for this application are currently about 120 days."></textarea></label>
         </div>
@@ -233,10 +236,12 @@ textarea.fs-in{min-height:90px;resize:vertical}
     q.onkeydown = (e) => { if (e.key === "Escape") res.hidden = true; };
     if (pre.q) find();
     $("#n_go").onclick = async () => {
-      const b = $("#n_go"); b.disabled = true; $("#n_err").textContent = "";
+      const b = $("#n_go"); $("#n_err").textContent = "";
+      if (!rcicVal($("#fsRcic"))) { $("#n_err").textContent = "Choose the RCIC the client's emails come from (or No RCIC)."; $("#fsRcic").focus(); return; }
+      b.disabled = true;
       try {
         const j = await call("create", { name: $("#n_name").value, email: $("#n_email").value, phone: $("#n_phone").value, title: $("#n_title").value, app_no: $("#n_app").value,
-          submitted_on: $("#n_sub").value, status: $("#n_status").value, rcic: $("#fsRcic").value === "__new" ? "" : $("#fsRcic").value, note: $("#n_note").value, message: $("#n_msg").value,
+          submitted_on: $("#n_sub").value, status: $("#n_status").value, rcic: rcicVal($("#fsRcic")), note: $("#n_note").value, message: $("#n_msg").value,
           email_client: $("#n_mail").checked, src_type: $("#n_src_type").value, src_id: $("#n_src_id").value });
         toast(j.emailed ? "File created and the client was emailed" : $("#n_mail").checked ? "File created, but the email couldn't be sent" : "File created");
         S.view = "cases"; const l = await call("list"); S.list = l.rows; openFile(j.id);
@@ -282,7 +287,7 @@ textarea.fs-in{min-height:90px;resize:vertical}
         <div class="fs-acts"><button class="fs-btn g" type="button" id="fsReopen">Reopen the file</button></div></div>` : ""}
       <div class="fs-card" id="fsUpd"><h3>Send a status update</h3>
         <div class="fs-grid"><label class="fs-l">Status<select class="fs-in" id="u_status">${stOpts}</select></label>
-          <label class="fs-l">Send as RCIC<select class="fs-in" id="fsURcic">${rcicOpts(f.rcic_id)}</select></label><span></span>
+          <label class="fs-l">Email comes from (RCIC) *<select class="fs-in" id="fsURcic">${rcicOpts(fileRcic(f))}</select></label><span class="fs-mut" style="align-self:end">${f.rcic_id ? "" : "This file had no RCIC: the one you pick is saved on it."}</span>
           <label class="fs-l full">Message to the client<textarea class="fs-in" id="u_msg" placeholder="e.g. IRCC has requested your biometrics. Please book an appointment within 30 days; the letter is attached."></textarea></label></div>
         <div><div class="fs-l" style="margin-bottom:6px">Documents (sent as attachments; each one gets the name you type)</div><div id="u_docs" style="display:flex;flex-direction:column;gap:8px"></div>
           <button class="fs-btn g" type="button" id="u_add" style="margin-top:8px">＋ Add a document</button></div>
@@ -299,7 +304,7 @@ textarea.fs-in{min-height:90px;resize:vertical}
           <label class="fs-l">File<input class="fs-in" id="e_title" value="${esc(f.title || "")}"></label>
           <label class="fs-l">IRCC application number<input class="fs-in" id="e_app" value="${esc(f.app_no || "")}"></label>
           <label class="fs-l">Date submitted<input class="fs-in" id="e_sub" type="date" value="${esc(f.submitted_on || "")}"></label>
-          <label class="fs-l">RCIC<select class="fs-in" id="fsERcic">${rcicOpts(f.rcic_id)}</select></label>
+          <label class="fs-l">RCIC<select class="fs-in" id="fsERcic">${rcicOpts(f.rcic_id || "none")}</select></label>
           <label class="fs-l" style="grid-column:span 2">Private note<input class="fs-in" id="e_note" value="${esc(f.note || "")}"></label></div>
         <div class="fs-err" id="e_err"></div>
         <div class="fs-acts"><button class="fs-btn" type="button" id="e_go">Save details</button><button class="fs-btn red" type="button" id="e_del" style="margin-left:auto">Delete file</button></div></details></div>`;
@@ -322,7 +327,7 @@ textarea.fs-in{min-height:90px;resize:vertical}
     $("#nt_go").onclick = () => { const m = $("#nt_msg").value.trim(); if (!m) return; act($("#nt_go"), () => call("note", { id: f.id, message: m }), "Note added"); };
     body.querySelectorAll("[data-doc]").forEach((b) => (b.onclick = () => download(b.dataset.doc, b.dataset.n, b)));
     $("#e_go").onclick = () => act($("#e_go"), () => call("edit", { id: f.id, name: $("#e_name").value, email: $("#e_email").value, phone: $("#e_phone").value, title: $("#e_title").value,
-      app_no: $("#e_app").value, submitted_on: $("#e_sub").value, rcic: $("#fsERcic").value === "__new" ? f.rcic_id : $("#fsERcic").value, note: $("#e_note").value }), "Details saved", true, "#e_err");
+      app_no: $("#e_app").value, submitted_on: $("#e_sub").value, rcic: rcicVal($("#fsERcic")) || undefined, note: $("#e_note").value }), "Details saved", true, "#e_err");
     $("#e_del").onclick = async () => {
       if (!confirm(`Delete the file status for ${f.name}? Every update, request and document in it is deleted for good, and their link stops working.`)) return;
       try { await call("delete", { id: f.id, confirm: "DELETE" }); toast("File deleted"); S.list = (S.list || []).filter((x) => x.id !== f.id); S.open = null; drawList(); }
@@ -354,6 +359,7 @@ textarea.fs-in{min-height:90px;resize:vertical}
       if (x.file.size > MAX) { err.textContent = `${x.file.name} is over 10 MB.`; return; }
     }
     if (status === "update" && !msg && !rows.length) { err.textContent = "Pick a status, write a message or add a document."; return; }
+    if (!rcicVal($("#fsURcic"))) { err.textContent = "Choose the RCIC this email comes from (or No RCIC)."; $("#fsURcic").focus(); return; }
     if (S.final.includes(status) && !confirm(`Mark this file ${S.statuses[status]}? That closes the file: ${f.name} can no longer ask for updates (you can reopen it).`)) return;
     btn.disabled = true; const ids = [];
     try {
@@ -365,7 +371,7 @@ textarea.fs-in{min-height:90px;resize:vertical}
         ids.push(j.doc.id);
       }
       btn.textContent = "Sending…";
-      const rc = $("#fsURcic").value === "__new" ? f.rcic_id : $("#fsURcic").value;
+      const rc = rcicVal($("#fsURcic"));
       const j = await call("update", { id: f.id, status, message: msg, docs: ids, rcic: rc, email_client: $("#u_mail").checked });
       toast(j.emailed ? `Update emailed to ${f.email}${j.docs ? ` with ${j.attached} of ${j.docs} document(s) attached` : ""}` : $("#u_mail").checked ? "Saved, but the email couldn't be sent" : "Update saved (not emailed)");
       const l = await call("list"); S.list = l.rows; await openFile(f.id); badge();
