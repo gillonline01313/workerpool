@@ -363,6 +363,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
         <div class="adm-i"><button type="button" data-t="phones" aria-pressed="false">Numbers</button><span class="adm-pin" role="button" tabindex="0" data-pin="phones" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="phones" title="Open in a new window">⧉</span></div></div>
       <div class="adm-g" data-g="Document tools"><div class="adm-gh" role="button" tabindex="0"><span>Document tools</span><i aria-hidden="true">▾</i></div>
         <div class="adm-i"><button type="button" data-t="smart" aria-pressed="false">Smart Tool</button><span class="adm-pin" role="button" tabindex="0" data-pin="smart" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="smart" title="Open in a new window">⧉</span></div>
+        <div class="adm-i"><button type="button" data-t="selfsign" aria-pressed="false">Sign a document</button><span class="adm-pin" role="button" tabindex="0" data-pin="selfsign" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="selfsign" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="docsum" aria-pressed="false">Doc summary</button><span class="adm-pin" role="button" tabindex="0" data-pin="docsum" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="docsum" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="linksum" aria-pressed="false">Link summary</button><span class="adm-pin" role="button" tabindex="0" data-pin="linksum" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="linksum" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="pscan" aria-pressed="false">Profile scanner</button><span class="adm-pin" role="button" tabindex="0" data-pin="pscan" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="pscan" title="Open in a new window">⧉</span></div>
@@ -449,6 +450,7 @@ async function load(){
     if(tab==="cards"){ if(window.WPCards) await window.WPCards.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Card requests didn't load. Refresh the page.</div>`; return; }
     if(tab==="intake"){ if(window.WPIntake) await window.WPIntake.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Intake forms didn't load. Refresh the page.</div>`; return; }
     if(tab==="linksum"){ if(window.WPLinkSum) await window.WPLinkSum.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Link summary didn't load. Refresh the page.</div>`; return; }
+    if(tab==="selfsign"){ if(window.WPSelfSign) await window.WPSelfSign.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Sign a document didn't load. Refresh the page.</div>`; return; }
     if(tab==="docsum"){ if(window.WPDocSum) await window.WPDocSum.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Doc summary didn't load. Refresh the page.</div>`; return; }
     if(tab==="smart"){ if(window.WPSmart) await window.WPSmart.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Smart Tool didn't load. Refresh the page.</div>`; return; }
     if(tab==="pscan"){ if(window.WPScan) await window.WPScan.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Profile scanner didn't load. Refresh the page.</div>`; return; }
@@ -584,7 +586,7 @@ function controls(){
   } else if(tab==="mail"){
     c.innerHTML=`<button class="dl" type="button" id="mlRefresh">Refresh list</button>`;
     $("#mlRefresh").onclick=()=>{ ml.reload=true; load(); };
-  } else if(tab==="history"||tab==="review"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="leads"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="jobs"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="docscan"||tab==="xfa"||tab==="markets"||tab==="invest"||tab==="esign"||tab==="payatt"||tab==="alerts"){
+  } else if(tab==="history"||tab==="review"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="leads"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="jobs"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="selfsign"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="docscan"||tab==="xfa"||tab==="markets"||tab==="invest"||tab==="esign"||tab==="payatt"||tab==="alerts"){
     c.innerHTML="";
   } else if(tab==="chat"){
     c.innerHTML=`<span class="chat-live"><i id="chatDot"></i><span id="chatHrs"></span></span>`; chatStatus();
@@ -704,7 +706,7 @@ const place=v=>v.city?`${v.city}, ${v.country||"?"}`:(v.country||(v.tz&&v.tz.spl
 
 function render(){
   const body=$("#wpaBody");
-  if(tab==="history"||tab==="review"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="docscan"||tab==="xfa"||tab==="markets"||tab==="invest"||tab==="esign"||tab==="payatt"||tab==="alerts") return;
+  if(tab==="history"||tab==="review"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="selfsign"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="docscan"||tab==="xfa"||tab==="markets"||tab==="invest"||tab==="esign"||tab==="payatt"||tab==="alerts") return;
   if(tab==="interest") return renderInterest(body);
   if(tab==="submissions") return renderSubs(body);
   if(tab==="b2b") return renderB2B(body);
@@ -1936,6 +1938,7 @@ if(KEY) start();
 <script src="/admin/smart-tool.js?v=2"></script>
 <script src="/admin/summary-kit.js?v=1"></script>
 <script src="/admin/doc-summary.js?v=2"></script>
+<script src="/admin/self-sign.js?v=1"></script>
 <script src="/admin/link-summary.js?v=5"></script>
 <script src="/admin/ai-text.js?v=3"></script>
 <script src="/admin/ai-text-files.js?v=2"></script>

@@ -29,10 +29,10 @@
   <p class="lede">Choose the signed PDF. Your device works out its digital fingerprint (SHA-256) and we check it against our records. The file itself is never uploaded.</p></div>
   <div class="card">
     <div class="drop" id="drop" tabindex="0">Drop the signed PDF here, or <u>choose a file</u><input type="file" id="file" accept="application/pdf,.pdf" hidden></div>
-    <div class="row"><span class="muted">Or check an envelope ID:</span><input id="eid" placeholder="e.g. 3F2A9C1B-…" style="max-width:340px"><button class="btn sm" type="button" id="chk">Check</button></div>
+    <div class="row"><span class="muted">Or enter a certificate number or envelope ID:</span><input id="eid" placeholder="e.g. WPC-7K3M-9Q2X-HT4D" style="max-width:340px"><button class="btn sm" type="button" id="chk">Check</button></div>
     <div id="out" aria-live="polite"></div>
   </div>
-  <p class="muted">Every page of a document signed with WorkerPool eSign shows its envelope ID at the top, and the last pages are its Certificate of Completion. A match below means the file is exactly the one we produced when the last person signed: not a single byte has changed.</p>
+  <p class="muted">Documents sent with WorkerPool eSign show their envelope ID at the top of every page. Documents signed in person with WorkerPool Sign carry no number on their pages: they come with a separate Certificate of Signature Authenticity, whose number (WPC-…) you can enter above. A match below means the file is exactly the one we produced when it was signed: not a single byte has changed.</p>
 </div></main>
 <footer><div class="in">WorkerPool eSign · <a href="/esign/">Send documents for signature</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></div></footer>
 <script>
@@ -40,13 +40,31 @@
   const $ = (s) => document.querySelector(s), out = $("#out");
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const when = (t) => t ? new Date(t).toLocaleString("en-CA", { dateStyle: "long", timeStyle: "short" }) : "–";
+  const isCert = (v) => /^\s*wpc[\s-]*/i.test(v) || /^[A-Za-z0-9]{4}[\s-]?[A-Za-z0-9]{4}[\s-]?[A-Za-z0-9]{4}$/.test(v.trim());
+  function selfOut(j, body, label) {
+    const d = j.doc, s = d.signer;
+    const rev = d.status === "revoked" ? `<div style="border:2px solid var(--red);border-radius:10px;padding:10px 12px;margin:6px 0"><b style="color:var(--red)">⚠ REVOKED</b> on ${when(d.revoked_at)}. This signature should not be relied on.${d.revoke_reason ? `<br><span class="muted">Reason: ${esc(d.revoke_reason)}</span>` : ""}</div>` : "";
+    const head = j.kind === "signed" ? "Genuine and unchanged" : j.kind === "certificate" ? "Genuine Certificate of Signature Authenticity" : j.kind === "number" ? "Certificate found" : "This is the original, unsigned document";
+    const lead = j.kind === "signed" ? `${esc(label)} is exactly the file WorkerPool produced when it was signed.` : j.kind === "certificate" ? `${esc(label)} is the certificate WorkerPool issued for this signing.` : j.kind === "number" ? "This certificate number is genuine. To confirm a copy hasn't been changed, check the signed PDF itself above." : "It matches the document as it was before it was signed.";
+    out.innerHTML = `<div class="ok-big"><span class="tick${rev ? " bad" : ""}">${rev ? "!" : "✓"}</span><div class="stack" style="gap:8px"><h3>${head}${rev ? " — but revoked" : ""}</h3>${rev}
+      <p class="muted" style="margin:0">${lead}</p>
+      <div><b>${esc(d.title)}</b><br><span class="muted">Certificate ${esc(d.cert_no)} · ${d.pages} page${d.pages > 1 ? "s" : ""} · signed ${when(d.signed_at)} with WorkerPool Sign</span></div>
+      <div>✍ <b>${esc(s.name)}</b>${s.title ? ` <span class="muted">(${esc(s.title)})</span>` : ""} <span class="muted">· email ${esc(s.email)} confirmed with a one-time code ${when(s.verified_at)}</span></div>
+      <div class="muted">Audit trail: ${j.chain ? `✓ intact (${j.events} recorded events)` : "<b style='color:var(--red)'>⚠ altered</b>"}${j.seal === null ? "" : ` · Seal: ${j.seal ? "✓ valid" : "<b style='color:var(--red)'>⚠ not valid</b>"}`}</div>
+      ${body.sha ? `<p class="mono" style="margin:0">SHA-256 ${esc(body.sha)}</p>` : ""}</div></div>`;
+  }
+  async function selfCheck(body) {
+    const r = await fetch("/api/selfsign/verify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return r.json();
+  }
   async function check(body, label) {
     out.innerHTML = `<p class="muted">Checking…</p>`;
     try {
       const r = await fetch("/api/esign/verify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || "Check failed");
-      if (!j.match) { out.innerHTML = `<div class="ok-big"><span class="tick bad">✕</span><div><h3>No match</h3><p class="muted" style="margin:4px 0 0">${body.sha ? `We have no record of ${esc(label)}. If it was signed with WorkerPool eSign, it has been changed since (even re-saving or printing to PDF changes the fingerprint). Ask the sender for the original signed copy.` : "We have no envelope with that ID."}</p>${body.sha ? `<p class="mono">SHA-256 ${esc(body.sha)}</p>` : ""}</div></div>`; return; }
+      if (!j.match && body.sha) { const k = await selfCheck({ sha: body.sha }).catch(() => null); if (k && k.ok && k.match) return selfOut(k, body, label); }
+      if (!j.match) { out.innerHTML = `<div class="ok-big"><span class="tick bad">✕</span><div><h3>No match</h3><p class="muted" style="margin:4px 0 0">${body.sha ? `We have no record of ${esc(label)}. If it was signed with WorkerPool, it has been changed since (even re-saving or printing to PDF changes the fingerprint). Ask the sender for the original signed copy.` : "We have no envelope with that ID."}</p>${body.sha ? `<p class="mono">SHA-256 ${esc(body.sha)}</p>` : ""}</div></div>`; return; }
       const e = j.envelope;
       const voided = e.status === "voided" ? `<div style="border:2px solid var(--red);border-radius:10px;padding:10px 12px;margin:6px 0"><b style="color:var(--red)">⚠ VOIDED${e.completed_at ? " after it was signed" : ""}</b> — the sender voided this envelope on ${when(e.voided_at)}. It should not be relied on.${e.void_reason ? `<br><span class="muted">Reason: ${esc(e.void_reason)}</span>` : ""}</div>` : "";
       if (j.kind === "id") { out.innerHTML = `<div class="ok-big"><span class="tick">✓</span><div><h3>Envelope found</h3>${voided}<p class="muted" style="margin:4px 0 0">Status: <b>${esc(e.status)}</b> · ${e.signers} signer${e.signers > 1 ? "s" : ""} · sent ${when(e.sent_at)}${e.completed_at ? ` · completed ${when(e.completed_at)}` : ""}.</p><p class="muted">To confirm a copy hasn't been changed, check the PDF file itself above.</p></div></div>`; return; }
@@ -72,8 +90,19 @@
   d.ondragover = (e) => { e.preventDefault(); d.classList.add("over"); }; d.ondragleave = () => d.classList.remove("over");
   d.ondrop = (e) => { e.preventDefault(); d.classList.remove("over"); file(e.dataTransfer.files[0]); };
   inp.onchange = () => file(inp.files[0]);
-  $("#chk").onclick = () => { const v = $("#eid").value.trim(); if (v) check({ id: v }); };
-  const q = new URLSearchParams(location.search).get("id"); if (q) { $("#eid").value = q; check({ id: q }); }
+  async function certCheck(v) {
+    out.innerHTML = `<p class="muted">Checking…</p>`;
+    try {
+      const j = await selfCheck({ cert: v });
+      if (!j.ok) throw new Error(j.error || "Check failed");
+      if (!j.match) { out.innerHTML = `<div class="ok-big"><span class="tick bad">✕</span><div><h3>No match</h3><p class="muted" style="margin:4px 0 0">We have no certificate with that number. Check it against the certificate (letters and numbers, no O, I or L).</p></div></div>`; return; }
+      selfOut(j, {}, "");
+    } catch (err) { out.innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+  }
+  const idOrCert = (v) => { v = v.trim(); if (!v) return; if (isCert(v)) certCheck(v); else check({ id: v }); };
+  $("#chk").onclick = () => idOrCert($("#eid").value);
+  $("#eid").onkeydown = (e) => { if (e.key === "Enter") idOrCert($("#eid").value); };
+  const sp = new URLSearchParams(location.search), q = sp.get("id") || sp.get("cert"); if (q) { $("#eid").value = q; idOrCert(q); }
 })();
 </script>
 </body>
