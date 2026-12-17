@@ -63,6 +63,20 @@
 .ik-doc .n{min-width:0;overflow-wrap:anywhere}
 .ik-miss{background:#f6ebdc;color:#5a3a12;border-radius:12px;padding:12px 14px;font-size:.86rem}
 .ik-miss ul{margin:6px 0 0;padding-left:18px;max-height:200px;overflow:auto}
+.ik-badge.live{background:#2f8a55;color:#fff;border-color:#2f8a55}
+.ik-badge.away{background:#f6ebdc;color:#7a4a17;border-color:transparent}
+.ik-badge.live::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#fff;margin-right:5px;vertical-align:middle;animation:ikPulse 1.6s infinite}
+@keyframes ikPulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.ik-badge.live::before{animation:none}}
+.ik-pres{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.86rem}
+.ik-thr{display:flex;flex-direction:column;gap:6px;max-height:320px;overflow-y:auto;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.ik-thr:empty{display:none}
+.ik-m{max-width:80%;padding:7px 11px 5px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.88rem}
+.ik-m.a{align-self:flex-end;background:var(--accent);color:var(--surface);border-bottom-right-radius:4px}
+.ik-m.c{align-self:flex-start;background:var(--surface);border:1px solid var(--line);border-bottom-left-radius:4px}
+.ik-m small{display:block;font-size:.7rem;opacity:.8;margin-top:3px}
+.ik-m.a small{text-align:right}
+.ik-m .rd{font-weight:700}
 @media (prefers-color-scheme:dark){.ik-miss{background:#33281b;color:#f0d8b8}.ik-badge.edit{background:#33281b;color:#e3b27c}}
 `;
   function addCss() { if (document.getElementById("ikCss")) return; const s = document.createElement("style"); s.id = "ikCss"; s.textContent = css; document.head.appendChild(s); }
@@ -79,6 +93,11 @@
   const site = () => location.origin;
   // &r=<RCIC id>: forms started from the link send the client's emails in that RCIC's name (functions/_rcic.js)
   const genLink = (k) => { const r = lastRcic(); return `${site()}/intake/?f=${encodeURIComponent(k)}${r ? "&r=" + encodeURIComponent(r) : ""}`; };
+  // Live status (functions/_intake_live.js): Editing = working on the form in the last 5 min, Away = 5–30 min, Filling = longer
+  const presenceOf = (r) => { if (r.status === "submitted") return "submitted"; const t = Date.parse(r.active_at || ""); if (!t) return "filling"; const a = Date.now() - t; return a < 300000 ? "editing" : a < 1800000 ? "away" : "filling"; };
+  const ago = (t) => { if (!t) return "hasn't opened it since this was added"; const s = Math.max(0, (Date.now() - Date.parse(t)) / 1000);
+    return "last active " + (s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : when(t)); };
+  const presBadge = (p, t) => p === "editing" ? `<span class="ik-badge live" title="${esc(ago(t))}">Editing</span>` : p === "away" ? `<span class="ik-badge away" title="${esc(ago(t))}">Away</span>` : p === "filling" ? `<span class="ik-badge" title="${esc(ago(t))}">Filling</span>` : "";
   const formName = (k) => (C.FORMS[k] && C.FORMS[k].name) || ((C.catalogEntry(k) || {}).form || {}).name || k;
 
   /* ---------- badge on the tab ---------- */
@@ -155,7 +174,7 @@
   function rows() {
     const R = (S.list && S.list.rows) || [], q = S.q.trim().toLowerCase();
     return R.filter((r) => {
-      const isNew = (r.status === "submitted" && !r.admin_seen) || !!r.req_new;
+      const isNew = (r.status === "submitted" && !r.admin_seen) || !!r.req_new || !!r.replies;
       if (S.filter === "new" && !isNew) return false;
       if (S.filter === "submitted" && r.status !== "submitted") return false;
       if (S.filter === "progress" && r.status === "submitted") return false;
@@ -166,16 +185,17 @@
   }
   function listHtml() {
     const R = (S.list && S.list.rows) || [];
-    const n = { new: R.filter((r) => (r.status === "submitted" && !r.admin_seen) || r.req_new).length, submitted: R.filter((r) => r.status === "submitted").length, progress: R.filter((r) => r.status !== "submitted").length, partner: R.filter((r) => r.partner_id).length, all: R.length };
+    const n = { new: R.filter((r) => (r.status === "submitted" && !r.admin_seen) || r.req_new || r.replies).length, submitted: R.filter((r) => r.status === "submitted").length, progress: R.filter((r) => r.status !== "submitted").length, partner: R.filter((r) => r.partner_id).length, all: R.length };
     const L = rows();
     const segs = [["new", `New (${n.new})`], ["submitted", `Submitted (${n.submitted})`], ["progress", `Still filling (${n.progress})`], ["partner", `Partner firms (${n.partner})`], ["all", `All (${n.all})`]];
     return `<div class="wpa-card wide"><div class="ik-top"><h3>Client forms</h3>
       <div class="ik-acts"><div class="wpa-seg">${segs.map(([v, l]) => `<button type="button" data-f="${v}" aria-pressed="${S.filter === v}">${l}</button>`).join("")}</div>
       <input id="ikQ" class="ik-in" type="search" placeholder="Search name, email, phone, form…" value="${esc(S.q)}" style="width:240px"></div></div>
       ${L.length ? `<div class="wpa-tbl"><table><thead><tr><th>Status</th><th>Applicant</th><th>Form</th><th>Account</th><th>Progress</th><th>Files</th><th>Submitted</th></tr></thead><tbody>
-        ${L.map((r) => { const isNew = (r.status === "submitted" && !r.admin_seen) || !!r.req_new;
+        ${L.map((r) => { const isNew = (r.status === "submitted" && !r.admin_seen) || !!r.req_new || !!r.replies;
           const fresh = r.status === "submitted" && !r.admin_seen;
-          const badge = (r.req_new ? `<span class="ik-badge new">New documents</span> ` : "") + (fresh ? `<span class="ik-badge new">${r.resubmitted ? "Updated" : "New"}</span>` : r.status === "submitted" ? `<span class="ik-badge sub">${esc(stLabel(r.admin_status))}</span>` : r.ret_open ? `<span class="ik-badge edit" title="Sections sent back to the client">Sent back</span>` : r.status === "editing" ? `<span class="ik-badge edit">Client editing</span>` : `<span class="ik-badge">Filling</span>`)
+          const badge = (r.req_new ? `<span class="ik-badge new">New documents</span> ` : "") + (fresh ? `<span class="ik-badge new">${r.resubmitted ? "Updated" : "New"}</span>` : r.status === "submitted" ? `<span class="ik-badge sub">${esc(stLabel(r.admin_status))}</span>` : r.ret_open ? `<span class="ik-badge edit" title="Sections sent back to the client">Sent back</span>` : r.status === "editing" ? `<span class="ik-badge edit">Making changes</span> ${presBadge(presenceOf(r), r.active_at)}` : presBadge(presenceOf(r), r.active_at))
+            + (r.replies ? ` <span class="ik-badge new" title="The client answered your message">Reply</span>` : "")
             + (r.partial && r.status === "submitted" ? ` <span class="ik-badge edit" title="${r.missing_n || 0} required items missing">Partial</span>` : "");
           return `<tr class="ik-row${isNew ? " new" : ""}" data-open="${r.id}" tabindex="0"><td>${badge}</td><td>${esc(r.name || "(name not entered)")}${r.partner_id ? `<br><span class="ik-badge sub" title="Sent by a partner firm">Partner: ${esc(r.partner_firm || "firm")}</span>` : ""}${r.invite_label ? `<br><span class="ik-note">Link: ${esc(r.invite_label)}</span>` : ""}</td>
             <td>${esc(formName(r.form_key))}</td><td>${esc(r.acct_name)}<br><span class="ik-note">${esc(r.acct_email)} · ${esc(r.acct_phone)}</span></td>
@@ -190,7 +210,7 @@
   // Client forms on top, the form catalog (new link) one click away (admin/console.js).
   function views() { const R = (S.list && S.list.rows) || [];
     if (window.WPConsole && window.WPConsole.views) window.WPConsole.views(body.querySelector(".ik-wrap"), "intake", { cases: body.querySelector("#ikList"), make: [body.querySelector(".ik-cats"), body.querySelector("#ikLinkWrap")],
-      casesLabel: "Client forms", makeLabel: "New intake link", total: R.length, fresh: ((n) => n ? n + " new" : 0)(R.filter((r) => (r.status === "submitted" && !r.admin_seen) || r.req_new).length) }); }
+      casesLabel: "Client forms", makeLabel: "New intake link", total: R.length, fresh: ((n) => n ? n + " new" : 0)(R.filter((r) => (r.status === "submitted" && !r.admin_seen) || r.req_new || r.replies).length) }); }
   function wire() {
     body.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => { S.pick = b.dataset.pick; S.made = null;
       body.querySelectorAll("[data-pick]").forEach((x) => x.setAttribute("aria-pressed", x === b)); body.querySelector("#ikLinkWrap").innerHTML = linkHtml(); wire();
@@ -370,6 +390,12 @@
           <div><button class="ik-btn" type="button" id="ikSave">Save</button></div></div><div class="ik-note" id="ikMsg"></div>
         ${missing.length ? `<div class="ik-miss"><b>${missing.length} required item${missing.length > 1 ? "s" : ""} not complete</b>${r.status === "submitted" ? (r.partial ? " (the client submitted a partial form)" : " (the form rules changed after they submitted)") : ""}<ul>${missing.slice(0, 60).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
       </div>
+      <div class="wpa-card wide" id="ikLive"><div class="ik-top"><h3>Live status &amp; messages to the client</h3><div class="ik-pres" id="ikPres"><span class="ik-note">Checking…</span></div></div>
+        <div class="ik-thr" id="ikThr"></div>
+        <label class="ik-note" for="ikNudge" style="font-weight:600">Message: what the client still needs to do</label>
+        <textarea class="ik-in" id="ikNudge" rows="5" maxlength="4000" placeholder="e.g. Please upload your passport bio page and finish the Work history section.">${esc(nudgeDraft(r, missing.length <= 15 ? missing : []))}</textarea>
+        <div class="ik-acts"><button class="ik-btn" type="button" id="ikNudgeGo">Send</button>${missing.length ? `<button class="ik-btn g" type="button" id="ikNudgeMiss">Put the ${missing.length} missing item${missing.length === 1 ? "" : "s"} in the message</button>` : ""}<button class="dl" type="button" id="ikNudgeAlt"></button></div>
+        <div class="ik-note" id="ikNudgeHow"></div><div class="ik-note" id="ikNudgeMsg" role="status"></div></div>
       <div class="ik-asmrow"><div class="wpa-card" id="ikAsm"></div><div class="wpa-card" id="ikRcic"></div></div>
       <div class="wpa-card wide" id="ikDrive"><h3>Send to Google Drive (for Claude)</h3><span class="ik-note">Checking Google Drive…</span></div>
       ${lifeCard(r, docs)}
@@ -388,6 +414,7 @@
     driveCard($("#ikDrive"), r, name, form, docs, asmCtx);
     if (window.WPAssemble && !r.docs_destroyed_at) window.WPAssemble.card($("#ikAsm"), KEY, asmCtx); else $("#ikAsm").remove();
     rcicCard($("#ikRcic"), r, asmCtx);
+    wireLive(r, missing);
     $("#ikSave").onclick = async () => { try { await post("status", { id: r.id, status: $("#ikSt").value, note: $("#ikNotes").value }); r.admin_status = $("#ikSt").value; r.admin_note = $("#ikNotes").value; msg("Saved ✓"); } catch (e) { msg(e.message); } };
     $("#ikCopy").onclick = (e) => copy(asText(r, form, A, docs), e.target);
     $("#ikPrint").onclick = () => printView(r, form, A, docs, name);
@@ -416,6 +443,59 @@
     wireReq(r, form);
     wireRet(r);
     $("#ikDel").onclick = async () => { if (!confirm(`Permanently delete ${name}'s form and all ${docs.length} files? This can't be undone.`)) return; if (prompt('Type DELETE to confirm') !== "DELETE") return; await post("delete", { id: r.id }); back(); };
+  }
+  /* ---------- live status and messages (functions/_intake_live.js) ---------- */
+  // Editing → the message pops up as a chat on the client's form page. Away / Filling → it's emailed (and pops up the next
+  // time they open the form). Read receipts come from the pop-up.
+  let liveT = null, LV = null, liveVia = null;
+  function nudgeDraft(r, missing) {
+    if (!missing.length) return "";
+    return `To finish your form, please complete ${missing.length === 1 ? "this item" : "these " + missing.length + " items"}:\n${missing.slice(0, 40).map((x) => "- " + x).join("\n")}${missing.length > 40 ? `\n- and ${missing.length - 40} more` : ""}\n\nIf anything is unclear, reply and we'll help.`;
+  }
+  function stopLive() { clearInterval(liveT); liveT = null; LV = null; liveVia = null; }
+  const autoVia = (p) => p === "editing" ? "chat" : "email";
+  function drawLive() {
+    const $ = (x) => body.querySelector(x); if (!$("#ikLive") || !LV) return;
+    const p = LV.presence, via = liveVia || autoVia(p);
+    $("#ikPres").innerHTML = p === "submitted" ? `<span class="ik-badge sub">Submitted</span><span class="ik-note">${esc(ago(LV.active_at))}</span>`
+      : `${presBadge(p, LV.active_at)}<span class="ik-note">${p === "editing" ? "on the form right now · " : ""}${esc(ago(LV.active_at))} · ${LV.progress || 0}% done</span>`;
+    const thr = $("#ikThr"), atEnd = thr.scrollHeight - thr.scrollTop - thr.clientHeight < 30;
+    thr.innerHTML = (LV.msgs || []).map((m) => m.from === "admin"
+      ? `<div class="ik-m a">${esc(m.body)}<small>${m.via === "email" ? (m.emailed ? "Emailed" : "Email not sent · waiting on their form page") : "Chat pop-up"} · ${when(m.created)} · ${m.read_at ? `<span class="rd">✓✓ Read ${when(m.read_at)}</span>` : "✓ Not read yet"}</small></div>`
+      : `<div class="ik-m c">${esc(m.body)}<small>Client · ${when(m.created)}</small></div>`).join("");
+    if (atEnd) thr.scrollTop = thr.scrollHeight;
+    $("#ikNudgeGo").textContent = via === "chat" ? "Send chat (pops up on their screen)" : "Send email reminder";
+    $("#ikNudgeAlt").textContent = via === "chat" ? "Email it instead" : "Pop it up on their form instead";
+    $("#ikNudgeHow").textContent = via === "chat"
+      ? (p === "editing" ? "The client is on the form now: this opens a chat pop-up on their screen. You'll see ✓✓ Read when they've seen it, and their reply appears here." : "Shows as a chat pop-up the next time they open the form, with a read receipt. Nothing is emailed.")
+      : `The client is ${p === "editing" ? "on the form, but this is" : p === "away" ? "away (nothing for 5+ minutes), so this is" : "not on the form, so this is"} emailed with a link back to the form. It also pops up when they next open the form, and shows ✓✓ Read once they see it there.`;
+  }
+  async function liveTick(r) {
+    if (!body.querySelector("#ikLive") || S.open !== r.id) { stopLive(); return; }
+    if (document.hidden && LV) return;
+    try { LV = await call("live?id=" + encodeURIComponent(r.id)); } catch (e) { return; }
+    drawLive();
+    if ((LV.msgs || []).some((m) => m.from === "client" && !m.admin_read) && !document.hidden) {
+      post("msgs-seen", { id: r.id }).catch(() => {}); LV.msgs.forEach((m) => { if (m.from === "client") m.admin_read = m.admin_read || new Date().toISOString(); });
+      const row = S.list && S.list.rows.find((x) => x.id === r.id); if (row) row.replies = 0; badge();
+    }
+  }
+  function wireLive(r, missing) {
+    const $ = (x) => body.querySelector(x);
+    stopLive(); liveTick(r); liveT = setInterval(() => liveTick(r), 10000);
+    const m = $("#ikNudgeMiss"); if (m) m.onclick = () => { $("#ikNudge").value = nudgeDraft(r, missing); $("#ikNudge").focus(); };
+    $("#ikNudgeAlt").onclick = () => { const cur = liveVia || autoVia(LV ? LV.presence : "filling"); liveVia = cur === "chat" ? "email" : "chat"; drawLive(); };
+    $("#ikNudgeGo").onclick = async (e) => {
+      const b = e.target, text = $("#ikNudge").value.trim(), out = $("#ikNudgeMsg");
+      if (!text) { out.textContent = "Write the message first."; return; }
+      b.disabled = true; out.textContent = "Sending…";
+      try {
+        const j = await post("nudge", { id: r.id, body: text, via: liveVia || undefined });
+        out.textContent = j.warn || (j.via === "chat" ? "Sent. It's popping up on their form page now." : "Emailed ✓ It will also pop up when they open the form.");
+        $("#ikNudge").value = ""; LV = { ...(LV || {}), msgs: j.msgs, presence: j.presence }; liveVia = null; drawLive();
+      } catch (err) { out.textContent = err.message; }
+      b.disabled = false;
+    };
   }
   function lifeCard(r, docs) {
     if (r.status !== "submitted" && !r.consent_at) return "";
@@ -569,8 +649,8 @@
       <p class="m">Confidential client information. WorkerPool.</p><script>onload=()=>print()<\/script></body></html>`);
     w.document.close();
   }
-  async function back() { S.open = null; S.item = null; body.innerHTML = `<div class="wpa-empty">Loading…</div>`; try { S.list = await call("list"); } catch (e) {} draw(); badge(); }
-  function leave() { S.open = null; S.item = null; }
+  async function back() { stopLive(); S.open = null; S.item = null; body.innerHTML = `<div class="wpa-empty">Loading…</div>`; try { S.list = await call("list"); } catch (e) {} draw(); badge(); }
+  function leave() { stopLive(); S.open = null; S.item = null; }
 
   function focus(id) { S.open = id; S.item = null; }   // CRM → open this form when the tab loads
   window.WPIntake = { load, badge, leave, focus };

@@ -11,6 +11,7 @@ import { buildCompleteFile, planCompleteFile, answersJson, flatName, otherName, 
 import { rootFolder, makeFolder, upload as driveUpload, folderAlive } from "../../_gdrive.js";
 import { openReturn, listReturns, pubReturn, secTitles, sendBack, returnAction, closeReturns } from "../../_intake_return.js";
 import { ensureIntake } from "../../_partners.js";
+import { ensureLive, clientPing, clientRead, clientReply, adminLive, adminSeen, adminNudge } from "../../_intake_live.js";
 import { intakeStarted, intakeSubmitted, intakeUploaded, intakeReopened, checkLink } from "../../_telegram.js";
 
 const MAX_FILES = 150, MAX_PER_DOC = 20;
@@ -44,6 +45,7 @@ export async function onRequest(ctx) {
   const { request, env, params } = ctx;
   if (!env.DB) return json({ ok: false, error: "Database not connected." }, 503);
   await ensure(env);
+  await ensureLive(env);
   const route = (params.path || []).join("/");
   const m = request.method;
   try {
@@ -141,6 +143,15 @@ async function client({ request, env }, route, m) {
     const pct = form ? progress(form, b.data, await docKeys(env, a.id)) : 0;
     await env.DB.prepare(`UPDATE intakes SET data = ?1, progress = ?2, updated = ?3 WHERE id = ?4`).bind(JSON.stringify(b.data), pct, new Date().toISOString(), a.id).run();
     return json({ ok: true, progress: pct });
+  }
+  // live status and messages from the team (functions/_intake_live.js)
+  if ((route === "ping" || route === "msg-read" || route === "msg") && m === "POST") {
+    const b = await readJson(request, 8000) || {};
+    const a = await mine(env, u, b.id);
+    if (!a) return json({ ok: false, error: "Form not found." }, 404);
+    if (route === "ping") return await clientPing(env, a, b);
+    if (route === "msg-read") return await clientRead(env, a);
+    return await clientReply(env, a, u, b, applicantName(parse(a.data)), (FORMS[a.form_key] || {}).name || a.form_key);
   }
   if (route === "doc" && m === "POST") {
     if (!env.RESUMES) return json({ ok: false, error: "Document upload isn't switched on yet." }, 503);
@@ -405,7 +416,8 @@ async function admin({ request, env }, route, m) {
   if (route.startsWith("link-") && m === "GET") return await linkRoutes(env, url, route);
   if (route === "list" && m === "GET") {
     await sweep(env);
-    const rows = await env.DB.prepare(`SELECT i.id, i.form_key, i.form_v, i.req_new, i.invite_code, i.status, i.data, i.progress, i.created, i.updated, i.submitted, i.resubmitted, i.admin_seen, i.admin_status, i.admin_note, i.keep_file, i.final_at, i.docs_destroyed_at, i.partial, i.missing_n,
+    const rows = await env.DB.prepare(`SELECT i.id, i.form_key, i.form_v, i.req_new, i.invite_code, i.status, i.data, i.progress, i.created, i.updated, i.submitted, i.resubmitted, i.admin_seen, i.admin_status, i.admin_note, i.keep_file, i.final_at, i.docs_destroyed_at, i.partial, i.missing_n, i.active_at,
+        (SELECT COUNT(*) FROM intake_msgs g WHERE g.intake_id = i.id AND g.sender = 'client' AND g.admin_read IS NULL) AS replies,
         (SELECT COUNT(*) FROM intake_returns t WHERE t.intake_id = i.id AND t.status = 'open') AS ret_open,
         u.name AS acct_name, u.email AS acct_email, u.phone AS acct_phone, v.label AS invite_label, i.partner_id, p.firm AS partner_firm, i.partner_status,
         (SELECT COUNT(*) FROM intake_docs d WHERE d.intake_id = i.id) AS files,
@@ -417,8 +429,14 @@ async function admin({ request, env }, route, m) {
     return json({ ok: true, rows: rows.results.map((r) => { const d = parse(r.data); delete r.data; return { ...r, name: applicantName(d), phone: (d.contact || {}).phone || "", email: (d.contact || {}).email || "" }; }), invites: invites.results });
   }
   if (route === "rcics" && m === "GET") return json({ ok: true, rows: await rcicList(env) });
+  if (route === "live" && m === "GET") { // live status and the message thread, polled while the admin has the form open
+    const r = await env.DB.prepare(`SELECT id, status, active_at, progress, updated FROM intakes WHERE id = ?1`).bind(url.searchParams.get("id") || "").first();
+    if (!r) return json({ ok: false, error: "Not found." }, 404);
+    return await adminLive(env, r);
+  }
   if (route === "count" && m === "GET") {
-    const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM intakes WHERE (status = 'submitted' AND admin_seen IS NULL) OR req_new IS NOT NULL`).first();
+    const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM intakes WHERE (status = 'submitted' AND admin_seen IS NULL) OR req_new IS NOT NULL
+      OR id IN (SELECT intake_id FROM intake_msgs WHERE sender = 'client' AND admin_read IS NULL)`).first();
     return json({ ok: true, unseen: (r && r.n) || 0 });
   }
   if (route === "item" && m === "GET") {
@@ -500,6 +518,8 @@ async function admin({ request, env }, route, m) {
   const r = await env.DB.prepare(`SELECT * FROM intakes WHERE id = ?1`).bind(str(b.id, 60)).first();
   if (!r) return json({ ok: false, error: "Not found." }, 404);
   if (route.startsWith("drive-")) return await toDrive(env, r, route, b);
+  if (route === "msgs-seen") return await adminSeen(env, r);
+  if (route === "nudge") return await adminNudge(env, r, b, { formName: (FORMS[r.form_key] || {}).name || r.form_key, applicant: applicantName(parse(r.data)) });
   if (route === "rcic-pick") { // which RCIC (if any) represents this client
     await rcicTable(env);
     await env.DB.prepare(`UPDATE intakes SET rcic_id = ?1 WHERE id = ?2`).bind(str(b.rcic, 40) || null, r.id).run();

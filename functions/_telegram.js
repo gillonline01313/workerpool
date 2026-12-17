@@ -13,6 +13,7 @@ export const EVENTS = {
   upload: "Client uploads documents (grouped: one alert per form every 15 minutes)",
   submit: "Client submits an intake form (full, partial, updated or returned sections)",
   reopen: "Client reopens a submitted form to make changes",
+  intake_msg: "Client replies to a message you sent on their intake form (the pop-up chat)",
   esign_signed: "Someone signs an eSign envelope",
   esign_done: "eSign envelope completed (everyone signed)",
   esign_declined: "Someone declines to sign",
