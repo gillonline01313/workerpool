@@ -13,8 +13,8 @@ export const KIND_LABEL = { tr: "Temporary residence", pr: "Permanent residence 
 export const MAX_QTY = 200;                            // credits of one kind in a single purchase
 const COOKIE = "wp_p", SESSION_DAYS = 30;
 
-// Which price applies to a form: Permanent residence and Citizenship catalogs → "pr" ($20), everything else → "tr".
-const PR_CATS = ["permanent", "citizenship"];
+// Which price applies to a form: Permanent residence, Alberta PNP and Citizenship catalogs → "pr" ($20), everything else → "tr".
+const PR_CATS = ["permanent", "alberta-pnp", "citizenship"];
 export function kindOf(formKey) {
   const e = catalogEntry(formKey);
   return e && PR_CATS.includes(e.cat.key) ? "pr" : "tr";
