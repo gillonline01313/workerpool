@@ -26,14 +26,18 @@ export const TOOLS = {
   cc: { label: "Card details capture", unit: "request", plan: "cc" },
   fs: { label: "File status updates", unit: "client file", plan: "fs" },
   jb: { label: "Job ad on all 4 job boards", unit: "job ad", plan: "jb" },
+  es: { label: "eSign documents", unit: "document sent", plan: "es" },
+  py: { label: "Payroll", unit: "pay run", plan: "py" },
 };
 export const PLANS = {
   intake: { label: "Intake forms (Temporary + Permanent)" }, qf: { label: "Temporary intake forms" }, fr: { label: "Final review" },
   cc: { label: "Card details capture" }, fs: { label: "File status updates" }, jb: { label: "Job ads on the 4 job boards" },
+  es: { label: "eSign documents" }, py: { label: "Payroll" },
 };
 // Tools partners can use in their portal (all of them since phase 2).
-export const LIVE = { tr: true, pr: true, qf: true, fr: true, cc: true, fs: true, jb: true };
-export const LIVE_PLANS = { intake: true, qf: true, fr: true, cc: true, fs: true, jb: true };
+// eSign and Payroll can be priced and given to a firm now; they show as "coming to your portal" until the portal has them.
+export const LIVE = { tr: true, pr: true, qf: true, fr: true, cc: true, fs: true, jb: true, es: false, py: false };
+export const LIVE_PLANS = { intake: true, qf: true, fr: true, cc: true, fs: true, jb: true, es: false, py: false };
 const DEF = { tr: 1000, pr: 2000, jb: 1999 };   // intake prices that already existed, and the job network's public price for one ad on all 4 boards; every other tool starts not offered
 const MAX = 500000;                    // $5,000
 
@@ -48,6 +52,7 @@ export async function ptoolsTables(env) {
   const alter = async (t, cols) => { for (const c of cols) { try { await env.DB.prepare(`ALTER TABLE ${t} ADD COLUMN ${c}`).run(); } catch {} } };
   await alter("partners", ["credits_qf INTEGER DEFAULT 0", "credits_fr INTEGER DEFAULT 0", "credits_cc INTEGER DEFAULT 0", "credits_fs INTEGER DEFAULT 0",
     "free_qf INTEGER DEFAULT 0", "free_fr INTEGER DEFAULT 0", "free_cc INTEGER DEFAULT 0", "free_fs INTEGER DEFAULT 0", "credits_jb INTEGER DEFAULT 0", "free_jb INTEGER DEFAULT 0",
+    "credits_es INTEGER DEFAULT 0", "free_es INTEGER DEFAULT 0", "credits_py INTEGER DEFAULT 0", "free_py INTEGER DEFAULT 0",
     "tool_prices TEXT",   // {"credit":{"qf":1500,…},"monthly":{"intake":9900,…}}; tr/pr per-use stay in price_tr / price_pr
     "rcic_name TEXT", "rcic_licence TEXT", "notify_email TEXT", "msg_email INTEGER DEFAULT 1"]);
   await env.DB.batch([
@@ -75,7 +80,7 @@ export const toCents = (v) => { const t = String(v ?? "").trim().replace(/^\$/, 
 
 export async function standardPrices(env) {
   const r = await env.DB.prepare(`SELECT k, v FROM partner_settings WHERE k LIKE 'price_%' OR k LIKE 'mprice_%'`).all();
-  const credit = { tr: DEF.tr, pr: DEF.pr, qf: null, fr: null, cc: null, fs: null, jb: DEF.jb }, monthly = { intake: null, qf: null, fr: null, cc: null, fs: null, jb: null };
+  const credit = { tr: DEF.tr, pr: DEF.pr, qf: null, fr: null, cc: null, fs: null, jb: DEF.jb, es: null, py: null }, monthly = { intake: null, qf: null, fr: null, cc: null, fs: null, jb: null, es: null, py: null };
   for (const x of r.results) {
     const n = x.v === "" || x.v === null ? null : parseInt(x.v);
     if (x.k.startsWith("price_") && x.k.slice(6) in credit) credit[x.k.slice(6)] = Number.isFinite(n) ? n : null;
@@ -132,7 +137,8 @@ export async function saveFirmPrices(env, p, b) {
 export async function isComplimentary(env, p, fp) {
   fp = fp || await firmPrices(env, p);
   // Job ads are public postings, not client files, so their price doesn't decide who can see a firm's client data.
-  return Object.keys(TOOLS).filter((k) => k !== "jb").every((k) => fp.credit[k] === 0 || fp.monthly[TOOLS[k].plan] === 0);
+  // Tools not yet in the partner portal (eSign, Payroll) don't decide it either, so existing complimentary firms stay complimentary.
+  return Object.keys(TOOLS).filter((k) => k !== "jb" && LIVE[k]).every((k) => fp.credit[k] === 0 || fp.monthly[TOOLS[k].plan] === 0);
 }
 
 /* ======================= credits ======================= */
