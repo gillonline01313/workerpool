@@ -200,13 +200,13 @@
         ${lbl("RCIC licence (if not the firm's)", i("nRL", "default: licence above"))}
         ${lbl("Email for client messages", i("nNE", "default: sign-in email", "email"))}
       </div>
-      <label class="ik-note" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="nComp"> <b>Complimentary firm:</b>&nbsp;every tool free for them ($0). Leave off and set prices per tool after sign-up, or use the standard prices.</label>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
-        ${lbl("Price · Temporary residence ($)", i("nPTr", (D.prices.tr / 100).toFixed(2) + " standard · 0 = free", "number", 'step="0.01" min="0"'))}
-        ${lbl("Price · Permanent residence & citizenship ($)", i("nPPr", (D.prices.pr / 100).toFixed(2) + " standard · 0 = free", "number", 'step="0.01" min="0"'))}
-        ${lbl("Complimentary Temporary residence forms", i("nFTr", "0", "number", 'min="0" max="1000"'))}
-        ${lbl("Complimentary Permanent residence & citizenship forms", i("nFPr", "0", "number", 'min="0" max="1000"'))}
-      </div>
+      <label class="ik-note" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="nComp"> <b>Complimentary firm:</b>&nbsp;every tool free for them ($0).</label>
+      <div class="wpa-tbl"><table style="min-width:0"><thead><tr><th>Tool for this firm</th><th>Price per use ($)</th><th>Complimentary uses</th></tr></thead><tbody>
+      ${TK().map((k) => { const st = D.std && D.std.credit[k]; return `<tr><td><b>${esc(D.tools[k].label)}</b><br><span class="ik-note">per ${esc(D.tools[k].unit)}${D.live && !D.live[k] ? " · coming to their portal" : ""}</span></td>
+        <td><input class="ik-in" data-np="${k}" type="number" step="0.01" min="0" placeholder="${st === null || st === undefined ? "not offered" : "standard " + d2(st)}" style="width:150px"></td>
+        <td><input class="ik-in" data-nf="${k}" type="number" min="0" max="1000" placeholder="0" style="width:100px"></td></tr>`; }).join("")}
+      </tbody></table></div>
+      <span class="ik-note">Empty price = the standard price (or not offered if there is none). <b>0</b> = free for this firm. Complimentary uses are free credits they use before paying.</span>
       ${lbl("Private note (only you see it)", `<textarea class="ik-in" id="nNote" rows="2" placeholder="e.g. referred by Gurdeep, agreed $8 per TR form"></textarea>`)}
       <label class="ik-note" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="nSend" checked> Email them the set-up link now</label>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="ik-btn" type="submit">Sign up firm</button><span class="ik-note" id="nMsg" style="color:#b3412e"></span></div></form>`;
@@ -229,12 +229,17 @@
     $("#ptAdd").onclick = () => { adding = !adding; draw(); if (adding) $("#nFirm").focus(); };
     const mx = $("#ptMadeX"); if (mx) mx.onclick = () => { made = null; draw(); };
     const cp = $("#ptCopy"); if (cp) cp.onclick = async () => { const v = $("#ptMade").value; try { await navigator.clipboard.writeText(v); } catch (e) { $("#ptMade").select(); document.execCommand("copy"); } cp.textContent = "Copied ✓"; setTimeout(() => cp.textContent = "Copy link", 1500); };
+    const nc = $("#nComp"); if (nc) nc.onchange = () => body.querySelectorAll("[data-np]").forEach((x) => { x.value = nc.checked ? "0" : ""; x.disabled = nc.checked; });
     const nf = $("#ptNew"); if (nf) nf.onsubmit = async (e) => {
       e.preventDefault(); const v = (id) => $("#" + id).value.trim(), err = (t) => $("#nMsg").textContent = t;
       const b = { firm: v("nFirm"), kind: v("nKind"), licence: v("nLic"), contact: v("nContact"), email: v("nEmail").toLowerCase(), phone: v("nPhone"), city: v("nCity"), province: v("nProv"), website: v("nWeb"),
-        price_tr: v("nPTr"), price_pr: v("nPPr"), free_tr: v("nFTr"), free_pr: v("nFPr"), note: v("nNote"), send: $("#nSend").checked,
+        note: v("nNote"), send: $("#nSend").checked,
         rcic_name: v("nRN"), rcic_licence: v("nRL"), notify_email: v("nNE").toLowerCase() };
-      if ($("#nComp").checked) { const c = {}; TK().forEach((k) => c[k] = "0"); b.tool_prices = { credit: c }; b.price_tr = "0"; b.price_pr = "0"; }
+      // every tool: its price (tr/pr in price_tr/pr, the rest in tool_prices) and complimentary uses
+      const credit = {}, free = {};
+      body.querySelectorAll("[data-np]").forEach((x) => { const k = x.dataset.np, val = $("#nComp").checked ? "0" : x.value.trim(); if (k === "tr" || k === "pr") b["price_" + k] = val; else if (val !== "") credit[k] = val; });
+      body.querySelectorAll("[data-nf]").forEach((x) => { const k = x.dataset.nf, n = x.value.trim(); if (k === "tr" || k === "pr") b["free_" + k] = n; else if (n) free[k] = n; });
+      if (Object.keys(credit).length) b.tool_prices = { credit }; b.free = free;
       if (!b.firm) return err("Enter the firm name."); if (!b.kind) return err("Choose the type."); if (!b.licence) return err("Enter the licence number.");
       if (!b.contact) return err("Enter the contact person."); if (!/^\S+@\S+\.\S+$/.test(b.email)) return err("Enter a valid email.");
       const btn = nf.querySelector('button[type="submit"]'); btn.disabled = true;

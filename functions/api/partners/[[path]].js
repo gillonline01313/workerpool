@@ -657,16 +657,21 @@ async function admin({ request, env }, route, m) {
   if (route === "setup-link") { // a new set-password link for a firm the admin signed up (or any firm that lost access)
     const link = await setupLink(env, p.id);
     let emailed = false;
-    if (b.send) emailed = await sendEmail(env, p.email, `Set up your WorkerPool partner account – ${p.firm}`, setupEmail(env, p, link, await prices(env, p)));
+    if (b.send) emailed = await sendEmail(env, p.email, `Set up your WorkerPool partner account – ${p.firm}`, setupEmail(env, p, link, await prices(env, p), await toolLines(env, p)));
     await env.DB.prepare(`UPDATE partners SET invited_at = ?1 WHERE id = ?2`).bind(new Date().toISOString(), p.id).run();
     return json({ ok: true, link, emailed });
   }
   return json({ ok: false, error: "Not found." }, 404);
 }
 
-function setupEmail(env, p, link, pr) {
+// "Final review: $25.00 per client file (3 complimentary)" for each tool other than intake forms that the firm has
+async function toolLines(env, p) {
+  try { await ptoolsTables(env); const fp = await firmPrices(env, p), bal = balances(p);
+    return Object.keys(TOOLS).filter((k) => k !== "tr" && k !== "pr" && fp.credit[k] !== null).map((k) => `• ${TOOLS[k].label}: ${fp.credit[k] === 0 ? "free for your firm" : money(fp.credit[k]) + " per " + TOOLS[k].unit}${bal[k] && bal[k].free ? ` (${bal[k].free} complimentary)` : ""}${LIVE[k] ? "" : " · coming to your portal soon"}`);
+  } catch { return []; } }
+function setupEmail(env, p, link, pr, tools) {
   const fr = [p.free_tr && `${p.free_tr} Temporary residence`, p.free_pr && `${p.free_pr} Permanent residence & citizenship`].filter(Boolean);
-  return `Hi ${String(p.contact || "").split(" ")[0] || "there"},\n\nWorkerPool has set up a partner account for ${p.firm} so you can send secure intake forms to your clients.\n\nChoose your password and accept the partner terms here (the link works for ${SETUP_DAYS} days):\n${link}\n\nYour sign-in email: ${p.email}\nYour price per form: ${pr.tr ? money(pr.tr) : "free"} Temporary residence · ${pr.pr ? money(pr.pr) : "free"} Permanent residence & citizenship${fr.length ? `\nComplimentary forms on your account: ${fr.join(" and ")} (used before paid credits)` : ""}\n\nHow it works:\n1. Create a personal link for each client and send it by email or WhatsApp. Each link uses one form.\n2. Your client fills the form and uploads documents. You get an email when they submit.\n3. Open the form in your portal to view every answer and document, and download everything as one ZIP.\n\nWorkerPool`;
+  return `Hi ${String(p.contact || "").split(" ")[0] || "there"},\n\nWorkerPool has set up a partner account for ${p.firm} so you can send secure intake forms to your clients.\n\nChoose your password and accept the partner terms here (the link works for ${SETUP_DAYS} days):\n${link}\n\nYour sign-in email: ${p.email}\nYour price per form: ${pr.tr ? money(pr.tr) : "free"} Temporary residence · ${pr.pr ? money(pr.pr) : "free"} Permanent residence & citizenship${fr.length ? `\nComplimentary forms on your account: ${fr.join(" and ")} (used before paid credits)` : ""}${tools && tools.length ? `\n\nOther tools on your account:\n${tools.join("\n")}` : ""}\n\nHow it works:\n1. Create a personal link for each client and send it by email or WhatsApp. Each link uses one form.\n2. Your client fills the form and uploads documents. You get an email when they submit.\n3. Open the form in your portal to view every answer and document, and download everything as one ZIP.\n\nWorkerPool`;
 }
 
 // Admin signs up a firm directly: it's approved straight away, can have its own prices and complimentary forms,
@@ -693,8 +698,11 @@ async function adminCreate(env, b) {
   await saveDetails(env, id, b, f);
   if (b.tool_prices) { const pp = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(id).first(); const err = await saveFirmPrices(env, pp, b.tool_prices); if (err) return json({ ok: false, id, error: "Firm saved, but " + err }, 400); }
   for (const k of ["tr", "pr"]) if (free[k]) await addCredits(env, id, k, free[k], `Complimentary forms from WorkerPool${b.free_note ? ": " + str(b.free_note, 200) : " (welcome)"}`, null, null, true);
+  // complimentary uses of the other tools (final review, card capture, file status, job ads, eSign, payroll)
+  for (const k of Object.keys(TOOLS)) { if (k === "tr" || k === "pr") continue; const n = Math.max(0, Math.min(1000, parseInt(b.free && b.free[k]) || 0));
+    if (n) await addToolCredits(env, id, k, n, `Complimentary ${TOOLS[k].label} from WorkerPool (welcome)`, null, null, true); }
   const p = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(id).first();
   const link = await setupLink(env, id);
-  const emailed = b.send !== false ? await sendEmail(env, f.email, `Set up your WorkerPool partner account – ${f.firm}`, setupEmail(env, p, link, await prices(env, p))) : false;
+  const emailed = b.send !== false ? await sendEmail(env, f.email, `Set up your WorkerPool partner account – ${f.firm}`, setupEmail(env, p, link, await prices(env, p), await toolLines(env, p))) : false;
   return json({ ok: true, id, link, emailed });
 }
