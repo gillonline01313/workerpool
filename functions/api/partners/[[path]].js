@@ -154,6 +154,30 @@ async function partner({ request, env }, route, m) {
     const b = await readJson(request, 500) || {};
     try { await planCancel(env, p, b.id); return json({ ok: true, tools: await toolInfo(env, p) }); } catch (e) { return json({ ok: false, error: e.message }, 400); }
   }
+  /* ---- Clients: one file per person, everything the firm has for them across the five tools ---- */
+  if (route === "clients" && m === "GET") {
+    const q = async (sql) => { try { return (await env.DB.prepare(sql).bind(p.id).all()).results; } catch (e) { return []; } };
+    const [ik, qf, fr, cc, fs, th] = await Promise.all([
+      q(`SELECT i.id, i.form_key AS title, i.status, i.partner_status, COALESCE(i.resubmitted, i.submitted, i.updated) AS at, u.name, u.email, u.phone, i.data FROM intakes i JOIN users u ON u.id = i.user_id WHERE i.partner_id = ?1`),
+      q(`SELECT id, name, email, phone, json_extract(spec,'$.title') AS title, state AS status, COALESCE(resubmitted, submitted, created) AS at FROM quick_forms WHERE partner_id = ?1`),
+      q(`SELECT id, client_name AS name, client_email AS email, client_phone AS phone, title, status, COALESCE(responded_at, updated) AS at FROM fr_reviews WHERE partner_id = ?1`),
+      q(`SELECT id, name, email, phone, purpose AS title, state AS status, COALESCE(submitted, created) AS at FROM card_requests WHERE partner_id = ?1`),
+      q(`SELECT id, name, email, phone, title, status, COALESCE(last_update, created) AS at FROM fs_files WHERE partner_id = ?1`),
+      q(`SELECT id, client_name AS name, client_email AS email, NULL AS phone, 'Messages' AS title, CASE WHEN unread > 0 THEN unread || ' new' ELSE '' END AS status, last_at AS at FROM pmsg_threads WHERE partner_id = ?1`),
+    ]);
+    const people = new Map(), key = (x) => String(x.email || "").trim().toLowerCase() || "name:" + String(x.name || "").trim().toLowerCase();
+    const add = (tool, rows) => { for (const x of rows) {
+      if (tool === "intake") { const d = parse(x.data); x.name = applicantName(d) || x.name; delete x.data; x.title = (FORMS[x.title] && FORMS[x.title].name) || x.title; }
+      const k = key(x); if (k === "name:") continue;
+      const pp = people.get(k) || { key: k, name: "", email: "", phone: "", items: [], last: "" };
+      pp.name = pp.name || x.name || ""; pp.email = pp.email || x.email || ""; pp.phone = pp.phone || x.phone || "";
+      pp.items.push({ tool, id: x.id, title: x.title || "", status: x.status || "", sub: x.partner_status || "", at: x.at || "" });
+      if ((x.at || "") > pp.last) pp.last = x.at || "";
+      people.set(k, pp); } };
+    add("intake", ik); add("quick", qf); add("review", fr); add("cards", cc); add("fstatus", fs); add("messages", th);
+    const rows = [...people.values()].sort((a, b) => b.last.localeCompare(a.last)).map((x) => ({ ...x, items: x.items.sort((a, b) => b.at.localeCompare(a.at)) }));
+    return json({ ok: true, rows });
+  }
   /* ---- client messages: one thread per client, by email both ways ---- */
   if (route === "threads" && m === "GET") {
     const r = await env.DB.prepare(`SELECT t.id, t.client_email, t.client_name, t.ref_type, t.subject, t.created, t.last_at, t.unread,

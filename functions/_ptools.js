@@ -30,9 +30,9 @@ export const PLANS = {
   intake: { label: "Intake forms (Temporary + Permanent)" }, qf: { label: "Temporary intake forms" }, fr: { label: "Final review" },
   cc: { label: "Card details capture" }, fs: { label: "File status updates" },
 };
-// Tools partners can use in their portal now (the others are priced ahead of phase 2).
-export const LIVE = { tr: true, pr: true, qf: false, fr: false, cc: false, fs: false };
-export const LIVE_PLANS = { intake: true, qf: false, fr: false, cc: false, fs: false };
+// Tools partners can use in their portal (all of them since phase 2).
+export const LIVE = { tr: true, pr: true, qf: true, fr: true, cc: true, fs: true };
+export const LIVE_PLANS = { intake: true, qf: true, fr: true, cc: true, fs: true };
 const DEF = { tr: 1000, pr: 2000 };   // the intake prices that already existed; every other tool starts not offered
 const MAX = 500000;                    // $5,000
 
@@ -312,6 +312,29 @@ export async function mailAsFirmOr(env, partnerId, m, fallback) {
     if (p) return firmMail(env, p, m);
   }
   return fallback();
+}
+// Like firmMail, with an extra HTML tail (a tracking image), an optional Resend schedule time, and Resend's id back.
+export async function firmDeliver(env, p, { to, name, subject, text, ref_type, ref_id, htmlTail = "", sendAt, log = true }) {
+  if (!p || !isEmail(to)) return { ok: false };
+  const t = await threadFor(env, p, { email: to, name, ref_type, ref_id, subject });
+  const body = String(text).replace(/\n+(WorkerPool|The WorkerPool team)\s*$/i, "") + firmSignoff(p);
+  const r = await resend(env, { from: quoted(firmFromName(p), addr(env)), to: [to], subject, text: body, html: toHtml(body).replace("</body>", htmlTail + "</body>"),
+    ...(t ? { reply_to: cAddr(t) } : {}), ...(sendAt ? { scheduled_at: sendAt } : {}) });
+  if (t && log && r.ok) await logMsg(env, t, "firm", text, subject, "notice", true, r.id);
+  return r;
+}
+// A ready-made Resend message (e.g. Final review's designed HTML) sent as the firm: From the RCIC | Firm, replies
+// into the client's thread. Mutates msg. No firm: msg is left as it is.
+export async function firmizeMsg(env, partnerId, msg, { name, ref_type, ref_id } = {}) {
+  if (!partnerId) return msg;
+  await ptoolsTables(env);
+  const p = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(partnerId).first();
+  if (!p) return msg;
+  const to = Array.isArray(msg.to) ? msg.to[0] : msg.to;
+  const t = await threadFor(env, p, { email: to, name, ref_type, ref_id, subject: msg.subject });
+  msg.from = quoted(firmFromName(p), addr(env));
+  if (t) { msg.reply_to = cAddr(t); await logMsg(env, t, "firm", msg.text || msg.subject, msg.subject, "notice", true, null); }
+  return msg;
 }
 // The firm writes to a client (portal, or by replying to a client's message email).
 export async function firmSend(env, p, t, text, via = "portal") {

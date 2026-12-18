@@ -148,7 +148,7 @@
         <label class="qk-l">Phone / WhatsApp<input class="qk-in" id="qkPhone" value="${esc(f.phone)}" placeholder="+1 780 … or +91 …"></label>
         <label class="qk-l">Email<input class="qk-in" id="qkEmail" type="email" value="${esc(f.email)}" placeholder="client@email.com"></label>
         <label class="qk-l">Private note (only you see it)<input class="qk-in" id="qkNote" value="${esc(f.note)}" placeholder="e.g. Gurdeep's file, TRV"></label>
-        <label class="qk-l">Send as RCIC (optional)<select class="qk-in" id="qkRcic">${rcicOpts()}</select></label>
+        ${window.WP_PORTAL ? "" : `<label class="qk-l">Send as RCIC (optional)<select class="qk-in" id="qkRcic">${rcicOpts()}</select></label>`}
       </div>
       <h4 style="margin:16px 0 6px;font-family:var(--display)">What do you need from them?</h4>
       <div class="qk-pre"><span class="qk-sum">Quick picks:</span>${PRESETS.map((p, i) => `<button type="button" class="qk-chip" data-pre="${i}">+ ${esc(p[0])}</button>`).join("")}<button type="button" class="qk-chip x" id="qkClear">Clear all</button></div>
@@ -349,7 +349,7 @@
     act("#qkDel", async () => { if (!confirm(`Delete ${r.name}'s temporary form, all answers and ${docs.length} file(s)? The link stops working. This can't be undone.`)) return; await post("delete", { id: r.id }); back(); });
     act("#qkZip", async () => { const b = $("#qkZip"); b.textContent = "Building ZIP…"; try { await getZip(r.id); } finally { b.textContent = "Download all (ZIP)"; } });
     $("#qkPrint").onclick = () => printView(r, spec, A, docs);
-    driveCard($("#qkDrive"), r, docs);
+    if ($("#qkDrive")) driveCard($("#qkDrive"), r, docs);
   }
 
   /* ---------- Send to Google Drive: into the client's existing folder (paste the link copied from their intake form) ---------- */
@@ -358,7 +358,7 @@
     const head = `<h3>Send to Google Drive</h3>`;
     try { if (!DRV) { const x = await fetch("/api/gdrive/status", { headers: { "x-admin-key": KEY } }); DRV = await x.json(); if (!DRV.ok) throw new Error(DRV.error || "Google Drive check failed"); } }
     catch (e) { DRV = null; el.innerHTML = head + `<span class="qk-sum">${esc(e.message)}</span>`; return; }
-    if (!DRV.ready || !DRV.connected) { el.innerHTML = head + `<span class="qk-sum">Google Drive isn't connected yet. Connect it from any intake form (Intake forms → open a form → Send to Google Drive), then come back.</span>`; return; }
+    if (!DRV.ready || !DRV.connected) { el.innerHTML = head + `<span class="qk-sum">${window.WP_PORTAL ? "Your firm's Google Drive isn't connected yet. Connect it under Account, then come back." : "Google Drive isn't connected yet. Connect it from any intake form (Intake forms → open a form → Send to Google Drive), then come back."}</span>`; return; }
     let sug = [];
     try { sug = (await call("drive-suggest?id=" + encodeURIComponent(r.id))).rows || []; } catch (e) {}
     const last = r.drive_link ? `<p class="qk-sum" style="margin:0 0 8px">Last sent ${when(r.drive_at)} · <a href="${esc(r.drive_link)}" target="_blank" rel="noopener">Open in Drive ↗</a>${r.drive_parent ? ` (inside <a href="${esc(r.drive_parent)}" target="_blank" rel="noopener">this folder</a>)` : ""}</p>` : "";

@@ -227,7 +227,7 @@ function draw() {
         <div id="missWrap"></div>
         <div class="consent"><h3>Before you submit</h3>
           <label class="cb"><input type="checkbox" id="cConsent"><span>${esc(info.consent)}<span class="req" aria-hidden="true">*</span></span></label></div>
-        <div class="actions"><span class="saved">Only the WorkerPool team can see what you send.</span><button class="btn" type="button" id="submit" disabled>Submit</button></div>
+        <div class="actions"><span class="saved">Only ${esc(info.firm || "the WorkerPool team")} can see what you send.</span><button class="btn" type="button" id="submit" disabled>Submit</button></div>
         <div class="err" id="subErr"></div></div>
     </form>`;
   const ff = $("#ff");

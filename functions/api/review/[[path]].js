@@ -13,10 +13,15 @@
 //   RCIC a certified file was forwarded to (header x-forward-token; link /rf/TOKEN → /review/?f=TOKEN):
 //     GET  /api/review/f/open            the certified file: client's signed certification and the documents
 //     GET  /api/review/f/file?d=DOC      one document · GET /api/review/f/record  the certification record PDF
+//   Partner firms use the same admin routes with their portal sign-in (functions/_scope.js): only their own files,
+//   one credit (or their plan) per file, the "RCIC" is the firm itself, client emails come from the firm, and the
+//   client's answer goes to the firm only (no WorkerPool email, alert or Mail log).
 //   Admin (x-admin-key) under /api/review/admin/: forward (make the RCIC link, record PDF attached), forward-email,
 //     forward-off, and list, get, count, rcics, rcic-save, save, doc (binary), doc-update,
 //     doc-order, doc-delete, file, cfile, send, link, seen, email (correct the client's email after sending), void, unvoid, delete.
 // Tables (created automatically): fr_reviews, fr_docs, fr_views, fr_responses, fr_uploads, fr_events, fr_forwards.
+import { scopeOf, own, charge, needCredit } from "../../_scope.js";
+import { firmizeMsg, rcicOfFirm, firmInbox } from "../../_ptools.js";
 import { json, readJson, str, isEmail, randomToken, fileName, fileCheck, FILE_MAX, sendEmail } from "../../_lib.js";
 import { rcicFromName, quotedFrom, rcicReplyTo } from "../../_rcic.js";
 import { FROM, ensureMailTables, logSend } from "../../_mail.js";
@@ -97,8 +102,9 @@ export async function onRequest(ctx) {
   const route = (params.path || []).join("/"), m = request.method;
   try {
     if (route.startsWith("admin/")) {
-      if (!isAdmin(request, env)) return json({ ok: false, error: "Wrong admin key." }, 401);
-      return await admin(ctx, route.slice(6), m);
+      const sc = await scopeOf(request, env);
+      if (!sc) return json({ ok: false, error: isAdmin(request, env) ? "Wrong admin key." : "Sign in again: your session ended." }, 401);
+      return await admin(ctx, route.slice(6), m, sc);
     }
     if (route.startsWith("c/")) return await client(ctx, route.slice(2), m);
     if (route.startsWith("f/")) return await forwarded(ctx, route.slice(2), m);
@@ -204,7 +210,7 @@ async function client(ctx, route, m) {
     ]);
     await event(env, r.id, decision, decision === "approve" ? `Client certified the file as good to go (signed "${name}")` : `Client asked for changes (${Object.keys(docComments).length} document note(s)${ups.length ? `, ${ups.length} file(s) attached` : ""})`);
     const resp = { decision, name, comments, docComments, docs: snap, files: ups };
-    ctx.waitUntil(Promise.all([tgReview(env, r, decision, resp).catch(() => {}), adminEmail(env, r, resp).catch(() => {}),
+    ctx.waitUntil(Promise.all([r.partner_id ? null : tgReview(env, r, decision, resp).catch(() => {}), adminEmail(env, r, resp).catch(() => {}),
       ...(decision === "approve" ? [clientCopy(env, r, id).catch(() => {})] : [])]));
     return json({ ok: true, ...(await clientView(env, { ...r, status: decision === "approve" ? "approved" : "changes" })) });
   }
@@ -229,23 +235,35 @@ async function clientView(env, r) {
 }
 
 async function adminEmail(env, r, resp) {
-  if (!env.ADMIN_EMAIL) return;
+  let to = env.ADMIN_EMAIL, where = `Open it in admin: ${site(env)}/admin/#review=${r.id}`;
+  if (r.partner_id) {   // a partner firm's client: the firm is told, not WorkerPool
+    const f = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(r.partner_id).first();
+    to = f ? firmInbox(f) : null; where = `Open it in your partner portal → Final review: ${site(env)}/partners/`;
+  }
+  if (!to) return;
   const ok = resp.decision === "approve";
   const notes = Object.entries(resp.docComments || {}).map(([id, c]) => `• ${(resp.docs.find((d) => d.id === id) || {}).name || "Document"}: ${c}`).join("\n");
-  await sendEmail(env, env.ADMIN_EMAIL, `${ok ? "✅ Good to go" : "✏️ Changes requested"}: ${r.client_name} – ${r.title}`,
+  await sendEmail(env, to, `${ok ? "✅ Good to go" : "✏️ Changes requested"}: ${r.client_name} – ${r.title}`,
     `${r.client_name} ${ok ? "certified the final file as good to go" : "asked for changes to the final file"} (${r.title}${r.round > 1 ? `, version ${r.round}` : ""}).\n` +
     `Signed: ${resp.name}\n` + (notes ? `\nNotes on documents:\n${notes}\n` : "") + (resp.comments ? `\nComments:\n${resp.comments}\n` : "") +
-    (resp.files.length ? `\nFiles attached: ${resp.files.length}\n` : "") + `\nOpen it in admin: ${site(env)}/admin/#review=${r.id}`, r.client_email || undefined);
+    (resp.files.length ? `\nFiles attached: ${resp.files.length}\n` : "") + `\n${where}`, r.client_email || undefined);
 }
 
 /* ======================= admin ======================= */
 async function rcicTable(env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS rcic_profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, licence TEXT, firm TEXT, address TEXT, phone TEXT, email TEXT, updated TEXT)`).run();
 }
-async function admin(ctx, route, m) {
+// A partner firm's "RCIC" on its files is the firm itself (functions/_ptools.js rcicOfFirm).
+const firmRc = (p) => { const r = rcicOfFirm(p); return { id: "firm", name: r.name, licence: r.licence, firm: r.firm, phone: p.phone || null, email: firmInbox(p) }; };
+async function admin(ctx, route, m, sc) {
   const { request, env } = ctx, url = new URL(request.url), q = (k) => url.searchParams.get(k) || "";
+  try { await env.DB.prepare(`ALTER TABLE fr_reviews ADD COLUMN partner_id TEXT`).run(); } catch (e) {}
+  const PID = sc.admin ? null : sc.pid, A = PID ? " AND partner_id = ?1" : "", W = PID ? " WHERE r.partner_id = ?1" : "", BA = PID ? [PID] : [];
+  const mine = async (id) => { if (!id) return false; const x = await env.DB.prepare(`SELECT partner_id FROM fr_reviews WHERE id = ?1`).bind(String(id).slice(0, 40)).first(); return own(sc, x); };
+  if (PID && route === "rcic-save") return json({ ok: false, error: "Your firm's RCIC details are in Account." }, 403);
+  if (PID && route === "rcics") return json({ ok: true, rows: [firmRc(sc.partner)] });
   if (route === "count" && m === "GET") {
-    const c = await env.DB.prepare(`SELECT COUNT(*) AS n FROM fr_reviews WHERE status IN ('approved', 'changes') AND admin_seen IS NULL`).first();
+    const c = await env.DB.prepare(`SELECT COUNT(*) AS n FROM fr_reviews WHERE status IN ('approved', 'changes') AND admin_seen IS NULL${A}`).bind(...BA).first();
     return json({ ok: true, unseen: (c && c.n) || 0 });
   }
   if (route === "list" && m === "GET") {
@@ -253,12 +271,12 @@ async function admin(ctx, route, m) {
       r.created, r.updated, r.sent_at, r.opened_at, r.last_open, r.responded_at, r.admin_seen,
       (SELECT COUNT(*) FROM fr_docs d WHERE d.review_id = r.id) AS docs,
       (SELECT COUNT(*) FROM fr_views v WHERE v.review_id = r.id AND v.round = r.round AND v.doc_id IN (SELECT id FROM fr_docs d2 WHERE d2.review_id = r.id)) AS viewed
-      FROM fr_reviews r ORDER BY COALESCE(r.responded_at, r.updated) DESC LIMIT 500`).all()).results;
+      FROM fr_reviews r${W} ORDER BY COALESCE(r.responded_at, r.updated) DESC LIMIT 500`).bind(...BA).all()).results;
     return json({ ok: true, rows: rows.map((r) => ({ ...r, rcic: rcicOf(r), link: reviewLink(env, r.token), link_state: linkState(r) })) });
   }
   if (route === "get" && m === "GET") {
     const r = await env.DB.prepare(`SELECT * FROM fr_reviews WHERE id = ?1`).bind(q("id")).first();
-    if (!r) return json({ ok: false, error: "Not found." }, 404);
+    if (!own(sc, r)) return json({ ok: false, error: "Not found." }, 404);
     const [docs, views, responses, uploads, events] = await Promise.all([
       docsOf(env, r.id),
       env.DB.prepare(`SELECT * FROM fr_views WHERE review_id = ?1`).bind(r.id).all().then((x) => x.results),
@@ -278,16 +296,17 @@ async function admin(ctx, route, m) {
   }
   if (route === "file" || route === "cfile") {
     const t = route === "file" ? "fr_docs" : "fr_uploads";
-    const d = await env.DB.prepare(`SELECT name, type, r2_key FROM ${t} WHERE id = ?1`).bind(q("id")).first();
-    if (!d || !d.r2_key || !env.RESUMES) return json({ ok: false, error: "Not found." }, 404);
+    const d = await env.DB.prepare(`SELECT x.name, x.type, x.r2_key, r.partner_id FROM ${t} x JOIN fr_reviews r ON r.id = x.review_id WHERE x.id = ?1`).bind(q("id")).first();
+    if (!own(sc, d) || !d.r2_key || !env.RESUMES) return json({ ok: false, error: "Not found." }, 404);
     const obj = await env.RESUMES.get(d.r2_key);
     if (!obj) return json({ ok: false, error: "That file was removed." }, 404);
     return new Response(obj.body, { headers: { "content-type": d.type || "application/octet-stream", "content-disposition": `attachment; filename="${safeName(d.name).replace(/"/g, "")}"`,
       "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" } });
   }
+  if ((route === "doc" || route === "doc-orig") && !(await mine(q("id")))) return json({ ok: false, error: "Not found." }, 404);
   if (route === "doc" && m === "POST") return addDoc(request, env, q("id"));
   if (route === "doc-orig" && m === "POST") return addOriginal(request, env, q("id"), q("doc"));
-  if (route === "forward" && m === "POST") return makeForward(ctx);
+  if (route === "forward" && m === "POST") return makeForward(ctx, sc);
   if (m !== "POST") return json({ ok: false, error: "Not found." }, 404);
   const b = await readJson(request, 40000);
   if (!b) return json({ ok: false, error: "Invalid request." }, 400);
@@ -309,13 +328,13 @@ async function admin(ctx, route, m) {
     if (!title) return json({ ok: false, error: "Say which application this is (for example: Work permit (C16) – complete file)." }, 400);
     if (email && !isEmail(email)) return json({ ok: false, error: "That email doesn't look right." }, 400);
     await rcicTable(env);
-    const rc = b.rcic_id ? await env.DB.prepare(`SELECT id, name, licence, firm, phone, email FROM rcic_profiles WHERE id = ?1`).bind(str(b.rcic_id, 40)).first() : null;
+    const rc = PID ? firmRc(sc.partner) : b.rcic_id ? await env.DB.prepare(`SELECT id, name, licence, firm, phone, email FROM rcic_profiles WHERE id = ?1`).bind(str(b.rcic_id, 40)).first() : null;
     if (!rc) return json({ ok: false, error: "Pick the RCIC who is sending this file (or add one)." }, 400);
     const days = Math.min(90, Math.max(1, parseInt(b.days, 10) || 30));
-    const v = [name, email || null, str(b.client_phone, 40) || null, title, rc.id, JSON.stringify(rc), str(b.message, 3000) || null, days, str(b.note, 2000) || null];
+    const v = [name, email || null, str(b.client_phone, 40) || null, title, PID ? null : rc.id, JSON.stringify(rc), str(b.message, 3000) || null, days, str(b.note, 2000) || null];
     if (b.id) {
       const r = await env.DB.prepare(`SELECT * FROM fr_reviews WHERE id = ?1`).bind(str(b.id, 40)).first();
-      if (!r) return json({ ok: false, error: "Not found." }, 404);
+      if (!own(sc, r)) return json({ ok: false, error: "Not found." }, 404);
       let code = r.code;
       if (b.code === false) code = null; else if (b.code === true && !code) code = newCode(); else if (b.code === "new") code = newCode();
       await env.DB.prepare(`UPDATE fr_reviews SET client_name = ?1, client_email = ?2, client_phone = ?3, title = ?4, rcic_id = ?5, rcic = ?6, message = ?7, days = ?8, note = ?9,
@@ -323,14 +342,20 @@ async function admin(ctx, route, m) {
       return json({ ok: true, id: r.id });
     }
     const id = crypto.randomUUID();
+    if (!(await charge(env, sc, "fr", `Final review: ${name} – ${title}`, id))) return needCredit(json, "Final review");
     await env.DB.prepare(`INSERT INTO fr_reviews (id, token, client_name, client_email, client_phone, title, rcic_id, rcic, message, days, note, code, status, link_on, round, created, updated)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'draft', 1, 1, ?13, ?13)`).bind(id, randomToken(), ...v, b.code ? newCode() : null, t).run();
+    if (PID) await env.DB.prepare(`UPDATE fr_reviews SET partner_id = ?1 WHERE id = ?2`).bind(PID, id).run();
     await event(env, id, "created", "Final review started");
     return json({ ok: true, id });
   }
-  const r = await env.DB.prepare(`SELECT * FROM fr_reviews WHERE id = ?1`).bind(str(b.id || b.review_id, 40)).first();
+  const r0 = await env.DB.prepare(`SELECT * FROM fr_reviews WHERE id = ?1`).bind(str(b.id || b.review_id, 40)).first(), r = own(sc, r0) ? r0 : null;
   if (!r && route !== "doc-update" && route !== "doc-delete") return json({ ok: false, error: "Not found." }, 404);
 
+  if (route === "doc-update" || route === "doc-delete") {   // these name the document, not the file: check its file is the caller's
+    const dd = await env.DB.prepare(`SELECT r.partner_id FROM fr_docs d JOIN fr_reviews r ON r.id = d.review_id WHERE d.id = ?1`).bind(str(b.doc_id, 40)).first();
+    if (!own(sc, dd)) return json({ ok: false, error: "Not found." }, 404);
+  }
   if (route === "doc-update") {
     const name = safeName(str(b.name, 140));
     await env.DB.prepare(`UPDATE fr_docs SET name = ?1 WHERE id = ?2`).bind(name, str(b.doc_id, 40)).run();
@@ -462,12 +487,12 @@ const unb64 = (s) => { const bin = atob(s); const u = new Uint8Array(bin.length)
 const ATTACH_MAX = 20 * 1024 * 1024;
 
 // Makes the RCIC's private link for one certified answer. Body: { id, response_id, name, email, phone, days, record (base64 PDF made in the admin's browser) }.
-async function makeForward(ctx) {
+async function makeForward(ctx, sc) {
   const { request, env } = ctx;
   const b = await readJson(request, 6 * 1024 * 1024);
   if (!b) return json({ ok: false, error: "Invalid request." }, 400);
   const r = await env.DB.prepare(`SELECT * FROM fr_reviews WHERE id = ?1`).bind(str(b.id, 40)).first();
-  if (!r) return json({ ok: false, error: "Not found." }, 404);
+  if (!own(sc, r)) return json({ ok: false, error: "Not found." }, 404);
   if (r.status === "void") return json({ ok: false, error: "This review is voided. Restore it first." }, 400);
   const resp = await env.DB.prepare(`SELECT * FROM fr_responses WHERE id = ?1 AND review_id = ?2`).bind(str(b.response_id, 60), r.id).first();
   if (!resp || resp.decision !== "approve") return json({ ok: false, error: "Only a file the client certified as good to go can be forwarded." }, 400);
@@ -527,6 +552,7 @@ ${message ? `<p style="margin:0 0 12px;white-space:pre-wrap;background:#f3f6f5;b
     res = x.ok ? { ok: true } : { ok: false, error: "The email couldn't be sent: " + (j.message || String(x.status)).slice(0, 300) };
   } catch (e) { res = { ok: false, error: "The email couldn't be sent: " + String(e.message || e).slice(0, 300) }; }
   try {
+    if (r.partner_id) throw 0;   // a firm's emails are not in WorkerPool's Mail log
     await ensureMailTables(env);
     const logged = { ...msg, attachments: undefined, text: text + (attachments.length ? `\n\n[${attachments.length} attachment(s)]` : "") };
     await logSend(env, { id: "review-fwd-" + crypto.randomUUID(), subject, body: logged.text, audience: "Final review forwarded to RCIC: " + r.client_name, total: 1, sent: res.ok ? 1 : 0, failed: res.ok ? 0 : 1,
@@ -574,12 +600,14 @@ ${c ? `<p style="margin:16px 0 0;font-size:13px;color:#5a696b">${escH(c.name)}, 
   const msg = { from: fromHdr, to: [r.client_email], reply_to: c ? rcicReplyTo(env) : env.BULK_REPLY_TO || from, subject, text, html };
   let res = { ok: false, error: "Email isn't set up (RESEND_API_KEY)." };
   if (env.RESEND_API_KEY) {
-    try { const x = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(msg) });
+    try { await firmizeMsg(env, r.partner_id, msg, { name: r.client_name, ref_type: "review", ref_id: r.id });
+    const x = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(msg) });
       const j = await x.json().catch(() => ({})); res = x.ok ? { ok: true } : { ok: false, error: (j.message || String(x.status)).slice(0, 300) }; } catch (e) { res = { ok: false, error: String(e.message || e).slice(0, 300) }; }
   }
   if (res.ok) await env.DB.prepare(`UPDATE fr_forwards SET emailed_at = ?1, emailed_to = ?2 WHERE id = ?3`).bind(now(), r.client_email, id).run();
   await event(env, r.id, "forward", res.ok ? `Certified file link emailed to the client (${r.client_email}), works until ${until}` : `Couldn't email the client their certified file link: ${res.error}`);
   try {
+    if (r.partner_id) throw 0;   // a firm's emails are not in WorkerPool's Mail log
     await ensureMailTables(env);
     await logSend(env, { id: "review-copy-" + crypto.randomUUID(), subject, body: text, audience: "Final review certified copy: " + r.client_name, total: 1, sent: res.ok ? 1 : 0, failed: res.ok ? 0 : 1,
       skipped: 0, error: res.error || null, style: "review", sender: c ? c.name : "WorkerPool", from: msg.from }, [msg], [{ name: r.client_name }], [res]);
@@ -713,11 +741,13 @@ ${extra.map((p) => `<p style="margin:0 0 12px;white-space:pre-wrap">${escH(p)}</
   const msg = { from: rc.name ? quotedFrom(rcicFromName(rc), from) : `WorkerPool <${from}>`, to: [r.client_email], reply_to: rc.name ? rcicReplyTo(env) : env.BULK_REPLY_TO || from, subject, text, html };
   let res;
   try {
+    await firmizeMsg(env, r.partner_id, msg, { name: r.client_name, ref_type: "review", ref_id: r.id });
     const x = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(msg) });
     const j = await x.json().catch(() => ({}));
     res = x.ok ? { ok: true, id: j.id || null } : { ok: false, error: (j.message || String(x.status)).slice(0, 300) };
   } catch (e) { res = { ok: false, error: String(e.message || e).slice(0, 300) }; }
   try {
+    if (r.partner_id) throw 0;   // a firm's emails are not in WorkerPool's Mail log
     await ensureMailTables(env);
     Object.defineProperty(msg, "_track", { value: track, enumerable: false });
     await logSend(env, { id: "review-" + crypto.randomUUID(), subject, body: text, audience: "Final review: " + r.client_name, total: 1, sent: res.ok ? 1 : 0, failed: res.ok ? 0 : 1, skipped: 0,

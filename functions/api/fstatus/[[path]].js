@@ -18,8 +18,12 @@
 // - Approved, Refused or Withdrawn is final: the file is closed and the client can no longer ask for updates
 //   (the admin can reopen it).
 //
-// Client routes take the link's token (?t=). Admin routes are under /api/fstatus/admin/ and need x-admin-key.
+// Client routes take the link's token (?t=). Admin routes are under /api/fstatus/admin/ and need x-admin-key, or a
+// signed-in partner firm (functions/_scope.js): a firm sees only its own files, uses one credit (or its plan) per
+// file, emails go out as the firm, and its clients' update requests go to the firm, not to WorkerPool.
 // Tables fs_files, fs_events, fs_docs are created automatically; documents go to the RESUMES R2 bucket under fstatus/.
+import { scopeOf, own, charge, needCredit } from "../../_scope.js";
+import { firmDeliver, firmInbox } from "../../_ptools.js";
 import { json, readJson, str, isEmail, sendEmail, randomToken, fileName, fileCheck, fileResponse } from "../../_lib.js";
 import { rcicTables, rcicList, rcicGet, asRcic } from "../../_rcic.js";
 import { alert } from "../../_telegram.js";
@@ -72,6 +76,7 @@ export async function fsTables(env) {
       type TEXT, size INTEGER, r2_key TEXT, created TEXT)`),
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS fs_docs_file ON fs_docs (file_id)`),
   ]);
+  try { await env.DB.prepare(`ALTER TABLE fs_files ADD COLUMN partner_id TEXT`).run(); } catch (e) {}
   for (const c of ["resend_id TEXT", "send_at TEXT", "track TEXT", "opened_at TEXT", "opens INTEGER DEFAULT 0", "viewed_at TEXT", "recalled_at TEXT",
     "recall_note TEXT", "prev_status TEXT", "email_state TEXT", "state_at TEXT", "subject TEXT"]) { try { await env.DB.prepare(`ALTER TABLE fs_events ADD COLUMN ${c}`).run(); } catch (e) {} }
   for (const c of ["downloaded_at TEXT", "downloads INTEGER DEFAULT 0"]) { try { await env.DB.prepare(`ALTER TABLE fs_docs ADD COLUMN ${c}`).run(); } catch (e) {} }
@@ -87,8 +92,9 @@ export async function onRequest(ctx) {
   const route = (params.path || []).join("/"), m = request.method;
   try {
     if (route.startsWith("admin/")) {
-      if (!isAdmin(request, env)) return json({ ok: false, error: "Wrong admin key." }, 401);
-      return await admin(ctx, route.slice(6), m);
+      const sc = await scopeOf(request, env);
+      if (!sc) return json({ ok: false, error: isAdmin(request, env) ? "Wrong admin key." : "Sign in again: your session ended." }, 401);
+      return await admin(ctx, route.slice(6), m, sc);
     }
     if (route === "open" && m === "GET") return pixel(ctx);
     return await client(ctx, route, m);
@@ -110,13 +116,20 @@ const ext = (n) => ((String(n).match(/\.([a-z0-9]+)$/i) || [])[1] || "").toLower
 const dlName = (d) => { const e = ext(d.orig_name); const base = String(d.name || "document").replace(/[^\w .()\-]/g, "_").slice(0, 100); return e && !base.toLowerCase().endsWith("." + e) ? `${base}.${e}` : base; };
 // Every email to the client: from the file's RCIC ("Name | Firm · powered by WorkerPool Canada"), replies to info@ (FSTATUS_REPLY_TO).
 const replyTo = (env) => env.FSTATUS_REPLY_TO || "info@workerpool.ca";
-async function sendR(env, rcicId, to, subject, text) { return (await deliver(env, { rcicId, to, subject, text })).ok; }
+// To a file's client, from its firm (partner) or its RCIC.
+const sendRf = async (env, f, subject, text) => (await deliver(env, { rcicId: f.rcic_id, partnerId: f.partner_id, name: f.name, to: f.email, subject, text })).ok;
+async function sendR(env, rcicId, to, subject, text, partnerId) { return (await deliver(env, { rcicId, to, subject, text, partnerId })).ok; }
 const escH = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 // The client's email: from the RCIC, reply-to info@, plain text plus the same text as HTML with a tracking image
 // (track = the event's key) so admin sees when it was opened. sendAt (ISO) schedules it at Resend: it can then be
 // cancelled until that time. Returns { ok, id } (id = Resend's email id).
-async function deliver(env, { rcicId, to, subject, text, track, sendAt }) {
+async function deliver(env, { rcicId, to, subject, text, track, sendAt, partnerId, name }) {
   if (!env.RESEND_API_KEY || !to) return { ok: false };
+  if (partnerId) {   // a partner firm's client: from the firm's RCIC, replies to the firm
+    const p = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(partnerId).first();
+    if (p) return firmDeliver(env, p, { to, name, subject, text, ref_type: "fstatus", sendAt, log: !sendAt,
+      htmlTail: track ? `<img src="${site(env)}/api/fstatus/open?k=${track}" width="1" height="1" alt="" style="display:block;border:0">` : "" });
+  }
   const x = await asRcic(env, rcicId, text);
   let from = env.MAIL_FROM || "WorkerPool <noreply@workerpool.ca>";
   if (x.opts.fromName) { const addr = (from.match(/<([^>]+)>/) || [, from])[1]; from = `"${String(x.opts.fromName).replace(/[<>"\\\r\n]/g, "").trim()}" <${addr}>`; }
@@ -209,13 +222,18 @@ async function client({ request, env, waitUntil }, route, m) {
       env.DB.prepare(`UPDATE fs_files SET req_open = 1, req_at = ?1, req_count = req_count + 1, updated = ?1 WHERE id = ?2`).bind(at, f.id),
     ]);
     const adminUrl = `${site(env)}/admin/#fstatus=${f.id}`;
-    const jobs = [
+    const firm = f.partner_id ? await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(f.partner_id).first() : null;
+    const jobs = firm ? [   // a partner firm's client: only the firm is told
+      sendEmail(env, firmInbox(firm), `Status update requested${reminder ? " (reminder)" : ""}: ${f.name || "Client"}${f.title ? " – " + f.title : ""}`,
+        `${f.name || "A client"} asked for a status update on their file.\n\nClient: ${f.name || "–"}\nEmail: ${f.email || "–"}\nFile: ${f.title || "–"}${f.app_no ? `\nIRCC application: ${f.app_no}` : ""}\nCurrent status: ${label(f.status)}\n\n${msg ? `Their message:\n${msg}\n\n` : ""}Answer with a status update in your partner portal → File status:\n${site(env)}/partners/\n\nWorkerPool`,
+        f.email && isEmail(f.email) ? f.email : undefined),
+    ] : [
       sendEmail(env, notifyTo(env), `Status update requested${reminder ? " (reminder)" : ""}: ${f.name || "Client"}${f.title ? " – " + f.title : ""}`,
         `${f.name || "A client"} asked for a status update on their file.\n\nClient: ${f.name || "–"}\nEmail: ${f.email || "–"}${f.phone ? `\nPhone: ${f.phone}` : ""}\nFile: ${f.title || "–"}${f.app_no ? `\nIRCC application: ${f.app_no}` : ""}\nCurrent status: ${label(f.status)}${f.last_update ? ` (last update ${f.last_update.slice(0, 10)})` : ""}\n\n${msg ? `Their message:\n${msg}\n\n` : ""}Answer with a status update (it's emailed to them from the file's RCIC):\n${adminUrl}\n\nWorkerPool`,
         f.email && isEmail(f.email) ? f.email : undefined),
       alert(env, "fstatus", `🔔 Status update requested${reminder ? " (reminder)" : ""}\n${f.name || "Client"} – ${f.title || "File"}${f.app_no ? ` (${f.app_no})` : ""}${msg ? `\n${msg.slice(0, 300)}` : ""}\n\n📋 Open the file:\n${adminUrl}`),
     ];
-    if (f.email && isEmail(f.email)) jobs.push(sendR(env, f.rcic_id, f.email, `We got your request: ${f.title || "your file"}`,
+    if (f.email && isEmail(f.email)) jobs.push(sendRf(env, f, `We got your request: ${f.title || "your file"}`,
       `Hi ${first(f.name)},\n\nThanks, we got your request for a status update on ${fileLine(f)}. We'll check and reply by email.\n\nYour file status page:\n${linkOf(env, f.token)}\n\nWorkerPool`));
     const p = Promise.all(jobs).catch(() => {}); if (waitUntil) waitUntil(p); else await p;
     return noStore({ ok: true, req_at: at });
@@ -228,17 +246,18 @@ async function fileRow(env, id) { return env.DB.prepare(`SELECT * FROM fs_files 
 const pub = (env, f, rcics) => ({ ...f, token: undefined, link: linkOf(env, f.token), label: label(f.status), final: FINAL.has(f.status),
   rcic_name: ((rcics || []).find((r) => r.id === f.rcic_id) || {}).name || "", rcic_firm: ((rcics || []).find((r) => r.id === f.rcic_id) || {}).firm || "" });
 
-async function admin({ request, env, waitUntil }, route, m) {
-  const url = new URL(request.url);
+async function admin({ request, env, waitUntil }, route, m, sc) {
+  const url = new URL(request.url), PID = sc.admin ? null : sc.pid;
+  const fileRow = async (env, id) => { const f = await env.DB.prepare(`SELECT * FROM fs_files WHERE id = ?1`).bind(str(id, 64)).first(); return own(sc, f) ? f : null; };
 
   if (route === "list" && m === "GET") {
     const rcics = await rcicList(env).catch(() => []);
     const rows = (await env.DB.prepare(`SELECT f.*, (SELECT CASE WHEN e.viewed_at IS NOT NULL THEN 'viewed' WHEN e.opened_at IS NOT NULL THEN 'opened' ELSE 'unseen' END FROM fs_events e
-        WHERE e.file_id = f.id AND e.kind IN ('update','created') AND e.recalled_at IS NULL ORDER BY e.at DESC LIMIT 1) AS seen FROM fs_files f ORDER BY req_open DESC, COALESCE(req_at, last_update, created) DESC LIMIT 2000`).all()).results;
+        WHERE e.file_id = f.id AND e.kind IN ('update','created') AND e.recalled_at IS NULL ORDER BY e.at DESC LIMIT 1) AS seen FROM fs_files f${PID ? " WHERE f.partner_id = ?1" : ""} ORDER BY req_open DESC, COALESCE(req_at, last_update, created) DESC LIMIT 2000`).bind(...(PID ? [PID] : [])).all()).results;
     return json({ ok: true, rows: rows.map((f) => pub(env, f, rcics)), statuses: STATUSES, final: [...FINAL], rcics });
   }
   if (route === "badge" && m === "GET") {
-    const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM fs_files WHERE req_open = 1`).first();
+    const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM fs_files WHERE req_open = 1${PID ? " AND partner_id = ?1" : ""}`).bind(...(PID ? [PID] : [])).first();
     return json({ ok: true, requests: r ? r.n : 0 });
   }
   if (route === "file" && m === "GET") {
@@ -257,7 +276,7 @@ async function admin({ request, env, waitUntil }, route, m) {
     return json({ ok: true, file: pub(env, f, rcics), events, statuses: STATUSES, rcics, now: nowIso() });
   }
   // People to start a file from: submitted intake forms, final reviews, temporary forms and CRM contacts.
-  if (route === "find" && m === "GET") return json({ ok: true, rows: await findPeople(env, url.searchParams.get("q") || "") });
+  if (route === "find" && m === "GET") return json({ ok: true, rows: await findPeople(env, url.searchParams.get("q") || "", PID) });
 
   if (route === "create" && m === "POST") {
     const b = await readJson(request, 20000); if (!b) return json({ ok: false, error: "Invalid request." }, 400);
@@ -265,18 +284,20 @@ async function admin({ request, env, waitUntil }, route, m) {
     if (!name) return json({ ok: false, error: "Enter the client's name." }, 400);
     if (!email || !isEmail(email)) return json({ ok: false, error: "Enter the client's email: updates are sent there." }, 400);
     const status = STATUSES[b.status] ? b.status : "submitted";
-    const pr = await pickRcic(env, b.rcic, true); if (pr.error) return json({ ok: false, error: pr.error }, 400);
+    const pr = PID ? { id: null } : await pickRcic(env, b.rcic, true); if (pr.error) return json({ ok: false, error: pr.error }, 400);
     const id = uid(), token = randomToken(), at = nowIso();
     const f = { id, token, name, email, phone: str(b.phone, 40) || null, title: str(b.title, 140) || null, app_no: str(b.app_no, 60) || null,
       submitted_on: /^\d{4}-\d{2}-\d{2}$/.test(b.submitted_on || "") ? b.submitted_on : null, rcic_id: pr.id, status,
       src_type: str(b.src_type, 20) || null, src_id: str(b.src_id, 64) || null, note: str(b.note, 2000) || null };
+    if (!(await charge(env, sc, "fs", `File status: ${name}${f.title ? " – " + f.title : ""}`, id))) return needCredit(json, "File status");
     await env.DB.prepare(`INSERT INTO fs_files (id, token, name, email, phone, title, app_no, submitted_on, rcic_id, status, closed_at, src_type, src_id, note, last_update, created, updated)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15, ?15)`)
       .bind(id, token, f.name, f.email, f.phone, f.title, f.app_no, f.submitted_on, f.rcic_id, status, FINAL.has(status) ? at : null, f.src_type, f.src_id, f.note, at).run();
+    if (PID) await env.DB.prepare(`UPDATE fs_files SET partner_id = ?1 WHERE id = ?2`).bind(PID, id).run();
     const msg = str(b.message, 4000);
     let emailed = false, sent = {};
     const evId = uid(), track = randomToken().slice(0, 32), subject = `Your file has been submitted: ${f.title || "status updates"}`;
-    if (b.email_client !== false) emailed = (sent = await deliver(env, { rcicId: f.rcic_id, to: email, subject, track, text:
+    if (b.email_client !== false) emailed = (sent = await deliver(env, { rcicId: f.rcic_id, partnerId: PID, name, to: email, subject, track, text:
       `Hi ${first(name)},\n\n${status === "submitted" ? `Your file${f.title ? ` (${f.title})` : ""} has been submitted to Immigration, Refugees and Citizenship Canada (IRCC)${f.submitted_on ? ` on ${f.submitted_on}` : ""}.` : `We've set up status updates for ${fileLine(f)}. Current status: ${label(status)}.`}${f.app_no ? `\nApplication number: ${f.app_no}` : ""}\n\n${msg ? msg + "\n\n" : ""}We'll email you every update until IRCC makes a final decision. You can see your file status at any time, or ask us for a status update, here:\n${linkOf(env, token)}\n\nWorkerPool` })).ok;
     await env.DB.prepare(`INSERT INTO fs_events (id, file_id, at, kind, status, body, by, emailed, resend_id, track, subject) VALUES (?1, ?2, ?3, 'created', ?4, ?5, 'admin', ?6, ?7, ?8, ?9)`)
       .bind(evId, id, at, status, msg || null, emailed ? 1 : 0, sent.id || null, track, subject).run();
@@ -289,7 +310,7 @@ async function admin({ request, env, waitUntil }, route, m) {
     if (!email || !isEmail(email)) return json({ ok: false, error: "Enter a valid email." }, 400);
     const v = (k, n) => (b[k] !== undefined ? str(b[k], n) || null : f[k]);
     const name = v("name", 120); if (!name) return json({ ok: false, error: "Enter the client's name." }, 400);
-    const pe = await pickRcic(env, b.rcic, false); if (pe.error) return json({ ok: false, error: pe.error }, 400);
+    const pe = PID ? { id: undefined } : await pickRcic(env, b.rcic, false); if (pe.error) return json({ ok: false, error: pe.error }, 400);
     const sub = b.submitted_on !== undefined ? (/^\d{4}-\d{2}-\d{2}$/.test(b.submitted_on || "") ? b.submitted_on : null) : f.submitted_on;
     await env.DB.prepare(`UPDATE fs_files SET name = ?1, email = ?2, phone = ?3, title = ?4, app_no = ?5, submitted_on = ?6, rcic_id = ?7, note = ?8, updated = ?9 WHERE id = ?10`)
       .bind(name, email, v("phone", 40), v("title", 140), v("app_no", 60), sub, pe.id === undefined ? f.rcic_id : pe.id, v("note", 2000), nowIso(), f.id).run();
@@ -310,8 +331,8 @@ async function admin({ request, env, waitUntil }, route, m) {
     return json({ ok: true, doc: { id, name: docName, size: buf.byteLength } });
   }
   if (route === "doc" && m === "GET") {
-    const d = await env.DB.prepare(`SELECT * FROM fs_docs WHERE id = ?1`).bind(str(url.searchParams.get("id"), 64)).first();
-    if (!d || !env.RESUMES) return json({ ok: false, error: "Document not found." }, 404);
+    const d = await env.DB.prepare(`SELECT d.*, f.partner_id FROM fs_docs d JOIN fs_files f ON f.id = d.file_id WHERE d.id = ?1`).bind(str(url.searchParams.get("id"), 64)).first();
+    if (!own(sc, d) || !env.RESUMES) return json({ ok: false, error: "Document not found." }, 404);
     const o = await env.RESUMES.get(d.r2_key); if (!o) return json({ ok: false, error: "Document not found." }, 404);
     return fileResponse(o, dlName(d), d.type);
   }
@@ -324,7 +345,7 @@ async function admin({ request, env, waitUntil }, route, m) {
     const ids = (Array.isArray(b.docs) ? b.docs : []).map((x) => str(x, 64)).filter(Boolean).slice(0, 20);
     const docs = ids.length ? (await env.DB.prepare(`SELECT * FROM fs_docs WHERE file_id = ?1 AND event_id IS NULL AND id IN (${ids.map((_, i) => "?" + (i + 2)).join(",")})`).bind(f.id, ...ids).all()).results : [];
     if (status === "update" && !msg && !docs.length) return json({ ok: false, error: "Pick a status, write a message or add a document." }, 400);
-    const pu = await pickRcic(env, b.rcic, false); if (pu.error) return json({ ok: false, error: pu.error }, 400);
+    const pu = PID ? { id: undefined } : await pickRcic(env, b.rcic, false); if (pu.error) return json({ ok: false, error: pu.error }, 400);
     const rcicId = pu.id === undefined ? f.rcic_id : pu.id;
     const delay = DELAYS.includes(+b.delay) ? +b.delay : 0;
     const at = nowIso(), evId = uid(), newStatus = status === "update" ? f.status : status, closing = FINAL.has(newStatus);
@@ -339,7 +360,7 @@ async function admin({ request, env, waitUntil }, route, m) {
         : newStatus === "withdrawn" ? "\n\nYour file is now closed." : "";
       const docLines = docs.length ? `\n\nDocuments for you (download them securely from your file status page):\n${docs.map((d) => `• ${d.name}`).join("\n")}` : "";
       const tail = closing ? `\n\nYour file status page, with every update and document:\n${link}` : `\n\nSee every update${docs.length ? " and download your documents" : ""}, or ask us for a status update at any time:\n${link}`;
-      sent = await deliver(env, { rcicId, to: f.email, subject, track, sendAt,
+      sent = await deliver(env, { rcicId, partnerId: f.partner_id, name: f.name, to: f.email, subject, track, sendAt,
         text: `Hi ${first(f.name)},\n\n${head}${msg ? "\n\n" + msg : ""}${docLines}${final}${tail}\n\nWorkerPool` });
     }
     const st = [
@@ -378,7 +399,7 @@ async function admin({ request, env, waitUntil }, route, m) {
     } else if (!e.emailed) result = "not_emailed";
     let notified = false;
     if (result === "sent" && b.notify !== false && f.email && isEmail(f.email))
-      notified = await sendR(env, f.rcic_id, f.email, `Please disregard: ${e.subject || "our last update"}`,
+      notified = await sendRf(env, f, `Please disregard: ${e.subject || "our last update"}`,
         `Hi ${first(f.name)},\n\nPlease disregard our email "${e.subject || "update"}" sent ${new Date(e.send_at || e.at).toLocaleString("en-CA", { timeZone: "America/Edmonton", dateStyle: "long", timeStyle: "short" })}. It was sent in error and has been withdrawn${(await env.DB.prepare(`SELECT COUNT(*) AS n FROM fs_docs WHERE event_id = ?1`).bind(e.id).first()).n ? ", along with its documents" : ""}.\n\nYour file status page shows your current status:\n${linkOf(env, f.token)}\n\nWorkerPool`);
     const note = result === "cancelled" ? `Email cancelled before delivery (Resend confirmed: canceled)`
       : result === "sent" ? `Email had already gone out (Resend: ${state || "sent"}); taken off the status page, documents blocked${notified ? ", disregard email sent" : ""}`
@@ -423,7 +444,7 @@ async function admin({ request, env, waitUntil }, route, m) {
   if (route === "resend-link" && m === "POST") {
     const b = await readJson(request, 2000); const f = b && await fileRow(env, b.id); if (!f) return json({ ok: false, error: "File not found." }, 404);
     if (!f.email || !isEmail(f.email)) return json({ ok: false, error: "This file has no valid email." }, 400);
-    const ok = await sendR(env, f.rcic_id, f.email, `Your file status: ${f.title || "status updates"}`,
+    const ok = await sendRf(env, f, `Your file status: ${f.title || "status updates"}`,
       `Hi ${first(f.name)},\n\nHere's the link to the status of ${fileLine(f)}. Current status: ${label(f.status)}.\n\nSee every update and document, or ask us for a status update at any time:\n${linkOf(env, f.token)}\n\nWorkerPool`);
     return json({ ok, error: ok ? undefined : "The email couldn't be sent." }, ok ? 200 : 502);
   }
@@ -442,7 +463,8 @@ async function admin({ request, env, waitUntil }, route, m) {
   // A document uploaded for an update that wasn't sent.
   if (route === "discard" && m === "POST") {
     const b = await readJson(request, 2000);
-    const d = b && await env.DB.prepare(`SELECT * FROM fs_docs WHERE id = ?1 AND event_id IS NULL`).bind(str(b.doc, 64)).first();
+    const d0 = b && await env.DB.prepare(`SELECT d.*, f.partner_id FROM fs_docs d JOIN fs_files f ON f.id = d.file_id WHERE d.id = ?1 AND d.event_id IS NULL`).bind(str(b.doc, 64)).first();
+    const d = own(sc, d0) ? d0 : null;
     if (d) { if (env.RESUMES) { try { await env.RESUMES.delete(d.r2_key); } catch (e) {} } await env.DB.prepare(`DELETE FROM fs_docs WHERE id = ?1`).bind(d.id).run(); }
     return json({ ok: true });
   }
@@ -450,12 +472,15 @@ async function admin({ request, env, waitUntil }, route, m) {
 }
 
 /* ---------- people to start a file from ---------- */
-async function findPeople(env, raw) {
+async function findPeople(env, raw, pid) {
   const q = String(raw).trim().toLowerCase().slice(0, 80);
   if (q.length < 2) return [];
   const like = "%" + q.replace(/[%_\\]/g, (c) => "\\" + c) + "%";
   const L = (c) => `LOWER(COALESCE(${c},'')) LIKE ?1 ESCAPE '\\'`;
-  const run = async (sql, map) => { try { return (await env.DB.prepare(sql).bind(like).all()).results.map(map); } catch (e) { return []; } };
+  // a partner firm searches only its own clients (and not the admin CRM): the WHERE gets "AND partner_id = ?2"
+  const run = async (sql, map) => { if (pid && /FROM crm_contacts/.test(sql)) return [];
+    if (pid) sql = sql.replace(/\s+ORDER BY/, (m0) => ` AND ${/FROM intakes i/.test(sql) ? "i." : ""}partner_id = ?2` + m0).replace(/WHERE (.+?) AND (i\.)?partner_id/s, "WHERE ($1) AND $2partner_id");
+    try { return (await env.DB.prepare(sql).bind(like, ...(pid ? [pid] : [])).all()).results.map(map); } catch (e) { return []; } };
   const sets = await Promise.all([
     run(`SELECT i.id, i.form_key, i.status, i.rcic_id, u.email, u.phone, u.name AS uname,
            TRIM(COALESCE(json_extract(i.data,'$.personal.given_names'),'') || ' ' || COALESCE(json_extract(i.data,'$.personal.family_name'),'')) AS applicant,

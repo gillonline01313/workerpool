@@ -136,7 +136,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
     const n = (f) => (S.list || []).filter((r) => (f === "wait" ? ["sent", "opened"].includes(r.status) : r.status === f)).length;
     body.innerHTML = `<div class="fr">
       <div class="fr-card"><h3>Final review</h3>
-        <p class="sub">Send a client their complete, final file before it goes to IRCC. Pick the documents from Google Drive (or upload them), IMM forms are flattened so the client can open them on any phone, and the client either certifies the file is good to go or tells you what to change. The email and page name the RCIC who sent it; Google Drive names and links are never shown.</p>
+        ${window.WP_PORTAL ? `<p class="sub">Send a client their complete, final file before it goes to IRCC. Pick the documents from your firm's Google Drive or upload them (IMM forms are flattened so the client can open them on any phone), and the client either certifies the file is good to go or tells you what to change. The email and page come from your firm.</p>` : `<p class="sub">Send a client their complete, final file before it goes to IRCC. Pick the documents from Google Drive (or upload them), IMM forms are flattened so the client can open them on any phone, and the client either certifies the file is good to go or tells you what to change. The email and page name the RCIC who sent it; Google Drive names and links are never shown.</p>`}
         <div class="fr-top"><button class="fr-btn" id="frAdd">+ New final review</button>
           <input class="fr-in" id="frQ" placeholder="Search client, application, RCIC…" value="${esc(S.q)}">
           <select class="fr-in" id="frF" style="max-width:230px">${[["all", "All"], ["wait", `Waiting for client (${n("wait")})`], ["approved", `Good to go (${n("approved")})`], ["changes", `Changes requested (${n("changes")})`], ["draft", `Drafts (${n("draft")})`], ["void", `Voided (${n("void")})`]].map(([v, l]) => `<option value="${v}"${F === v ? " selected" : ""}>${l}</option>`).join("")}</select></div></div>
@@ -161,7 +161,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
       <label class="fr-l">Phone / WhatsApp<input class="fr-in" name="client_phone" value="${esc(r.client_phone || "")}" placeholder="+1 780 … or +91 …"></label>
       <label class="fr-l full">RCIC sending this file <small>(named in the email and on the client's page)</small>
         <div class="fr-row"><select class="fr-in" name="rcic_id" style="flex:1"><option value="">Pick the RCIC…</option>${R.map((x) => `<option value="${x.id}"${x.id === r.rcic_id ? " selected" : ""}>${esc(x.name)}${x.licence ? " · " + esc(x.licence) : ""}${x.firm ? " · " + esc(x.firm) : ""}</option>`).join("")}</select>
-        <button type="button" class="fr-btn g s" id="frRcAdd">+ Add RCIC</button></div></label>
+        ${window.WP_PORTAL ? "" : `<button type="button" class="fr-btn g s" id="frRcAdd">+ Add RCIC</button>`}</div></label>
       <div class="full" id="frRcNew" hidden><div class="fr-g" style="background:var(--bg);padding:12px;border-radius:10px">
         <label class="fr-l">RCIC name<input class="fr-in" data-rc="name"></label><label class="fr-l">CICC licence<input class="fr-in" data-rc="licence" placeholder="R123456"></label>
         <label class="fr-l">Firm<input class="fr-in" data-rc="firm"></label><label class="fr-l">Email<input class="fr-in" data-rc="email"></label>
@@ -173,7 +173,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
       <label class="fr-l full">Internal note <small>(admin only)</small><input class="fr-in" name="note" value="${esc(r.note || "")}" maxlength="2000"></label></div>`;
   }
   function wireDetails(root) {
-    root.querySelector("#frRcAdd").onclick = () => { const b = root.querySelector("#frRcNew"); b.hidden = !b.hidden; };
+    if (root.querySelector("#frRcAdd")) root.querySelector("#frRcAdd").onclick = () => { const b = root.querySelector("#frRcNew"); b.hidden = !b.hidden; };
     root.querySelector("#frRcSave").onclick = async () => {
       const v = {}; root.querySelectorAll("[data-rc]").forEach((i) => (v[i.dataset.rc] = i.value.trim()));
       try { const j = await post("rcic-save", v); await rcics(true); const sel = root.querySelector('[name="rcic_id"]');
@@ -277,7 +277,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
     body.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => { if (!confirm("Remove this document from the file?")) return; await post("doc-delete", { doc_id: b.dataset.del }); openItem(r.id); }));
     wireForward(r); wireOriginals(r);
     body.querySelectorAll("[data-cert]").forEach((b) => (b.onclick = () => certPdf(r, responses.find((x) => x.id === b.dataset.cert), uploads).catch((e) => alert("Couldn't make the record: " + e.message))));
-    $("#frDrive").onclick = () => fromDrive(r).catch((e) => { log(e.message, "e"); S.busy = false; drawItem(); });
+    if ($("#frDrive")) $("#frDrive").onclick = () => fromDrive(r).catch((e) => { log(e.message, "e"); S.busy = false; drawItem(); });
     $("#frFiles").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length) fromComputer(r, f); };
     const drop = $("#frDrop");
     drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("on"); }; drop.ondragleave = () => drop.classList.remove("on");
