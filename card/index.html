@@ -74,7 +74,7 @@ footer a{color:var(--muted)}
 /* Card request: the WorkerPool team sends a client this page (/pc/TOKEN) to enter the card for a payment made on their
    behalf (e.g. IRCC fees). Card number, expiry and CVV are encrypted in this browser (AES-256-GCM, key wrapped with
    the team's RSA-OAEP public key) before anything is sent. API: functions/api/cards/[[path]].js */
-import { COUNTRIES } from "/assets/intake-config.js?v=14";
+import { COUNTRIES } from "/assets/intake-config.js?v=15";
 
 const $ = (s, r = document) => r.querySelector(s);
 const view = $("#view");
