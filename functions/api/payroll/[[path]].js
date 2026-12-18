@@ -13,7 +13,12 @@
 // Employee portal  /api/payroll/emp/*   signed in, and the account email confirmed with a one-time code
 //   GET me · POST code · POST verify {code} · GET stubs
 // Admin            /api/payroll/admin/* (x-admin-key)
-//   GET log?days=&biz=&action= · GET log-item?id= · GET businesses · GET stub?id=
+//   GET log?days=&biz=&action= · GET log-item?id= (with the stub's and run's state now) · GET businesses
+//   GET stub?id=                  a pay stub, its run, the business's payroll settings and the employee's other stubs (for year-to-date)
+//   POST stub-edit {id, data, reason, version} · stub-delete {id, reason} · stub-restore {id, reason}
+//   POST stub-revert {logId, reason}   put a pay stub back to its amounts before an edit in the log
+//   POST run-delete {id, reason} · run-restore {id, reason}
+//   Admin changes are logged like the employer's, with actor_role "admin".
 import { json, readJson, str, isEmail, getUser, sendEmail } from "../../_lib.js";
 import { ensurePayroll, now, rid, parse, log, syncPeople, changeSummary, stubFigures, codeHash, newCode } from "../../_payroll.js";
 
@@ -309,8 +314,94 @@ async function emp(request, env, route) {
 }
 
 /* ---------------- admin ---------------- */
+const ADMIN_ACTOR = { actor_id: "admin", actor_email: "WorkerPool admin", actor_role: "admin" };
+async function bizRow(env, id) { return env.DB.prepare(`SELECT * FROM payroll_biz WHERE id = ?1`).bind(id).first(); }
+// A deleted pay run can come back only if no other live run of that business has its pay date
+async function payDateTaken(env, bizId, payDate, runId) {
+  return env.DB.prepare(`SELECT id FROM payroll_runs WHERE biz_id = ?1 AND pay_date = ?2 AND deleted IS NULL AND id <> ?3`).bind(bizId, payDate, runId).first();
+}
+async function adminPost(request, env, route, body) {
+  const A = ADMIN_ACTOR;
+  const reason = str(body.reason, 500);
+  if (reason.length < 3) return bad("Enter a reason. It's kept in the change log.");
+  const t = now();
+  if (route === "stub-edit" || route === "stub-delete" || route === "stub-restore" || route === "stub-revert") {
+    let s, logRow = null;
+    if (route === "stub-revert") {
+      logRow = await env.DB.prepare(`SELECT * FROM payroll_log WHERE id = ?1`).bind(str(body.logId, 60)).first();
+      if (!logRow || !logRow.stub_id || !logRow.before) return bad("That change can't be undone.");
+      s = await env.DB.prepare(`SELECT * FROM payroll_stubs WHERE id = ?1`).bind(logRow.stub_id).first();
+    } else s = await env.DB.prepare(`SELECT * FROM payroll_stubs WHERE id = ?1`).bind(str(body.id, 60)).first();
+    if (!s) return bad("Pay stub not found.", 404);
+    const b = await bizRow(env, s.biz_id); const bizName = b ? b.name : "";
+    const base = { ...A, biz_id: s.biz_id, biz_name: bizName, run_id: s.run_id, stub_id: s.id, emp_id: s.emp_id, pay_date: s.pay_date, reason };
+    const before = parse(s.data, {});
+    if (route === "stub-restore") {
+      if (!s.deleted) return bad("This pay stub isn't deleted.");
+      const r = await env.DB.prepare(`SELECT * FROM payroll_runs WHERE id = ?1`).bind(s.run_id).first();
+      if (!r) return bad("Its pay run is gone.", 404);
+      if (r.deleted && await payDateTaken(env, r.biz_id, r.pay_date, r.id)) return bad(`The business has another pay run for ${fmtDate(r.pay_date)} now. Delete that one first, or edit it instead.`, 409);
+      const dup = await env.DB.prepare(`SELECT id FROM payroll_stubs WHERE run_id = ?1 AND emp_id = ?2 AND deleted IS NULL AND id <> ?3`).bind(s.run_id, s.emp_id, s.id).first();
+      if (dup) return bad("This employee already has a pay stub in that pay run.", 409);
+      const stmts = [env.DB.prepare(`UPDATE payroll_stubs SET deleted = NULL, deleted_by = NULL, delete_reason = NULL, version = version + 1, updated = ?1 WHERE id = ?2`).bind(t, s.id)];
+      if (r.deleted) stmts.push(env.DB.prepare(`UPDATE payroll_runs SET deleted = NULL, deleted_by = NULL, updated = ?1 WHERE id = ?2`).bind(t, r.id));
+      await env.DB.batch(stmts);
+      await log(env, request, { ...base, emp_name: s.emp_name, action: "stub_restored", after: before, summary: "Restored: " + changeSummary(null, before) + (r.deleted ? "; its pay run was restored too" : "") });
+      return json({ ok: true });
+    }
+    if (s.deleted) return bad("This pay stub is deleted. Restore it first.");
+    if (route === "stub-delete") {
+      await env.DB.prepare(`UPDATE payroll_stubs SET deleted = ?1, deleted_by = ?2, delete_reason = ?3 WHERE id = ?4`).bind(t, A.actor_id, reason, s.id).run();
+      await log(env, request, { ...base, emp_name: s.emp_name, action: "stub_deleted", before, summary: changeSummary(before, null) });
+      const left = await env.DB.prepare(`SELECT COUNT(*) AS n FROM payroll_stubs WHERE run_id = ?1 AND deleted IS NULL`).bind(s.run_id).first();
+      if (!left.n) await env.DB.prepare(`UPDATE payroll_runs SET deleted = ?1, deleted_by = ?2 WHERE id = ?3`).bind(t, A.actor_id, s.run_id).run();
+      return json({ ok: true });
+    }
+    let it;
+    if (route === "stub-revert") {
+      it = cleanItem({ empId: s.emp_id, ...parse(logRow.before, {}) });
+      if (!it) return bad("The earlier pay stub isn't complete, so it can't be put back.");
+      if (it.json === s.data) return bad("The pay stub already has those amounts.");
+    } else {
+      if (body.version && +body.version !== +s.version) return json({ ok: false, conflict: true, error: "This pay stub was changed since you opened it. Close and open it again." }, 409);
+      it = cleanItem({ empId: s.emp_id, ...body.data }); if (!it) return bad("The changed pay stub isn't complete.");
+    }
+    await env.DB.prepare(`UPDATE payroll_stubs SET data = ?1, gross = ?2, net = ?3, version = version + 1, updated = ?4, revised = ?4, emp_name = ?5 WHERE id = ?6`)
+      .bind(it.json, +it.data.res.gross || 0, +it.data.res.net || 0, t, empName(it.data.emp), s.id).run();
+    await log(env, request, { ...base, emp_name: empName(it.data.emp), action: route === "stub-revert" ? "stub_reverted" : "stub_edited", before, after: it.data,
+      summary: (route === "stub-revert" ? "Change undone: " : "") + changeSummary(before, it.data) });
+    return json({ ok: true });
+  }
+  if (route === "run-delete" || route === "run-restore") {
+    const r = await env.DB.prepare(`SELECT * FROM payroll_runs WHERE id = ?1`).bind(str(body.id, 60)).first();
+    if (!r) return bad("Pay run not found.", 404);
+    const b = await bizRow(env, r.biz_id); if (!b) return bad("Business not found.", 404);
+    if (route === "run-delete") {
+      if (r.deleted) return bad("This pay run is already deleted.");
+      await deleteRun(env, request, b, r.id, reason, A, "run_deleted");
+      return json({ ok: true });
+    }
+    if (!r.deleted) return bad("This pay run isn't deleted.");
+    if (await payDateTaken(env, r.biz_id, r.pay_date, r.id)) return bad(`The business has another pay run for ${fmtDate(r.pay_date)} now. Delete that one first.`, 409);
+    // bring back the stubs that went with the run (same deletion time); stubs deleted on their own earlier stay deleted
+    const stubs = (await env.DB.prepare(`SELECT * FROM payroll_stubs WHERE run_id = ?1 AND deleted = ?2`).bind(r.id, r.deleted).all()).results;
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE payroll_runs SET deleted = NULL, deleted_by = NULL, updated = ?1 WHERE id = ?2`).bind(t, r.id),
+      env.DB.prepare(`UPDATE payroll_stubs SET deleted = NULL, deleted_by = NULL, delete_reason = NULL, version = version + 1, updated = ?1 WHERE run_id = ?2 AND deleted = ?3`).bind(t, r.id, r.deleted),
+    ]);
+    await log(env, request, { ...A, biz_id: b.id, biz_name: b.name, run_id: r.id, pay_date: r.pay_date, action: "run_restored", reason, summary: `${stubs.length} pay stub${stubs.length === 1 ? "" : "s"} restored` });
+    for (const s of stubs) { const d = parse(s.data, {}); await log(env, request, { ...A, biz_id: b.id, biz_name: b.name, run_id: r.id, stub_id: s.id, emp_id: s.emp_id, emp_name: s.emp_name, pay_date: s.pay_date, action: "stub_restored", reason, after: d, summary: "Restored: " + changeSummary(null, d) }); }
+    return json({ ok: true });
+  }
+  return bad("Not found.", 404);
+}
 async function admin(request, env, route) {
   const url = new URL(request.url);
+  if (request.method === "POST") {
+    const body = await readJson(request, 3_000_000);
+    if (!body) return bad("Invalid request.");
+    return adminPost(request, env, route, body);
+  }
   if (route === "log") {
     const days = Math.min(3650, Math.max(1, parseInt(url.searchParams.get("days")) || 90));
     const since = new Date(Date.now() - days * 864e5).toISOString();
@@ -327,6 +418,9 @@ async function admin(request, env, route) {
     if (!r) return bad("Not found.", 404);
     r.before = parse(r.before); r.after = parse(r.after);
     r.beforeFig = r.before ? stubFigures(r.before) : null; r.afterFig = r.after ? stubFigures(r.after) : null;
+    // the pay stub and pay run as they are now, so admin can see what can still be changed, undone or restored
+    if (r.stub_id) { const s = await env.DB.prepare(`SELECT id, deleted, version, gross, net, data FROM payroll_stubs WHERE id = ?1`).bind(r.stub_id).first(); r.stubNow = s ? { id: s.id, deleted: s.deleted, version: s.version, gross: s.gross, net: s.net, same: !!(r.after && s.data === JSON.stringify(r.after)) } : null; }
+    if (r.run_id) { const x = await env.DB.prepare(`SELECT id, deleted, pay_date FROM payroll_runs WHERE id = ?1`).bind(r.run_id).first(); r.runNow = x || null; }
     return json({ ok: true, row: r });
   }
   if (route === "businesses") {
@@ -344,8 +438,16 @@ async function admin(request, env, route) {
     const s = await env.DB.prepare(`SELECT * FROM payroll_stubs WHERE id = ?1`).bind(url.searchParams.get("id") || "").first();
     if (!s) return bad("Not found.", 404);
     s.data = parse(s.data);
+    const run = await env.DB.prepare(`SELECT id, pay_date, start, end, freq, data, deleted FROM payroll_runs WHERE id = ?1`).bind(s.run_id).first();
+    if (run) run.data = parse(run.data, {});
+    const b = await bizRow(env, s.biz_id), bd = b ? parse(b.data, {}) : {};
+    const empNow = (bd.employees || []).find((e) => e && e.id === s.emp_id) || null;
+    const others = (await env.DB.prepare(`SELECT s.id, s.pay_date, s.data FROM payroll_stubs s JOIN payroll_runs r ON r.id = s.run_id
+      WHERE s.biz_id = ?1 AND s.emp_id = ?2 AND s.id <> ?3 AND s.deleted IS NULL AND r.deleted IS NULL`).bind(s.biz_id, s.emp_id, s.id).all()).results
+      .map((x) => { const d = parse(x.data, {}); return { id: x.id, payDate: x.pay_date, res: d.res || {}, input: d.input || {} }; });
+    const biz = b ? { id: b.id, name: b.name, province: bd.province || b.province || "AB", eiFactor: (bd.settings && bd.settings.eiFactor) || 1.4, opening: empNow ? empNow.ytd || null : null, openingYear: empNow ? empNow.ytdYear || null : null } : null;
     const history = (await env.DB.prepare(`SELECT id, t, action, reason, actor_email, ip, summary FROM payroll_log WHERE stub_id = ?1 ORDER BY t`).bind(s.id).all()).results;
-    return json({ ok: true, stub: s, history });
+    return json({ ok: true, stub: s, run, biz, others, history });
   }
   return bad("Not found.", 404);
 }

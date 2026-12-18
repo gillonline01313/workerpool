@@ -1,6 +1,8 @@
 /* Admin → Payroll. Two parts:
    • Change log: every pay run and pay stub created, edited or deleted in the employer payroll portal (/tools/payroll/employer/),
      with who, when, IP, the reason given, and the amounts before and after.
+   • Admin actions on a log row: edit or delete the pay stub, undo an employer's edit, restore a deleted pay stub or pay run,
+     delete a pay run. Edits recalculate with /tools/payroll/engine.js (loaded on first use). Every admin action is logged too.
    • Businesses: every business running payroll, its owner and counts.
    Loaded by admin/index.html. API: /api/payroll/admin/* (x-admin-key). */
 (function () {
@@ -10,7 +12,8 @@
   const day = (s) => s ? new Date(String(s).slice(0, 10) + "T12:00:00Z").toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : "–";
   const money = (x) => x == null ? "–" : "$" + (+x).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const ACT = { business_created: ["Business added", "info"], run_created: ["Pay run saved", "ok"], stub_created: ["Pay stub created", "ok"], stub_edited: ["Pay stub edited", "warn"],
-    stub_deleted: ["Pay stub deleted", "bad"], run_deleted: ["Pay run deleted", "bad"], run_replaced: ["Pay run replaced", "warn"], run_edited: ["Pay run edited", "warn"] };
+    stub_deleted: ["Pay stub deleted", "bad"], run_deleted: ["Pay run deleted", "bad"], run_replaced: ["Pay run replaced", "warn"], run_edited: ["Pay run edited", "warn"],
+    stub_reverted: ["Change undone", "info"], stub_restored: ["Pay stub restored", "ok"], run_restored: ["Pay run restored", "ok"] };
   const FIG = [["gross", "Gross"], ["cpp", "CPP"], ["cpp2", "CPP2"], ["ei", "EI"], ["fedTax", "Federal tax"], ["provTax", "Alberta tax"], ["other", "Other deductions"], ["net", "Net pay"], ["remit", "Remittance"]];
   const css = `.pr-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}.pr-bar select,.pr-bar input{font:inherit;padding:7px 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--fg)}
 .pr-box{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow-x:auto}
@@ -23,11 +26,17 @@
 .pr-m{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:80;display:flex;align-items:flex-start;justify-content:center;padding:30px 12px;overflow:auto}
 .pr-m>div{background:var(--surface);color:var(--fg);border-radius:16px;padding:20px;width:min(900px,100%);display:flex;flex-direction:column;gap:12px}
 .pr-m pre{white-space:pre-wrap;word-break:break-word;font-size:.75rem;background:var(--bg);padding:10px;border-radius:10px;max-height:340px;overflow:auto}
-.pr-ch{color:#b42318;font-weight:700}.pr-note{color:var(--muted);font-size:.82rem}`;
+.pr-ch{color:#b42318;font-weight:700}.pr-note{color:var(--muted);font-size:.82rem}
+.pr-act{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px}.pr-act h4{margin:0}
+.pr-btns{display:flex;gap:8px;flex-wrap:wrap}.pr-btns button,.pr-m .pr-b{font:inherit;font-weight:650;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--fg);cursor:pointer}
+.pr-btns button.danger{border-color:#e6a39b;color:#b42318}.pr-btns button.main,.pr-m .pr-b.main{background:var(--accent);border-color:var(--accent);color:#fff}
+.pr-m input[type=text],.pr-m input[type=number]{font:inherit;padding:7px 9px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--fg);width:100%;box-sizing:border-box}
+.pr-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.pr-g label{display:flex;flex-direction:column;gap:3px;font-size:.78rem;color:var(--muted)}
+.pr-err{color:#b42318;font-weight:650;min-height:1em}.pr-ok{color:#24613d;font-weight:650}`;
   let KEY = "", host = null, part = "log", days = 90, biz = "", action = "", q = "", LOG = [], BIZ = [];
 
-  async function call(path) {
-    const r = await fetch("/api/payroll/admin/" + path, { headers: { "x-admin-key": KEY } });
+  async function call(path, body) {
+    const r = await fetch("/api/payroll/admin/" + path, body ? { method: "POST", headers: { "x-admin-key": KEY, "content-type": "application/json" }, body: JSON.stringify(body) } : { headers: { "x-admin-key": KEY } });
     const j = await r.json().catch(() => ({})); if (!r.ok || !j.ok) throw new Error(j.error || "Request failed"); return j;
   }
   async function load(key, el) {
@@ -35,7 +44,7 @@
     if (!document.getElementById("prCss")) { const s = document.createElement("style"); s.id = "prCss"; s.textContent = css; document.head.appendChild(s); }
     el.innerHTML = `<div class="wpa-card wide" style="gap:10px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
       <h3 style="margin:0">Payroll</h3><div class="pr-seg"><button data-p="log" aria-pressed="${part === "log"}">Change log</button><button data-p="biz" aria-pressed="${part === "biz"}">Businesses</button></div></div>
-      <p class="sub" style="margin:0">Every pay run and pay stub saved, edited or deleted in the <a href="/tools/payroll/employer/" target="_blank" rel="noopener">employer payroll portal</a>, with the employer's account, IP, reason and the amounts before and after. Employers can't change or remove these records.</p></div>
+      <p class="sub" style="margin:0">Every pay run and pay stub saved, edited or deleted in the <a href="/tools/payroll/employer/" target="_blank" rel="noopener">employer payroll portal</a>, with the employer's account, IP, reason and the amounts before and after. Employers can't change or remove these records. Open a row to edit or delete that pay stub, undo the employer's change, or restore what was deleted; your changes are logged as <b>WorkerPool admin</b>.</p></div>
       <div id="prBody" style="margin-top:14px"><div class="wpa-empty">Loading…</div></div>`;
     el.querySelectorAll("[data-p]").forEach((b) => b.onclick = () => { part = b.dataset.p; load(KEY, host); });
     try {
@@ -57,7 +66,7 @@
       </div>
       <div class="pr-box"><table class="pr-t"><thead><tr><th>When</th><th>Change</th><th>Business</th><th>Employee</th><th>Pay date</th><th>By</th><th>Reason</th><th>Amounts</th></tr></thead><tbody>
       ${rows.map((r) => { const a = ACT[r.action] || [r.action, "info"]; return `<tr class="r" data-id="${esc(r.id)}"><td>${esc(when(r.t))}</td><td><span class="pr-pill ${a[1]}">${esc(a[0])}</span></td><td>${esc(r.biz_name || "")}</td><td>${esc(r.emp_name || "")}</td><td>${esc(day(r.pay_date))}</td><td>${esc(r.actor_email || "")}</td><td>${esc(r.reason || "")}</td><td>${esc(r.summary || "")}</td></tr>`; }).join("") || `<tr><td colspan="8" class="pr-note">Nothing in this period.</td></tr>`}
-      </tbody></table></div><p class="pr-note">Times are Alberta time. Click a row to see the pay stub before and after.</p>`;
+      </tbody></table></div><p class="pr-note">Times are Alberta time. Click a row to see the pay stub before and after, and to edit, delete, undo or restore it.</p>`;
     b.querySelector("#prDays").onchange = (e) => { days = +e.target.value; load(KEY, host); };
     b.querySelector("#prBiz").onchange = (e) => { biz = e.target.value; load(KEY, host); };
     b.querySelector("#prAct").onchange = (e) => { action = e.target.value; load(KEY, host); };
@@ -89,8 +98,131 @@
         ${r.before ? `<div class="pr-note"><b>Inputs before:</b> ${esc(inputs(r.before))}</div>` : ""}${r.after ? `<div class="pr-note"><b>Inputs after:</b> ${esc(inputs(r.after))}</div>` : ""}
         ${r.after && r.after.overrides ? `<div class="pr-note"><b>Amounts corrected by hand:</b> ${esc(Object.entries(r.after.overrides).map(([k, v]) => ({ cpp: "CPP", cpp2: "CPP2", ei: "EI", fedTax: "Federal tax", provTax: "Alberta tax", afterTax: "Other deduction" }[k] || k) + " " + money(v)).join(", "))}</div>` : ""}
         <details><summary class="pr-note" style="cursor:pointer">Full record (JSON)</summary>${r.before ? `<p class="pr-note">Before</p><pre>${esc(JSON.stringify(r.before, null, 2))}</pre>` : ""}${r.after ? `<p class="pr-note">After</p><pre>${esc(JSON.stringify(r.after, null, 2))}</pre>` : ""}</details>
-        <div class="pr-note">Browser: ${esc(r.ua || "")}</div>`;
+        <div class="pr-note">Browser: ${esc(r.ua || "")}</div>
+        ${actions(r)}`;
+      wire(m, r);
     } catch (e) { m.firstElementChild.innerHTML = `<div>${esc(e.message)}</div><button class="dl" data-x>Close</button>`; }
+  }
+  /* ---------- admin actions ---------- */
+  function actions(r) {
+    const sn = r.stubNow, rn = r.runNow, btn = [];
+    if (sn) {
+      if (sn.deleted) btn.push(`<button class="main" data-a="stub-restore">Restore this pay stub</button>`);
+      else {
+        btn.push(`<button class="main" data-a="edit">Edit pay stub</button>`);
+        if (r.before && (r.action === "stub_edited" || r.action === "stub_reverted")) btn.push(`<button data-a="stub-revert">Undo this change</button>`);
+        btn.push(`<button class="danger" data-a="stub-delete">Delete pay stub</button>`);
+      }
+    }
+    if (rn && !r.stub_id) {
+      if (rn.deleted) btn.push(`<button class="main" data-a="run-restore">Restore this pay run</button>`);
+      else btn.push(`<button class="danger" data-a="run-delete">Delete whole pay run</button>`);
+    }
+    if (!btn.length) return "";
+    const state = sn ? (sn.deleted ? `This pay stub is deleted now (${esc(when(sn.deleted))}).` : `This pay stub now: gross ${money(sn.gross)}, net ${money(sn.net)}${sn.same ? " (as shown under After)" : r.after ? " (changed again since this entry)" : ""}.`)
+      : rn ? (rn.deleted ? `This pay run is deleted now.` : `This pay run is live.`) : "";
+    return `<div class="pr-act"><h4>Admin actions</h4><div class="pr-note">${state} The employer and employee portals show the change at once, and it's added to this log as WorkerPool admin.</div>
+      <div class="pr-btns">${btn.join("")}</div>
+      <div data-confirm hidden><label class="pr-note" style="display:flex;flex-direction:column;gap:4px">Reason <small>(required, kept in the change log)</small><input type="text" data-reason maxlength="500" placeholder="e.g. Employer entered the wrong hours"></label>
+        <div class="pr-btns" style="margin-top:8px"><button class="main" data-go></button><button data-cancel>Cancel</button></div></div>
+      <div class="pr-err" data-err></div></div>`;
+  }
+  const LBL = { "stub-delete": "Delete pay stub", "stub-restore": "Restore pay stub", "stub-revert": "Undo this change", "run-delete": "Delete pay run", "run-restore": "Restore pay run" };
+  function wire(m, r) {
+    const box = m.querySelector(".pr-act"); if (!box) return;
+    const cf = box.querySelector("[data-confirm]"), err = box.querySelector("[data-err]");
+    let pending = null;
+    box.addEventListener("click", async (e) => {
+      const a = e.target.closest("[data-a]");
+      if (a) {
+        err.textContent = "";
+        if (a.dataset.a === "edit") return editStub(r.stub_id, m);
+        pending = a.dataset.a; cf.hidden = false; cf.querySelector("[data-go]").textContent = LBL[pending];
+        cf.querySelector("[data-go]").className = /delete/.test(pending) ? "danger" : "main"; cf.querySelector("[data-reason]").focus(); return;
+      }
+      if (e.target.closest("[data-cancel]")) { cf.hidden = true; pending = null; return; }
+      if (e.target.closest("[data-go]") && pending) {
+        const reason = cf.querySelector("[data-reason]").value.trim();
+        if (reason.length < 3) { err.textContent = "Enter the reason."; return; }
+        const body = { reason }; if (pending === "stub-revert") body.logId = r.id; else body.id = pending.startsWith("run") ? r.run_id : r.stub_id;
+        e.target.disabled = true;
+        try { await call(pending, body); m.remove(); await load(KEY, host); toast(LBL[pending] + ": done."); }
+        catch (x) { err.textContent = x.message; e.target.disabled = false; }
+      }
+    });
+  }
+  function toast(t) { const d = document.createElement("div"); d.textContent = t; d.style.cssText = "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#24613d;color:#fff;padding:10px 16px;border-radius:12px;z-index:90;font-weight:650"; document.body.appendChild(d); setTimeout(() => d.remove(), 3000); }
+  let engine = null;
+  function loadEngine() {
+    if (window.WP_PAYROLL && window.WP_PAY_UI) return Promise.resolve();
+    if (engine) return engine;
+    const add = (src) => new Promise((ok, no) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => no(new Error("The payroll calculator didn't load. Refresh and try again.")); document.head.appendChild(s); });
+    return (engine = add("/tools/payroll/engine.js?v=2").then(() => add("/tools/payroll/stub.js?v=1")));
+  }
+  const OVR = [["cpp", "CPP"], ["cpp2", "CPP2"], ["ei", "EI"], ["fedTax", "Federal income tax"], ["provTax", "Alberta income tax"], ["afterTax", "Other deduction (after tax)"]];
+  const INP = [["regHours", "Regular hours"], ["otHours", "Overtime hours"], ["statHours", "Holiday pay hours"], ["vacTakenPay", "Vacation pay taken ($)"], ["bonus", "Bonus ($)"], ["otherTaxable", "Other taxable ($)"], ["afterTax", "One-time deduction ($)"]];
+  async function editStub(stubId, parent) {
+    const m = document.createElement("div"); m.className = "pr-m"; m.style.zIndex = 85; m.innerHTML = `<div>Loading…</div>`; document.body.appendChild(m);
+    const close = () => m.remove();
+    m.addEventListener("click", (e) => { if (e.target === m || e.target.closest("[data-x]")) close(); });
+    let j;
+    try { [j] = await Promise.all([call("stub?id=" + encodeURIComponent(stubId)), loadEngine()]); }
+    catch (e) { m.firstElementChild.innerHTML = `<div>${esc(e.message)}</div><button class="pr-b" data-x>Close</button>`; return; }
+    const E = window.WP_PAYROLL, U = window.WP_PAY_UI, num = U.num;
+    const st = j.stub, run = j.run || {}, biz = j.biz || {};
+    const d = st.data || {}, emp = JSON.parse(JSON.stringify(d.emp || {}));
+    const inp = Object.assign({ regHours: "", otHours: "", statHours: "", vacTakenPay: "", bonus: "", otherTaxable: "", afterTax: "" }, d.input || {});
+    const orig = d.res || {}, ov = {}, eiF = num(biz.eiFactor) || 1.4;
+    const opts = { province: biz.province || "AB", freq: run.freq || "biweekly", employerEiFactor: eiF };
+    const ytd = U.ytdBefore(j.others || [], st.pay_date, biz.opening || emp.ytd, biz.opening ? biz.openingYear : emp.ytdYear, st.id);
+    let res = JSON.parse(JSON.stringify(orig));
+    const cur = () => {
+      const r = JSON.parse(JSON.stringify(res));
+      OVR.forEach(([k]) => { if (ov[k] !== "" && ov[k] != null && isFinite(+ov[k])) r[k] = E.R2(+ov[k]); });
+      r.tax = E.R2(num(r.fedTax) + num(r.provTax) + num(r.extraTax));
+      r.totalDed = E.R2(num(r.cpp) + num(r.cpp2) + num(r.ei) + r.tax + num(r.rrsp) + num(r.union) + num(r.afterTax));
+      r.net = E.R2(num(r.gross) - r.totalDed);
+      r.employer = { cpp: num(r.cpp), cpp2: num(r.cpp2), ei: E.R2(num(r.ei) * eiF) }; r.employer.total = E.R2(r.employer.cpp + r.employer.cpp2 + r.employer.ei);
+      r.remit = E.R2(num(r.cpp) + num(r.cpp2) + num(r.ei) + r.tax + r.employer.total);
+      return r;
+    };
+    const isSal = emp.payType === "salary";
+    const f = (attr, k, l, v, ph) => `<label>${l}<input type="number" step="0.01" data-${attr}="${k}" value="${esc(v ?? "")}" placeholder="${esc(ph || "")}"></label>`;
+    m.firstElementChild.innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><h3 style="margin:0">Edit pay stub: ${esc(U.empName(emp))}</h3><button class="pr-b" data-x>Close</button></div>
+      <div class="pr-note">${esc(biz.name || "")} · pay date ${esc(day(st.pay_date))} · ${esc(run.freq || "")}. Change the hours or pay and press <b>Recalculate</b> (CRA formulas, with this employee's year-to-date), or correct an amount by hand.</div>
+      <div class="pr-g">${isSal ? f("p", "salary", "Annual salary ($)", emp.salary) : f("p", "rate", "Hourly rate ($)", emp.rate)}
+        ${INP.map(([k, l]) => f("i", k, l, inp[k])).join("")}
+        ${f("p", "vacPct", "Vacation pay %", emp.vacPct)}${f("p", "tdFed", "TD1 federal claim ($)", emp.tdFed, "Basic")}${f("p", "tdProv", "TD1AB claim ($)", emp.tdProv, "Basic")}</div>
+      <div class="pr-btns"><button data-recalc>Recalculate</button></div>
+      <div class="pr-note"><b>Correct an amount by hand</b> (leave empty to keep the calculated amount)</div>
+      <div class="pr-g">${OVR.map(([k, l]) => f("o", k, l, "")).join("")}</div>
+      <div data-prev></div>
+      <label class="pr-note" style="display:flex;flex-direction:column;gap:4px">Reason <small>(required, kept in the change log)</small><input type="text" data-reason maxlength="500" placeholder="e.g. Hours corrected from timesheet"></label>
+      <div class="pr-err" data-err></div>
+      <div class="pr-btns"><button class="main" data-save>Save changes</button><button data-x>Cancel</button></div>`;
+    const fill = () => OVR.forEach(([k]) => { m.querySelector(`[data-o="${k}"]`).placeholder = (+res[k] || 0).toFixed(2); });
+    const prev = () => { const r = cur(); const row = (l, k) => `<tr><td>${l}</td><td>${money(orig[k])}</td><td class="${Math.abs(num(orig[k]) - num(r[k])) >= 0.005 ? "pr-ch" : ""}">${money(r[k])}</td></tr>`;
+      m.querySelector("[data-prev]").innerHTML = `<table class="pr-t"><thead><tr><th>Amount</th><th>Now</th><th>After saving</th></tr></thead><tbody>${row("Gross", "gross")}${row("CPP", "cpp")}${row("CPP2", "cpp2")}${row("EI", "ei")}${row("Income tax", "tax")}${row("Deductions", "totalDed")}${row("Net pay", "net")}${row("Remittance", "remit")}</tbody></table>`; };
+    fill(); prev();
+    m.addEventListener("input", (e) => { const t = e.target; if (t.dataset.i) inp[t.dataset.i] = t.value; if (t.dataset.p) emp[t.dataset.p] = t.value; if (t.dataset.o != null && t.dataset.o !== "") { ov[t.dataset.o] = t.value; prev(); } });
+    m.addEventListener("click", async (e) => {
+      const err = m.querySelector("[data-err]");
+      if (e.target.closest("[data-recalc]")) {
+        try { res = E.calcPay(emp, inp, ytd, opts); } catch (x) { err.textContent = x.message; return; }
+        OVR.forEach(([k]) => { ov[k] = ""; m.querySelector(`[data-o="${k}"]`).value = ""; }); fill(); prev(); return;
+      }
+      if (e.target.closest("[data-save]")) {
+        const reason = m.querySelector("[data-reason]").value.trim();
+        if (reason.length < 3) { err.textContent = "Enter the reason for the change."; return; }
+        const changed = OVR.filter(([k]) => ov[k] !== "" && ov[k] != null).map(([k]) => k), fin = cur();
+        const prevOv = d.overrides && !changed.length && JSON.stringify(res) === JSON.stringify(orig) ? d.overrides : null;
+        e.target.disabled = true;
+        try {
+          await call("stub-edit", { id: st.id, version: st.version, reason, data: { emp, input: inp, res: fin, overrides: changed.length ? Object.fromEntries(changed.map((k) => [k, fin[k]])) : prevOv } });
+          close(); if (parent) parent.remove(); await load(KEY, host); toast("Pay stub saved.");
+        } catch (x) { err.textContent = x.message; e.target.disabled = false; }
+      }
+    });
   }
   window.WPPayrollAdmin = { load };
 })();
