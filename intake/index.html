@@ -63,6 +63,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible,a:focus-visible{out
 .points li{display:flex;gap:10px;color:var(--muted)}
 .points li::before{content:"";flex:none;width:8px;height:8px;border-radius:2px;background:var(--accent-2);margin-top:.55em}
 .stack{display:flex;flex-direction:column;gap:12px}
+.docnote{position:sticky;top:58px;z-index:4;background:var(--accent-soft);border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-size:.88rem;box-shadow:0 4px 14px rgba(0,0,0,.06)}
 .bar{position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 0;display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:16px}
 .meter{flex:1;min-width:140px;height:10px;border-radius:999px;background:var(--line);overflow:hidden}
 .meter i{display:block;height:100%;background:var(--accent-2);transition:width .3s}
@@ -134,7 +135,7 @@ footer a{color:var(--muted)}
 <script src="/assets/chat.js?v=8" defer></script>
 <script src="/assets/intake-live.js?v=1" defer></script>
 <script type="module">
-import { FORMS, formOf, COUNTRIES, when, sectionOn, fieldOn, missing, progress, applicantName, CONSENT_TEXT, KEEP_TEXT, KEEP_DAYS, partnerConsent, returnScope, returnLabels, RETURN_DOCS } from "/assets/intake-config.js?v=13";
+import { FORMS, formOf, COUNTRIES, when, sectionOn, fieldOn, missing, progress, applicantName, CONSENT_TEXT, KEEP_TEXT, KEEP_DAYS, partnerConsent, returnScope, returnLabels, RETURN_DOCS } from "/assets/intake-config.js?v=14";
 
 const $ = (s, r = document) => r.querySelector(s);
 const view = $("#view");
@@ -418,6 +419,7 @@ function draw() {
     <form id="ff" novalidate>${form.sections.map(secHtml).join("")}
       <details class="sec${locked(RETURN_DOCS) ? " lock" : scope ? " back" : ""}" data-sec="__docs"${locked(RETURN_DOCS) && !reqs.length ? "" : " open"}><summary><h2>Documents</h2><span class="st"></span></summary><div class="body">
         <p class="intro">Upload a clear scan or photo of each document. You can add more than one file for any item. The list changes with your answers above.</p>
+        <div class="docnote" id="docNote"><b>You can submit this form even if documents are missing.</b> Documents marked "Required" are needed for the application, but you can send your form now with some or none of them and upload the rest later. You'll see a warning listing what's missing before you submit.</div>
         <div class="stack" id="docList">${[...form.docs.filter((d) => asked.has(d.k)), ...form.docs.filter((d) => !asked.has(d.k))].map(docHtml).join("")}</div></div></details>
       <div class="card" id="finish"><h2>Review and submit</h2>
         <div id="missWrap"></div>
@@ -570,7 +572,8 @@ async function submit() {
   await flush(); if (dirty) { err.textContent = "Your latest answers aren't saved yet. Check your connection and try again."; return; }
   if (!$("#cConsent").checked || !keepPick()) { err.textContent = "Give your consent and choose whether we should save your complete file."; return; }
   const keep = keepPick(), label = b.textContent, part = !!window.__miss;
-  if (part && !confirm(`${window.__miss} required item${window.__miss > 1 ? "s are" : " is"} still missing.\n\nSubmit what you have so far? You can come back and finish the rest later (press Continue filling on your form).`)) return;
+  const dmiss = form.docs.filter((d) => (d.r || asked.has(d.k)) && when(d.if, data) && !keys().has(d.k)), qmiss = window.__miss - dmiss.length;
+  if (part && !confirm(`Warning: ${[dmiss.length ? `${dmiss.length} required document${dmiss.length > 1 ? "s are" : " is"} missing` : "", qmiss > 0 ? `${qmiss} required answer${qmiss > 1 ? "s are" : " is"} missing` : ""].filter(Boolean).join(" and ")}.${dmiss.length ? "\n\nMissing documents:\n" + dmiss.slice(0, 15).map((d) => "• " + d.l).join("\n") + (dmiss.length > 15 ? `\n…and ${dmiss.length - 15} more` : "") : ""}\n\nYou can still submit what you have now and upload the rest later (press Continue filling on your form). Submit anyway?`)) return;
   if (!confirm(cur.firm ? `Submit this form now?\n\nYour answers and documents will be shared with ${cur.firm}.` : `Submit this form now?\n\nYou agree that WorkerPool will permanently destroy your uploaded documents once your file is complete and share the complete file with you.\n\nSave a copy with WorkerPool: ${keep === "yes" ? "Yes" : "No"}`)) return;
   b.disabled = true; b.dataset.busy = "1"; b.textContent = "Submitting…";
   const r = await api("/api/intake/submit", { method: "POST", body: JSON.stringify({ id: cur.id, consent: true, keep: cur.firm ? undefined : keep, partial: part }) });

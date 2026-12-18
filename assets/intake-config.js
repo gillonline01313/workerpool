@@ -2815,14 +2815,14 @@ const D_AB = [
   { k: "resume", l: "Resume (CV)", r: 1 },
   { k: "offer", l: "Current Alberta job offer letter or employment contract", r: 1, if: "job.has_offer!=No", h: "On company letterhead: job title, duration, pay and other compensation, hours per week, work conditions and location, daily duties, minimum qualifications, a company contact with a business email, and signed by you and a manager with hiring authority." },
   { k: "emp_decl", l: "Employer Declaration and Authorization form, completed and signed by the employer", r: 1, if: `job.has_offer!=No&${AB_INVITED}`, h: "Required for the application. We can prepare it for your employer to sign; send it as soon as you are invited." },
-  { k: "pay", l: "Latest 3 pay stubs from each employer", h: "For the AAIP application, also upload every pay statement from the last 3 months from your current employer. They must meet Alberta Employment Standards: pay period, rate, hours, deductions and taxable benefits. Statements made with an online calculator aren't accepted." },
-  { k: "t4", l: "T4 slips for the last two years", h: "Every T4 from every Canadian employer for the last two tax years." },
-  { k: "noa", l: "Notices of Assessment (NOA) from CRA for the last two years", h: "Download them from CRA My Account." },
+  { k: "pay", l: "Latest 3 pay stubs from each employer", r: 1, h: "For the AAIP application, also upload every pay statement from the last 3 months from your current employer. They must meet Alberta Employment Standards: pay period, rate, hours, deductions and taxable benefits. Statements made with an online calculator aren't accepted." },
+  { k: "t4", l: "T4 slips for the last two years", r: 1, if: AB_IN, h: "Every T4 from every Canadian employer for the last two tax years." },
+  { k: "noa", l: "Notices of Assessment (NOA) from CRA for the last two years", r: 1, if: AB_IN, h: "Download them from CRA My Account." },
   { k: "ref_letters", l: "Reference letters from present and past employers in this occupation", r: 1, h: "Same details as a job offer: title, dates, hours, pay, duties, signed by a manager with a business email. If an employer won't give one, upload that job's offer letter or contract." },
   { k: "permits", l: "Current and earlier work permits", r: 1, if: AB_IN },
   { k: "lmia", l: "LMIA confirmation letter and annex for each work permit, or proof of the LMIA exemption", r: 1, if: `${AB_IN}&emp.lmia=LMIA|LMIA-exempt (employer-specific)` },
-  { k: "education", l: "Education documents from 12th grade onwards: certificates, diplomas, degrees, mark sheets and transcripts", h: "Every level from 12th grade (or high school graduation) up to your highest credential, in Canada or abroad. For Canadian studies include the final transcript." },
-  { k: "eca", l: "Educational credential assessment (ECA) report, if done", h: "From an IRCC-designated organization (WES, IQAS, ICAS and others)." },
+  { k: "education", l: "Education documents from 12th grade onwards: certificates, diplomas, degrees, mark sheets and transcripts", r: 1, h: "Every level from 12th grade (or high school graduation) up to your highest credential, in Canada or abroad. For Canadian studies include the final transcript." },
+  { k: "eca", l: "Educational credential assessment (ECA) report, if done", r: 1, if: "education.eca=Have one", h: "From an IRCC-designated organization (WES, IQAS, ICAS and others)." },
   { k: "trade_cert", l: "Alberta trade certificate (Alberta Apprenticeship and Industry Training)", r: 1, if: "education.trade_cert=Yes" },
   { k: "licence", l: "Alberta licence, registration or certificate for the regulated occupation (or proof you applied)", r: 1, if: "job.regulated=Yes" },
   { k: "rel_birth", l: "Alberta relative: birth or adoption documents showing the direct relationship", r: 1, if: "relative.has=Yes" },
@@ -2848,8 +2848,6 @@ const D_AB = [
   ...D_OTHER,
 ];
 
-const D_AB_OPTIONAL = D_AB.map(({ r, ...d }) => d);   // every Alberta PNP document is optional; the team asks for what's missing
-
 const AAIP_WORKER = {
   key: "aaip-worker",
   name: "Alberta PNP (AAIP) – Worker EOI and application",
@@ -2864,15 +2862,15 @@ const AAIP_WORKER = {
     AB_REL, ref("jobs"), BC_ADDR, AB_FAM, AB_FUNDS, AB_HIST, ref("travel"), ref("trips"),
     ...AB_TAIL, ...END,
   ],
-  docs: D_AB_OPTIONAL,
+  docs: D_AB,
 };
 
-/* Tax and pay records asked in every work permit form (all optional). They replace the older combined Canadian
+/* Tax and pay records asked in every work permit form (required; a client can still submit without them, with a warning). They replace the older combined Canadian
    "pay stubs and T4s" slot (key "pay") where a form had one, keeping its question-specific slots. */
 const D_WP_TAX = [
-  { k: "t4", l: "T4 slips for the last two years", h: "Every T4 from every Canadian employer for the last two tax years, if you worked in Canada." },
-  { k: "noa", l: "Notices of Assessment (NOA) from CRA for the last two years", h: "If you filed Canadian taxes. Download them from CRA My Account." },
-  { k: "paystubs3", l: "Latest 3 pay stubs from each employer", h: "From every employer you work for now (in Canada or abroad), and your most recent ones from earlier employers." },
+  { k: "t4", l: "T4 slips for the last two years", r: 1, h: "Every T4 from every Canadian employer for the last two tax years. Never worked in Canada? Leave it empty; you can still submit." },
+  { k: "noa", l: "Notices of Assessment (NOA) from CRA for the last two years", r: 1, h: "Download them from CRA My Account. Never filed Canadian taxes? Leave it empty; you can still submit." },
+  { k: "paystubs3", l: "Latest 3 pay stubs from each employer", r: 1, h: "From every employer you work for now (in Canada or abroad), and your most recent ones from earlier employers." },
 ];
 const WP_KEYS = ["wp-lmia-out", "wp-exempt-out", "c11-out", "c16-out", "sowp-out", "iec-out", "wp-ext", "wp-renew", "c11-in", "c16-in", "pgwp", "sowp-in", "bowp", "vowp", "restore-wp"];
 const withWpTax = (f) => {
