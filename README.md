@@ -241,6 +241,12 @@ Run `schema-assessments.sql` in the D1 console once. Assessments a candidate agr
 
 To update draws or rules, edit `tools/src/prov_bc.js`, `prov_ab.js` or `prov_mb.js` (province data and scoring) or `tools/src/template.html` (shared form, Express Entry and RCIP), then run `python3 tools/src/build.py` and commit the regenerated `tools/*/index.html`.
 
+## Payroll (/tools/payroll/)
+
+Free payroll for employers, Alberta only for now (the province list shows the others as coming soon). Six tabs: **Business** (province, employer details, CRA payroll account, pay frequency, remitter type, employer EI rate), **Employees** (pay type, rate or salary, overtime rate, vacation pay paid/accrued/none, TD1 and TD1AB claims, RRSP/union/other deductions, CPP/EI exemptions, opening year-to-date amounts), **Run payroll** (hours, overtime, holiday hours, vacation taken, bonus, other earnings), **Pay stubs** (printable), **Remittance & PD7A** (employee and employer shares, PD7A figures for each remitting period with the due date for regular, quarterly and accelerated remitters) and **History & backup** (saved runs, JSON export/import).
+
+Nothing is sent to the server: data is kept in the browser's localStorage (`wp_payroll_v1`). Saved runs carry year-to-date amounts so CPP, CPP2 and EI stop at the yearly maximums, and the PD7A adds every pay date in the period. Formulas are CRA T4127 Option 1 for 2026 (122nd edition; the July 2026 edition lists no Alberta change), including CPP2, the Alberta supplemental credit (K5P) and the bonus method, in `tools/payroll/engine.js`. Tests: `node scripts/payroll/engine.test.mjs`. **Every January** add the new year's rates (CPP/CPP2/EI maximums, federal and Alberta brackets and constants, basic amounts, CEA, K5P threshold) to `engine.js`; pay dates outside 2026 show a warning until then. To add a province, add its brackets and credits to `PROV` and set `enabled: true`.
+
 ## Flight Deal Finder (/tools/flights/)
 
 Finds the cheapest way to fly between two cities: regular tickets, self-transfer routes through up to 10 hub airports (`HUBS` in `functions/_flights.js`), cheaper days within 3 days, nearby airports, and two one-ways instead of a return. Prices come from the Travelpayouts (Aviasales) Data API: fares Aviasales users found in the last 48 hours. Every "Book" link carries your partner marker, so bookings earn commission.
