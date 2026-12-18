@@ -11,6 +11,12 @@
    - Approved / Refused / Withdrawn closes the file.
    Loaded by admin/index.html; the API is functions/api/fstatus/[[path]].js. Opens at /admin/#fstatus=<id>. */
 (function () {
+  // Integrated File Management System (partner portal): when a client is chosen first (window.WP_CLIENT), this
+  // screen shows only that client's items and new ones start with their details.
+  const WPC = () => window.WP_CLIENT || null;
+  const forClient = (name, email) => { const c = WPC(); if (!c) return true; const e = String(email || "").trim().toLowerCase();
+    return c.email ? e === c.email : String(name || "").trim().toLowerCase() === c.name.trim().toLowerCase(); };
+
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const when = (t) => t ? new Date(t).toLocaleString("en-CA", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "–";
   const dayOf = (t) => t ? new Date(t.length === 10 ? t + "T12:00:00" : t).toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" }) : "–";
@@ -186,12 +192,12 @@ textarea.fs-in{min-height:90px;resize:vertical}
       <div class="fs-list" id="fsRows"></div></div>`;
     finder($("#fsFindHost"));
     body.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { S.filter = b.dataset.f; drawList(); }));
-    $("#fsAdd").onclick = () => { S.view = "make"; drawNew({}); };
+    $("#fsAdd").onclick = () => { S.view = "make"; drawNew(WPC() ? { client: WPC() } : {}); };
     drawRows();
   }
   function drawRows() {
     const box = $("#fsRows"); if (!box) return;
-    const R = (groups()[S.filter] || []).filter((f) => matches(f, S.q));
+    const R = (groups()[S.filter] || []).filter((f) => forClient(f.name, f.email) && matches(f, S.q));
     box.innerHTML = R.length ? R.map((f) => `<button type="button" class="fs-row${f.req_open ? " req" : ""}" data-id="${esc(f.id)}">
         <span><b>${esc(f.name)}</b><small>${esc(f.email || "")}${f.phone ? " · " + esc(f.phone) : ""}</small></span>
         <span>${esc(f.title || "–")}<small>${f.app_no ? "App # " + esc(f.app_no) : "No application number"}${f.rcic_name ? " · RCIC " + esc(f.rcic_name) : ""}</small></span>
@@ -210,9 +216,9 @@ textarea.fs-in{min-height:90px;resize:vertical}
         <p class="fs-mut" style="margin:0">Pick the client from Intake forms, Final review, Temporary forms or the CRM to fill this in, or type it.</p>
         <div class="fs-find"><label><span aria-hidden="true">🔍</span><input id="fsPick" autocomplete="off" placeholder="Find the client in every tab: name or email…" value="${esc(pre.q || "")}"></label><div class="fs-res" id="fsPickRes" hidden></div></div>
         <div class="fs-grid">
-          <label class="fs-l">Client name *<input class="fs-in" id="n_name" value="${esc(pre.q && !/@/.test(pre.q) ? pre.q : "")}"></label>
-          <label class="fs-l">Email * (updates go here)<input class="fs-in" id="n_email" type="email" value="${esc(pre.q && /@/.test(pre.q) ? pre.q : "")}"></label>
-          <label class="fs-l">Phone<input class="fs-in" id="n_phone"></label>
+          <label class="fs-l">Client name *<input class="fs-in" id="n_name" value="${esc(pre.client ? pre.client.name : pre.q && !/@/.test(pre.q) ? pre.q : "")}"></label>
+          <label class="fs-l">Email * (updates go here)<input class="fs-in" id="n_email" type="email" value="${esc(pre.client ? pre.client.email : pre.q && /@/.test(pre.q) ? pre.q : "")}"></label>
+          <label class="fs-l">Phone<input class="fs-in" id="n_phone" value="${esc(pre.client ? pre.client.phone || "" : "")}"></label>
           <label class="fs-l">File (what was applied for)<input class="fs-in" id="n_title" placeholder="e.g. Work permit extension (inside Canada)"></label>
           <label class="fs-l">IRCC application number<input class="fs-in" id="n_app" placeholder="e.g. W307123456"></label>
           <label class="fs-l">Date submitted<input class="fs-in" id="n_sub" type="date" value="${new Date().toLocaleDateString("en-CA")}"></label>

@@ -4,6 +4,12 @@
    passphrase, can decrypt them, and it copies them straight to the clipboard: they are never shown on screen.
    Loaded by admin/index.html; the API is functions/api/cards/[[path]].js. */
 (function () {
+  // Integrated File Management System (partner portal): when a client is chosen first (window.WP_CLIENT), this
+  // screen shows only that client's items and new ones start with their details.
+  const WPC = () => window.WP_CLIENT || null;
+  const forClient = (name, email) => { const c = WPC(); if (!c) return true; const e = String(email || "").trim().toLowerCase();
+    return c.email ? e === c.email : String(name || "").trim().toLowerCase() === c.name.trim().toLowerCase(); };
+
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const when = (t) => t ? new Date(t).toLocaleString("en-CA", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "–";
   const dayOf = (t) => t ? new Date(t).toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" }) : "–";
@@ -241,6 +247,7 @@
       S.busy = false;
     };
     $("#cnMake").onclick = () => mk(false); $("#cnSend").onclick = () => mk(true);
+    { const c = WPC(); if (c) { for (const [id, v] of [["cnName", c.name], ["cnEmail", c.email], ["cnPhone", c.phone]]) { const i = $("#" + id); if (i && !i.value) i.value = v || ""; } } }
     if (window.WPConsole && window.WPConsole.rcicSelect) window.WPConsole.rcicSelect($("#cnRcic"));
     drawMade(); drawList();
   }
@@ -266,7 +273,7 @@
     const el = $("#crListWrap"); if (!el) return;
     const L = S.list || [], q = S.q.toLowerCase();
     const n = (f) => L.filter((r) => { const k = S.filter; S.filter = f; const ok = inFilter(r); S.filter = k; return ok; }).length;
-    const rows = L.filter(inFilter).filter((r) => !q || [r.name, r.holder, r.email, r.phone, r.purpose, r.last4].join(" ").toLowerCase().includes(q));
+    const rows = L.filter(inFilter).filter((r) => forClient(r.name, r.email)).filter((r) => !q || [r.name, r.holder, r.email, r.phone, r.purpose, r.last4].join(" ").toLowerCase().includes(q));
     el.innerHTML = `<div class="cr-card"><div class="cr-acts" style="justify-content:space-between"><h3>Card requests</h3>
       <input class="cr-in" id="crQ" placeholder="Search name, email, phone, last 4" value="${esc(S.q)}" style="max-width:280px"></div>
       <div class="cr-seg">${[["received", "Card received"], ["open", "Waiting"], ["done", "Done / closed"], ["all", "All"]].map(([k, l]) => `<button type="button" data-f="${k}" aria-pressed="${S.filter === k}">${l} (${n(k)})</button>`).join("")}</div>
