@@ -3,6 +3,7 @@
 // Senders
 //   /api/esign/admin/*   WorkerPool admin (x-admin-key). Sees every envelope (master view), no limits.
 //   /api/esign/app/*     Subscribers, signed in with their WorkerPool account (wp_s cookie).
+//   /api/esign/partner/* Partner firms, signed in to the partner portal (wp_p cookie). Each envelope sent uses one eSign credit.
 //   Shared routes:  GET list · GET item?id= · POST new {title} · POST upload?id= (raw file, x-file-name) · POST clear {id}
 //                   GET doc?id= (original) · GET final?id= · GET cert?id= · POST save {...} · POST send {id} · POST void {id, reason, confirm} (out for signature or completed)
 //                   POST remind {id} · POST correct {id, rcpt, email, name} · POST copy {id} · POST delete {id} · POST rebuild {id}
@@ -23,6 +24,12 @@ import {
   normCode, syncStripeSub, access, maskEmail, fmtDate, fmtTime, sendCompleted, SITE, BRAND, MAX_ENVELOPE, MAX_RECIPIENTS, MAX_FIELDS, FIELD_TYPES,
   DISCLOSURE, DISCLOSURE_V, hmac, senderOf } from "../../_esign.js";
 import { esignSigned, esignDone, esignDeclined } from "../../_telegram.js";
+import { getPartner } from "../../_partners.js";
+import { ptoolsTables, useTool } from "../../_ptools.js";
+import { adminPrivacy, hiddenFirm } from "../../_scope.js";
+// Partner firms' envelopes are owned by "p:<firm id>". A paying firm's envelopes are private from the admin (see _scope.js).
+const firmOf = (e) => (e && typeof e.owner === "string" && e.owner.startsWith("p:") ? e.owner.slice(2) : null);
+const quiet = async (env, e) => { const f = firmOf(e); return f ? await hiddenFirm(env, f) : false; };   // no admin phone alerts for a private firm
 
 const isAdminKey = (request, env) => !!env.ADMIN_KEY && same(request.headers.get("x-admin-key") || "", env.ADMIN_KEY);
 const bad = (error, status = 400) => json({ ok: false, error }, status);
@@ -39,7 +46,8 @@ export async function onRequest(ctx) {
   try {
     if (area === "admin") {
       if (!isAdminKey(request, env)) return bad("Wrong admin key.", 401);
-      const owner = { id: "admin", admin: true, name: env.ESIGN_SENDER_NAME || "WorkerPool", email: env.ESIGN_SENDER_EMAIL || env.ADMIN_EMAIL || "" };
+      const pv = await adminPrivacy(env).catch(() => ({ deny: new Set() }));
+      const owner = { id: "admin", admin: true, name: env.ESIGN_SENDER_NAME || "WorkerPool", email: env.ESIGN_SENDER_EMAIL || env.ADMIN_EMAIL || "", deny: new Set([...pv.deny].map((x) => "p:" + x)) };
       if (ADMIN_BILL[route]) return await ADMIN_BILL[route](ctx, m);
       return await ownerRoutes(ctx, owner, route, m);
     }
@@ -53,6 +61,14 @@ export async function onRequest(ctx) {
       // without an active plan you can still open, download and manage what you already sent
       if (!a.ok && ["new", "upload", "save", "send", "copy"].includes(route)) return json({ ok: false, error: a.reason || "Subscribe to send documents.", needPlan: true }, 402);
       owner.access = a;
+      return await ownerRoutes(ctx, owner, route, m);
+    }
+    // Partner firms (partner portal, wp_p cookie): their own envelopes; each envelope sent uses one eSign credit
+    if (area === "partner") {
+      const p = await getPartner(request, env).catch(() => null);
+      if (!p || p.status !== "active") return bad("Sign in to your partner portal again.", 401);
+      await ptoolsTables(env);
+      const owner = { id: "p:" + p.id, admin: false, name: (p.rcic_name || p.contact || p.firm || "").trim() + (p.firm ? ` (${p.firm})` : ""), email: p.notify_email || p.email, partner: p };
       return await ownerRoutes(ctx, owner, route, m);
     }
     if (area === "s") return await signerRoutes(ctx, route, m);
@@ -74,6 +90,7 @@ export async function onRequest(ctx) {
 async function loadEnv(env, owner, id) {
   const e = await env.DB.prepare(`SELECT * FROM esign_envelopes WHERE id = ?1`).bind(str(id, 60)).first();
   if (!e || (!owner.admin && e.owner !== owner.id)) return null;
+  if (owner.admin && owner.deny && owner.deny.has(e.owner)) return null;   // a private partner firm's envelope
   return e;
 }
 const pubEnv = (e) => ({ id: e.id, owner: e.owner, owner_name: e.owner_name, rcic_id: e.rcic_id || null, owner_email: e.owner_email, title: e.title, message: e.message, status: e.status, seq: e.seq,
@@ -104,11 +121,13 @@ async function reactivateRecipient(env, e, r, { newLink = false, notify = true, 
   return { delivered, wasLocked };
 }
 
+// " AND e.owner NOT IN (…)" for the admin: private partner firms' envelopes stay out of admin lists
+const hideSql = (owner) => { const ids = owner.admin && owner.deny ? [...owner.deny].filter((x) => /^p:[A-Za-z0-9-]{8,64}$/.test(x)) : []; return ids.length ? ` AND e.owner NOT IN (${ids.map((x) => `'${x}'`).join(",")})` : ""; };
 async function ownerRoutes({ request, env }, owner, route, m) {
   const url = new URL(request.url), q = (k) => url.searchParams.get(k);
   if (route === "list" && m === "GET") {
     const scope = owner.admin ? (q("scope") || "mine") : "mine";
-    const where = owner.admin ? (scope === "all" ? "1 = 1" : scope === "subs" ? "e.owner != 'admin'" : "e.owner = 'admin'") : "e.owner = ?1";
+    const where = (owner.admin ? (scope === "all" ? "1 = 1" : scope === "subs" ? "e.owner != 'admin'" : "e.owner = 'admin'") : "e.owner = ?1") + hideSql(owner);
     const r = await env.DB.prepare(`SELECT e.id, e.owner, e.owner_name, e.owner_email, e.title, e.status, e.pages, e.created, e.updated, e.sent_at, e.completed_at, e.expires_at, e.final_error,
         (SELECT COUNT(*) FROM esign_recipients x WHERE x.env_id = e.id AND x.role = 'signer') AS signers,
         (SELECT COUNT(*) FROM esign_recipients x WHERE x.env_id = e.id AND x.role = 'signer' AND x.status = 'signed') AS signed,
@@ -154,7 +173,7 @@ async function ownerRoutes({ request, env }, owner, route, m) {
   if (route === "reactivate-all" && m === "POST") {
     const b = await readJson(request, 4000) || {}, newLink = b.mode === "new", everyone = !!b.all;
     const scope = owner.admin ? (b.scope || "all") : "mine";
-    const where = owner.admin ? (scope === "all" ? "1 = 1" : scope === "subs" ? "e.owner != 'admin'" : "e.owner = 'admin'") : "e.owner = ?1";
+    const where = (owner.admin ? (scope === "all" ? "1 = 1" : scope === "subs" ? "e.owner != 'admin'" : "e.owner = 'admin'") : "e.owner = ?1") + hideSql(owner);
     const rows = (await env.DB.prepare(`SELECT x.*, e.id AS e_id FROM esign_recipients x JOIN esign_envelopes e ON e.id = x.env_id
       WHERE ${where} AND e.status = 'sent' AND (e.expires_at IS NULL OR e.expires_at > ?${owner.admin ? 1 : 2}) AND x.role = 'signer'
       AND x.status IN ('sent','viewed','verified')${everyone ? "" : ` AND ${LOCKED_SQL}`} LIMIT 300`).bind(...(owner.admin ? [now()] : [owner.id, now()])).all()).results;
@@ -264,6 +283,9 @@ async function ownerRoutes({ request, env }, owner, route, m) {
     for (const r of signers) if (!fs.some((f) => f.rcpt_id === r.id && f.type === "signature")) return bad(`Place at least one Signature field for ${r.name}.`);
     if (owner.access && owner.access.limit && owner.access.used >= owner.access.limit)
       return json({ ok: false, needPlan: true, error: `You've sent ${owner.access.used} of ${owner.access.limit} envelopes this billing period. Upgrade your plan to send more.` }, 402);
+    // a partner firm: one eSign use per envelope sent ($0 / monthly plan / complimentary credit / paid credit)
+    if (owner.partner && !(await useTool(env, owner.partner, "es", `eSign: ${e.title || "document"}`, e.id)))
+      return json({ ok: false, needPlan: true, error: "You have no eSign credits left. Buy credits or a monthly plan under Credits & billing." }, 402);
     // fingerprint the exact document being sent
     const obj = await env.RESUMES.get(e.orig_key);
     const sha = await sha256hex_bytes(new Uint8Array(await obj.arrayBuffer()));
@@ -517,7 +539,7 @@ async function signerRoutes({ request, env }, route, m) {
       env.DB.prepare(`UPDATE esign_envelopes SET status = 'declined', ended_at = ?1, end_reason = ?2 WHERE id = ?3`).bind(t2, `Declined by ${r.name}: ${reason}`, e.id),
     ]);
     await logEvent(env, e, { rcpt: r.id, actor: who, action: "Declined to sign", detail: reason, request });
-    await esignDeclined(env, e, r.name, reason);
+    if (!(await quiet(env, e))) await esignDeclined(env, e, r.name, reason);
     if (e.owner_email) await mail(env, { to: e.owner_email, subject: `Declined: ${e.title}`, fromName: BRAND, replyTo: r.email,
       text: `${r.name} (${r.email}) declined to sign "${e.title}".\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}\n${SITE(env)}${e.owner === "admin" ? "/admin/" : "/esign/"}`,
       html: emailHtml({ heading: `${r.name} declined to sign`, lines: [`<b>${esc(e.title)}</b>`, `Reason: ${esc(reason)}`], button: "OPEN ESIGN", link: `${SITE(env)}${e.owner === "admin" ? "/admin/" : "/esign/"}`, foot: [`Envelope ID: ${e.id}`] }) });
@@ -557,8 +579,8 @@ async function signerRoutes({ request, env }, route, m) {
     let done = false;
     if (next === "done") {
       const fresh = await env.DB.prepare(`SELECT * FROM esign_envelopes WHERE id = ?1`).bind(e.id).first();
-      if (fresh.status === "sent") { done = await complete(env, fresh, request); await esignDone(env, fresh); }
-    } else await esignSigned(env, e, r.name);
+      if (fresh.status === "sent") { done = await complete(env, fresh, request); if (!(await quiet(env, fresh))) await esignDone(env, fresh); }
+    } else if (!(await quiet(env, e))) await esignSigned(env, e, r.name);
     return json({ ok: true, completed: next === "done", final: done });
   }
   return bad("Not found.", 404);

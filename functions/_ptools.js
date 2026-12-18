@@ -3,7 +3,8 @@
 //
 // PRICES. Every tool has a standard price (admin → Partners) and can have a firm's own price; both can be $0.
 //   Credits (per use): tr / pr = intake form (Temporary / Permanent residence), qf = temporary intake form,
-//   fr = final review, cc = card details capture, fs = file status updates. One credit = one client link or file.
+//   fr = final review, cc = card details capture, fs = file status updates, jb = job ad, es = eSign envelope sent,
+//   py = payroll pay run saved. One credit = one use.
 //   Monthly plans (unlimited use of a tool): intake (tr + pr), qf, fr, cc, fs.
 //   Empty = not offered. $0 = complimentary: the firm uses that tool free, with nothing to buy.
 //   A firm is "complimentary" when every tool is $0 for it (per use or monthly); any other firm is a paying firm.
@@ -35,9 +36,8 @@ export const PLANS = {
   es: { label: "eSign documents" }, py: { label: "Payroll" },
 };
 // Tools partners can use in their portal (all of them since phase 2).
-// eSign and Payroll can be priced and given to a firm now; they show as "coming to your portal" until the portal has them.
-export const LIVE = { tr: true, pr: true, qf: true, fr: true, cc: true, fs: true, jb: true, es: false, py: false };
-export const LIVE_PLANS = { intake: true, qf: true, fr: true, cc: true, fs: true, jb: true, es: false, py: false };
+export const LIVE = { tr: true, pr: true, qf: true, fr: true, cc: true, fs: true, jb: true, es: true, py: true };
+export const LIVE_PLANS = { intake: true, qf: true, fr: true, cc: true, fs: true, jb: true, es: true, py: true };
 const DEF = { tr: 1000, pr: 2000, jb: 1999 };   // intake prices that already existed, and the job network's public price for one ad on all 4 boards; every other tool starts not offered
 const MAX = 500000;                    // $5,000
 
@@ -137,8 +137,12 @@ export async function saveFirmPrices(env, p, b) {
 export async function isComplimentary(env, p, fp) {
   fp = fp || await firmPrices(env, p);
   // Job ads are public postings, not client files, so their price doesn't decide who can see a firm's client data.
-  // Tools not yet in the partner portal (eSign, Payroll) don't decide it either, so existing complimentary firms stay complimentary.
-  return Object.keys(TOOLS).filter((k) => k !== "jb" && LIVE[k]).every((k) => fp.credit[k] === 0 || fp.monthly[TOOLS[k].plan] === 0);
+  // eSign and Payroll (added later) count only when the firm has them: $0 keeps it complimentary, a price makes it a
+  // paying (private) firm, not offered changes nothing, so firms that were complimentary before stay complimentary.
+  const free = (k) => fp.credit[k] === 0 || fp.monthly[TOOLS[k].plan] === 0;
+  const LATER = ["es", "py"];
+  return Object.keys(TOOLS).filter((k) => k !== "jb" && !LATER.includes(k)).every(free)
+    && LATER.every((k) => free(k) || (fp.credit[k] === null && fp.monthly[TOOLS[k].plan] === null));
 }
 
 /* ======================= credits ======================= */

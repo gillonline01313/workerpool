@@ -1,5 +1,5 @@
 /* WorkerPool Payroll: employer portal. Signed in with a WorkerPool account; the business, employees and pay runs are
-   kept on the server (/api/payroll/app/*). Calculations: /tools/payroll/engine.js. Pay stub sheet: /tools/payroll/stub.js.
+   kept on the server (/api/payroll/app/*, or /api/payroll/firm/* for a partner firm opened with ?firm=1). Calculations: /tools/payroll/engine.js. Pay stub sheet: /tools/payroll/stub.js.
    Every saved pay stub can be changed or deleted with a reason; the server records each change for the admin's Payroll log. */
 (function () {
   "use strict";
@@ -11,7 +11,10 @@
   const addDays = (s, k) => { const d = new Date(s + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + k); return d.toISOString().slice(0, 10); };
   const year = U.year;
   const LOCAL_KEY = "wp_payroll_v1"; // the earlier browser-only version of the payroll page
-  const LAST_BIZ = "wp_payroll_biz";
+  // ?firm=1: opened from the partner portal; the firm's own businesses, signed in with the partner account
+  const FIRM = new URLSearchParams(location.search).has("firm");
+  const BASE = FIRM ? "/api/payroll/firm/" : "/api/payroll/app/";
+  const LAST_BIZ = FIRM ? "wp_payroll_biz_firm" : "wp_payroll_biz";
 
   const blank = () => ({ v: 2, province: "AB", employer: {}, settings: { freq: "biweekly", remitter: "regular", eiFactor: "" }, employees: [], current: { start: "", end: "", payDate: "", inputs: {} } });
   let S = blank(), RUNS = [], BIZ = null, BIZES = [], USER = null, updated = null;
@@ -25,7 +28,7 @@
     if (saving) { again = true; return; }
     saving = true;
     try {
-      const j = await api("/api/payroll/app/biz-save", { id: BIZ, data: S, base: updated });
+      const j = await api(BASE + "biz-save", { id: BIZ, data: S, base: updated });
       updated = j.updated; setState("Saved");
       const b = BIZES.find((x) => x.id === BIZ); const nm = S.employer.opName || S.employer.name; if (b && nm && b.name !== nm) { b.name = nm; drawBizSel(); }
     } catch (e) {
@@ -238,7 +241,7 @@
     const run = { payDate: S.current.payDate, start: S.current.start, end: S.current.end, freq: S.settings.freq || "biweekly", province: S.province || "AB", employer: Object.assign({}, S.employer) };
     const btn = $("saveRun"); btn.disabled = true; btn.textContent = "Saving…";
     try {
-      const j = await api("/api/payroll/app/run-save", { bizId: BIZ, run, notify: $("notify").checked, replaceRunId: replaceRunId || null,
+      const j = await api(BASE + "run-save", { bizId: BIZ, run, notify: $("notify").checked, replaceRunId: replaceRunId || null,
         items: items.map((it) => ({ empId: it.empId, emp: Object.assign({}, it.emp), input: it.input, res: it.res })) });
       RUNS = j.runs;
       const end = run.end;
@@ -305,14 +308,14 @@
       const f = findStub(b.dataset.rmstub);
       const reason = prompt(`Delete the pay stub of ${U.empName(f.it.emp)} for ${fmtDate(f.run.payDate)}?\n\nIt disappears from the employee portal, the remittance and the PD7A. The deletion and the pay stub as it was are kept in the change log.\n\nReason for deleting:`);
       if (reason == null) return; if (reason.trim().length < 3) { alert("Enter a reason (at least 3 characters)."); return; }
-      try { RUNS = (await api("/api/payroll/app/stub-delete", { id: f.it.stubId, reason })).runs; renderRuns(); } catch (e) { alert(e.message); }
+      try { RUNS = (await api(BASE + "stub-delete", { id: f.it.stubId, reason })).runs; renderRuns(); } catch (e) { alert(e.message); }
       return;
     }
     if (b.dataset.rmrun) {
       const r = RUNS.find((x) => x.id === b.dataset.rmrun);
       const reason = prompt(`Delete the whole pay run of ${fmtDate(r.payDate)} (${r.items.length} pay stub${r.items.length === 1 ? "" : "s"})?\n\nThe pay stubs disappear from the employee portal, the remittance and the PD7A. Everything is kept in the change log.\n\nReason for deleting:`);
       if (reason == null) return; if (reason.trim().length < 3) { alert("Enter a reason (at least 3 characters)."); return; }
-      try { RUNS = (await api("/api/payroll/app/run-delete", { id: r.id, reason })).runs; renderRuns(); } catch (e) { alert(e.message); }
+      try { RUNS = (await api(BASE + "run-delete", { id: r.id, reason })).runs; renderRuns(); } catch (e) { alert(e.message); }
     }
   });
 
@@ -386,7 +389,7 @@
         const changed = OVR.filter(([k]) => ov[k] !== "" && ov[k] != null).map(([k]) => k);
         const final = cur();
         try {
-          const j = await api("/api/payroll/app/stub-edit", { id: it.stubId, version: it.version, reason, data: { emp, input: inp, res: final, overrides: changed.length ? Object.fromEntries(changed.map((k) => [k, final[k]])) : null } });
+          const j = await api(BASE + "stub-edit", { id: it.stubId, version: it.version, reason, data: { emp, input: inp, res: final, overrides: changed.length ? Object.fromEntries(changed.map((k) => [k, final[k]])) : null } });
           RUNS = j.runs; close(); openRun = run.id; renderRuns();
         } catch (e) { err.textContent = e.message; }
       }
@@ -462,7 +465,7 @@
       if (!items.length && !dateChanged) { err.textContent = "Nothing was changed."; return; }
       const btn = ev.target.closest("[data-save]"); btn.disabled = true; btn.textContent = "Saving…";
       try {
-        const j = await api("/api/payroll/app/run-edit", { id: run.id, reason, run: Object.assign({}, dates, { employer: run.employer }), items });
+        const j = await api(BASE + "run-edit", { id: run.id, reason, run: Object.assign({}, dates, { employer: run.employer }), items });
         RUNS = j.runs; close(); openRun = run.id; renderRuns();
       } catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = "Save changes"; }
     });
@@ -477,7 +480,7 @@
     m.addEventListener("click", (ev) => { if (ev.target === m || ev.target.closest("[data-x]")) m.remove(); });
     const A = { stub_created: "Created", stub_edited: "Changed", stub_deleted: "Deleted", run_edited: "Pay run changed" };
     try {
-      const j = await api("/api/payroll/app/stub-log?id=" + encodeURIComponent(id));
+      const j = await api(BASE + "stub-log?id=" + encodeURIComponent(id));
       m.querySelector("#hBody").innerHTML = `<div class="tw"><table><thead><tr><th>When</th><th>What</th><th>By</th><th style="text-align:left">Reason</th><th style="text-align:left">Changes</th></tr></thead><tbody>${j.rows.map((r) => `<tr><td>${esc(fmtTime(r.t))}</td><td>${esc(A[r.action] || r.action)}</td><td>${esc(r.actor_email || "")}</td><td style="white-space:normal;text-align:left">${esc(r.reason || "")}</td><td style="text-align:left;white-space:normal">${esc(r.summary || "")}</td></tr>`).join("")}</tbody></table></div>`;
     } catch (e) { m.querySelector("#hBody").textContent = e.message; }
   }
@@ -549,10 +552,10 @@
     if (!biz || !Array.isArray(biz.employees)) throw new Error("That file isn't a WorkerPool payroll backup.");
     if (!confirm(`Import ${biz.employees.length} employee${biz.employees.length === 1 ? "" : "s"} and ${runs.length} pay run${runs.length === 1 ? "" : "s"} as a new business in your account?`)) return false;
     const data = { v: 2, province: biz.province || "AB", employer: biz.employer || {}, settings: biz.settings || blank().settings, employees: biz.employees, current: biz.current || blank().current };
-    const j = await api("/api/payroll/app/biz-new", { name: data.employer.opName || data.employer.name || "Imported business", data });
+    const j = await api(BASE + "biz-new", { name: data.employer.opName || data.employer.name || "Imported business", data });
     let n = 0;
     for (const r of runs.slice().sort((a, b) => (a.payDate < b.payDate ? -1 : 1))) {
-      try { await api("/api/payroll/app/run-save", { bizId: j.id, notify: false, run: { payDate: r.payDate, start: r.start, end: r.end, freq: r.freq, province: r.province || "AB", employer: r.employer || data.employer },
+      try { await api(BASE + "run-save", { bizId: j.id, notify: false, run: { payDate: r.payDate, start: r.start, end: r.end, freq: r.freq, province: r.province || "AB", employer: r.employer || data.employer },
         items: (r.items || []).map((it) => ({ empId: it.empId, emp: it.emp, input: it.input, res: it.res })) }); n++; } catch (e) { /* duplicate pay date: skipped */ }
     }
     alert(`Imported. ${n} pay run${n === 1 ? "" : "s"} added.`);
@@ -571,14 +574,15 @@
   $("bizSel").addEventListener("change", async () => { await flush(); localStorage.setItem(LAST_BIZ, $("bizSel").value); location.hash = ""; location.reload(); });
   $("bizNew").addEventListener("click", async () => {
     const name = prompt("Name of the business:"); if (!name || !name.trim()) return;
-    try { await flush(); const j = await api("/api/payroll/app/biz-new", { name: name.trim(), data: Object.assign(blank(), { employer: { name: name.trim() } }) }); localStorage.setItem(LAST_BIZ, j.id); location.hash = ""; location.reload(); } catch (e) { alert(e.message); }
+    try { await flush(); const j = await api(BASE + "biz-new", { name: name.trim(), data: Object.assign(blank(), { employer: { name: name.trim() } }) }); localStorage.setItem(LAST_BIZ, j.id); location.hash = ""; location.reload(); } catch (e) { alert(e.message); }
   });
   $("signOut").addEventListener("click", async () => { await flush(); U.signOut(); });
 
   async function boot() {
     let me;
-    try { me = await api("/api/payroll/app/me"); }
+    try { me = await api(BASE + "me"); }
     catch (e) {
+      if (e.status === 401 && FIRM) { $("app").hidden = true; $("gate").innerHTML = `<div class="panel auth"><h2>Sign in to your partner portal</h2><p class="sub">Payroll for your firm opens from the WorkerPool partner portal.</p><p><a class="btn" href="/partners/">Go to the partner portal</a></p></div>`; return; }
       if (e.status === 401) { $("app").hidden = true; U.authCard($("gate"), boot, `<h2>Sign in to run payroll</h2><p class="sub">Use your WorkerPool account, or create one free. Your business, employees and pay runs are kept in your account.</p>`); return; }
       $("gate").innerHTML = `<p class="warn">${esc(e.message)}</p>`; return;
     }
@@ -586,16 +590,17 @@
     if (!BIZES.length) {
       const local = localData();
       if (local && confirm("This browser has payroll saved from the earlier version of this page. Import it into your account?")) { try { if (await importData(local)) { localStorage.removeItem(LOCAL_KEY); return; } } catch (e) { alert(e.message); } }
-      const j = await api("/api/payroll/app/biz-new", { name: "My business", data: blank() });
+      const j = await api(BASE + "biz-new", { name: "My business", data: blank() });
       BIZES = [{ id: j.id, name: "My business" }];
     }
     const last = localStorage.getItem(LAST_BIZ);
     BIZ = (BIZES.find((b) => b.id === last) || BIZES[0]).id;
-    const j = await api("/api/payroll/app/biz?id=" + encodeURIComponent(BIZ));
+    const j = await api(BASE + "biz?id=" + encodeURIComponent(BIZ));
     S = Object.assign(blank(), j.biz.data || {}); S.settings = Object.assign(blank().settings, S.settings || {}); S.current = Object.assign(blank().current, S.current || {}); S.employer = S.employer || {}; S.employees = S.employees || [];
     RUNS = j.runs || []; updated = j.biz.updated;
     $("gate").innerHTML = ""; $("app").hidden = false;
     $("acctName").textContent = USER.email; setState("Saved");
+    if (FIRM) { const so = $("signOut"); if (so) { const n = so.cloneNode(true); so.replaceWith(n); n.textContent = "← Partner portal"; n.onclick = async () => { await flush(); location.href = "/partners/#payroll"; }; } }
     $("importLocal").hidden = !localData();
     drawBizSel(); fillBiz(); defaultPeriod();
     const h = (location.hash || "").slice(1);

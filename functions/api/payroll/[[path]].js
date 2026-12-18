@@ -11,6 +11,8 @@
 //   POST run-edit {id, run, items, reason}                    change a saved pay run: dates, its pay stubs, employees added
 //   POST stub-delete {id, reason} / run-delete {id, reason}   delete a pay stub / a whole pay run (kept for the log)
 //   GET  stub-log?id=             change history of one pay stub
+// Partner firms   /api/payroll/firm/*  the same routes as the employer portal, signed in to the partner portal (wp_p cookie);
+//                  the firm owns its businesses ("p:<firm id>") and each new pay run saved uses one Payroll credit
 // Employee portal  /api/payroll/emp/*   signed in, and the account email confirmed with a one-time code
 //   GET me · POST code · POST verify {code} · GET stubs
 // Admin            /api/payroll/admin/* (x-admin-key)
@@ -22,6 +24,9 @@
 //   Admin changes are logged like the employer's, with actor_role "admin".
 import { json, readJson, str, isEmail, getUser, sendEmail } from "../../_lib.js";
 import { ensurePayroll, now, rid, parse, log, syncPeople, changeSummary, stubFigures, codeHash, newCode } from "../../_payroll.js";
+import { getPartner } from "../../_partners.js";
+import { ptoolsTables, useTool } from "../../_ptools.js";
+import { adminPrivacy } from "../../_scope.js";
 
 const bad = (error, status = 400) => json({ ok: false, error }, status);
 function same(a, b) {
@@ -41,6 +46,12 @@ export async function onRequest(ctx) {
   try {
     await ensurePayroll(env);
     if (area === "app") return await app(request, env, route);
+    if (area === "firm") {
+      const p = await getPartner(request, env).catch(() => null);
+      if (!p || p.status !== "active") return bad("Sign in to your partner portal to use payroll.", 401);
+      await ptoolsTables(env);
+      return await app(request, env, route, { id: "p:" + p.id, email: p.notify_email || p.email, name: p.firm, partner: p });
+    }
     if (area === "emp") return await emp(request, env, route);
     if (area === "admin") { if (!isAdmin(request, env)) return bad("Wrong admin key.", 401); return await admin(request, env, route); }
     return bad("Not found.", 404);
@@ -75,8 +86,8 @@ function cleanItem(it) {
   return { empId: str(String(it.empId || emp.id || ""), 40), data, json: s };
 }
 
-async function app(request, env, route) {
-  const user = await getUser(request, env);
+async function app(request, env, route, firmUser = null) {
+  const user = firmUser || await getUser(request, env);
   if (!user) return bad("Sign in to use the employer portal.", 401);
   const actor = { actor_id: user.id, actor_email: user.email, actor_role: "employer" };
   const url = new URL(request.url);
@@ -123,6 +134,9 @@ async function app(request, env, route) {
     const exists = await env.DB.prepare(`SELECT id FROM payroll_runs WHERE biz_id = ?1 AND pay_date = ?2 AND deleted IS NULL`).bind(b.id, run.payDate).all();
     const others = exists.results.filter((r) => r.id !== body.replaceRunId);
     if (others.length) return json({ ok: false, duplicate: others[0].id, error: `A pay run for ${fmtDate(run.payDate)} is already saved. Replace it, or change the pay date.` }, 409);
+    // a partner firm: one Payroll use per new pay run (replacing a saved run doesn't use another)
+    if (user.partner && !body.replaceRunId && !(await useTool(env, user.partner, "py", `Payroll: ${b.name} pay run ${run.payDate}`, b.id)))
+      return json({ ok: false, need: true, error: "You have no Payroll credits left. Buy credits or a monthly plan under Credits & billing in your partner portal." }, 402);
     const t = now(), runId = rid("prun");
     const bizName = b.name;
     if (body.replaceRunId) await deleteRun(env, request, b, String(body.replaceRunId), `Replaced by a new pay run for ${fmtDate(run.payDate)}`, actor, "run_replaced");
@@ -396,11 +410,25 @@ async function adminPost(request, env, route, body) {
   }
   return bad("Not found.", 404);
 }
+// Businesses of private partner firms (paying firms without the firm's consent): kept out of every admin view (_scope.js)
+async function hiddenBiz(env) {
+  const pv = await adminPrivacy(env).catch(() => ({ deny: new Set() }));
+  const ids = [...pv.deny].filter((x) => /^[A-Za-z0-9-]{8,64}$/.test(x)).map((x) => `'p:${x}'`);
+  if (!ids.length) return new Set();
+  return new Set((await env.DB.prepare(`SELECT id FROM payroll_biz WHERE owner_id IN (${ids.join(",")})`).all()).results.map((r) => r.id));
+}
+async function adminTargetBiz(env, route, body) {
+  if (route === "stub-revert") { const l = await env.DB.prepare(`SELECT biz_id FROM payroll_log WHERE id = ?1`).bind(String(body.logId || "")).first(); return l && l.biz_id; }
+  if (route.startsWith("stub-")) { const x = await env.DB.prepare(`SELECT biz_id FROM payroll_stubs WHERE id = ?1`).bind(String(body.id || "")).first(); return x && x.biz_id; }
+  if (route.startsWith("run-")) { const x = await env.DB.prepare(`SELECT biz_id FROM payroll_runs WHERE id = ?1`).bind(String(body.id || "")).first(); return x && x.biz_id; }
+  return null;
+}
 async function admin(request, env, route) {
-  const url = new URL(request.url);
+  const url = new URL(request.url), HB = await hiddenBiz(env);
   if (request.method === "POST") {
     const body = await readJson(request, 3_000_000);
     if (!body) return bad("Invalid request.");
+    if (HB.size && HB.has(await adminTargetBiz(env, route, body))) return bad("Not found.", 404);
     return adminPost(request, env, route, body);
   }
   if (route === "log") {
@@ -412,11 +440,11 @@ async function admin(request, env, route) {
     if (biz) { args.push(biz); sql += ` AND biz_id = ?${args.length}`; }
     if (action) { args.push(action); sql += ` AND action = ?${args.length}`; }
     sql += ` ORDER BY t DESC LIMIT 5000`;
-    return json({ ok: true, rows: (await env.DB.prepare(sql).bind(...args).all()).results });
+    return json({ ok: true, rows: (await env.DB.prepare(sql).bind(...args).all()).results.filter((r) => !HB.has(r.biz_id)) });
   }
   if (route === "log-item") {
     const r = await env.DB.prepare(`SELECT * FROM payroll_log WHERE id = ?1`).bind(url.searchParams.get("id") || "").first();
-    if (!r) return bad("Not found.", 404);
+    if (!r || HB.has(r.biz_id)) return bad("Not found.", 404);
     r.before = parse(r.before); r.after = parse(r.after);
     r.beforeFig = r.before ? stubFigures(r.before) : null; r.afterFig = r.after ? stubFigures(r.after) : null;
     // the pay stub and pay run as they are now, so admin can see what can still be changed, undone or restored
@@ -433,7 +461,7 @@ async function admin(request, env, route) {
         (SELECT COUNT(*) FROM payroll_stubs s WHERE s.biz_id = b.id AND s.deleted IS NOT NULL) AS deleted_stubs,
         (SELECT MAX(r.pay_date) FROM payroll_runs r WHERE r.biz_id = b.id AND r.deleted IS NULL) AS last_pay
       FROM payroll_biz b WHERE b.deleted IS NULL ORDER BY b.updated DESC LIMIT 2000`).all();
-    return json({ ok: true, rows: r.results });
+    return json({ ok: true, rows: r.results.filter((x) => !HB.has(x.id)) });
   }
   if (route === "sheets") {
     // For admin downloads: one pay stub (any state) or every pay stub of a pay run (live ones; a deleted run gives those deleted with it)
@@ -447,7 +475,7 @@ async function admin(request, env, route) {
       stubs = (await env.DB.prepare(run.deleted ? `SELECT * FROM payroll_stubs WHERE run_id = ?1 AND deleted = ?2 ORDER BY emp_name` : `SELECT * FROM payroll_stubs WHERE run_id = ?1 AND deleted IS NULL ORDER BY emp_name`)
         .bind(run.id, ...(run.deleted ? [run.deleted] : [])).all()).results;
     }
-    if (!run) return bad("Pay run not found.", 404);
+    if (!run || HB.has(run.biz_id)) return bad("Pay run not found.", 404);
     const b = await bizRow(env, run.biz_id), bd = b ? parse(b.data, {}) : {}, rd = parse(run.data, {});
     const emps = {}, ids = [...new Set(stubs.map((s) => s.emp_id))];
     for (const e of bd.employees || []) if (e && ids.includes(e.id)) emps[e.id] = { opening: e.ytd || null, openingYear: e.ytdYear || null };
@@ -462,7 +490,7 @@ async function admin(request, env, route) {
   }
   if (route === "stub") {
     const s = await env.DB.prepare(`SELECT * FROM payroll_stubs WHERE id = ?1`).bind(url.searchParams.get("id") || "").first();
-    if (!s) return bad("Not found.", 404);
+    if (!s || HB.has(s.biz_id)) return bad("Not found.", 404);
     s.data = parse(s.data);
     const run = await env.DB.prepare(`SELECT id, pay_date, start, end, freq, data, deleted FROM payroll_runs WHERE id = ?1`).bind(s.run_id).first();
     if (run) run.data = parse(run.data, {});
