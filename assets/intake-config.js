@@ -62,6 +62,7 @@ export const CATALOG = [
     { key: "economic", label: "Economic", forms: [
       { key: "ee", name: "Express Entry (CEC, FSW, FST)" },
       { key: "bcpnp-skills", name: "BC PNP – Skills Immigration (Skilled Worker, Health Authority)", ready: 1 },
+      { key: "aaip-worker", name: "Alberta PNP (AAIP) – Worker EOI and application (Opportunity, Express Entry, Health Care, Rural Renewal, Tourism)", ready: 1 },
       { key: "pnp", name: "Provincial Nominee Program (PNP)" },
       { key: "rcip", name: "Rural Community Immigration Pilot (RCIP)" },
       { key: "fcip", name: "Francophone Community Immigration Pilot (FCIP)" },
@@ -2609,7 +2610,257 @@ const BCPNP_SKILLS = {
   docs: D_BC,
 };
 
-export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, C11_OUT, C16_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, C11_IN, C16_IN, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR, BCPNP_SKILLS].map((f) => [f.key, f]));
+/* ---------- Alberta Advantage Immigration Program (AAIP) – worker streams: Worker Expression of Interest and application ----------
+   Follows alberta.ca "How to apply to AAIP worker streams" (Worker EOI: $135 since April 7, 2026, valid 1 year from payment,
+   one EOI at a time, 15 days to accept an invitation, 30 days to submit the application, $1,500 application fee),
+   the Worker Stream EOI points grid (education, language, work experience, age, Alberta relative, Alberta job offer,
+   rural / tourism / law enforcement factor, job location, regulated occupation) and the AAIP Worker Streams Document
+   Checklist dated January 28, 2026. Checked December 18, 2026. */
+const AB_STREAM = ["Alberta Opportunity Stream", "Alberta Express Entry Stream", "Dedicated Health Care Pathway", "Rural Renewal Stream", "Tourism and Hospitality Stream", "Not sure – advise me"];
+const AB_STAGE = ["Not submitted a Worker EOI yet", "Worker EOI submitted – in the pool", "Selected (invited to apply) – application not created yet", "Application draft created – not submitted yet", "Application submitted to AAIP", "Nominated – preparing the IRCC application"];
+const AB_EOI = "about.stage!=Not submitted a Worker EOI yet";
+const AB_INVITED = "about.stage=Selected (invited to apply) – application not created yet|Application draft created – not submitted yet|Application submitted to AAIP|Nominated – preparing the IRCC application";
+const AB_APP = "about.stage=Application draft created – not submitted yet|Application submitted to AAIP|Nominated – preparing the IRCC application";
+const AB_EE = "about.stream=Alberta Express Entry Stream";
+const AB_RR = "about.stream=Rural Renewal Stream";
+const AB_TH = "about.stream=Tourism and Hospitality Stream";
+const AB_IN_AB = "about.where=Inside Canada – in Alberta";
+const AB_IN = "about.where=Inside Canada – in Alberta|Inside Canada – another province or territory";
+const AB_OUT = "about.where=Outside Canada";
+const AB_CLB = ["CLB 10 or higher", "CLB 9", "CLB 8", "CLB 7", "CLB 6", "CLB 5", "CLB 4", "Below CLB 4", "Not sure"];
+
+const AB_ABOUT = { id: "about", title: "About this application", intro: "AAIP worker streams work in two steps: first a Worker Expression of Interest (WEOI) in the AAIP portal, then, only if Alberta selects you, a full application. Tell us where you are now so we prepare the right things.", fields: [
+  { k: "for_whom", l: "Who are you filling this form for?", t: "s", r: 1, o: ["Myself", "My spouse or partner", "My child", "Another family member", "Someone else"] },
+  { k: "filler_name", l: "Your full name (the person filling this form)", t: "t", r: 1, if: "about.for_whom!=Myself" },
+  { k: "filler_rel", l: "Your relationship to the applicant", t: "t", r: 1, if: "about.for_whom!=Myself" },
+  { k: "stream", l: "AAIP worker stream", t: "s", r: 1, o: AB_STREAM, h: "Alberta Opportunity: living and working in Alberta with an Alberta job offer. Alberta Express Entry: needs a federal Express Entry profile. Dedicated Health Care Pathway: health care workers with an Alberta job offer. Rural Renewal: a job offer and endorsement from a designated rural community. Tourism and Hospitality: a job with an eligible tourism or hospitality employer. Alberta decides which stream to invite you to." },
+  { k: "ee_pathway", l: "Alberta Express Entry pathway", t: "s", if: AB_EE, o: ["Alberta Accelerated Tech Pathway", "Dedicated Health Care Pathway (with Express Entry)", "Law Enforcement Pathway", "Priority sectors / general draws", "Not sure"] },
+  { k: "ee_profile", l: "Express Entry profile number", t: "t", r: 1, if: AB_EE },
+  { k: "ee_jsvc", l: "Job seeker validation code", t: "t", r: 1, if: AB_EE },
+  { k: "ee_expiry", l: "Express Entry profile expiry date", t: "d", r: 1, if: AB_EE, h: "The profile must stay valid. AAIP may ask for a new profile with a CRS of 300 or more." },
+  { k: "ee_crs", l: "Current CRS score", t: "n", if: AB_EE },
+  { k: "ee_spouse", l: "Does the Express Entry profile claim points for a spouse or partner's language or education?", t: "yn", if: AB_EE, h: "If yes, AAIP also needs the spouse or partner's language test and ECA." },
+  { k: "stage", l: "Where are you in the AAIP process?", t: "s", r: 1, o: AB_STAGE },
+  { k: "weoi_no", l: "Worker EOI number", t: "t", r: 1, if: AB_EOI },
+  { k: "weoi_date", l: "Date the Worker EOI was submitted", t: "d", r: 1, if: AB_EOI },
+  { k: "weoi_paid", l: "Date the $135 Worker EOI fee was paid", t: "d", if: AB_EOI, h: "EOIs created since April 7, 2026 stay in the pool for 1 year from the payment date." },
+  { k: "weoi_score", l: "Worker EOI score shown in the portal", t: "n", if: AB_EOI },
+  { k: "ita_date", l: "Date of the invitation (selection) email", t: "d", r: 1, if: AB_INVITED, h: "You have 15 days to accept and create the application draft, then 30 days from the draft to submit and pay. Tell us the date right away." },
+  { k: "ita_stream", l: "Stream or pathway named in the invitation", t: "t", r: 1, if: AB_INVITED },
+  { k: "draft_date", l: "Date the application draft was created", t: "d", r: 1, if: AB_APP },
+  { k: "app_no", l: "AAIP application number", t: "t", r: 1, if: "about.stage=Application submitted to AAIP|Nominated – preparing the IRCC application" },
+  { k: "submit_date", l: "Date the application was submitted and the $1,500 fee paid", t: "d", r: 1, if: "about.stage=Application submitted to AAIP|Nominated – preparing the IRCC application" },
+  { k: "nom_date", l: "Nomination date", t: "d", r: 1, if: "about.stage=Nominated – preparing the IRCC application" },
+  { k: "other_active", l: "Does the applicant have any other AAIP Worker EOI, Entrepreneur EOI, or draft or active AAIP application?", t: "yn", r: 1, full: 1, h: "AAIP allows only one at a time." },
+  { k: "other_active_details", l: "Which one, its number and status", t: "t", r: 1, if: "about.other_active=Yes", full: 1 },
+  { k: "where", l: "Where is the applicant living now?", t: "s", r: 1, o: ["Inside Canada – in Alberta", "Inside Canada – another province or territory", "Outside Canada"] },
+  { k: "has_uci", l: "Does the applicant have a UCI (client ID)?", t: "yn", r: 1, h: "The 8 or 10 digit number on Canadian permits, visas, visitor records or IRCC letters." },
+  { k: "uci", l: "UCI number", t: "t", r: 1, if: "about.has_uci=Yes" },
+  { k: "service_lang", l: "Language for IRCC and AAIP to contact the applicant", t: "s", r: 1, o: ["English", "French"] },
+  { k: "ab_account", l: "Does the applicant have an Alberta.ca account for the AAIP portal?", t: "s", r: 1, o: ["Yes", "No", "Not sure"], h: "Invitations go to the email on the Alberta.ca account. Don't share the account password with anyone, including us; we work through the Use of Representative form." },
+  { k: "prev_rep", l: "Did an agent, consultant or lawyer prepare any earlier Canadian or AAIP application for the applicant?", t: "yn", r: 1, full: 1, h: "We compare earlier applications with this one so the answers match. Any difference can look like misrepresentation." },
+  { k: "prev_rep_details", l: "Who, which application and year, and do you have a copy of what was sent?", t: "ta", r: 1, if: "about.prev_rep=Yes", full: 1 },
+  { k: "source", l: "How did you hear about us?", t: "t" },
+]};
+
+const AB_LANG = { id: "language", title: "Languages and language test", intro: "AAIP needs one valid result from an approved test, less than 2 years old when you apply, meeting the minimum in a single test. IELTS One Skill Retake results are not accepted. Your lowest score of the four sets your EOI language points. Copy the scores exactly from the test report.", fields: [
+  { k: "native", l: "Native language (first language learned at home)", t: "t", r: 1 },
+  { k: "comm", l: "Can communicate in", t: "s", r: 1, o: ["English", "French", "Both", "Neither"] },
+  { k: "test_yn", l: "Has the applicant taken an approved language test?", t: "s", r: 1, o: ["Yes", "Booked", "Not yet"], h: "English: CELPIP-General, IELTS General Training or PTE Core. French: TEF Canada or TCF Canada." },
+  { k: "test", l: "Test", t: "s", r: 1, if: "language.test_yn=Yes|Booked", o: ["CELPIP General", "IELTS General Training", "PTE Core", "TEF Canada", "TCF Canada"] },
+  { k: "test_date", l: "Test date", t: "d", r: 1, if: "language.test_yn=Yes|Booked" },
+  { k: "trf", l: "Test report / registration number", t: "t", r: 1, if: "language.test_yn=Yes" },
+  { k: "listening", l: "Listening score", t: "t", r: 1, if: "language.test_yn=Yes" },
+  { k: "reading", l: "Reading score", t: "t", r: 1, if: "language.test_yn=Yes" },
+  { k: "writing", l: "Writing score", t: "t", r: 1, if: "language.test_yn=Yes" },
+  { k: "speaking", l: "Speaking score", t: "t", r: 1, if: "language.test_yn=Yes" },
+  { k: "clb", l: "Lowest CLB / NCLC level of the four", t: "s", if: "language.test_yn=Yes", o: AB_CLB, h: "Most occupations need at least CLB 5 (TEER 0 to 3) or CLB 4 (TEER 4 and 5); nurse aides (NOC 33102) need CLB 7. We'll check yours." },
+  { k: "retake", l: "Is any score from an IELTS One Skill Retake?", t: "yn", r: 1, if: "language.test=IELTS General Training" },
+  { k: "second_yn", l: "Has the applicant also taken a test in the other official language (English and French)?", t: "yn", if: "language.test_yn=Yes", h: "CLB / NCLC 4 or higher in both English and French earns extra EOI points." },
+  { k: "second", l: "Second test: name, date and the four scores", t: "t", r: 1, if: "language.second_yn=Yes", full: 1 },
+]};
+
+const AB_JOB = { id: "job", title: "The Alberta job offer", intro: "AAIP checks the offer letter or contract closely. It must be current, on company letterhead, and list the job title, duration, pay, hours per week, work location, the real daily duties and minimum qualifications, with a company contact using a business email, signed by you and a manager who can hire. Duties copied from the NOC description can delay the file.", fields: [
+  { k: "has_offer", l: "Does the applicant have a full-time Alberta job offer?", t: "s", r: 1, o: ["Yes – signed", "Yes – verbal or not signed yet", "No"], h: "Most worker streams need one. A permanent, full-time Alberta offer earns EOI points." },
+  { k: "employer", l: "Employer's legal business name", t: "t", r: 1, if: "job.has_offer!=No" },
+  { k: "operating", l: "Operating name, if different", t: "t", if: "job.has_offer!=No" },
+  { k: "job_title", l: "Job title", t: "t", r: 1, if: "job.has_offer!=No" },
+  { k: "noc", l: "NOC 2021 code of the job (5 digits)", t: "t", r: 1, if: "job.has_offer!=No", h: "Asked in the EOI. If you aren't sure, give your best guess; we check it against the duties. Some occupations can't apply under the Alberta Opportunity Stream (for example home child care providers and home support workers)." },
+  { k: "teer", l: "TEER level", t: "s", if: "job.has_offer!=No", o: ["TEER 0", "TEER 1", "TEER 2", "TEER 3", "TEER 4", "TEER 5", "Not sure"] },
+  { k: "naics", l: "Employer's industry: NAICS 2022 code (4 digits), if known", t: "t", if: "job.has_offer!=No", h: "Asked in the EOI. Your employer's accountant can tell you; otherwise describe the business below and we'll find it." },
+  { k: "work_city", l: "City or town where the work is done", t: "t", r: 1, if: "job.has_offer!=No" },
+  { k: "work_addr", l: "Full work address", t: "ta", r: 1, if: "job.has_offer!=No", full: 1 },
+  { k: "location", l: "Where is the job?", t: "s", r: 1, if: "job.has_offer!=No", o: ["Calgary area (Calgary CMA)", "Edmonton area (Edmonton CMA)", "A Rural Renewal designated community", "Another Alberta community", "Not sure"], h: "Jobs outside the Calgary and Edmonton areas earn EOI points." },
+  { k: "wage", l: "Wage", t: "t", r: 1, if: "job.has_offer!=No", h: "As written on the offer, e.g. $28.50 per hour or $65,000 per year." },
+  { k: "hours", l: "Hours per week", t: "n", r: 1, if: "job.has_offer!=No" },
+  { k: "permanent", l: "Is the job full-time and permanent (no end date, not seasonal)?", t: "s", r: 1, if: "job.has_offer!=No", o: ["Yes", "No – fixed term", "No – seasonal", "Not sure"] },
+  { k: "term", l: "End date or season, and why", t: "t", r: 1, if: "job.permanent=No – fixed term|No – seasonal" },
+  { k: "offer_date", l: "Date the job offer was signed", t: "d", if: "job.has_offer=Yes – signed" },
+  { k: "start", l: "Start date (or the date you started)", t: "d", if: "job.has_offer!=No" },
+  { k: "working_now", l: "Is the applicant already working in this job?", t: "yn", r: 1, if: "job.has_offer!=No" },
+  { k: "working_since", l: "Working in this job since", t: "d", r: 1, if: "job.working_now=Yes" },
+  { k: "same_as_permit", l: "Does the work match the work permit (same employer, job and location)?", t: "yn", r: 1, if: "job.working_now=Yes" },
+  { k: "same_noc", l: "Is the job offer in the same occupation the applicant works in now?", t: "yn", if: "job.working_now=No", h: "The Alberta Opportunity Stream needs the offer to be in your current occupation." },
+  { k: "duties", l: "Main duties of the job", t: "ta", r: 1, if: "job.has_offer!=No", full: 1, h: "The real day-to-day tasks, in your own words." },
+  { k: "regulated", l: "Is the job a regulated occupation or compulsory trade in Alberta (needs a licence, registration or certificate)?", t: "s", r: 1, if: "job.has_offer!=No", o: ["Yes", "No", "Not sure"], full: 1, h: "For example nurses (CRNA, CLPNA), health care aides, electricians or welders (Alberta Apprenticeship and Industry Training). Holding the Alberta licence earns EOI points." },
+  { k: "licence_details", l: "Which licence or certificate, number, and status (held / applied / not started)", t: "t", r: 1, if: "job.regulated=Yes", full: 1 },
+  { k: "recruiter", l: "Did a recruiter, agent or anyone else help the applicant get this job?", t: "yn", r: 1, if: "job.has_offer!=No" },
+  { k: "recruiter_details", l: "Name, company and licence number", t: "t", r: 1, if: "job.recruiter=Yes", full: 1 },
+  { k: "fee", l: "Did the applicant or anyone pay money to get this job offer?", t: "yn", r: 1, if: "job.has_offer!=No", full: 1, h: "Employers and employment agencies can't charge workers for a job in Alberta. Tell us honestly; we'll advise you." },
+  { k: "fee_details", l: "Who was paid, how much and when", t: "t", r: 1, if: "job.fee=Yes", full: 1 },
+]};
+
+const AB_EMP = { id: "emp", title: "The employer", if: "job.has_offer!=No", intro: "Your employer must fill in and sign the Employer Declaration and Authorization form; without it AAIP can't consider the application. These answers help us prepare it.", fields: [
+  { k: "contact", l: "Employer contact who will sign the Employer Declaration (name, title, phone, business email)", t: "ta", r: 1, full: 1, h: "A manager with hiring authority, with an email on the company's domain where possible." },
+  { k: "addr", l: "Employer's Alberta business address", t: "ta", r: 1, full: 1 },
+  { k: "website", l: "Employer website", t: "t" },
+  { k: "type", l: "What the business does", t: "t", r: 1, h: "For example residential construction, long-term care, hotel, restaurant, trucking." },
+  { k: "years", l: "Years the business has operated in Alberta", t: "n" },
+  { k: "staff", l: "Number of employees in Alberta", t: "n" },
+  { k: "related", l: "Is the applicant related to the owner, or an owner or shareholder of the business?", t: "yn", r: 1, full: 1 },
+  { k: "related_details", l: "Explain the relationship or ownership", t: "t", r: 1, if: "emp.related=Yes", full: 1 },
+  { k: "lmia", l: "Does the current work permit come from an LMIA, or is it LMIA-exempt?", t: "s", if: AB_IN, o: ["LMIA", "LMIA-exempt (employer-specific)", "Open work permit", "Not sure"] },
+  { k: "lmia_no", l: "LMIA number(s)", t: "t", if: "emp.lmia=LMIA" },
+  { k: "tourism", l: "Is the employer in tourism or hospitality (hotel, restaurant, attraction, tour operator)?", t: "yn", r: 1, h: "The Tourism and Hospitality Stream, and EOI points, need the employer to belong to a sector association (or be a Travel Alberta Experience Provider) and to have a WCB-Alberta account in an eligible industry code." },
+  { k: "assoc", l: "Sector association membership (or Travel Alberta Experience Provider) and WCB-Alberta account", t: "t", r: 1, if: "emp.tourism=Yes", full: 1 },
+  { k: "police", l: "Is the employer a police service that belongs to the Alberta Association of Chiefs of Police?", t: "yn", if: "about.ee_pathway=Law Enforcement Pathway" },
+]};
+
+const AB_RURAL = { id: "rural", title: "Rural Renewal community endorsement", if: `${AB_RR};job.location=A Rural Renewal designated community`, intro: "The Rural Renewal Stream needs an endorsement letter from a designated community, and you must have it when you submit the Worker EOI. A valid letter also earns EOI points in other streams.", fields: [
+  { k: "community", l: "Designated community", t: "t", r: 1, h: "For example Brooks, Camrose, Lethbridge County, Olds, Taber, Westlock. We'll confirm it's designated." },
+  { k: "endorse", l: "Endorsement letter", t: "s", r: 1, o: ["Have it", "Applied, waiting", "Not started"] },
+  { k: "endorse_date", l: "Date of the endorsement letter", t: "d", r: 1, if: "rural.endorse=Have it" },
+  { k: "endorse_expiry", l: "Expiry date of the endorsement letter", t: "d", if: "rural.endorse=Have it" },
+]};
+
+const AB_EXP_SUM = { id: "exp_sum", title: "Work experience summary", intro: "AAIP counts full-time work in the occupation. The Alberta Opportunity Stream needs at least 12 months of full-time work in the last 18 months (Alberta, elsewhere in Canada or abroad); work in Alberta and in Canada earns extra EOI points. Post-graduation work permit holders have their own rules, which we'll check.", fields: [
+  { k: "total", l: "Total full-time experience in the occupation of the job offer", t: "s", r: 1, o: ["Less than 6 months", "6 to 11 months", "12 to 23 months", "2 years or more"] },
+  { k: "alberta", l: "Full-time experience in Alberta", t: "s", r: 1, o: ["None", "Less than 6 months", "6 to 11 months", "12 months or more"] },
+  { k: "canada", l: "Full-time experience elsewhere in Canada (outside Alberta)", t: "s", r: 1, o: ["None", "Less than 6 months", "6 to 11 months", "12 months or more"] },
+  { k: "abroad", l: "Full-time experience outside Canada", t: "s", r: 1, o: ["None", "Less than 6 months", "6 to 11 months", "12 months or more"] },
+  { k: "pgwp", l: "Is the applicant on a post-graduation work permit?", t: "yn", if: AB_IN },
+  { k: "gaps", l: "Any gap of more than 3 months in work or study in the last 18 months? Explain.", t: "ta", full: 1 },
+]};
+const AB_EXP = { id: "exp", title: "Jobs in this occupation", intro: "List every job in the same occupation as the Alberta offer, newest first. We need these for the reference letters and the EOI.", rep: { min: 1, max: 12, add: "Add a job" }, fields: [
+  { k: "employer", l: "Employer", t: "t", r: 1 },
+  { k: "title", l: "Job title", t: "t", r: 1 },
+  { k: "noc", l: "NOC code (if known)", t: "t" },
+  { k: "city", l: "City", t: "t", r: 1 },
+  { k: "province", l: "Province or state", t: "t" },
+  { k: "country", l: "Country", t: "c", r: 1 },
+  { k: "from", l: "From", t: "d", r: 1 },
+  { k: "to", l: "To (leave blank if current)", t: "d" },
+  { k: "hours", l: "Hours per week", t: "n", r: 1 },
+  { k: "status", l: "Status while doing this job (if in Canada)", t: "s", if: "@country=Canada", o: ["Work permit – employer-specific", "Open work permit", "Post-graduation work permit", "Study permit – co-op", "Study permit – off-campus work", "Permanent resident", "Other"] },
+  { k: "wage", l: "Wage", t: "t" },
+  { k: "duties", l: "Main duties", t: "ta", r: 1, full: 1 },
+  { k: "letter", l: "Can you get a reference letter from this employer?", t: "s", r: 1, o: ["Yes, I have it", "Yes, I can ask", "No – I have the old offer or contract", "No – explain in notes"] },
+]};
+
+const AB_EDU = { id: "education", title: "Education", intro: "Your highest completed credential, and where you finished it, earn EOI points. Education outside Canada needs an Educational Credential Assessment (ECA).", fields: [
+  { k: "highest", l: "Highest level of education completed", t: "s", r: 1, o: ["Secondary (high school) or less", "Trade certificate or diploma", "Diploma or certificate (non-trades)", "Bachelor's degree", "Post-graduate diploma or certificate", "Master's degree", "Doctorate (PhD)"] },
+  { k: "post_yn", l: "Has the applicant studied after secondary school?", t: "yn", r: 1 },
+  { k: "where", l: "Where was the highest credential completed?", t: "s", r: 1, o: ["In Alberta", "Elsewhere in Canada", "Outside Canada"] },
+  { k: "school", l: "School, program and year completed", t: "t", r: 1, full: 1 },
+  { k: "eca", l: "Educational credential assessment (ECA) for education outside Canada", t: "s", r: 1, if: "education.where=Outside Canada", o: ["Have one", "Applied, waiting", "Don't have one"] },
+  { k: "eca_details", l: "ECA organization (WES, IQAS, ICAS etc.), reference number, date and result", t: "t", r: 1, if: "education.eca=Have one", full: 1 },
+  { k: "trade_cert", l: "Does the applicant hold an Alberta trade certificate (Alberta Apprenticeship and Industry Training)?", t: "yn", r: 1, full: 1 },
+  { k: "trade_details", l: "Trade, certificate number and date", t: "t", r: 1, if: "education.trade_cert=Yes", full: 1 },
+]};
+
+const AB_REL = { id: "relative", title: "Family in Alberta", intro: "A parent, child, brother or sister (not in-laws) aged 18 or over who lives in Alberta and is a Canadian citizen or permanent resident earns EOI points.", fields: [
+  { k: "has", l: "Does the applicant have a parent, child, brother or sister living in Alberta who is a Canadian citizen or permanent resident?", t: "yn", r: 1, full: 1 },
+  { k: "name", l: "Their full name", t: "t", r: 1, if: "relative.has=Yes" },
+  { k: "rel", l: "Relationship to the applicant", t: "s", r: 1, if: "relative.has=Yes", o: ["Parent", "Child", "Brother or sister", "Half or step brother or sister"] },
+  { k: "status", l: "Their status", t: "s", r: 1, if: "relative.has=Yes", o: ["Canadian citizen", "Permanent resident"] },
+  { k: "city", l: "City or town in Alberta where they live", t: "t", r: 1, if: "relative.has=Yes" },
+  { k: "since", l: "Living in Alberta since", t: "d", if: "relative.has=Yes" },
+]};
+
+const AB_FAM = { id: "famsize", title: "Family coming with you", intro: "Your spouse or partner and dependent children are named in the AAIP application, and each adult signs the Dependants Authorization form.", fields: [
+  { k: "spouse_incl", l: "Will the spouse or partner be included?", t: "s", r: 1, if: "marital.status=Married|Common-law", o: ["Yes", "No", "Not sure"] },
+  { k: "spouse_where", l: "Where is the spouse or partner now, and their status?", t: "t", r: 1, if: "marital.status=Married|Common-law", full: 1 },
+  { k: "kids", l: "Number of dependent children (under 22 and not married)", t: "n", r: 1 },
+  { k: "adults18", l: "Number of dependants aged 18 or over", t: "n", h: "Each signs the Dependants Authorization and the Use of Representative form." },
+  { k: "size", l: "Family size (you + spouse or partner + dependent children)", t: "n", r: 1 },
+]};
+const AB_FUNDS = { id: "funds", title: "Settlement funds", if: `${AB_RR}&about.where!=Inside Canada – in Alberta`, intro: "Rural Renewal applicants living outside Alberta must show settlement funds for the family size: money that is available and not borrowed, shown by a bank letter and 3 months of statements.", fields: [
+  { k: "amount", l: "Total available funds (CAD)", t: "n", r: 1 },
+  { k: "accounts", l: "Banks and accounts holding the funds", t: "ta", r: 1, full: 1 },
+  { k: "debts", l: "Any loans or debts? List them.", t: "ta", full: 1, h: "The bank letter must list all debts." },
+]};
+
+const AB_HIST = { id: "abhist", title: "Earlier AAIP and PR applications", fields: [
+  { k: "ab_before", l: "Has the applicant submitted an AAIP EOI or application before?", t: "yn", r: 1 },
+  { k: "ab_before_details", l: "Numbers, stream, year and outcome (expired, withdrawn, refused, nominated)", t: "ta", r: 1, if: "abhist.ab_before=Yes", full: 1 },
+  { k: "banned", l: "Has AAIP or any province ever refused an application for misrepresentation or banned the applicant?", t: "yn", r: 1, full: 1 },
+  { k: "pnp_other", l: "Has the applicant applied to another province's nominee program or a federal PR program?", t: "yn", r: 1, full: 1 },
+  { k: "pnp_other_details", l: "Which program, year and outcome", t: "ta", r: 1, if: "abhist.pnp_other=Yes", full: 1 },
+  { k: "ab_intent", l: "Does the applicant intend to live and work in Alberta after becoming a permanent resident?", t: "yn", r: 1, full: 1 },
+  { k: "changes", l: "Do you expect any change soon: new job, new employer, layoff, permit expiring, marriage or baby?", t: "ta", full: 1, h: "After applying, changes must be reported to AAIP in the portal's \"Update Employment Information\" tab." },
+]};
+
+const AB_TAIL = [{ ...ref("family"), intro: "For IRCC's Additional Family Information form (IMM 5406). Add the spouse or partner, every child (including adult, adopted and step-children), both parents and every brother and sister (including half and step). Include family members who are not coming and those who have died." }, ...["background", "military", "govpos", "memberships"].map(ref)];
+
+const D_AB = [
+  ...D_ID,
+  { k: "language", l: "Language test result (full test report)", r: 1, if: "language.test_yn=Yes", h: "Needed to fill the Worker EOI and for the application. One valid test, less than 2 years old when you apply. No IELTS One Skill Retake." },
+  { k: "language2", l: "Second language test result (English and French)", if: "language.second_yn=Yes" },
+  { k: "spouse_lang", l: "Spouse or partner's language test result and ECA", r: 1, if: `${AB_EE}&about.ee_spouse=Yes`, h: "Needed when the Express Entry profile claims points for them." },
+  { k: "resume", l: "Resume (CV)", r: 1 },
+  { k: "offer", l: "Current Alberta job offer letter or employment contract", r: 1, if: "job.has_offer!=No", h: "On company letterhead: job title, duration, pay and other compensation, hours per week, work conditions and location, daily duties, minimum qualifications, a company contact with a business email, and signed by you and a manager with hiring authority." },
+  { k: "emp_decl", l: "Employer Declaration and Authorization form, completed and signed by the employer", r: 1, if: `job.has_offer!=No&${AB_INVITED}`, h: "Required for the application. We can prepare it for your employer to sign; send it as soon as you are invited." },
+  { k: "pay", l: "Pay statements for every pay period in the last 3 months", r: 1, if: AB_IN, h: "Must meet Alberta Employment Standards: pay period, rate, hours, deductions and taxable benefits. Statements made with an online calculator aren't accepted." },
+  { k: "tax", l: "T4 slips or Notices of Assessment for Canadian work", if: AB_IN, h: "AAIP may ask for tax records to confirm work experience." },
+  { k: "ref_letters", l: "Reference letters from present and past employers in this occupation", r: 1, h: "Same details as a job offer: title, dates, hours, pay, duties, signed by a manager with a business email. If an employer won't give one, upload that job's offer letter or contract." },
+  { k: "permits", l: "Current and earlier work permits", r: 1, if: AB_IN },
+  { k: "lmia", l: "LMIA confirmation letter and annex for each work permit, or proof of the LMIA exemption", r: 1, if: `${AB_IN}&emp.lmia=LMIA|LMIA-exempt (employer-specific)` },
+  { k: "edu_canada", l: "Canadian credential and final transcript", r: 1, if: "education.where=In Alberta|Elsewhere in Canada;exp_sum.pgwp=Yes" },
+  { k: "edu_foreign", l: "Degrees, diplomas and transcripts from outside Canada", if: "education.where=Outside Canada" },
+  { k: "eca", l: "Educational credential assessment (ECA) report", r: 1, if: "education.eca=Have one", h: "From an IRCC-designated organization (WES, IQAS, ICAS and others)." },
+  { k: "trade_cert", l: "Alberta trade certificate (Alberta Apprenticeship and Industry Training)", r: 1, if: "education.trade_cert=Yes" },
+  { k: "licence", l: "Alberta licence, registration or certificate for the regulated occupation (or proof you applied)", r: 1, if: "job.regulated=Yes" },
+  { k: "rel_birth", l: "Alberta relative: birth or adoption documents showing the direct relationship", r: 1, if: "relative.has=Yes" },
+  { k: "rel_status", l: "Alberta relative: proof of Canadian citizenship or permanent residence", r: 1, if: "relative.has=Yes" },
+  { k: "rel_res", l: "Alberta relative: valid Alberta ID and up to 3 recent bills at their home address", r: 1, if: "relative.has=Yes" },
+  { k: "endorse", l: "Rural Renewal community endorsement letter", r: 1, if: "rural.endorse=Have it", h: "Needed when you submit the Worker EOI for the Rural Renewal Stream, and for the application." },
+  { k: "wcb", l: "Tourism and hospitality employer: WCB-Alberta clearance letter showing the industry code or exempt activity", r: 1, if: `${AB_TH};emp.tourism=Yes` },
+  { k: "assoc", l: "Tourism and hospitality employer: proof of sector association membership, or confirmation it is a Travel Alberta Experience Provider", r: 1, if: `${AB_TH};emp.tourism=Yes` },
+  { k: "funds_letter", l: "Settlement funds: official bank letter (letterhead, your name, every account number, open date and balance, and all debts)", r: 1, if: `${AB_RR}&about.where!=Inside Canada – in Alberta` },
+  { k: "funds_stmts", l: "Settlement funds: bank statements for the last 3 months", r: 1, if: `${AB_RR}&about.where!=Inside Canada – in Alberta` },
+  { k: "ee_profile", l: "Express Entry profile summary (profile number, job seeker validation code, expiry, CRS)", r: 1, if: AB_EE },
+  { k: "aaip_letters", l: "AAIP letters so far: EOI confirmation and score, invitation email, application submission or nomination letter", r: 1, if: AB_EOI },
+  { k: "aaip_prev", l: "Letters from earlier AAIP files (refusal, withdrawal, expiry)", if: "abhist.ab_before=Yes" },
+  { k: "dep_auth", l: "Spouse, Common-Law Partners and Dependants Authorization form, signed by you, your spouse or partner and each dependant 18 or over", if: AB_INVITED, h: "Only if your spouse or partner or any dependants are included. We prepare it for signature." },
+  { k: "use_rep", l: "Use of Representative form, signed by you, your spouse or partner, dependants 18 or over and us", h: "We prepare it for signature." },
+  { k: "marriage", l: "Marriage certificate", r: 1, if: "marital.status=Married" },
+  { k: "common_law", l: "Statutory Declaration of Common-law Union (IMM 5409) and proof of living together", r: 1, if: "marital.status=Common-law" },
+  { k: "divorce", l: "Divorce decree, separation agreement or death certificate", if: "marital.status=Divorced|Legally separated|Widowed|Annulled marriage" },
+  { k: "kids_birth", l: "Birth certificates of dependent children naming both parents", r: 1, if: "famsize.kids&famsize.kids!=0" },
+  { k: "spouse_docs", l: "Spouse or partner's passport and Canadian status document (if any)", if: "famsize.spouse_incl=Yes" },
+  ...D_BACK.filter((d) => !["birth_cert", "consent_letter", "custodian"].includes(d.k)),
+  D_POLICE,
+  ...D_OTHER,
+];
+
+const AAIP_WORKER = {
+  key: "aaip-worker",
+  name: "Alberta PNP (AAIP) – Worker EOI and application",
+  intro: "This form collects everything needed to submit an Alberta Advantage Immigration Program (AAIP) Worker Expression of Interest, and, if Alberta invites you, to complete the AAIP application for the Alberta Opportunity, Alberta Express Entry, Dedicated Health Care, Rural Renewal or Tourism and Hospitality stream, and then the permanent residence application. The Worker EOI is scored on your education, language, work experience, age, family in Alberta and your Alberta job offer, so answer those questions carefully. AAIP checks everything you declare when you are invited: wrong or fraudulent information can lead to refusal and a ban from AAIP, and a misrepresentation finding by IRCC. Answer every question truthfully and completely. Once invited, there are only 15 days to accept and 30 days to submit, so upload your documents early.",
+  sections: [
+    AB_ABOUT, ref("personal"),
+    { ...ref("residence"), if: AB_OUT }, { ...ref("prev_res"), if: `residence.prev_yn=Yes&${AB_OUT}` },
+    { ...ENTRY_IN, if: AB_IN }, { ...EXITS, if: `entry.exits_yn=Yes&${AB_IN}` },
+    { ...STATUS_IN(), if: AB_IN, intro: "Most AAIP worker streams need you to hold a valid work permit (or maintained status) while you work in Alberta. Copy these from the permit you hold now." }, { ...PERMITS, if: `status.prev_yn=Yes&${AB_IN}` },
+    ref("marital"), AB_LANG, ref("passport"), ref("contact"),
+    AB_JOB, AB_EMP, AB_RURAL, AB_EXP_SUM, AB_EXP, AB_EDU, ref("schools"),
+    AB_REL, ref("jobs"), BC_ADDR, AB_FAM, AB_FUNDS, AB_HIST, ref("travel"), ref("trips"),
+    ...AB_TAIL, ...END,
+  ],
+  docs: D_AB,
+};
+
+export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, C11_OUT, C16_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, C11_IN, C16_IN, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR, BCPNP_SKILLS, AAIP_WORKER].map((f) => [f.key, f]));
 
 /* ---------- consent shown before every submission (stored word for word with the submission) ----------
    Bump CONSENT_V when the wording changes. KEEP_DAYS must match functions/_intake_file.js. */
