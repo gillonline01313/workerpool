@@ -135,3 +135,4 @@ footer.site{padding-block:28px 44px;font-size:.84rem;color:var(--muted)}
   body.printmode .sheet:last-child{page-break-after:auto}
 }
 .modal td input{width:76px}
+@media (max-width:720px){.tabs{flex-wrap:wrap;border-radius:18px;overflow:visible}.tabs button{flex:1 1 auto}}
