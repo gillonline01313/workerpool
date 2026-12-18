@@ -33,7 +33,7 @@ export function rankNews(rows) {
 
 
 // Homepage main news (Admin → Immigration news → Main news): one record, shown in the homepage banner, at the top of the
-// homepage news list and at the top of /news/. body is plain text with light formatting (assets/news-format.js).
+// homepage news list and at the top of /news/. body is plain text with light formatting (assets/news-fmt.js).
 export async function ensureMainNews(env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS news_main (id TEXT PRIMARY KEY, title TEXT, body TEXT, buttons TEXT,
     starts TEXT, ends TEXT, active INTEGER DEFAULT 1, updated TEXT)`).run();

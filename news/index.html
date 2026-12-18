@@ -84,7 +84,7 @@ footer{border-top:1px solid var(--line);padding-block:28px 40px;font-size:.84rem
   </div>
 </main>
 <footer><div class="in">WorkerPool is a data processing company, not an immigration representative. Updates are general information; for advice, speak with a licensed consultant (CICC) or lawyer. <a href="/">Home</a> · <a href="/about/">About</a> · <a href="/tools/noc/">NOC lookup</a> · <a href="/tools/calculators/">Calculators</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></div></footer>
-<script src="/assets/news-format.js?v=2"></script>
+<script src="/assets/news-fmt.js?v=3"></script>
 <script>
 (function(){
   const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -95,7 +95,7 @@ footer{border-top:1px solid var(--line);padding-block:28px 40px;font-size:.84rem
     return `<a class="mbtn${cls||""}" href="${esc(h)}"${ext?' target="_blank" rel="noopener noreferrer"':""}>${esc(label)}${ext?" ↗":""}</a>`;};
   const srcLabel=u=>{const h=href(u); if(!h) return ""; return /^https:/.test(h)&&!/^https:\/\/(www\.)?workerpool\.ca\//.test(h)?"Open on "+F.host(h):"Read more →";};
   fetch("/api/news").then(r=>r.json()).then(j=>{
-    // One timeline: the current main news, earlier main news and every news item, newest first
+    // One list: the current main news, earlier main news and every news item, newest first
     const ev=[], m=j&&j.main;
     if(m) ev.push({key:"main",date:m.created||m.updated,updated:m.updated,title:m.title,body:m.body,buttons:m.buttons||[]});
     for(const h of (j&&j.history)||[]) ev.push({key:"h-"+h.id,date:h.shown_from||h.replaced,title:h.title,body:h.body,buttons:h.buttons||[]});

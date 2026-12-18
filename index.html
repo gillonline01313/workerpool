@@ -600,21 +600,35 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
 #posterDialog .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}
 #posterClose{position:absolute;right:10px;top:10px;width:40px;height:40px;color:inherit}
 @media(max-width:360px){#posterLinks{gap:10px;font-size:.84rem}}
-#newsFlash{background:var(--surface);border-bottom:1px solid var(--line);color:var(--fg);font-size:.95rem}
-#newsFlash .in{display:flex;align-items:flex-start;gap:8px;padding-top:12px;padding-bottom:6px}
-#newsFlash .nfCard{flex:1;min-width:0;border-left:4px solid #dc9322;padding-left:12px}
-#newsFlash .nfMain{display:flex;flex-direction:column;gap:3px;color:inherit;text-decoration:none}
-#newsFlash .nfEyebrow{display:flex;align-items:center;gap:8px;font-size:.72rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#b26f0c}
-#newsFlash .nfEyebrow:before{content:"";width:8px;height:8px;border-radius:50%;background:#dc9322;flex:none;animation:nfPulse 1.8s infinite}
-#newsFlash .nfDate{font-weight:650;letter-spacing:0;text-transform:none;color:var(--muted)}
-#newsFlash .nfDate:not(:empty):before{content:"· ";}
-#newsFlash .nfTitle{font-family:var(--display,inherit);font-size:1.08rem;font-weight:750;line-height:1.3}
-#newsFlash .nfMain:hover .nfTitle{text-decoration:underline;text-underline-offset:3px}
-#newsFlash .nfPrev{color:var(--muted);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-#newsFlash .nfPrev:empty{display:none}
-#newsFlash button{font:1.45rem system-ui;background:none;border:0;color:var(--muted);cursor:pointer;width:44px;height:44px;flex:none}
-@keyframes nfPulse{50%{opacity:.35}}
-@media (prefers-reduced-motion:reduce){#newsFlash .nfEyebrow:before{animation:none}}
+.nwHome{background:linear-gradient(180deg,var(--band,#e9efed),var(--bg));border-bottom:1px solid var(--line);padding:18px 0 20px}
+.nwHead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.nwLive{display:inline-flex;align-items:center;gap:8px;font-size:.75rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#a2620a}
+.nwLive:before{content:"";width:9px;height:9px;border-radius:50%;background:#dc9322;box-shadow:0 0 0 0 rgba(220,147,34,.6);animation:nwPulse 1.8s infinite}
+.nwAll{font-weight:700;font-size:.9rem;color:var(--accent-deep);text-decoration:none;white-space:nowrap}
+.nwAll:hover{text-decoration:underline;text-underline-offset:3px}
+.nwGrid{display:grid;gap:12px}
+.nwLead{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:18px 18px 14px;box-shadow:0 10px 30px -18px rgba(20,50,45,.45);overflow:hidden}
+.nwLead:before{content:"";position:absolute;inset:0 auto 0 0;width:5px;background:linear-gradient(#ff9a1f,#dc9322)}
+.nwLead .nfMain{display:flex;flex-direction:column;gap:6px;color:inherit;text-decoration:none}
+.nwMeta{display:flex;align-items:center;gap:8px;font-size:.8rem;font-weight:650;color:var(--muted)}
+.nwMeta b{font-size:.66rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;background:#dc9322;color:#fff;padding:3px 8px;border-radius:6px}
+.nwLead .nfTitle{font-family:var(--display);font-size:clamp(1.2rem,3.6vw,1.6rem);font-weight:750;line-height:1.22;letter-spacing:-.015em}
+.nwLead .nfPrev{color:var(--muted);line-height:1.5;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.nwLead .nfPrev:empty{display:none}
+.nwGo{font-weight:700;color:var(--accent);font-size:.92rem;margin-top:2px}
+.nwLead .nfMain:hover .nfTitle{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:2px}
+.nwHome .newsActions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.nwHome .newsActions a{display:inline-flex;align-items:center;padding:8px 14px;border-radius:999px;background:var(--accent);color:var(--accent-fg);font-weight:700;font-size:.86rem;text-decoration:none}
+.nwHome .newsActions a.g{background:transparent;color:var(--accent-deep);border:1.5px solid var(--accent)}
+.nwMore{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.nwMore a{display:flex;flex-direction:column;gap:2px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:11px 14px;color:var(--fg);text-decoration:none;transition:border-color .15s,transform .15s}
+.nwMore a:hover{border-color:var(--accent);transform:translateY(-1px)}
+.nwMore small{font-size:.76rem;font-weight:650;color:var(--muted)}
+.nwMore span{font-weight:650;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.nwMore:empty{display:none}
+@media (min-width:820px){.nwHome{padding:26px 0 28px}.nwGrid{grid-template-columns:1.5fr 1fr;align-items:stretch}.nwLead{padding:24px 26px 20px}.nwMore a{flex:1;justify-content:center}}
+@keyframes nwPulse{70%{box-shadow:0 0 0 8px rgba(220,147,34,0)}100%{box-shadow:0 0 0 0 rgba(220,147,34,0)}}
+@media (prefers-reduced-motion:reduce){.nwLive:before{animation:none}}
 #newsList a.newsMain span{font-weight:750}
 .newsActions,.newsHeading{display:flex;align-items:center;flex-wrap:wrap;gap:4px 18px}
 .newsActions a,.newsPanel a{color:var(--accent-deep);text-decoration:underline;text-underline-offset:3px;font-weight:650;padding:12px 0}
@@ -689,19 +703,23 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
   window.addEventListener("pagehide",()=>dialog.close());
   window.addEventListener("pageshow",event=>{ if (event.persisted) location.reload(); });
 </script>
-<aside id="newsFlash" aria-label="Latest immigration news" hidden>
+<section id="newsFlash" class="nwHome" aria-label="Latest immigration news" hidden>
   <div class="in">
-    <div class="nfCard">
-      <a class="nfMain" href="/news/">
-        <span class="nfEyebrow">Immigration news<span class="nfDate"></span></span>
-        <strong class="nfTitle"></strong>
-        <span class="nfPrev"></span>
-      </a>
-      <div class="newsActions"></div>
+    <div class="nwHead"><span class="nwLive">Immigration news</span><a class="nwAll" href="/news/">All immigration news →</a></div>
+    <div class="nwGrid">
+      <article class="nwLead">
+        <a class="nfMain" href="/news/">
+          <span class="nwMeta"><b>Latest</b><span class="nfDate"></span></span>
+          <strong class="nfTitle"></strong>
+          <span class="nfPrev"></span>
+          <span class="nwGo">Read the full update →</span>
+        </a>
+        <div class="newsActions"></div>
+      </article>
+      <ol class="nwMore"></ol>
     </div>
-    <button type="button" aria-label="Dismiss this news">×</button>
   </div>
-</aside>
+</section>
 
 <main id="top">
 
@@ -756,7 +774,7 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
   <section class="draws-sec" id="draws" data-sec="Latest draws">
     <div class="in">
       <section class="dr-card newsPanel" aria-label="Immigration news">
-        <div class="newsHeading"><h2>Immigration news</h2><a href="/news/">Full timeline →</a></div>
+        <div class="newsHeading"><h2>Immigration news</h2><a href="/news/">All immigration news →</a></div>
         <div id="newsList"></div>
       </section>
       <div class="dr-card">
@@ -1104,8 +1122,8 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
 <script>window.WPA_PAGE="home";</script>
 <script src="/assets/wpa.js" defer></script>
 <script src="/assets/share.js?v=1" defer></script>
-<script src="/assets/news-format.js?v=2"></script>
-<script src="/assets/home-news.js?v=3" type="module"></script>
+<script src="/assets/news-fmt.js?v=3"></script>
+<script src="/assets/home-news.js?v=4" type="module"></script>
 <script src="/assets/draws.js?v=5" defer></script>
 <script src="/assets/chat.js?v=8" defer></script>
 

@@ -74,3 +74,9 @@
 
 /assets/ticker.js
   Cache-Control: no-store
+/assets/news-fmt.js
+  Cache-Control: no-cache
+/assets/home-news.js
+  Cache-Control: no-cache
+/news/*
+  Cache-Control: no-cache
