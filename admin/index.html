@@ -359,6 +359,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
         <div class="adm-i"><button type="button" data-t="cchat" aria-pressed="false" id="ccTab">Chats</button><span class="adm-pin" role="button" tabindex="0" data-pin="cchat" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="cchat" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="history" aria-pressed="false" id="fhTab">Client history</button><span class="adm-pin" role="button" tabindex="0" data-pin="history" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="history" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="esign" aria-pressed="false">eSign</button><span class="adm-pin" role="button" tabindex="0" data-pin="esign" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="esign" title="Open in a new window">⧉</span></div>
+        <div class="adm-i"><button type="button" data-t="payroll" aria-pressed="false">Payroll</button><span class="adm-pin" role="button" tabindex="0" data-pin="payroll" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="payroll" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="cards" aria-pressed="false" id="crTab">Card requests</button><span class="adm-pin" role="button" tabindex="0" data-pin="cards" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="cards" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="leads" aria-pressed="false" id="ldTab">Lead Desk</button><span class="adm-pin" role="button" tabindex="0" data-pin="leads" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="leads" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="phones" aria-pressed="false">Numbers</button><span class="adm-pin" role="button" tabindex="0" data-pin="phones" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="phones" title="Open in a new window">⧉</span></div></div>
@@ -464,6 +465,7 @@ async function load(){
     if(tab==="markets"){ if(window.WPMarkets) await window.WPMarkets.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Market pulse didn't load. Refresh the page.</div>`; return; }
     if(tab==="payatt"){ if(window.WPPayAttempts) await window.WPPayAttempts.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Payment attempts didn't load. Refresh the page.</div>`; return; }
     if(tab==="alerts"){ if(window.WPAlerts) await window.WPAlerts.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Phone alerts didn't load. Refresh the page.</div>`; return; }
+    if(tab==="payroll"){ if(window.WPPayrollAdmin) await window.WPPayrollAdmin.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Payroll didn't load. Refresh the page.</div>`; return; }
     if(tab==="esign"){ if(window.WPEsignAdmin) await window.WPEsignAdmin.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">eSign didn't load. Refresh the page.</div>`; return; }
     if(tab==="leads"){ if(window.WPLeads) await window.WPLeads.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Lead Desk didn't load. Refresh the page.</div>`; return; }
     if(tab==="partners"){ if(window.WPPartners) await window.WPPartners.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Partners didn't load. Refresh the page.</div>`; return; }
@@ -588,7 +590,7 @@ function controls(){
   } else if(tab==="mail"){
     c.innerHTML=`<button class="dl" type="button" id="mlRefresh">Refresh list</button>`;
     $("#mlRefresh").onclick=()=>{ ml.reload=true; load(); };
-  } else if(tab==="history"||tab==="review"||tab==="fstatus"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="leads"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="jobs"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="selfsign"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="docscan"||tab==="xfa"||tab==="markets"||tab==="invest"||tab==="esign"||tab==="payatt"||tab==="alerts"){
+  } else if(tab==="history"||tab==="review"||tab==="fstatus"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="leads"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="jobs"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="selfsign"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="docscan"||tab==="xfa"||tab==="markets"||tab==="invest"||tab==="esign"||tab==="payroll"||tab==="payatt"||tab==="alerts"){
     c.innerHTML="";
   } else if(tab==="chat"){
     c.innerHTML=`<span class="chat-live"><i id="chatDot"></i><span id="chatHrs"></span></span>`; chatStatus();
@@ -708,7 +710,7 @@ const place=v=>v.city?`${v.city}, ${v.country||"?"}`:(v.country||(v.tz&&v.tz.spl
 
 function render(){
   const body=$("#wpaBody");
-  if(tab==="history"||tab==="review"||tab==="fstatus"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="selfsign"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="docscan"||tab==="xfa"||tab==="markets"||tab==="invest"||tab==="esign"||tab==="payatt"||tab==="alerts") return;
+  if(tab==="history"||tab==="review"||tab==="fstatus"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="selfsign"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="docscan"||tab==="xfa"||tab==="markets"||tab==="invest"||tab==="esign"||tab==="payroll"||tab==="payatt"||tab==="alerts") return;
   if(tab==="interest") return renderInterest(body);
   if(tab==="submissions") return renderSubs(body);
   if(tab==="b2b") return renderB2B(body);
@@ -1957,6 +1959,7 @@ if(KEY) start();
 <script src="/admin/invest.js?v=3"></script>
 <script src="/assets/esign-ui.js?v=10"></script>
 <script src="/admin/esign.js?v=2"></script>
+<script src="/admin/payroll.js?v=1"></script>
 <script src="/admin/pay-attempts.js?v=1"></script>
 <script src="/admin/alerts.js?v=5"></script>
 <script src="/admin/push.js?v=1"></script>
