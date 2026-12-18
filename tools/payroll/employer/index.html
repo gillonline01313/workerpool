@@ -17,7 +17,7 @@
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"WorkerPool Payroll","url":"https://workerpool.ca/tools/payroll/","applicationCategory":"BusinessApplication","operatingSystem":"Any","inLanguage":"en-CA","isAccessibleForFree":true,"description":"Payroll for Alberta employers: pay stubs, remittance and PD7A summary from CRA's 2026 formulas."}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,650;12..96,750&family=Figtree:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="/tools/payroll/payroll.css?v=2">
+<link rel="stylesheet" href="/tools/payroll/payroll.css?v=3">
 <meta name="robots" content="noindex">
 </head>
 <body>
@@ -48,7 +48,7 @@
     <button role="tab" data-tab="biz" aria-selected="true"><b>1</b>Business</button>
     <button role="tab" data-tab="emp" aria-selected="false"><b>2</b>Employees</button>
     <button role="tab" data-tab="run" aria-selected="false"><b>3</b>Run payroll</button>
-    <button role="tab" data-tab="runs" aria-selected="false"><b>4</b>Pay runs &amp; stubs</button>
+    <button role="tab" data-tab="runs" aria-selected="false"><b>4</b>Payroll history</button>
     <button role="tab" data-tab="pd7a" aria-selected="false"><b>5</b>Remittance &amp; PD7A</button>
   </div>
 
@@ -137,17 +137,17 @@
         <button class="btn ghost" data-go="pd7a">Remittance &amp; PD7A</button>
         <button class="btn" id="saveRun">Save this pay run</button>
       </div>
-      <p class="sub">Saving keeps the pay run in your account: employees can see their pay stubs in the employee portal, year-to-date amounts carry forward (CPP, CPP2 and EI stop at the yearly maximums), and the PD7A adds up every pay date in the remitting period. Saved pay stubs can be changed or deleted in <b>Pay runs &amp; stubs</b>; every change is recorded.</p>
+      <p class="sub">Saving keeps the pay run in your account: employees can see their pay stubs in the employee portal, year-to-date amounts carry forward (CPP, CPP2 and EI stop at the yearly maximums), and the PD7A adds up every pay date in the remitting period. Saved pay stubs can be changed or deleted in <b>Payroll history</b>; every change is recorded.</p>
       <div id="preview" class="stubs"></div>
     </div>
   </section>
 
   <section class="tabpanel" id="tab-runs" role="tabpanel" hidden>
     <div class="panel">
-      <div class="row"><h2 style="flex:1">Pay runs &amp; pay stubs</h2>
+      <div class="row"><h2 style="flex:1">Payroll history: pay runs already done</h2>
         <div class="f" style="min-width:150px"><label for="runsYear">Year</label><select id="runsYear"></select></div>
         <div class="f" style="min-width:200px"><label for="runsEmp">Employee</label><select id="runsEmp"></select></div></div>
-      <p class="sub">Every saved pay run and pay stub. Change or delete a pay stub here: you'll be asked for the reason, and the change is recorded with the date, time and your account. Employees see the corrected pay stub marked "Revised". Later pay runs aren't recalculated when an earlier pay stub changes; check them if the change affects CPP, CPP2 or EI maximums.</p>
+      <p class="sub">Every payroll already run, newest first. <b>Edit pay run</b> changes the dates, every employee's hours and pay at once, or adds someone who was left out; <b>Edit</b> on a line changes one pay stub; <b>Delete</b> removes a pay stub or the whole pay run. For every change you're asked for the reason, and the change is recorded with the date, time and your account. Employees see the corrected pay stub marked "Revised". Later pay runs aren't recalculated when an earlier pay stub changes; check them if the change affects CPP, CPP2 or EI maximums.</p>
       <div id="runsList" class="stubs"></div>
     </div>
   </section>
@@ -174,7 +174,7 @@
 
 <script src="/tools/payroll/engine.js?v=2"></script>
 <script src="/tools/payroll/stub.js?v=1"></script>
-<script src="/tools/payroll/employer/employer.js?v=1"></script>
+<script src="/tools/payroll/employer/employer.js?v=2"></script>
 <script>window.WPA_PAGE="payroll-employer";</script>
 <script src="/assets/wpa.js" defer></script>
 </body>

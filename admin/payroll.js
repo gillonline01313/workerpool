@@ -10,7 +10,7 @@
   const day = (s) => s ? new Date(String(s).slice(0, 10) + "T12:00:00Z").toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : "–";
   const money = (x) => x == null ? "–" : "$" + (+x).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const ACT = { business_created: ["Business added", "info"], run_created: ["Pay run saved", "ok"], stub_created: ["Pay stub created", "ok"], stub_edited: ["Pay stub edited", "warn"],
-    stub_deleted: ["Pay stub deleted", "bad"], run_deleted: ["Pay run deleted", "bad"], run_replaced: ["Pay run replaced", "warn"] };
+    stub_deleted: ["Pay stub deleted", "bad"], run_deleted: ["Pay run deleted", "bad"], run_replaced: ["Pay run replaced", "warn"], run_edited: ["Pay run edited", "warn"] };
   const FIG = [["gross", "Gross"], ["cpp", "CPP"], ["cpp2", "CPP2"], ["ei", "EI"], ["fedTax", "Federal tax"], ["provTax", "Alberta tax"], ["other", "Other deductions"], ["net", "Net pay"], ["remit", "Remittance"]];
   const css = `.pr-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}.pr-bar select,.pr-bar input{font:inherit;padding:7px 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--fg)}
 .pr-box{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow-x:auto}
