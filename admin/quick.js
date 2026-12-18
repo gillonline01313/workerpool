@@ -89,7 +89,7 @@
 @media (prefers-color-scheme:dark){.qk-miss{background:#33281b;color:#f0d8b8}.qk-bd.warn{background:#33281b;color:#e3b27c}}
 `;
   function addCss() { if (document.getElementById("qkCss")) return; const s = document.createElement("style"); s.id = "qkCss"; s.textContent = css; document.head.appendChild(s); }
-  async function cfg() { if (!Q) { const [qc, ic] = await Promise.all([import("/assets/quick-config.js?v=2"), import("/assets/intake-config.js?v=13")]); Q = { ...qc, ...ic, list: qc.blockList() }; } return Q; }
+  async function cfg() { if (!Q) { const [qc, ic] = await Promise.all([import("/assets/quick-config.js?v=2"), import("/assets/intake-config.js?v=14")]); Q = { ...qc, ...ic, list: qc.blockList() }; } return Q; }
   async function call(path, opts = {}) {
     const r = await fetch("/api/quick/admin/" + path, { ...opts, headers: { "x-admin-key": KEY, "Content-Type": "application/json", ...(opts.headers || {}) } });
     const j = await r.json().catch(() => ({}));

@@ -12,7 +12,7 @@
    To add a form: add it to FORMS below and set ready: 1 on its catalog entry. Never change a form key that has intakes.
 
    Versions: every intake stores the form version it was started on (form_v). Intakes from before versions existed
-   (form_v empty) use the frozen copy in intake-forms-v1.js. Intakes started on form_v 2 use intake-forms-v2.js.
+   (form_v empty) use the frozen copy in intake-forms-v1.js. Intakes started on form_v 2 use intake-forms-v2.js, form_v 3 intake-forms-v3.js.
    A client part-way through, or a submitted file, never changes under them. This file is the current version (FORM_V).
    Edit questions freely here for new intakes; when an edit would change what earlier intakes on this version see,
    copy this file to intake-forms-v<N>.js, raise FORM_V and add it to formOf(). Always look a form up with formOf(intake),
@@ -20,6 +20,7 @@
 
 import { FORMS as FORMS_V1 } from "./intake-forms-v1.js";
 import { FORMS as FORMS_V2 } from "./intake-forms-v2.js";
+import { FORMS as FORMS_V3 } from "./intake-forms-v3.js";
 
 const YN = ["Yes", "No"];
 export const COUNTRIES = ["Afghanistan","Albania","Algeria","Andorra","Angola","Antigua and Barbuda","Argentina","Armenia","Australia","Austria","Azerbaijan","Bahamas","Bahrain","Bangladesh","Barbados","Belarus","Belgium","Belize","Benin","Bhutan","Bolivia","Bosnia and Herzegovina","Botswana","Brazil","Brunei","Bulgaria","Burkina Faso","Burundi","Cabo Verde","Cambodia","Cameroon","Canada","Central African Republic","Chad","Chile","China","Colombia","Comoros","Congo (Democratic Republic)","Congo (Republic)","Costa Rica","Côte d'Ivoire","Croatia","Cuba","Cyprus","Czechia","Denmark","Djibouti","Dominica","Dominican Republic","Ecuador","Egypt","El Salvador","Equatorial Guinea","Eritrea","Estonia","Eswatini","Ethiopia","Fiji","Finland","France","Gabon","Gambia","Georgia","Germany","Ghana","Greece","Grenada","Guatemala","Guinea","Guinea-Bissau","Guyana","Haiti","Honduras","Hong Kong SAR","Hungary","Iceland","India","Indonesia","Iran","Iraq","Ireland","Israel","Italy","Jamaica","Japan","Jordan","Kazakhstan","Kenya","Kiribati","Korea (North)","Korea (South)","Kosovo","Kuwait","Kyrgyzstan","Laos","Latvia","Lebanon","Lesotho","Liberia","Libya","Liechtenstein","Lithuania","Luxembourg","Macao SAR","Madagascar","Malawi","Malaysia","Maldives","Mali","Malta","Marshall Islands","Mauritania","Mauritius","Mexico","Micronesia","Moldova","Monaco","Mongolia","Montenegro","Morocco","Mozambique","Myanmar","Namibia","Nauru","Nepal","Netherlands","New Zealand","Nicaragua","Niger","Nigeria","North Macedonia","Norway","Oman","Pakistan","Palau","Palestinian Authority","Panama","Papua New Guinea","Paraguay","Peru","Philippines","Poland","Portugal","Qatar","Romania","Russia","Rwanda","Saint Kitts and Nevis","Saint Lucia","Saint Vincent and the Grenadines","Samoa","San Marino","Sao Tome and Principe","Saudi Arabia","Senegal","Serbia","Seychelles","Sierra Leone","Singapore","Slovakia","Slovenia","Solomon Islands","Somalia","South Africa","South Sudan","Spain","Sri Lanka","Sudan","Suriname","Sweden","Switzerland","Syria","Taiwan","Tajikistan","Tanzania","Thailand","Timor-Leste","Togo","Tonga","Trinidad and Tobago","Tunisia","Türkiye","Turkmenistan","Tuvalu","Uganda","Ukraine","United Arab Emirates","United Kingdom","United States","Uruguay","Uzbekistan","Vanuatu","Vatican City","Venezuela","Vietnam","Yemen","Zambia","Zimbabwe","Stateless"];
@@ -2814,14 +2815,14 @@ const D_AB = [
   { k: "resume", l: "Resume (CV)", r: 1 },
   { k: "offer", l: "Current Alberta job offer letter or employment contract", r: 1, if: "job.has_offer!=No", h: "On company letterhead: job title, duration, pay and other compensation, hours per week, work conditions and location, daily duties, minimum qualifications, a company contact with a business email, and signed by you and a manager with hiring authority." },
   { k: "emp_decl", l: "Employer Declaration and Authorization form, completed and signed by the employer", r: 1, if: `job.has_offer!=No&${AB_INVITED}`, h: "Required for the application. We can prepare it for your employer to sign; send it as soon as you are invited." },
-  { k: "pay", l: "Pay statements for every pay period in the last 3 months", r: 1, if: AB_IN, h: "Must meet Alberta Employment Standards: pay period, rate, hours, deductions and taxable benefits. Statements made with an online calculator aren't accepted." },
-  { k: "tax", l: "T4 slips or Notices of Assessment for Canadian work", if: AB_IN, h: "AAIP may ask for tax records to confirm work experience." },
+  { k: "pay", l: "Latest 3 pay stubs from each employer", r: 1, h: "For the AAIP application, also upload every pay statement from the last 3 months from your current employer. They must meet Alberta Employment Standards: pay period, rate, hours, deductions and taxable benefits. Statements made with an online calculator aren't accepted." },
+  { k: "t4", l: "T4 slips for the last two years", r: 1, if: AB_IN, h: "Every T4 from every Canadian employer for the last two tax years." },
+  { k: "noa", l: "Notices of Assessment (NOA) from CRA for the last two years", r: 1, if: AB_IN, h: "Download them from CRA My Account." },
   { k: "ref_letters", l: "Reference letters from present and past employers in this occupation", r: 1, h: "Same details as a job offer: title, dates, hours, pay, duties, signed by a manager with a business email. If an employer won't give one, upload that job's offer letter or contract." },
   { k: "permits", l: "Current and earlier work permits", r: 1, if: AB_IN },
   { k: "lmia", l: "LMIA confirmation letter and annex for each work permit, or proof of the LMIA exemption", r: 1, if: `${AB_IN}&emp.lmia=LMIA|LMIA-exempt (employer-specific)` },
-  { k: "edu_canada", l: "Canadian credential and final transcript", r: 1, if: "education.where=In Alberta|Elsewhere in Canada;exp_sum.pgwp=Yes" },
-  { k: "edu_foreign", l: "Degrees, diplomas and transcripts from outside Canada", if: "education.where=Outside Canada" },
-  { k: "eca", l: "Educational credential assessment (ECA) report", r: 1, if: "education.eca=Have one", h: "From an IRCC-designated organization (WES, IQAS, ICAS and others)." },
+  { k: "education", l: "Education documents from 12th grade onwards: certificates, diplomas, degrees, mark sheets and transcripts", r: 1, h: "Every level from 12th grade (or high school graduation) up to your highest credential, in Canada or abroad. For Canadian studies include the final transcript." },
+  { k: "eca", l: "Educational credential assessment (ECA) report, if done", r: 1, if: "education.eca=Have one", h: "From an IRCC-designated organization (WES, IQAS, ICAS and others)." },
   { k: "trade_cert", l: "Alberta trade certificate (Alberta Apprenticeship and Industry Training)", r: 1, if: "education.trade_cert=Yes" },
   { k: "licence", l: "Alberta licence, registration or certificate for the regulated occupation (or proof you applied)", r: 1, if: "job.regulated=Yes" },
   { k: "rel_birth", l: "Alberta relative: birth or adoption documents showing the direct relationship", r: 1, if: "relative.has=Yes" },
@@ -2864,19 +2865,34 @@ const AAIP_WORKER = {
   docs: D_AB,
 };
 
-export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, C11_OUT, C16_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, C11_IN, C16_IN, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR, BCPNP_SKILLS, AAIP_WORKER].map((f) => [f.key, f]));
+/* Tax and pay records asked in every work permit form (required; a client can still submit without them, with a warning). They replace the older combined Canadian
+   "pay stubs and T4s" slot (key "pay") where a form had one, keeping its question-specific slots. */
+const D_WP_TAX = [
+  { k: "t4", l: "T4 slips for the last two years", r: 1, h: "Every T4 from every Canadian employer for the last two tax years. Never worked in Canada? Leave it empty; you can still submit." },
+  { k: "noa", l: "Notices of Assessment (NOA) from CRA for the last two years", r: 1, h: "Download them from CRA My Account. Never filed Canadian taxes? Leave it empty; you can still submit." },
+  { k: "paystubs3", l: "Latest 3 pay stubs from each employer", r: 1, h: "From every employer you work for now (in Canada or abroad), and your most recent ones from earlier employers." },
+];
+const WP_KEYS = ["wp-lmia-out", "wp-exempt-out", "c11-out", "c16-out", "sowp-out", "iec-out", "wp-ext", "wp-renew", "c11-in", "c16-in", "pgwp", "sowp-in", "bowp", "vowp", "restore-wp"];
+const withWpTax = (f) => {
+  if (!WP_KEYS.includes(f.key)) return f;
+  const keep = f.docs.filter((d) => !(d.k === "pay" && /T4|pay stubs/i.test(d.l) && f.key !== "vowp") && !D_WP_TAX.some((x) => x.k === d.k));
+  const at = keep.findIndex((d) => d.k === "edu_canada"); const i = at < 0 ? keep.length : at + 1;
+  return { ...f, docs: [...keep.slice(0, i), ...D_WP_TAX, ...keep.slice(i)] };
+};
+
+export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, C11_OUT, C16_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, C11_IN, C16_IN, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR, BCPNP_SKILLS, AAIP_WORKER].map(withWpTax).map((f) => [f.key, f]));
 
 /* ---------- consent shown before every submission (stored word for word with the submission) ----------
    Bump CONSENT_V when the wording changes. KEEP_DAYS must match functions/_intake_file.js. */
 /* ---------- versions and document requests ---------- */
-export const FORM_V = 3;
+export const FORM_V = 4;
 // The form an intake uses: its own version, plus any documents the team requested for it. extra = custom documents,
 // asked = keys still being requested: those always show (whatever the answers) and are required until uploaded.
-// form_v 1 (or empty) → intake-forms-v1.js. form_v 2 → intake-forms-v2.js. form_v >= 3 → this file.
+// form_v 1 (or empty) → intake-forms-v1.js. form_v 2 → intake-forms-v2.js. form_v 3 → intake-forms-v3.js. form_v >= 4 → this file.
 export function formOf(row, extra, asked) {
   if (!row) return null;
   const k = row.form_key, v = Number(row.form_v) || 1;
-  const frozen = v >= 3 ? null : v >= 2 ? FORMS_V2 : FORMS_V1;
+  const frozen = v >= 4 ? null : v >= 3 ? FORMS_V3 : v >= 2 ? FORMS_V2 : FORMS_V1;
   const f = (frozen && frozen[k]) || FORMS[k];
   if (!f) return null;
   const qs = (extra || []).filter((x) => x.q);   // questions the team added when sending parts of the form back
