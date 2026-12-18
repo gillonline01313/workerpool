@@ -22,7 +22,7 @@
 // signed-in partner firm (functions/_scope.js): a firm sees only its own files, uses one credit (or its plan) per
 // file, emails go out as the firm, and its clients' update requests go to the firm, not to WorkerPool.
 // Tables fs_files, fs_events, fs_docs are created automatically; documents go to the RESUMES R2 bucket under fstatus/.
-import { scopeOf, own, charge, needCredit } from "../../_scope.js";
+import { scopeOf, own, charge, needCredit, denySql, visibleTo } from "../../_scope.js";
 import { firmDeliver, firmInbox } from "../../_ptools.js";
 import { json, readJson, str, isEmail, sendEmail, randomToken, fileName, fileCheck, fileResponse } from "../../_lib.js";
 import { rcicTables, rcicList, rcicGet, asRcic } from "../../_rcic.js";
@@ -253,11 +253,11 @@ async function admin({ request, env, waitUntil }, route, m, sc) {
   if (route === "list" && m === "GET") {
     const rcics = await rcicList(env).catch(() => []);
     const rows = (await env.DB.prepare(`SELECT f.*, (SELECT CASE WHEN e.viewed_at IS NOT NULL THEN 'viewed' WHEN e.opened_at IS NOT NULL THEN 'opened' ELSE 'unseen' END FROM fs_events e
-        WHERE e.file_id = f.id AND e.kind IN ('update','created') AND e.recalled_at IS NULL ORDER BY e.at DESC LIMIT 1) AS seen FROM fs_files f${PID ? " WHERE f.partner_id = ?1" : ""} ORDER BY req_open DESC, COALESCE(req_at, last_update, created) DESC LIMIT 2000`).bind(...(PID ? [PID] : [])).all()).results;
+        WHERE e.file_id = f.id AND e.kind IN ('update','created') AND e.recalled_at IS NULL ORDER BY e.at DESC LIMIT 1) AS seen FROM fs_files f${PID ? " WHERE f.partner_id = ?1" : " WHERE 1=1" + denySql(sc, "f.partner_id")} ORDER BY req_open DESC, COALESCE(req_at, last_update, created) DESC LIMIT 2000`).bind(...(PID ? [PID] : [])).all()).results;
     return json({ ok: true, rows: rows.map((f) => pub(env, f, rcics)), statuses: STATUSES, final: [...FINAL], rcics });
   }
   if (route === "badge" && m === "GET") {
-    const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM fs_files WHERE req_open = 1${PID ? " AND partner_id = ?1" : ""}`).bind(...(PID ? [PID] : [])).first();
+    const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM fs_files WHERE req_open = 1${PID ? " AND partner_id = ?1" : denySql(sc)}`).bind(...(PID ? [PID] : [])).first();
     return json({ ok: true, requests: r ? r.n : 0 });
   }
   if (route === "file" && m === "GET") {
@@ -276,7 +276,7 @@ async function admin({ request, env, waitUntil }, route, m, sc) {
     return json({ ok: true, file: pub(env, f, rcics), events, statuses: STATUSES, rcics, now: nowIso() });
   }
   // People to start a file from: submitted intake forms, final reviews, temporary forms and CRM contacts.
-  if (route === "find" && m === "GET") return json({ ok: true, rows: await findPeople(env, url.searchParams.get("q") || "", PID) });
+  if (route === "find" && m === "GET") return json({ ok: true, rows: visibleTo(sc, await findPeople(env, url.searchParams.get("q") || "", PID)) });
 
   if (route === "create" && m === "POST") {
     const b = await readJson(request, 20000); if (!b) return json({ ok: false, error: "Invalid request." }, 400);
@@ -482,19 +482,19 @@ async function findPeople(env, raw, pid) {
     if (pid) sql = sql.replace(/\s+ORDER BY/, (m0) => ` AND ${/FROM intakes i/.test(sql) ? "i." : ""}partner_id = ?2` + m0).replace(/WHERE (.+?) AND (i\.)?partner_id/s, "WHERE ($1) AND $2partner_id");
     try { return (await env.DB.prepare(sql).bind(like, ...(pid ? [pid] : [])).all()).results.map(map); } catch (e) { return []; } };
   const sets = await Promise.all([
-    run(`SELECT i.id, i.form_key, i.status, i.rcic_id, u.email, u.phone, u.name AS uname,
+    run(`SELECT i.id, i.partner_id, i.form_key, i.status, i.rcic_id, u.email, u.phone, u.name AS uname,
            TRIM(COALESCE(json_extract(i.data,'$.personal.given_names'),'') || ' ' || COALESCE(json_extract(i.data,'$.personal.family_name'),'')) AS applicant,
            COALESCE(i.submitted, i.updated) AS at
          FROM intakes i JOIN users u ON u.id = i.user_id
          WHERE ${L("u.name")} OR ${L("u.email")} OR LOWER(COALESCE(json_extract(i.data,'$.personal.given_names'),'') || ' ' || COALESCE(json_extract(i.data,'$.personal.family_name'),'')) LIKE ?1 ESCAPE '\\'
          ORDER BY at DESC LIMIT 8`,
-      (r) => ({ src_type: "intake", src_id: r.id, name: r.applicant || r.uname, email: r.email, phone: r.phone, rcic: r.rcic_id, title: r.form_key, sub: ["Intake form", r.form_key, r.status].filter(Boolean).join(" · "), at: r.at })),
-    run(`SELECT id, client_name, client_email, client_phone, title, status, rcic_id, COALESCE(updated, created) AS at FROM fr_reviews
+      (r) => ({ partner_id: r.partner_id, src_type: "intake", src_id: r.id, name: r.applicant || r.uname, email: r.email, phone: r.phone, rcic: r.rcic_id, title: r.form_key, sub: ["Intake form", r.form_key, r.status].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT id, partner_id, client_name, client_email, client_phone, title, status, rcic_id, COALESCE(updated, created) AS at FROM fr_reviews
          WHERE ${L("client_name")} OR ${L("client_email")} ORDER BY at DESC LIMIT 8`,
-      (r) => ({ src_type: "review", src_id: r.id, name: r.client_name, email: r.client_email, phone: r.client_phone, rcic: r.rcic_id, title: r.title, sub: ["Final review", r.title, r.status].filter(Boolean).join(" · "), at: r.at })),
-    run(`SELECT id, name, email, phone, rcic_id, json_extract(spec,'$.title') AS title, state, COALESCE(updated, created) AS at FROM quick_forms
+      (r) => ({ partner_id: r.partner_id, src_type: "review", src_id: r.id, name: r.client_name, email: r.client_email, phone: r.client_phone, rcic: r.rcic_id, title: r.title, sub: ["Final review", r.title, r.status].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT id, partner_id, name, email, phone, rcic_id, json_extract(spec,'$.title') AS title, state, COALESCE(updated, created) AS at FROM quick_forms
          WHERE ${L("name")} OR ${L("email")} ORDER BY at DESC LIMIT 6`,
-      (r) => ({ src_type: "quick", src_id: r.id, name: r.name, email: r.email, phone: r.phone, rcic: r.rcic_id, title: r.title, sub: ["Temporary form", r.title, r.state].filter(Boolean).join(" · "), at: r.at })),
+      (r) => ({ partner_id: r.partner_id, src_type: "quick", src_id: r.id, name: r.name, email: r.email, phone: r.phone, rcic: r.rcic_id, title: r.title, sub: ["Temporary form", r.title, r.state].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT id, name, email, phone, service, status, COALESCE(updated, created) AS at FROM crm_contacts
          WHERE ${L("name")} OR ${L("email")} ORDER BY at DESC LIMIT 8`,
       (r) => ({ src_type: "crm", src_id: r.id, name: r.name, email: r.email, phone: r.phone, rcic: null, title: r.service, sub: ["CRM", r.service, r.status].filter(Boolean).join(" · "), at: r.at })),

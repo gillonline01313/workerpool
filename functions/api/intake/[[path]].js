@@ -1,6 +1,7 @@
 // Client intake forms. Clients (signed in with a WorkerPool account) fill a form and upload documents;
 // the admin (x-admin-key) creates links, sees every intake and opens the answers and files.
 // Tables are created automatically. Files live privately in the RESUMES R2 bucket under intake/.
+import { scopeOf, own, denySql, visibleTo, hiddenFirm } from "../../_scope.js";
 import { json, readJson, str, isEmail, getUser, sendEmail, randomToken, fileName, fileCheck, fileResponse, FILE_MAX } from "../../_lib.js";
 import { rcicTables, rcicList as rcicProfiles, asRcic } from "../../_rcic.js";
 // Client emails for a file with an RCIC go out in the RCIC's name (functions/_rcic.js).
@@ -51,7 +52,7 @@ export async function onRequest(ctx) {
   try {
     if (route.startsWith("admin/")) {
       if (!isAdmin(request, env)) return json({ ok: false, error: "Wrong admin key." }, 401);
-      return await admin(ctx, route.slice(6), m);
+      return await admin(ctx, route.slice(6), m, await scopeOf(request, env));
     }
     return await client(ctx, route, m);
   } catch (e) {
@@ -117,7 +118,7 @@ async function client({ request, env }, route, m) {
       .bind(id, u.id, fk, code, JSON.stringify(data), now, partnerId, FORM_V).run();
     if (rcicId) await env.DB.prepare(`UPDATE intakes SET rcic_id = ?1 WHERE id = ?2`).bind(rcicId, id).run();
     const firm = partnerId ? ((await env.DB.prepare(`SELECT firm FROM partners WHERE id = ?1`).bind(partnerId).first()) || {}).firm : "";
-    await intakeStarted(env, { intakeId: id, who: (applicantName(data) || u.name) + (b.other ? " (filling for someone else)" : ""), form: FORMS[fk].name, firm });
+    if (!(await hiddenFirm(env, partnerId))) await intakeStarted(env, { intakeId: id, who: (applicantName(data) || u.name) + (b.other ? " (filling for someone else)" : ""), form: FORMS[fk].name, firm });
     return json({ ok: true, id });
   }
   if (route === "item" && m === "GET") {
@@ -176,7 +177,7 @@ async function client({ request, env }, route, m) {
       .bind(docId, a.id, dk, name, buf.byteLength, chk.type, key, now, forReq ? forReq.id : null).run();
     const pct = progress(form, parse(a.data), await docKeys(env, a.id));
     await env.DB.prepare(`UPDATE intakes SET progress = ?1, updated = ?2${forReq ? ", req_new = ?2" : ""} WHERE id = ?3`).bind(pct, now, a.id).run();
-    await intakeUploaded(env, { intakeId: a.id, docId, who: applicantName(parse(a.data)) || u.name, form: form.name, doc: (form.docs.find((d) => d.k === dk) || {}).l || dk, total: ((c && c.n) || 0) + 1, requested: !!forReq });
+    if (!(await hiddenFirm(env, a.partner_id))) await intakeUploaded(env, { intakeId: a.id, docId, who: applicantName(parse(a.data)) || u.name, form: form.name, doc: (form.docs.find((d) => d.k === dk) || {}).l || dk, total: ((c && c.n) || 0) + 1, requested: !!forReq });
     return json({ ok: true, doc: { id: docId, doc_key: dk, name, size: buf.byteLength, uploaded: now }, progress: pct });
   }
   if (route === "doc" && m === "DELETE") {
@@ -257,10 +258,10 @@ async function client({ request, env }, route, m) {
     if (a.partner_id && a.partner_status === "done") return json({ ok: false, error: `${a.firm || "Your representative"} has finished working on this form. Contact them to make a change.` }, 409);
     await env.DB.prepare(`UPDATE intakes SET status = 'editing', updated = ?1 WHERE id = ?2`).bind(new Date().toISOString(), a.id).run();
     const form = formOf(a);
-    await intakeReopened(env, { intakeId: a.id, who: applicantName(parse(a.data)) || u.name, form: form ? form.name : a.form_key });
+    if (!(await hiddenFirm(env, a.partner_id))) await intakeReopened(env, { intakeId: a.id, who: applicantName(parse(a.data)) || u.name, form: form ? form.name : a.form_key });
     if (a.partner_id && a.firm_email) await sendEmail(env, a.firm_email, `Client reopened their form: ${form ? form.name : a.form_key} – ${applicantName(parse(a.data)) || u.name}`,
       `Your client reopened a submitted intake form to make changes. Hold work on it until they resubmit; you'll get another email when they do.\n\nClient account: ${u.name} (${u.email}, ${u.phone})\n\nPartner portal: ${site(env)}/partners/\n\nWorkerPool`, u.email);
-    await sendEmail(env, env.ADMIN_EMAIL, `Intake form reopened for changes: ${form ? form.name : a.form_key} – ${applicantName(parse(a.data)) || u.name}`,
+    if (!(await hiddenFirm(env, a.partner_id))) await sendEmail(env, env.ADMIN_EMAIL, `Intake form reopened for changes: ${form ? form.name : a.form_key} – ${applicantName(parse(a.data)) || u.name}`,
       `The client reopened a submitted intake form to make changes. Hold work on it until they resubmit.\n\nAccount: ${u.name} (${u.email}, ${u.phone})\n\n${site(env)}/admin/ (Intake forms tab)`, u.email);
     return json({ ok: true });
   }
@@ -274,10 +275,10 @@ async function submitForPartner(env, u, a, form, { now, resub, who, files, pct, 
   await env.DB.prepare(`UPDATE intakes SET status = 'submitted', progress = ?5, updated = ?1, submitted = COALESCE(submitted, ?1), resubmitted = ?2, admin_seen = NULL, partner_seen = NULL,
       consent_at = ?1, consent_text = ?3, keep_file = NULL, keep_changed = NULL WHERE id = ?4`)
     .bind(now, resub ? now : null, `[${CONSENT_V}-partner] ${partnerConsent(firm)}`, a.id, pct).run();
-  await intakeSubmitted(env, { intakeId: a.id, who, form: form.name, firm, pct, files, partial, resub, returned: !!ret });
+  if (!(await hiddenFirm(env, a.partner_id))) await intakeSubmitted(env, { intakeId: a.id, who, form: form.name, firm, pct, files, partial, resub, returned: !!ret });
   const body = `${ret ? "Your client reviewed the sections sent back to them and returned the form." : resub ? "Your client made changes and resubmitted their intake form." : "Your client submitted an intake form."}\n${extraLines}\nApplicant: ${who}\nClient account: ${u.name} (${u.email}, ${u.phone})\nForm: ${form.name}\nFiles uploaded: ${files}\nSubmitted: ${now}\n\nOpen it in your partner portal to view and download the answers and documents: ${site(env)}/partners/`;
   if (a.firm_email) await sendEmail(env, a.firm_email, `${ret ? "Sections returned" : resub ? "Updated" : "New"}${partial ? " (partial)" : ""} client intake form: ${form.name} – ${who}`, body + "\n\nWorkerPool", u.email);
-  await sendEmail(env, env.ADMIN_EMAIL, `${ret ? "Sections returned" : resub ? "Updated" : "New"}${partial ? " (partial)" : ""} partner intake form (${firm}): ${form.name} – ${who}`,
+  if (!(await hiddenFirm(env, a.partner_id))) await sendEmail(env, env.ADMIN_EMAIL, `${ret ? "Sections returned" : resub ? "Updated" : "New"}${partial ? " (partial)" : ""} partner intake form (${firm}): ${form.name} – ${who}`,
     body.replace("Your client", `${firm}'s client`).replace(`${site(env)}/partners/`, `${site(env)}/admin/ (Intake forms tab)`), u.email);
   await sendEmail(env, u.email, `We received your ${form.name} form`,
     `Hi ${String(u.name || "").split(" ")[0] || "there"},\n\nThank you. We received ${resub ? "the changes to " : ""}your information and documents for: ${form.name}${who && who !== u.name ? ` (applicant: ${who})` : ""}, and shared them securely with ${firm}.\n\n${firm} will review everything and contact you if anything else is needed. You can sign in at ${site(env)}/intake/ any time to see what you sent.\n\nWorkerPool (secure intake for ${firm})`, a.firm_email || undefined);
@@ -411,7 +412,10 @@ async function linkRoutes(env, url, route) {
 
 /* ======================= admin ======================= */
 const INV_COLS = `code, form_key, label, email, note, created, opens, first_open, last_open`;
-async function admin({ request, env }, route, m) {
+async function admin({ request, env }, route, m, sc) {
+  // Phase 3: a private (paying) partner firm's forms are hidden unless the firm gave access (functions/_scope.js)
+  const NF = () => json({ ok: false, error: "Not found." }, 404);
+  const byId = async (id) => { const x = await env.DB.prepare(`SELECT partner_id FROM intakes WHERE id = ?1`).bind(String(id || "").slice(0, 60)).first(); return x && own(sc, x); };
   const url = new URL(request.url);
   if (route.startsWith("link-") && m === "GET") return await linkRoutes(env, url, route);
   if (route === "list" && m === "GET") {
@@ -422,21 +426,22 @@ async function admin({ request, env }, route, m) {
         u.name AS acct_name, u.email AS acct_email, u.phone AS acct_phone, v.label AS invite_label, i.partner_id, p.firm AS partner_firm, i.partner_status,
         (SELECT COUNT(*) FROM intake_docs d WHERE d.intake_id = i.id) AS files,
         (SELECT COUNT(*) FROM intake_requests q WHERE q.intake_id = i.id AND q.status = 'open' AND q.expires > ?1) AS reqs_open
-      FROM intakes i JOIN users u ON u.id = i.user_id LEFT JOIN intake_invites v ON v.code = i.invite_code LEFT JOIN partners p ON p.id = i.partner_id ORDER BY COALESCE(i.req_new, i.resubmitted, i.submitted, i.updated) DESC LIMIT 2000`).bind(new Date().toISOString()).all();
+      FROM intakes i JOIN users u ON u.id = i.user_id LEFT JOIN intake_invites v ON v.code = i.invite_code LEFT JOIN partners p ON p.id = i.partner_id WHERE 1=1${denySql(sc, "i.partner_id")} ORDER BY COALESCE(i.req_new, i.resubmitted, i.submitted, i.updated) DESC LIMIT 2000`).bind(new Date().toISOString()).all();
     const invites = await env.DB.prepare(`SELECT ${INV_COLS}, (SELECT COUNT(*) FROM intakes i WHERE i.invite_code = v.code) AS started,
         (SELECT COUNT(*) FROM intakes i WHERE i.invite_code = v.code AND i.submitted IS NOT NULL) AS done
       FROM intake_invites v WHERE archived = 0 AND partner_id IS NULL ORDER BY created DESC LIMIT 500`).all();
     return json({ ok: true, rows: rows.results.map((r) => { const d = parse(r.data); delete r.data; return { ...r, name: applicantName(d), phone: (d.contact || {}).phone || "", email: (d.contact || {}).email || "" }; }), invites: invites.results });
   }
   if (route === "rcics" && m === "GET") return json({ ok: true, rows: await rcicList(env) });
+  if (["live", "item", "final", "zip"].includes(route) && m === "GET" && !(await byId(url.searchParams.get("id")))) return NF();
   if (route === "live" && m === "GET") { // live status and the message thread, polled while the admin has the form open
     const r = await env.DB.prepare(`SELECT id, status, active_at, progress, updated FROM intakes WHERE id = ?1`).bind(url.searchParams.get("id") || "").first();
     if (!r) return json({ ok: false, error: "Not found." }, 404);
     return await adminLive(env, r);
   }
   if (route === "count" && m === "GET") {
-    const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM intakes WHERE (status = 'submitted' AND admin_seen IS NULL) OR req_new IS NOT NULL
-      OR id IN (SELECT intake_id FROM intake_msgs WHERE sender = 'client' AND admin_read IS NULL)`).first();
+    const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM intakes WHERE ${denySql(sc) ? "1=1" + denySql(sc) + " AND (" : ""}(status = 'submitted' AND admin_seen IS NULL) OR req_new IS NOT NULL
+      OR id IN (SELECT intake_id FROM intake_msgs WHERE sender = 'client' AND admin_read IS NULL)${denySql(sc) ? ")" : ""}`).first();
     return json({ ok: true, unseen: (r && r.n) || 0 });
   }
   if (route === "item" && m === "GET") {
@@ -454,7 +459,7 @@ async function admin({ request, env }, route, m) {
   }
   if (route === "doc" && m === "GET") {
     const d = await env.DB.prepare(`SELECT * FROM intake_docs WHERE id = ?1`).bind(url.searchParams.get("id") || "").first();
-    if (!d || !env.RESUMES) return json({ ok: false, error: "Not found." }, 404);
+    if (!d || !env.RESUMES || !(await byId(d.intake_id))) return json({ ok: false, error: "Not found." }, 404);
     const obj = await env.RESUMES.get(d.r2_key);
     if (!obj) return json({ ok: false, error: "That file was removed." }, 404);
     const inline = url.searchParams.get("view") === "1" && /^(application\/pdf|image\/(png|jpeg))$/.test(d.type || "");
@@ -516,7 +521,7 @@ async function admin({ request, env }, route, m) {
     return json({ ok: true });
   }
   const r = await env.DB.prepare(`SELECT * FROM intakes WHERE id = ?1`).bind(str(b.id, 60)).first();
-  if (!r) return json({ ok: false, error: "Not found." }, 404);
+  if (!r || !own(sc, r)) return json({ ok: false, error: "Not found." }, 404);
   if (route.startsWith("drive-")) return await toDrive(env, r, route, b);
   if (route === "msgs-seen") return await adminSeen(env, r);
   if (route === "nudge") return await adminNudge(env, r, b, { formName: (FORMS[r.form_key] || {}).name || r.form_key, applicant: applicantName(parse(r.data)) });
@@ -669,7 +674,7 @@ async function requestRoutes(env, request, url, route, m) {
       .bind(docId, a.id, dk, name, buf.byteLength, chk.type, key, now, q.id).run();
     const pct = a.status === "submitted" ? a.progress : progress(form, parse(a.data), await docKeys(env, a.id));
     await env.DB.prepare(`UPDATE intakes SET progress = ?1, updated = ?2, req_new = ?2 WHERE id = ?3`).bind(pct, now, a.id).run();
-    await intakeUploaded(env, { intakeId: a.id, docId, who: applicantName(parse(a.data)) || "Client", form: form.name, doc: ((q.items.find((it) => it.k === dk) || {}).l) || ((form.docs.find((d) => d.k === dk) || {}).l) || dk, total: ((c && c.n) || 0) + 1, requested: true });
+    if (!(await hiddenFirm(env, a.partner_id))) await intakeUploaded(env, { intakeId: a.id, docId, who: applicantName(parse(a.data)) || "Client", form: form.name, doc: ((q.items.find((it) => it.k === dk) || {}).l) || ((form.docs.find((d) => d.k === dk) || {}).l) || dk, total: ((c && c.n) || 0) + 1, requested: true });
     return json({ ok: true, doc: { id: docId, doc_key: dk, name, size: buf.byteLength, uploaded: now } });
   }
   if (route === "req-doc" && m === "DELETE") {

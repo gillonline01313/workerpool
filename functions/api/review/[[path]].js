@@ -20,7 +20,7 @@
 //     forward-off, and list, get, count, rcics, rcic-save, save, doc (binary), doc-update,
 //     doc-order, doc-delete, file, cfile, send, link, seen, email (correct the client's email after sending), void, unvoid, delete.
 // Tables (created automatically): fr_reviews, fr_docs, fr_views, fr_responses, fr_uploads, fr_events, fr_forwards.
-import { scopeOf, own, charge, needCredit } from "../../_scope.js";
+import { scopeOf, own, charge, needCredit, denySql } from "../../_scope.js";
 import { firmizeMsg, rcicOfFirm, firmInbox } from "../../_ptools.js";
 import { json, readJson, str, isEmail, randomToken, fileName, fileCheck, FILE_MAX, sendEmail } from "../../_lib.js";
 import { rcicFromName, quotedFrom, rcicReplyTo } from "../../_rcic.js";
@@ -258,7 +258,7 @@ const firmRc = (p) => { const r = rcicOfFirm(p); return { id: "firm", name: r.na
 async function admin(ctx, route, m, sc) {
   const { request, env } = ctx, url = new URL(request.url), q = (k) => url.searchParams.get(k) || "";
   try { await env.DB.prepare(`ALTER TABLE fr_reviews ADD COLUMN partner_id TEXT`).run(); } catch (e) {}
-  const PID = sc.admin ? null : sc.pid, A = PID ? " AND partner_id = ?1" : "", W = PID ? " WHERE r.partner_id = ?1" : "", BA = PID ? [PID] : [];
+  const PID = sc.admin ? null : sc.pid, A = PID ? " AND partner_id = ?1" : denySql(sc), W = PID ? " WHERE r.partner_id = ?1" : denySql(sc, "r.partner_id") ? " WHERE 1=1" + denySql(sc, "r.partner_id") : "", BA = PID ? [PID] : [];
   const mine = async (id) => { if (!id) return false; const x = await env.DB.prepare(`SELECT partner_id FROM fr_reviews WHERE id = ?1`).bind(String(id).slice(0, 40)).first(); return own(sc, x); };
   if (PID && route === "rcic-save") return json({ ok: false, error: "Your firm's RCIC details are in Account." }, 403);
   if (PID && route === "rcics") return json({ ok: true, rows: [firmRc(sc.partner)] });
