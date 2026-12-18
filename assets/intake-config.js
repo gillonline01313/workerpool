@@ -62,7 +62,6 @@ export const CATALOG = [
     { key: "economic", label: "Economic", forms: [
       { key: "ee", name: "Express Entry (CEC, FSW, FST)" },
       { key: "bcpnp-skills", name: "BC PNP – Skills Immigration (Skilled Worker, Health Authority)", ready: 1 },
-      { key: "aaip-worker", name: "Alberta PNP (AAIP) – Worker EOI and application (Opportunity, Express Entry, Health Care, Rural Renewal, Tourism)", ready: 1 },
       { key: "pnp", name: "Provincial Nominee Program (PNP)" },
       { key: "rcip", name: "Rural Community Immigration Pilot (RCIP)" },
       { key: "fcip", name: "Francophone Community Immigration Pilot (FCIP)" },
@@ -76,6 +75,11 @@ export const CATALOG = [
     ]},
     { key: "humanitarian", label: "Humanitarian", forms: [
       { key: "hc", name: "Humanitarian and compassionate (H&C)" },
+    ]},
+  ]},
+  { key: "alberta-pnp", label: "Alberta PNP", groups: [
+    { key: "aaip-workers", label: "Alberta Advantage Immigration Program (AAIP) – worker streams", forms: [
+      { key: "aaip-worker", name: "Worker EOI and application (Opportunity, Express Entry, Health Care, Rural Renewal, Tourism)", ready: 1 },
     ]},
   ]},
   { key: "citizenship", label: "Citizenship applications", groups: [
