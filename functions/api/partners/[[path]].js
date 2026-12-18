@@ -145,6 +145,30 @@ async function partner({ request, env }, route, m) {
     return json({ ok: true, partner: pub(p), prices: pr, ready: rk, payments: !!env.STRIPE_SECRET_KEY, catalog: partnerCatalog(), forms: Object.keys(FORMS), tools: await toolInfo(env, p) });
   }
   // Monthly plans: subscribe (Stripe Checkout), cancel at the end of the paid month.
+  // Job ads: opens the 4-board job desk signed in as this firm's poster account (made or linked on first use).
+  // The firm's own poster account is the one with partner_id = firm; else a job-network account with the firm's sign-in
+  // email is linked; else a new one is made (no password: it's only reached from here).
+  if (route === "jobs" && m === "GET") {
+    const { jobBilling } = await import("../../_ptools.js");
+    return json({ ok: true, billing: await jobBilling(env, p) });
+  }
+  if (route === "jobs-open" && m === "POST") {
+    const { ensureJobs, openEmployerSession } = await import("../../_jobs.js");
+    await ensureJobs(env);
+    let e = await env.DB.prepare(`SELECT id FROM jn_employers WHERE partner_id = ?1`).bind(p.id).first();
+    if (!e) {
+      const mail = String(p.email || "").trim().toLowerCase();
+      const have = await env.DB.prepare(`SELECT id, partner_id FROM jn_employers WHERE email = ?1`).bind(mail).first();
+      if (have && !have.partner_id) { await env.DB.prepare(`UPDATE jn_employers SET partner_id = ?1 WHERE id = ?2`).bind(p.id, have.id).run(); e = have; }
+      else if (!have) {
+        const id = crypto.randomUUID();
+        await env.DB.prepare(`INSERT INTO jn_employers (id, email, name, phone, pass_hash, created, partner_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`)
+          .bind(id, mail, p.firm || p.contact || mail, p.phone || null, await hashPassword(randomToken()), new Date().toISOString(), p.id).run();
+        e = { id };
+      } else return json({ ok: false, error: "That email's job network account belongs to another firm. Contact WorkerPool." }, 409);
+    }
+    return withCookie({ ok: true, url: "/job-network/?firm=1" }, await openEmployerSession(env, e.id));
+  }
   if (route === "plan-checkout" && m === "POST") {
     if (!env.STRIPE_SECRET_KEY) return json({ ok: false, error: "Online payment isn't switched on yet. Contact WorkerPool to start a plan." }, 503);
     const b = await readJson(request, 500) || {};

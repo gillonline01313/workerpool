@@ -85,6 +85,7 @@ export async function ensureJobs(env) {
   await migrateJobs(env);
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS jn_visit_path ON jn_visits(portal,path)").run();
   await seedPlans(env);
+  try { await env.DB.prepare("ALTER TABLE jn_employers ADD COLUMN partner_id TEXT").run(); } catch { /* already there */ }
   readyDbs.add(env.DB);
 }
 
@@ -132,11 +133,23 @@ export async function getSeeker(request, env, portal) {
 function pubEmployer(e) {
   return { id: e.id, name: e.name, email: e.email, phone: e.phone || "" };
 }
+// A partner firm's job poster account (made from the partner portal): ads are paid by the firm's job-ad credits,
+// its monthly plan, or free when its price is $0 (functions/_ptools.js jobBilling / useTool "jb"), never by card here.
+async function firmOf(env, e) {
+  if (!e || !e.partner_id) return null;
+  return env.DB.prepare(`SELECT * FROM partners WHERE id = ?1 AND status = 'active'`).bind(e.partner_id).first();
+}
+async function firmBilling(env, e) {
+  const p = await firmOf(env, e);
+  if (!p) return null;
+  const { jobBilling } = await import("./_ptools.js");
+  return jobBilling(env, p);
+}
 function pubSeeker(u) {
   return { id: u.id, name: u.name, email: u.email, phone: u.phone || "", portal: u.portal_slug };
 }
 
-async function openEmployerSession(env, id) {
+export async function openEmployerSession(env, id) {
   const token = randomToken();
   const exp = new Date(Date.now() + SESSION_DAYS * 864e5).toISOString();
   await env.DB.prepare(`INSERT INTO jn_employer_sessions (token_hash, employer_id, expires) VALUES (?1, ?2, ?3)`).bind(await sha256hex(token), id, exp).run();
@@ -284,7 +297,7 @@ export function quoteForRows(rows) {
 }
 
 export async function publishGroup(env, groupId, payVia) {
-  const who = { promo: "System (published with a promotional offer)", sub: "System (published under a yearly plan)" }[payVia] || "System (published at checkout: card payment or promotional offer)";
+  const who = { promo: "System (published with a promotional offer)", sub: "System (published under a yearly plan)", partner: "System (published from a partner firm's portal: firm credits, plan or complimentary)" }[payVia] || "System (published at checkout: card payment or promotional offer)";
   return audited(env, `group_id = ?1`, [groupId], { kind: "system", who }, "published", () => publishGroupNow(env, groupId, payVia));
 }
 async function publishGroupNow(env, groupId, payVia) {
@@ -1095,7 +1108,7 @@ async function employerMe(env, request) {
   const e = await getEmployer(request, env);
   if (!e) return ok({ employer: null, subs: [] });
   const subs = await activeSubs(env, e.id);
-  return ok({ employer: pubEmployer(e), subs, coversNetwork: subscriptionCovers(subs, PORTAL_ORDER) });
+  return ok({ employer: pubEmployer(e), subs, coversNetwork: subscriptionCovers(subs, PORTAL_ORDER), partner: await firmBilling(env, e) });
 }
 
 async function saveRoute(env, request, body) {
@@ -1130,6 +1143,15 @@ async function checkoutRoute(env, request, body) {
   const check = checkJob(fields, { portals: norm.bundle ? norm.portals : slugs, source_text: rows[0].source_text || "" });
   if (!check.canPublish) return fail("Fill in the missing items before you pay or publish.", 400, { check });
   if (check.warning && !body.acknowledgeWarnings) return fail("Read the warnings and confirm you still want to publish.", 400, { check });
+  if (e.partner_id) {
+    const p = await firmOf(env, e);
+    if (!p) return fail("Your firm's partner account isn't active. Contact WorkerPool.", 403, { check });
+    const { useTool } = await import("./_ptools.js");
+    const used = await useTool(env, p, "jb", `Job ad: ${fields.title || "Untitled"}`, groupId);
+    if (!used) return fail("Your firm has no job ad credits left. Buy job ad credits or the monthly plan in your partner portal (Credits & billing), then publish again. Your ad is saved.", 402, { check, partner: true });
+    await publishGroup(env, groupId, "partner");
+    return ok({ published: true, via: "partner", how: used.how, check });
+  }
   const subs = await activeSubs(env, e.id);
   const coverPortals = norm.bundle ? norm.portals : slugs;
   if (subscriptionCovers(subs, coverPortals)) {
@@ -1153,6 +1175,7 @@ async function checkoutRoute(env, request, body) {
 async function subscribeRoute(env, request, body) {
   const e = await getEmployer(request, env);
   if (!e) return fail("Sign in first.", 401);
+  if (e.partner_id) return fail("Your firm's job ads are paid through your partner portal (Credits & billing).", 400);
   const locked = hostSlug(request);
   const scope = locked ? "portal" : (body.scope === "network" ? "network" : "portal");
   const portal = locked || body.portal || "";

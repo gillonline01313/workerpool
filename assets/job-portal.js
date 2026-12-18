@@ -23,6 +23,15 @@ let editing = null; // { group, portals } while changing an ad that is already s
 let sourceText = "";
 let seeker = null;
 let pricing = null;
+let firm = null; // a partner firm's poster account (opened from the partner portal): ads are billed to the firm, not by card
+
+function firmPays() {
+  if (!firm) return "";
+  if (firm.how === "free") return "Complimentary for your firm: no charge.";
+  if (firm.how === "plan") return "Included in your firm's monthly job ads plan.";
+  if (firm.how === "credit") return `Uses 1 of your firm's ${firm.credits} job ad credit${firm.credits === 1 ? "" : "s"}.`;
+  return "Your firm has no job ad credits left. Buy credits or the monthly plan in your partner portal (Credits & billing). You can still save the ad.";
+}
 
 function priceOf(key) {
   const live = pricing && pricing.prices && pricing.prices[key];
@@ -130,6 +139,7 @@ function refreshCheck() {
   const price = $("#priceNow");
   if (!price) return;
   const covered = employer && subscriptionCovers(subs, portals.length > 1 ? PORTAL_ORDER : portals);
+  if (firm) { price.textContent = firmPays(); if ($("#firmPays")) $("#firmPays").textContent = "Billing: " + firmPays(); return; }
   if (covered) price.textContent = "Included in your yearly plan";
   else if (MODE !== "network" || portals.length <= 1) price.textContent = money(priceOf("adOne")) + " to publish on this board";
   else price.textContent = money(priceOf("adAll")) + " — all 4 boards";
@@ -186,7 +196,7 @@ async function readPdf(file) {
 
 // "Open my account on …": one click signs the poster in on another of the five sites (functions/_jobs.js employerGo / employerClaim).
 function otherSitesHtml() {
-  if (!employer) return "";
+  if (!employer || firm) return "";
   const here = MODE === "network" ? "network" : SLUG;
   const sites = [["network", "WorkerPool job network"], ...PORTAL_ORDER.map((s) => [s, PORTALS[s].name])].filter(([k]) => k !== here);
   return `<div class="wide othersites"><p class="meta">Your account works on WorkerPool and all four boards. Open it on another site, already signed in:</p>
@@ -195,8 +205,8 @@ function otherSitesHtml() {
 
 function deskHtml() {
   const boards = MODE === "network" ? `<fieldset class="wide boards"><legend>Where it runs</legend>
-    <label><input type="radio" name="spread" value="all" checked> <span><b>All 4 boards — ${money(priceOf("adAll"))}</b><br><span class="meta">Youth, Newcomers, Indigenous / Aboriginal, and Jobs For All. This is the low-wage default.</span></span></label>
-    <label><input type="radio" name="spread" value="one"> <span><b>One board — ${money(priceOf("adOne"))}</b><br><span class="meta">High-wage default is Jobs For All Pool only. You can pick a different board.</span></span></label>
+    <label><input type="radio" name="spread" value="all" checked> <span><b>All 4 boards${firm ? "" : " — " + money(priceOf("adAll"))}</b><br><span class="meta">Youth, Newcomers, Indigenous / Aboriginal, and Jobs For All. This is the low-wage default.</span></span></label>
+    <label><input type="radio" name="spread" value="one"> <span><b>One board${firm ? "" : " — " + money(priceOf("adOne"))}</b><br><span class="meta">High-wage default is Jobs For All Pool only. You can pick a different board.</span></span></label>
     <label>Board, if you chose one<select id="oneBoard">${PORTAL_ORDER.map((s) => `<option value="${s}"${s === "jobsforall" ? " selected" : ""}>${esc(PORTALS[s].name)}</option>`).join("")}</select></label>
   </fieldset>` : `<p class="fine wide">This ad is posted on ${esc(PORTALS[SLUG].name)} only. To run it on all 4 boards, use <a href="https://workerpool.ca/job-network/">workerpool.ca/job-network</a>.</p>`;
   return `<h2>${MODE === "network" ? "Post one ad across the boards" : "Post a job"}</h2>
@@ -244,12 +254,13 @@ function deskHtml() {
         <div class="wide"><h3>ESDC checklist</h3><p class="meta" id="checkSum"></p><ul class="check" id="check"></ul>
           <label class="row"><input type="checkbox" id="ack"> I have read the warnings. Warnings do not make a posting compliant. Missing items have to be filled in before payment.</label>
         </div>
-        <div class="wide" id="promoBox">
+        ${firm ? `<p class="wide meta" id="firmPays"></p>` : ""}
+        <div class="wide" id="promoBox"${firm ? " hidden" : ""}>
           <p class="meta" id="promoBanner"></p>
           <label>Promo code <span class="meta">optional</span><input id="promoCode" autocomplete="off" placeholder="Code"></label>
           <p class="meta" id="promoPreview"></p>
         </div>
-        <div class="wide row"><button class="btn" type="submit" id="saveBtn">Save and continue to payment</button><button class="ghost" type="button" id="serverCheck">Run the check on the server</button></div>
+        <div class="wide row"><button class="btn" type="submit" id="saveBtn">${firm ? "Save and publish" : "Save and continue to payment"}</button><button class="ghost" type="button" id="serverCheck">Run the check on the server</button></div>
         <p class="wide msg" id="adMsg" role="status"></p>
       </form>
       <div id="mine"></div>
@@ -259,6 +270,7 @@ function deskHtml() {
 }
 
 function planHtml() {
+  if (firm) return "";
   const network = MODE === "network";
   const haveNet = subscriptionCovers(subs, PORTAL_ORDER);
   const haveOne = SLUG && subscriptionCovers(subs, [SLUG]);
@@ -338,7 +350,7 @@ function showPosterAccount() {
       if (!result.ok) throw new Error();
       account.hidden = true;
       $("#desk").replaceChildren();
-      location.replace("/job-network/");
+      location.replace(firm ? "/partners/" : "/job-network/");
     } catch {
       $("#logoutError").textContent = "Couldn’t log out. Please try again.";
       logout.disabled = false;
@@ -487,6 +499,15 @@ async function publish() {
     if (!saved.check.canPublish) { msg.textContent = "The server still needs the missing items."; return; }
     const pay = await api("/api/jobs/checkout", { method: "POST", json: { group_id: groupId, acknowledgeWarnings: $("#ack").checked, return_path: RETURN_PATH, promo_code: promoCode() } });
     if (pay.url) { location.href = pay.url; return; }
+    if (pay.via === "partner") {
+      msg.textContent = "Published. It's live on the boards you chose, billed to your firm.";
+      try { firm = (await api("/api/jobs/employer/me")).partner || firm; } catch { /* keep the old figures */ }
+      refreshCheck();
+      const g = groupId;
+      await loadMine();
+      await showPublished(g, "Published and billed to your firm.");
+      return;
+    }
     msg.textContent = pay.free ? "Published with the promotional offer. No card charge." : (pay.published ? "Published. It is live on the boards included in your plan." : "Saved.");
     const published = groupId;
     await loadMine();
@@ -820,6 +841,8 @@ async function boot() {
     const me = await api("/api/jobs/employer/me");
     employer = me.employer;
     subs = me.subs || [];
+    firm = me.partner || null;
+    if (firm && MODE === "network") firmLayout();
   } catch { /* database may be unavailable in a static preview */ }
   if (paid && employer) {
     try {
@@ -835,8 +858,19 @@ async function boot() {
   const post = $("#openPost");
   if (post) post.onclick = () => { wireDesk(); $("#desk").scrollIntoView({ behavior: "smooth" }); };
   if (MODE === "network" || location.hash === "#post") wireDesk();
-  if (MODE === "network" && ["#signin","#signup","#desk"].includes(location.hash)) $("#desk").scrollIntoView();
+  if (MODE === "network" && !firm && ["#signin","#signup","#desk"].includes(location.hash)) $("#desk").scrollIntoView();
   resetFromLink();
+}
+
+// Opened from the partner portal: a way back, and no card prices (the firm's own billing applies).
+function firmLayout() {
+  document.querySelectorAll(".hero, main > .grid").forEach((n) => n.hidden = true);
+  const bar = document.createElement("div");
+  bar.className = "wrap";
+  bar.innerHTML = `<p class="warnbox" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+    <span><b>${esc(firm.firm)}</b> · Job ads on all 4 job boards. ${esc(firmPays())}</span>
+    <a class="ghost" href="/partners/">← Back to the Integrated File Management System</a></p>`;
+  document.querySelector("main").before(bar);
 }
 
 boot();

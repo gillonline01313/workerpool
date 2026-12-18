@@ -25,15 +25,16 @@ export const TOOLS = {
   fr: { label: "Final review", unit: "client file", plan: "fr" },
   cc: { label: "Card details capture", unit: "request", plan: "cc" },
   fs: { label: "File status updates", unit: "client file", plan: "fs" },
+  jb: { label: "Job ad on all 4 job boards", unit: "job ad", plan: "jb" },
 };
 export const PLANS = {
   intake: { label: "Intake forms (Temporary + Permanent)" }, qf: { label: "Temporary intake forms" }, fr: { label: "Final review" },
-  cc: { label: "Card details capture" }, fs: { label: "File status updates" },
+  cc: { label: "Card details capture" }, fs: { label: "File status updates" }, jb: { label: "Job ads on the 4 job boards" },
 };
 // Tools partners can use in their portal (all of them since phase 2).
-export const LIVE = { tr: true, pr: true, qf: true, fr: true, cc: true, fs: true };
-export const LIVE_PLANS = { intake: true, qf: true, fr: true, cc: true, fs: true };
-const DEF = { tr: 1000, pr: 2000 };   // the intake prices that already existed; every other tool starts not offered
+export const LIVE = { tr: true, pr: true, qf: true, fr: true, cc: true, fs: true, jb: true };
+export const LIVE_PLANS = { intake: true, qf: true, fr: true, cc: true, fs: true, jb: true };
+const DEF = { tr: 1000, pr: 2000, jb: 1999 };   // intake prices that already existed, and the job network's public price for one ad on all 4 boards; every other tool starts not offered
 const MAX = 500000;                    // $5,000
 
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
@@ -46,7 +47,7 @@ export async function ptoolsTables(env) {
   if (ready) return;
   const alter = async (t, cols) => { for (const c of cols) { try { await env.DB.prepare(`ALTER TABLE ${t} ADD COLUMN ${c}`).run(); } catch {} } };
   await alter("partners", ["credits_qf INTEGER DEFAULT 0", "credits_fr INTEGER DEFAULT 0", "credits_cc INTEGER DEFAULT 0", "credits_fs INTEGER DEFAULT 0",
-    "free_qf INTEGER DEFAULT 0", "free_fr INTEGER DEFAULT 0", "free_cc INTEGER DEFAULT 0", "free_fs INTEGER DEFAULT 0",
+    "free_qf INTEGER DEFAULT 0", "free_fr INTEGER DEFAULT 0", "free_cc INTEGER DEFAULT 0", "free_fs INTEGER DEFAULT 0", "credits_jb INTEGER DEFAULT 0", "free_jb INTEGER DEFAULT 0",
     "tool_prices TEXT",   // {"credit":{"qf":1500,…},"monthly":{"intake":9900,…}}; tr/pr per-use stay in price_tr / price_pr
     "rcic_name TEXT", "rcic_licence TEXT", "notify_email TEXT", "msg_email INTEGER DEFAULT 1"]);
   await env.DB.batch([
@@ -74,7 +75,7 @@ export const toCents = (v) => { const t = String(v ?? "").trim().replace(/^\$/, 
 
 export async function standardPrices(env) {
   const r = await env.DB.prepare(`SELECT k, v FROM partner_settings WHERE k LIKE 'price_%' OR k LIKE 'mprice_%'`).all();
-  const credit = { tr: DEF.tr, pr: DEF.pr, qf: null, fr: null, cc: null, fs: null }, monthly = { intake: null, qf: null, fr: null, cc: null, fs: null };
+  const credit = { tr: DEF.tr, pr: DEF.pr, qf: null, fr: null, cc: null, fs: null, jb: DEF.jb }, monthly = { intake: null, qf: null, fr: null, cc: null, fs: null, jb: null };
   for (const x of r.results) {
     const n = x.v === "" || x.v === null ? null : parseInt(x.v);
     if (x.k.startsWith("price_") && x.k.slice(6) in credit) credit[x.k.slice(6)] = Number.isFinite(n) ? n : null;
@@ -130,7 +131,8 @@ export async function saveFirmPrices(env, p, b) {
 // Complimentary firm: every tool is $0 for it, per use or monthly. (Phase 3 uses this for who can see what.)
 export async function isComplimentary(env, p, fp) {
   fp = fp || await firmPrices(env, p);
-  return Object.keys(TOOLS).every((k) => fp.credit[k] === 0 || fp.monthly[TOOLS[k].plan] === 0);
+  // Job ads are public postings, not client files, so their price doesn't decide who can see a firm's client data.
+  return Object.keys(TOOLS).filter((k) => k !== "jb").every((k) => fp.credit[k] === 0 || fp.monthly[TOOLS[k].plan] === 0);
 }
 
 /* ======================= credits ======================= */
@@ -390,4 +392,15 @@ export async function routedInbound(env, rawBytes, envelopeTo, envelopeFrom) {
   if (!p || p.status !== "active" || ![String(p.email).toLowerCase(), String(p.notify_email || "").toLowerCase()].includes(from)) return { routed: true, dropped: "sender not the firm" };
   await firmSend(env, p, t, text, "email");
   return { routed: true, thread: t.id };
+}
+
+/* ======================= job ads (the 4-board job network) ======================= */
+// How a firm's job ads are paid right now: for the job desk and the portal. ready = it can publish one now.
+export async function jobBilling(env, p) {
+  await ptoolsTables(env);
+  const fp = await firmPrices(env, p), plan = await planActive(env, p, "jb", fp), b = balances(p).jb;
+  const price = fp.credit.jb, monthly = fp.monthly.jb;
+  const how = price === 0 || plan.comp ? "free" : plan.on ? "plan" : b.total > 0 ? "credit" : "none";
+  return { firm: p.firm, price, monthly, plan: plan.on ? { comp: !!plan.comp, until: plan.row ? plan.row.period_end : null } : null,
+    credits: b.total, how, ready: how !== "none", offered: price !== null || monthly !== null };
 }
