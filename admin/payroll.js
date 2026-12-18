@@ -63,6 +63,7 @@
         <select id="prBiz"><option value="">All businesses</option>${BIZ.map((x) => `<option value="${esc(x.id)}"${x.id === biz ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
         <select id="prAct"><option value="">All changes</option>${Object.entries(ACT).map(([k, [l]]) => `<option value="${k}"${k === action ? " selected" : ""}>${l}</option>`).join("")}</select>
         <input id="prQ" placeholder="Search employee, email, reason" value="${esc(q)}" style="min-width:220px">
+        <button id="prCsv" class="pr-b" title="Download the rows shown as a spreadsheet (CSV)">⬇ Download log (CSV)</button>
       </div>
       <div class="pr-box"><table class="pr-t"><thead><tr><th>When</th><th>Change</th><th>Business</th><th>Employee</th><th>Pay date</th><th>By</th><th>Reason</th><th>Amounts</th></tr></thead><tbody>
       ${rows.map((r) => { const a = ACT[r.action] || [r.action, "info"]; return `<tr class="r" data-id="${esc(r.id)}"><td>${esc(when(r.t))}</td><td><span class="pr-pill ${a[1]}">${esc(a[0])}</span></td><td>${esc(r.biz_name || "")}</td><td>${esc(r.emp_name || "")}</td><td>${esc(day(r.pay_date))}</td><td>${esc(r.actor_email || "")}</td><td>${esc(r.reason || "")}</td><td>${esc(r.summary || "")}</td></tr>`; }).join("") || `<tr><td colspan="8" class="pr-note">Nothing in this period.</td></tr>`}
@@ -72,6 +73,17 @@
     b.querySelector("#prAct").onchange = (e) => { action = e.target.value; load(KEY, host); };
     b.querySelector("#prQ").oninput = (e) => { q = e.target.value; const pos = e.target.selectionStart; drawLog(); const i = host.querySelector("#prQ"); i.focus(); i.setSelectionRange(pos, pos); };
     b.querySelectorAll("tr.r").forEach((tr) => tr.onclick = () => detail(tr.dataset.id));
+    b.querySelector("#prCsv").onclick = () => csv(rows);
+  }
+  function csv(rows) {
+    const cell = (v) => { const t = String(v ?? ""); return /[",\n\r]/.test(t) || /^[=+\-@]/.test(t) ? '"' + (/^[=+\-@]/.test(t) ? "'" : "") + t.replace(/"/g, '""') + '"' : t; };
+    const head = ["When (Alberta time)", "Change", "Business", "Employee", "Pay date", "By", "Role", "Reason", "Amounts", "IP"];
+    const lines = [head.join(",")].concat(rows.map((r) => [when(r.t), (ACT[r.action] || [r.action])[0], r.biz_name, r.emp_name, r.pay_date ? String(r.pay_date).slice(0, 10) : "", r.actor_email, r.actor_role, r.reason, r.summary, r.ip].map(cell).join(",")));
+    const bizName = biz ? (BIZ.find((x) => x.id === biz) || {}).name || "" : "";
+    const name = `Payroll change log${bizName ? " - " + bizName.replace(/[^\p{L}\p{N} ._-]/gu, "") : ""} - ${new Date().toISOString().slice(0, 10)}.csv`;
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" })); a.download = name;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    toast(`Downloaded ${rows.length} row${rows.length === 1 ? "" : "s"}.`);
   }
   function drawBiz() {
     const b = host.querySelector("#prBody");
@@ -99,10 +111,57 @@
         ${r.after && r.after.overrides ? `<div class="pr-note"><b>Amounts corrected by hand:</b> ${esc(Object.entries(r.after.overrides).map(([k, v]) => ({ cpp: "CPP", cpp2: "CPP2", ei: "EI", fedTax: "Federal tax", provTax: "Alberta tax", afterTax: "Other deduction" }[k] || k) + " " + money(v)).join(", "))}</div>` : ""}
         <details><summary class="pr-note" style="cursor:pointer">Full record (JSON)</summary>${r.before ? `<p class="pr-note">Before</p><pre>${esc(JSON.stringify(r.before, null, 2))}</pre>` : ""}${r.after ? `<p class="pr-note">After</p><pre>${esc(JSON.stringify(r.after, null, 2))}</pre>` : ""}</details>
         <div class="pr-note">Browser: ${esc(r.ua || "")}</div>
+        ${downloads(r)}
         ${actions(r)}`;
-      wire(m, r);
+      wire(m, r); wireDl(m, r);
     } catch (e) { m.firstElementChild.innerHTML = `<div>${esc(e.message)}</div><button class="dl" data-x>Close</button>`; }
   }
+  /* ---------- downloads: the pay stub sheet (print or save as PDF), as it is now or as this log entry recorded it ---------- */
+  function downloads(r) {
+    const b = [];
+    if (r.stub_id) {
+      if (r.stubNow) b.push(`<button data-dl="now">${r.stubNow.deleted ? "Pay stub (as when deleted)" : "Pay stub as it is now"}</button>`);
+      if (r.before && !(r.stubNow && r.stubNow.deleted && r.action === "stub_deleted")) b.push(`<button data-dl="before">Pay stub before this change</button>`);
+      if (r.after && !(r.stubNow && r.stubNow.same)) b.push(`<button data-dl="after">Pay stub after this change</button>`);
+    }
+    if (r.run_id && r.runNow) b.push(`<button data-dl="run">Whole pay run${r.runNow.deleted ? " (as when deleted)" : ""}</button>`);
+    if (!b.length) return "";
+    return `<div class="pr-act"><h4>Download</h4><div class="pr-note">Opens the pay stub sheet: choose <b>Save as PDF</b> or print.</div><div class="pr-btns">${b.join("")}</div><div class="pr-err" data-dlerr></div></div>`;
+  }
+  function wireDl(m, r) {
+    m.querySelectorAll("[data-dl]").forEach((btn) => btn.onclick = async () => {
+      const err = m.querySelector("[data-dlerr]"); err.textContent = "";
+      const w = window.open("", "_blank"); // opened on the tap so it isn't blocked as a pop-up
+      if (w) w.document.write("<p style='font-family:sans-serif;padding:20px'>Preparing the pay stub…</p>");
+      try {
+        const kind = btn.dataset.dl;
+        const [j] = await Promise.all([call(kind === "run" ? "sheets?run=" + encodeURIComponent(r.run_id) : "sheets?stub=" + encodeURIComponent(r.stub_id)), loadEngine()]);
+        let stubs = j.stubs;
+        if (kind === "before" || kind === "after") { const v = kind === "before" ? r.before : r.after; stubs = stubs.map((x) => Object.assign({}, x, { emp: v.emp || x.emp, input: v.input || {}, res: v.res || {}, revised: kind === "after" && r.action !== "stub_created" ? r.t : null })); }
+        if (!stubs.length) throw new Error("There's no pay stub in this pay run to download.");
+        const label = kind === "before" ? "Before the change of " + when(r.t) : kind === "after" ? "After the change of " + when(r.t) : stubs[0].deleted ? "Deleted " + when(stubs[0].deleted) : "";
+        sheetWindow(w, j, stubs, label, `${(j.biz && j.biz.name) || "Payroll"} - ${kind === "run" ? "pay run" : stubs[0].emp.first || "pay stub"} - ${j.run.payDate}`);
+      } catch (x) { if (w) w.close(); err.textContent = x.message; }
+    });
+  }
+  function sheetWindow(w, j, stubs, label, title) {
+    const U = window.WP_PAY_UI;
+    const html = stubs.map((it) => { const e = j.employees[it.empId] || {};
+      const ytd = U.ytdBefore(j.all.filter((x) => x.empId === it.empId), j.run.payDate, e.opening || (it.emp || {}).ytd, e.opening ? e.openingYear : (it.emp || {}).ytdYear, it.id);
+      return U.stubHTML(j.run, Object.assign({}, it, { ytdBefore: ytd })); }).join("");
+    const doc = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
+      <link rel="stylesheet" href="${location.origin}/tools/payroll/payroll.css?v=4">
+      <style>body{background:#fff;margin:0;padding:16px}.sheet{max-width:820px;margin:0 auto 18px;break-after:page}.bar{max-width:820px;margin:0 auto 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-family:sans-serif}
+      .bar button{font:inherit;font-weight:650;padding:9px 16px;border-radius:10px;border:0;background:#3f7a72;color:#fff;cursor:pointer}.tag{color:#8a5a00;font-weight:700}@media print{.bar{display:none}body{padding:0}}</style></head>
+      <body><div class="bar"><button onclick="print()">Save as PDF or print</button>${label ? `<span class="tag">${esc(label)}</span>` : ""}<span style="color:#666">From Admin → Payroll</span></div>
+      ${label ? html.replace(/<article class="sheet">/g, `<article class="sheet"><div class="tag" style="margin-bottom:8px">${esc(label)}</div>`) : html}
+      <script>window.addEventListener("load",function(){setTimeout(function(){print()},300)})<\/script></body></html>`;
+    if (!w) { // pop-ups blocked: download the sheet as a file instead
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([doc], { type: "text/html" })); a.download = title.replace(/[^\p{L}\p{N} ._-]/gu, "") + ".html"; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 1000); return;
+    }
+    w.document.open(); w.document.write(doc); w.document.close();
+  }
+
   /* ---------- admin actions ---------- */
   function actions(r) {
     const sn = r.stubNow, rn = r.runNow, btn = [];
