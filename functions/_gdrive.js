@@ -1,4 +1,5 @@
-// Google Drive for the admin: one Google account is connected once (OAuth, scope drive.file: WorkerPool
+// Google Drive for the admin AND for each partner firm: every account connects its own Google Drive once
+// (row "main" = WorkerPool admin, "p:<firm id>" = a partner firm; forAccount() picks one). (OAuth, scope drive.file: WorkerPool
 // can only see and change the files and folders it creates itself, nothing else in the Drive).
 // Used by Intake forms → "Send to Google Drive", which copies a client's answers and documents into
 // "WorkerPool Client Files/<client> - <form> - <date>" so Claude (connected to the same Drive) can build the file.
@@ -14,6 +15,9 @@ export const ROOT_NAME = "WorkerPool Client Files";
 const enc = new TextEncoder();
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const redirect = (env) => (env.SITE_URL || "https://workerpool.ca") + "/api/gdrive/callback";
+// Which connected Drive a call uses: env.__gdk ("main" by default). forAccount(env, k) gives an env for account k.
+const kOf = (env) => (env && env.__gdk) || "main";
+export const forAccount = (env, k) => { const e = Object.create(env); e.__gdk = k || "main"; return e; };
 export const driveReady = (env) => !!(env.GDRIVE_CLIENT_ID && env.GDRIVE_CLIENT_SECRET);
 
 async function sign(env, s) {
@@ -25,14 +29,15 @@ export async function ensureDriveTable(env) {
   try { await env.DB.prepare(`ALTER TABLE gdrive_auth ADD COLUMN scopes TEXT`).run(); } catch (e) { /* already there */ }
 }
 export async function authUrl(env, opts = {}) {
-  const exp = Date.now() + 15 * 60000, state = `${exp}.${await sign(env, "state|" + exp)}`;
+  const exp = Date.now() + 15 * 60000, k = kOf(env), state = `${exp}.${k}.${await sign(env, "state|" + exp + "|" + k)}`;
   const q = new URLSearchParams({ client_id: env.GDRIVE_CLIENT_ID, redirect_uri: redirect(env), response_type: "code", scope: opts.folders ? SCOPE + " " + READ_SCOPE : SCOPE,
     access_type: "offline", prompt: "consent", include_granted_scopes: "true", state });
   return "https://accounts.google.com/o/oauth2/v2/auth?" + q;
 }
+// The account the sign-in was for, or null when the state is wrong or expired.
 export async function checkState(env, state) {
-  const [exp, sig] = String(state || "").split(".");
-  return !!exp && +exp > Date.now() && sig === (await sign(env, "state|" + exp));
+  const [exp, k, sig] = String(state || "").split(".");
+  return !!exp && !!k && +exp > Date.now() && sig === (await sign(env, "state|" + exp + "|" + k)) ? k : null;
 }
 async function token(env, body) {
   const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -48,7 +53,7 @@ export async function finishAuth(env, code) {
     // The same sign-in link opened twice (browser preload, refresh): Google refuses the second use. If the first worked, say so.
     if (e.code === "invalid_grant") {
       await ensureDriveTable(env);
-      const r = await env.DB.prepare(`SELECT email, connected FROM gdrive_auth WHERE k = 'main' AND refresh IS NOT NULL`).first();
+      const r = await env.DB.prepare(`SELECT email, connected FROM gdrive_auth WHERE k = ?1 AND refresh IS NOT NULL`).bind(kOf(env)).first();
       if (r && Date.now() - Date.parse(r.connected) < 10 * 60000) return r.email;
       throw new Error("Google said this sign-in code was already used or has expired (invalid_grant). Go back to the admin and press Connect Google Drive once more, then finish signing in within a few minutes.");
     }
@@ -61,34 +66,37 @@ export async function finishAuth(env, code) {
   try { email = JSON.parse(atob(j.id_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email || ""; } catch (e) {}
   await ensureDriveTable(env);
   // Same Google account connecting again (e.g. adding folder access): keep the existing "WorkerPool Client Files" folder.
-  await env.DB.prepare(`INSERT INTO gdrive_auth (k, refresh, email, root_id, connected, scopes) VALUES ('main', ?1, ?2, NULL, ?3, ?4)
+  await env.DB.prepare(`INSERT INTO gdrive_auth (k, refresh, email, root_id, connected, scopes) VALUES (?5, ?1, ?2, NULL, ?3, ?4)
     ON CONFLICT(k) DO UPDATE SET refresh = excluded.refresh, root_id = CASE WHEN gdrive_auth.email = excluded.email THEN gdrive_auth.root_id ELSE NULL END,
-    email = excluded.email, connected = excluded.connected, scopes = excluded.scopes`).bind(j.refresh_token, email, new Date().toISOString(), j.scope || "").run();
-  cached = null;
+    email = excluded.email, connected = excluded.connected, scopes = excluded.scopes`).bind(j.refresh_token, email, new Date().toISOString(), j.scope || "", kOf(env)).run();
+  caches.delete(kOf(env)); cached = null;
   return email;
 }
 export async function driveStatus(env) {
   await ensureDriveTable(env);
-  const r = await env.DB.prepare(`SELECT email, connected FROM gdrive_auth WHERE k = 'main' AND refresh IS NOT NULL`).first();
+  const r = await env.DB.prepare(`SELECT email, connected FROM gdrive_auth WHERE k = ?1 AND refresh IS NOT NULL`).bind(kOf(env)).first();
   return { ready: driveReady(env), connected: !!r, email: r ? r.email : "", since: r ? r.connected : null };
 }
 export async function disconnect(env) {
   await ensureDriveTable(env);
-  const r = await env.DB.prepare(`SELECT refresh FROM gdrive_auth WHERE k = 'main'`).first();
+  const r = await env.DB.prepare(`SELECT refresh FROM gdrive_auth WHERE k = ?1`).bind(kOf(env)).first();
   if (r && r.refresh) await fetch("https://oauth2.googleapis.com/revoke?token=" + encodeURIComponent(r.refresh), { method: "POST" }).catch(() => {});
-  await env.DB.prepare(`DELETE FROM gdrive_auth WHERE k = 'main'`).run();
-  cached = null;
+  await env.DB.prepare(`DELETE FROM gdrive_auth WHERE k = ?1`).bind(kOf(env)).run();
+  caches.delete(kOf(env)); cached = null;
 }
+const caches = new Map();   // one access token per connected account
 let cached = null;
 async function access(env) {
+  cached = caches.get(kOf(env)) || null;
   if (cached && cached.exp > Date.now() + 60000) return cached.t;
   await ensureDriveTable(env);
-  const r = await env.DB.prepare(`SELECT refresh FROM gdrive_auth WHERE k = 'main'`).first();
-  if (!r || !r.refresh) throw new Error("Google Drive isn't connected. Connect it at the top of Intake forms.");
+  const r = await env.DB.prepare(`SELECT refresh FROM gdrive_auth WHERE k = ?1`).bind(kOf(env)).first();
+  if (!r || !r.refresh) throw new Error(kOf(env) === "main" ? "Google Drive isn't connected. Connect it at the top of Intake forms." : "Your firm's Google Drive isn't connected. Connect it under Account.");
   let j;
   try { j = await token(env, { refresh_token: r.refresh, grant_type: "refresh_token" }); }
   catch (e) { throw new Error(/invalid_grant/i.test(e.message) ? "The Google Drive sign-in expired or was removed. Connect Google Drive again." : e.message); }
   cached = { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000, scope: j.scope || "" };
+  caches.set(kOf(env), cached);
   return cached.t;
 }
 async function api(env, method, path, body, extraHeaders) {
@@ -107,18 +115,18 @@ export async function pickerConfig(env) {
   const appId = env.GDRIVE_APP_ID || (String(env.GDRIVE_CLIENT_ID || "").match(/^(\d+)-/) || [])[1] || "";
   const token = await access(env);
   let root = "";
-  try { const r = await env.DB.prepare(`SELECT root_id FROM gdrive_auth WHERE k = 'main'`).first(); root = (r && r.root_id) || ""; } catch (e) {}
+  try { const r = await env.DB.prepare(`SELECT root_id FROM gdrive_auth WHERE k = ?1`).bind(kOf(env)).first(); root = (r && r.root_id) || ""; } catch (e) {}
   const folders = !!(cached && cached.scope.split(/\s+/).some((x) => x === READ_SCOPE || x === "https://www.googleapis.com/auth/drive"));
   return { token, apiKey: env.GDRIVE_API_KEY || "", appId, root, folders, expires: cached ? cached.exp : Date.now() + 3000000 };
 }
 export async function rootFolder(env) {
   await ensureDriveTable(env);
-  const r = await env.DB.prepare(`SELECT root_id FROM gdrive_auth WHERE k = 'main'`).first();
+  const r = await env.DB.prepare(`SELECT root_id FROM gdrive_auth WHERE k = ?1`).bind(kOf(env)).first();
   if (r && r.root_id) {
     try { const f = await api(env, "GET", `files/${r.root_id}?fields=id,trashed`); if (!f.trashed) return r.root_id; } catch (e) {}
   }
   const f = await api(env, "POST", "files?fields=id", { name: ROOT_NAME, mimeType: FOLDER });
-  await env.DB.prepare(`UPDATE gdrive_auth SET root_id = ?1 WHERE k = 'main'`).bind(f.id).run();
+  await env.DB.prepare(`UPDATE gdrive_auth SET root_id = ?1 WHERE k = ?2`).bind(f.id, kOf(env)).run();
   return f.id;
 }
 export const makeFolder = (env, name, parent) => api(env, "POST", "files?fields=id,webViewLink", { name, mimeType: FOLDER, parents: [parent] });

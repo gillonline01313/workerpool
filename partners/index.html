@@ -715,7 +715,21 @@ function accountPane() {
       <div class="f full"><label class="cb"><input type="checkbox" id="pME"${p.msg_email ? " checked" : ""}><span>Email me each client message (you can reply to that email). Off: read them under Messages.</span></label></div>
       <p class="muted full" style="margin:0">Your clients get emails from <b>${esc(p.from_name || p.firm)}</b>.</p>
       <div class="f"><label for="pCur">Current password (to change it)</label><input id="pCur" type="password" autocomplete="current-password"></div><div class="f"><label for="pNew">New password</label><input id="pNew" type="password" autocomplete="new-password" placeholder="At least 10 characters"></div></div>
-    <div class="row"><button class="btn" type="button" id="pSave">Save</button><span class="muted" id="pMsg"></span></div></div>`;
+    <div class="row"><button class="btn" type="button" id="pSave">Save</button><span class="muted" id="pMsg"></span></div></div>
+    <div class="card" style="max-width:640px;margin-top:14px"><h2>Your Google Drive</h2>
+      <p class="muted" style="margin:0">Connect your firm's own Google Drive to add documents to Final review from Drive and to send Temporary forms into a Drive folder. WorkerPool only sees the files you pick and the folders it creates; it never sees the rest of your Drive. Your Drive is never connected to WorkerPool's own account.</p>
+      <div id="gdBox" class="muted">Checking…</div></div>`;
+  const gd = async () => {
+    const box = $("#gdBox"); if (!box) return;
+    const r = await api("../gdrive/status"); const d = r.ok ? r.j : null;
+    if (!d || !d.ready) { box.innerHTML = `<p class="muted" style="margin:0">Google Drive isn't available yet. Contact WorkerPool.</p>`; return; }
+    box.innerHTML = d.connected ? `<div class="row"><span>Connected: <b>${esc(d.email || "Google Drive")}</b></span><button class="btn ghost sm" type="button" id="gdOff">Disconnect</button></div>`
+      : `<div class="row"><button class="btn" type="button" id="gdOn">Connect Google Drive</button></div>`;
+    const on = $("#gdOn"); if (on) on.onclick = async () => { const x = await api("../gdrive/start", { method: "POST" }); if (!x.ok) return box.insertAdjacentHTML("beforeend", `<p class="err">${esc(x.j.error || "Couldn't start.")}</p>`);
+      window.open(x.j.url, "_blank", "noopener"); const back = () => { if (!document.hidden) { removeEventListener("visibilitychange", back); gd(); } }; addEventListener("visibilitychange", back); };
+    const off = $("#gdOff"); if (off) off.onclick = async () => { if (!confirm("Disconnect your Google Drive from WorkerPool?")) return; await api("../gdrive/disconnect", { method: "POST" }); gd(); };
+  };
+  gd();
   $("#pSave").onclick = async () => {
     const b = { contact: $("#pC").value, phone: $("#pP").value, website: $("#pW").value, rcic_name: $("#pRN").value, rcic_licence: $("#pRL").value, notify_email: $("#pNE").value, msg_email: $("#pME").checked };
     if ($("#pNew").value) { b.password = $("#pNew").value; b.current = $("#pCur").value; }

@@ -24,7 +24,7 @@ import { tgQuick } from "../../_telegram.js";
 import { sectionOn, fieldOn, missing, progress } from "../../../assets/intake-config.js";
 import { buildSpec, QUICK_CONSENT } from "../../../assets/quick-config.js";
 import { summaryPdf, zip } from "../../_intake_file.js";
-import { makeFolder, upload as driveUpload, folderAlive } from "../../_gdrive.js";
+import { makeFolder, upload as driveUpload, folderAlive, forAccount } from "../../_gdrive.js";
 
 const MAX_FILES = 80, MAX_PER_DOC = 15, ATTACH_MAX = 25 * 1024 * 1024, ZIP_MAX = 95 * 1024 * 1024;
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
@@ -248,7 +248,8 @@ const LIST_COLS = `id, token, name, email, phone, note, message, state, progress
 async function admin({ request, env }, route, m, sc) {
   const url = new URL(request.url), PID = sc.admin ? null : sc.pid, W = PID ? " WHERE partner_id = ?1" : "", A = PID ? " AND partner_id = ?1" : "", BA = PID ? [PID] : [];
   const one = async (id) => { const r = await env.DB.prepare(`SELECT * FROM quick_forms WHERE id = ?1`).bind(str(id, 60)).first(); return own(sc, r) ? r : null; };
-  if (PID && (route.startsWith("drive-") || route === "rcics")) return route === "rcics" ? json({ ok: true, rows: [] }) : json({ ok: false, error: "Not available in the partner portal." }, 403);
+  if (PID && route === "rcics") return json({ ok: true, rows: [] });
+  const denv = forAccount(env, PID ? "p:" + PID : "main");   // Google Drive: a firm uses its own connected Drive
   if (route === "list" && m === "GET") {
     const r = await env.DB.prepare(`SELECT ${LIST_COLS}, json_extract(spec, '$.title') AS title, (SELECT COUNT(*) FROM quick_docs d WHERE d.form_id = q.id) AS files
       FROM quick_forms q${W} ORDER BY COALESCE(resubmitted, submitted, created) DESC LIMIT 1000`).bind(...BA).all();
@@ -290,13 +291,14 @@ async function admin({ request, env }, route, m, sc) {
     return new Response(zip(files), { headers: { "content-type": "application/zip", "content-disposition": `attachment; filename="${(ascii(name) || "Client").replace(/"/g, "")} - temporary form.zip"`, "cache-control": "private, no-store" } });
   }
   if (route === "drive-suggest" && m === "GET") {   // intake-form Drive folders already made for this person (match by email, then name)
-    const r = await env.DB.prepare(`SELECT name, email FROM quick_forms WHERE id = ?1`).bind(url.searchParams.get("id") || "").first();
+    const r = await one(url.searchParams.get("id") || "");
     if (!r) return json({ ok: false, error: "Not found." }, 404);
     let rows = [];
     try {
       rows = (await env.DB.prepare(`SELECT i.id, i.form_key, i.drive_link, i.drive_at, u.name, u.email FROM intakes i JOIN users u ON u.id = i.user_id
-        WHERE i.drive_link IS NOT NULL AND i.drive_link != '' AND ((?1 != '' AND lower(u.email) = ?1) OR (?2 != '' AND lower(trim(u.name)) = ?2)) ORDER BY i.drive_at DESC LIMIT 6`)
-        .bind(String(r.email || "").toLowerCase(), String(r.name || "").trim().toLowerCase()).all()).results;
+        WHERE i.drive_link IS NOT NULL AND i.drive_link != '' AND ((?1 != '' AND lower(u.email) = ?1) OR (?2 != '' AND lower(trim(u.name)) = ?2))
+          AND COALESCE(i.partner_id, '') = ?3 ORDER BY i.drive_at DESC LIMIT 6`)
+        .bind(String(r.email || "").toLowerCase(), String(r.name || "").trim().toLowerCase(), PID || "").all()).results;
     } catch (e) { rows = []; }
     return json({ ok: true, rows });
   }
@@ -349,12 +351,12 @@ async function admin({ request, env }, route, m, sc) {
         const raw = str(b.folder, 400);
         const fid = (raw.match(/\/folders\/([A-Za-z0-9_-]{10,})/) || raw.match(/[?&]id=([A-Za-z0-9_-]{10,})/) || raw.match(/^([A-Za-z0-9_-]{10,})$/) || [])[1];
         if (!fid) return json({ ok: false, error: "Paste a Google Drive folder link (it looks like https://drive.google.com/drive/folders/…)." }, 400);
-        const parent = await folderAlive(env, fid);
+        const parent = await folderAlive(denv, fid);
         if (!parent) return json({ ok: false, error: "WorkerPool can't open that folder. It can only add to folders it made itself, such as the folder an intake form was sent to (copy that link from the intake form). Also check the folder isn't in the trash and Google Drive is still connected." }, 404);
         const { spec, files, out } = await pack(env, r);
         const stamp = new Date().toLocaleString("sv-SE", { timeZone: "America/Edmonton" }).slice(0, 16).replace(" ", " at ").replace(":", "h");
-        const folder = await makeFolder(env, `Temporary form - ${spec.title || "information"} - ${stamp}`.replace(/[\\/]/g, "-").slice(0, 200), fid);
-        for (const f of files) await driveUpload(env, folder.id, f.name, "application/pdf", f.data);
+        const folder = await makeFolder(denv, `Temporary form - ${spec.title || "information"} - ${stamp}`.replace(/[\\/]/g, "-").slice(0, 200), fid);
+        for (const f of files) await driveUpload(denv, folder.id, f.name, "application/pdf", f.data);
         return json({ ok: true, folder: folder.id, parent: fid, parentLink: parent.webViewLink, docs: out.map((f) => ({ doc: f.doc.id, name: f.name.replace("/", " - "), size: f.doc.size })) });
       }
       if (route === "drive-doc") {
@@ -362,13 +364,13 @@ async function admin({ request, env }, route, m, sc) {
         if (!d) return json({ ok: false, error: "That document isn't on this form." }, 404);
         const obj = await env.RESUMES.get(d.r2_key);
         if (!obj) return json({ ok: false, error: `${d.name} was removed from storage.` }, 404);
-        await driveUpload(env, str(b.folder, 100), str(b.name, 220).replace(/[\\/]/g, "-") || d.name, d.type || "application/octet-stream", await obj.arrayBuffer());
+        await driveUpload(denv, str(b.folder, 100), str(b.name, 220).replace(/[\\/]/g, "-") || d.name, d.type || "application/octet-stream", await obj.arrayBuffer());
         return json({ ok: true });
       }
       if (route === "drive-done") {
-        const f = await folderAlive(env, str(b.folder, 100));
+        const f = await folderAlive(denv, str(b.folder, 100));
         if (!f) return json({ ok: false, error: "The Drive folder couldn't be found." }, 404);
-        const pf = await folderAlive(env, str(b.parent, 100));
+        const pf = await folderAlive(denv, str(b.parent, 100));
         await env.DB.prepare(`UPDATE quick_forms SET drive_link = ?1, drive_at = ?2, drive_parent = ?3 WHERE id = ?4`).bind(f.webViewLink || "", now, (pf && pf.webViewLink) || "", r.id).run();
         return json({ ok: true, link: f.webViewLink, parentLink: pf && pf.webViewLink });
       }

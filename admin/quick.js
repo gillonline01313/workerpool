@@ -320,7 +320,7 @@
           ${docs.length ? `<button class="qk-btn red" type="button" id="qkDestroy" title="Deletes every uploaded file and keeps the answers">Destroy documents</button>` : ""}
           <button class="qk-btn red" type="button" id="qkDel">Delete form</button></div>
         <div class="qk-err" id="qkIErr"></div></div>
-      ${window.WP_PORTAL ? "" : `<div class="wpa-card" id="qkDrive"><h3>Send to Google Drive</h3><span class="qk-sum">Checking Google Drive…</span></div>`}
+      <div class="wpa-card" id="qkDrive"><h3>Send to Google Drive</h3><span class="qk-sum">Checking Google Drive…</span></div>
       ${spec.docs.length ? `<div class="qk-sec"><h4>Documents</h4>${spec.docs.map((x) => { const f = docs.filter((y) => y.doc_key === x.k);
           return `<div class="qk-doc"><div style="min-width:0;overflow-wrap:anywhere"><b>${esc(x.l)}</b>${!f.length ? ` <span class="qk-bd${Q.when(x.if, d) ? " warn" : ""}">${Q.when(x.if, d) ? "Missing" : "Not needed (per answers)"}</span>` : ""}
             ${f.map((y) => `<div style="margin-top:4px">${esc(y.name)} <span class="qk-sum">· ${kb(y.size)} · ${when(y.uploaded)}</span> <button class="dl" type="button" data-view="${y.id}" data-name="${esc(y.name)}">View</button> <button class="dl" type="button" data-get="${y.id}" data-name="${esc(y.name)}">Download</button></div>`).join("")}</div></div>`; }).join("")}</div>` : ""}
@@ -358,7 +358,7 @@
     const head = `<h3>Send to Google Drive</h3>`;
     try { if (!DRV) { const x = await fetch("/api/gdrive/status", { headers: { "x-admin-key": KEY } }); DRV = await x.json(); if (!DRV.ok) throw new Error(DRV.error || "Google Drive check failed"); } }
     catch (e) { DRV = null; el.innerHTML = head + `<span class="qk-sum">${esc(e.message)}</span>`; return; }
-    if (!DRV.ready || !DRV.connected) { el.innerHTML = head + `<span class="qk-sum">Google Drive isn't connected yet. Connect it from any intake form (Intake forms → open a form → Send to Google Drive), then come back.</span>`; return; }
+    if (!DRV.ready || !DRV.connected) { el.innerHTML = head + `<span class="qk-sum">${window.WP_PORTAL ? "Your firm's Google Drive isn't connected yet. Connect it under Account, then come back." : "Google Drive isn't connected yet. Connect it from any intake form (Intake forms → open a form → Send to Google Drive), then come back."}</span>`; return; }
     let sug = [];
     try { sug = (await call("drive-suggest?id=" + encodeURIComponent(r.id))).rows || []; } catch (e) {}
     const last = r.drive_link ? `<p class="qk-sum" style="margin:0 0 8px">Last sent ${when(r.drive_at)} · <a href="${esc(r.drive_link)}" target="_blank" rel="noopener">Open in Drive ↗</a>${r.drive_parent ? ` (inside <a href="${esc(r.drive_parent)}" target="_blank" rel="noopener">this folder</a>)` : ""}</p>` : "";
