@@ -1,7 +1,7 @@
 /* NOC Scanner: which programs take a NOC. Each rule says whether a NOC qualifies ("ok"), may qualify ("maybe",
    with the condition in "why"), or doesn't ("no"). "draw" finds the latest matching draw in /api/draws (program name +
    stream pattern). "er" is the Job Bank economic region used for the outlook (tools/wages/data/meta.json codes).
-   Lists checked December 10, 2026 against the official pages named in "src". Edit here when a program changes. */
+   Lists checked December 10, 2026 against the official pages named in "src" (FCIP Kelowna's 2026 priority list: December 18, 2026). Edit here when a program changes. */
 (function () {
 const S = (a) => new Set(a);
 const teer = (n) => +String(n)[1];
@@ -112,6 +112,22 @@ const listTest = (list, label) => (n) => {
   const v = Array.isArray(list) ? null : list[n];
   return ["ok", "On the community's " + label + (v ? (label.includes("wage") ? " (minimum $" + v + "/hour)" : " (+" + v + " points)") : "") + "."];
 };
+// FCIP Kelowna (SDECB) – "List of 25 Priority Occupations for 2026", read December 18, 2026. Replace when SDECB issues a new list.
+// noc: [minimum wage $/hour, "open" | "closed" | "limited", recommendations left when limited]
+const KELOWNA_LIST = { year: 2026, checked: "December 18, 2026", list: {
+  "63202": [23, "closed"], "62024": [23, "closed"], "63200": [23, "closed"], "60010": [28, "closed"], "64314": [21, "closed"],
+  "72310": [27, "open"], "72200": [27, "open"], "72410": [27, "limited", 2], "73209": [26, "limited", 2], "73112": [27, "open"],
+  "72311": [27, "limited", 2], "73110": [27, "open"], "73102": [27, "open"], "42202": [23, "limited", 1], "44101": [23, "open"],
+  "43100": [23, "open"], "41210": [25, "limited", 2], "42201": [28, "open"], "33102": [25, "limited", 2], "33109": [25, "open"],
+  "33101": [25, "open"], "12200": [28, "open"], "12011": [28, "open"], "12010": [28, "open"], "13100": [23, "open"] } };
+const kelownaTest = (n) => {
+  const x = KELOWNA_LIST.list[n], y = KELOWNA_LIST.year;
+  const rules = " Needs a job offer from an SDECB-designated employer in Kelowna (each employer can recommend 3 people a year; fast-food, pizzeria, convenience store, gas station, vape and cannabis store jobs aren't eligible).";
+  if (!x) return ["no", `Not on Kelowna's ${y} list of 25 priority occupations. Employers can ask the program manager about other occupations; the list is reviewed every year.`];
+  const [wage, st, left] = x;
+  if (st === "closed") return ["no", `On Kelowna's ${y} priority list (minimum wage $${wage}/hour), but recommendations for this occupation are closed right now (the Sales and Service sector is closed).`];
+  return ["ok", `On Kelowna's ${y} priority list, minimum wage $${wage}/hour.` + (st === "limited" ? ` Only ${left} recommendation${left === 1 ? "" : "s"} left for ${y}.` : " Recommendations open.") + rules];
+};
 const C = [
   ["rcip-pictou", "RCIP", "Pictou County", "NS", "ER1220", "https://pictoucountypartnership.com/program/rural-community-immigration-pilot-rcip/", RC.pictou, "priority occupation grid"],
   ["fcip-acadian", "FCIP", "Acadian Peninsula", "NB", "ER1310", "https://inspirepeninsuleacadienne.ca/programme-pilote-immigration-communautes-francophones/"],
@@ -132,7 +148,7 @@ const C = [
   ["rcip-westkootenay", "RCIP", "West Kootenay", "BC", "ER5940", "https://westkootenayimmigration.ca/", RC.wk, "2026 NOC points list"],
   ["rcip-nos", "RCIP", "North Okanagan Shuswap", "BC", "ER5930", "https://rcipnorthokanaganshuswap.com/", RC.nos, "eligible NOC list with minimum wages"],
   ["rcip-peaceliard", "RCIP", "Peace Liard (Northeast BC)", "BC", "ER5980", "https://www.nebcimmigration.ca/", RC.pl, "priority occupation list"],
-  ["fcip-kelowna", "FCIP", "Kelowna", "BC", "ER5930", "https://www.sdecb.com/en/pilot-program/"],
+  ["fcip-kelowna", "FCIP", "Kelowna", "BC", "ER5930", "https://www.sdecb.com/en/pilot-program/", kelownaTest, "2026 priority occupation list"],
 ];
 // Places that belong to each community, so a typed town finds it
 const TOWNS = { "rcip-pictou": ["pictou","new glasgow","stellarton","westville","trenton"], "fcip-acadian": ["caraquet","shippagan","tracadie","lameque","lamèque","acadian peninsula","peninsule acadienne"],
@@ -144,7 +160,7 @@ const TOWNS = { "rcip-pictou": ["pictou","new glasgow","stellarton","westville",
   "rcip-peaceliard": ["fort st. john","fort st john","dawson creek","fort nelson","chetwynd","tumbler ridge","peace liard"], "fcip-kelowna": ["kelowna","west kelowna","lake country"] };
 for (const [id, pilot, name, prov, er, src, list, label] of C)
   P.push({ id, level: "rcip", pilot, prov, er, name: pilot + " – " + name, community: name, towns: TOWNS[id] || [], src, draw: { program: pilot + " – " + name.replace(/ \(Northeast BC\)/, " (Northeast BC)"), rx: /./ }, sourceId: id,
-    test: (n) => { const r = listTest(list, label || "list")(n); if (pilot === "FCIP" && r[0] !== "no") r[1] += " French at NCLC 5 or higher is required."; return r; } });
+    test: (n) => { const r = typeof list === "function" ? list(n) : listTest(list, label || "list")(n); if (pilot === "FCIP" && r[0] !== "no") r[1] += " French at NCLC 5 or higher is required."; return r; } });
 
 window.WP_NOCSCAN = { programs: P, teer };
 })();
