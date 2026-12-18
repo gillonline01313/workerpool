@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Employee pay stubs portal | WorkerPool</title>
+<meta name="description" content="See your pay stubs from employers who run payroll on WorkerPool. Free payroll for Alberta businesses: enter employer and employee details, hours and pay, and get pay stubs with CPP, CPP2, EI and income tax, the employer's total remittance and a PD7A summary, using CRA's 2026 formulas.">
+<link rel="canonical" href="https://workerpool.ca/tools/payroll/employee/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="WorkerPool">
+<meta property="og:title" content="Payroll for Alberta employers | WorkerPool">
+<meta property="og:description" content="Pay stubs, the employer's CRA remittance and a PD7A summary, from CRA's 2026 payroll formulas.">
+<meta property="og:url" content="https://workerpool.ca/tools/payroll/employee/">
+<meta property="og:image" content="https://workerpool.ca/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Crect width='30' height='30' rx='9' fill='%233f7a72'/%3E%3Ccircle cx='10' cy='12' r='2.4' fill='white'/%3E%3Ccircle cx='15' cy='12' r='2.4' fill='white' opacity='.75'/%3E%3Ccircle cx='20' cy='12' r='2.4' fill='white' opacity='.5'/%3E%3Cpath d='M7 19c2.6 2 5.4 2 8 0s5.4-2 8 0' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"WorkerPool Payroll","url":"https://workerpool.ca/tools/payroll/","applicationCategory":"BusinessApplication","operatingSystem":"Any","inLanguage":"en-CA","isAccessibleForFree":true,"description":"Payroll for Alberta employers: pay stubs, remittance and PD7A summary from CRA's 2026 formulas."}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,650;12..96,750&family=Figtree:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/tools/payroll/payroll.css?v=2">
+<meta name="robots" content="noindex">
+</head>
+<body>
+<header class="site">
+  <div class="in nav">
+    <a class="logo" href="/" aria-label="WorkerPool home">
+      <svg width="28" height="28" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="var(--accent)"/><circle cx="10" cy="12" r="2.4" fill="var(--accent-fg)"/><circle cx="15" cy="12" r="2.4" fill="var(--accent-fg)" opacity=".75"/><circle cx="20" cy="12" r="2.4" fill="var(--accent-fg)" opacity=".5"/><path d="M7 19c2.6 2 5.4 2 8 0s5.4-2 8 0" fill="none" stroke="var(--accent-fg)" stroke-width="2" stroke-linecap="round"/></svg>
+      WorkerPool</a>
+    <nav class="navl" aria-label="Payroll"><a href="/tools/payroll/">Payroll home</a><a href="/tools/payroll/employer/">Employer portal</a><a href="/business/">For business</a><a href="/job-network/">Post jobs</a><a href="/tools/">Tools</a></nav>
+  </div>
+</header>
+<main class="in">
+  <section class="hero">
+    <span class="eyebrow">Payroll · Employee portal</span>
+    <h1>My pay stubs</h1>
+    <p class="lede">See every pay stub from employers who run payroll on WorkerPool. Sign in with the email address your employer has on file.</p>
+  </section>
+  <div id="gate"></div>
+  <div id="app" hidden>
+    <div class="panel" style="margin-bottom:12px"><div class="row">
+      <div class="f" style="min-width:220px;flex:1"><label for="eEmp">Employer</label><select id="eEmp"></select></div>
+      <div class="f" style="min-width:140px"><label for="eYear">Year</label><select id="eYear"></select></div>
+      <div class="acct" style="margin-left:auto"><span id="acctName"></span><button class="linkbtn" id="signOut">Sign out</button></div>
+    </div></div>
+    <div class="tabs" role="tablist" aria-label="Employee portal">
+      <button role="tab" data-tab="stubs" aria-selected="true"><b>1</b>Pay stubs</button>
+      <button role="tab" data-tab="ytd" aria-selected="false"><b>2</b>Year to date</button>
+    </div>
+    <section class="tabpanel" id="tab-stubs" role="tabpanel">
+      <div class="panel">
+        <div class="row"><h2 style="flex:1">Pay runs and pay stubs</h2><button class="btn ghost sm" id="printAll">Print or save all as PDF</button></div>
+        <div class="tw"><table id="eTable"></table></div>
+        <div id="eShow" class="stubs"></div>
+      </div>
+    </section>
+    <section class="tabpanel" id="tab-ytd" role="tabpanel" hidden>
+      <div class="panel"><h2>Year to date</h2><div class="kpis" id="eKpis"></div><div class="tw"><table id="eYtd"></table></div>
+      <p class="sub">Totals of the pay stubs here, plus any year-to-date amounts your employer entered from before they used WorkerPool. Your T4 slip from your employer is the official yearly record.</p></div>
+    </section>
+  </div>
+  <p class="sub" style="margin-top:22px">Pay stubs are made by your employer. If something looks wrong, ask your employer: they can correct a pay stub, and you'll see it marked "Revised". Questions about deductions: <a href="https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/payroll.html" target="_blank" rel="noopener">CRA payroll information</a>.</p>
+</main>
+
+<footer class="site"><div class="in"><a href="/">Home</a> · <a href="/business/">For business</a> · <a href="/tools/">Tools</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></div></footer>
+
+<script src="/tools/payroll/engine.js?v=2"></script>
+<script src="/tools/payroll/stub.js?v=1"></script>
+<script src="/tools/payroll/employee/employee.js?v=1"></script>
+<script>window.WPA_PAGE="payroll-employee";</script>
+<script src="/assets/wpa.js" defer></script>
+</body>
+</html>

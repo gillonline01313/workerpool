@@ -17,114 +17,7 @@
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"WorkerPool Payroll","url":"https://workerpool.ca/tools/payroll/","applicationCategory":"BusinessApplication","operatingSystem":"Any","inLanguage":"en-CA","isAccessibleForFree":true,"description":"Payroll for Alberta employers: pay stubs, remittance and PD7A summary from CRA's 2026 formulas."}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,650;12..96,750&family=Figtree:wght@400;500;600;700&display=swap">
-<style>
-:root{
-  --bg:#f3f6f5; --surface:#fff; --fg:#1b2628; --muted:#5a696b; --line:#d3dcda; --field:#f7faf9;
-  --accent:#3f7a72; --deep:#2c5a54; --soft:#dcebe7; --accent-fg:#fff;
-  --warn:#8a5a00; --warn-bg:#fbf0d9; --bad:#a3412f; --bad-bg:#f7e3de;
-  --display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif; --body:"Figtree","Segoe UI",system-ui,sans-serif; color-scheme:light}
-@media (prefers-color-scheme:dark){:root{
-  --bg:#121819; --surface:#1d2729; --fg:#e3ebe9; --muted:#97a7a5; --line:#2c3a3c; --field:#172022;
-  --accent:#7fbcb2; --deep:#a4d3cb; --soft:#213431; --accent-fg:#0f2220;
-  --warn:#f2c06b; --warn-bg:#33281a; --bad:#ef9a87; --bad-bg:#3a221d; color-scheme:dark}}
-*{box-sizing:border-box}[hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.5}
-.in{max-width:1180px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
-a{color:inherit}
-h1,h2,h3{font-family:var(--display);margin:0;letter-spacing:-.01em;text-wrap:balance}
-p{margin:0}
-header.site{position:sticky;top:0;z-index:9;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
-.nav{display:flex;align-items:center;gap:20px;height:60px}
-.logo{display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:750;font-size:1.15rem;text-decoration:none}
-.navl{margin-left:auto;display:flex;gap:18px;font-size:.9rem}
-.navl a{text-decoration:none;color:var(--muted)}.navl a:hover{color:var(--fg)}
-@media (max-width:860px){.navl{display:none}}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:inherit;font-weight:650;font-size:.92rem;padding:10px 18px;border-radius:999px;text-decoration:none;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);cursor:pointer}
-.btn:hover{background:var(--deep);border-color:var(--deep)}
-.btn.sm{padding:7px 13px;font-size:.84rem}
-.btn.ghost{background:transparent;color:var(--fg);border-color:var(--line)}
-.btn.ghost:hover{border-color:var(--accent)}
-.btn.danger{background:transparent;color:var(--bad);border-color:var(--line)}
-button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.hero{padding-block:28px 16px}
-.eyebrow{font-size:.74rem;letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:var(--accent)}
-.hero h1{font-size:clamp(1.8rem,4.4vw,2.6rem);line-height:1.06;margin:8px 0}
-.lede{color:var(--muted);max-width:75ch}
-.tabs{display:flex;gap:6px;overflow-x:auto;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:999px;margin:16px 0;scrollbar-width:none}
-.tabs button{flex:none;font:inherit;font-weight:650;font-size:.88rem;border:0;background:none;color:var(--muted);padding:8px 14px;border-radius:999px;cursor:pointer;white-space:nowrap}
-.tabs button[aria-selected="true"]{background:var(--accent);color:var(--accent-fg)}
-.tabs b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--soft);color:var(--deep);font-size:.72rem;margin-right:6px}
-.tabs button[aria-selected="true"] b{background:var(--accent-fg);color:var(--accent)}
-.panel{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:clamp(16px,3vw,24px);display:flex;flex-direction:column;gap:16px}
-.panel+.panel{margin-top:16px}
-.panel h2{font-size:1.2rem}
-.panel h3{font-size:.95rem}
-.sub{font-size:.82rem;color:var(--muted)}
-.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
-.grid.four{grid-template-columns:repeat(4,minmax(0,1fr))}
-@media (max-width:820px){.grid,.grid.four{grid-template-columns:1fr 1fr}}
-@media (max-width:520px){.grid,.grid.two,.grid.four{grid-template-columns:1fr}}
-.f{display:flex;flex-direction:column;gap:5px;min-width:0}
-.f.full{grid-column:1/-1}
-.f>label{font-size:.8rem;font-weight:700;color:var(--muted)}
-.f>label small{font-weight:500}
-input,select,textarea{font:inherit;color:var(--fg);background:var(--field);border:1.5px solid var(--line);border-radius:10px;padding:9px 11px;width:100%;min-width:0}
-input:focus,select:focus{border-color:var(--accent);outline:none}
-.check{display:flex;gap:8px;align-items:flex-start;font-size:.88rem}
-.check input{width:auto;margin-top:3px}
-.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.row.end{justify-content:flex-end}
-.note{font-size:.84rem;color:var(--muted);background:var(--field);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
-.warn{font-size:.85rem;color:var(--warn);background:var(--warn-bg);border-radius:10px;padding:8px 11px}
-.emp{border:1px solid var(--line);border-radius:14px}
-.emp>summary{list-style:none;cursor:pointer;padding:12px 14px;display:flex;gap:10px;align-items:center}
-.emp>summary::-webkit-details-marker{display:none}
-.emp>summary b{flex:1}
-.emp .body{padding:0 14px 14px;display:flex;flex-direction:column;gap:12px}
-.pill{font-size:.75rem;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--soft);color:var(--deep)}
-.tw{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
-table{border-collapse:collapse;width:100%;font-size:.86rem}
-th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
-th:first-child,td:first-child{text-align:left}
-thead th{font-size:.74rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);background:var(--field)}
-tfoot td{font-weight:700;background:var(--field)}
-tbody tr:last-child td{border-bottom:0}
-td input{padding:6px 8px;width:90px;text-align:right}
-.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-@media (max-width:720px){.kpis{grid-template-columns:1fr 1fr}}
-.kpi{background:var(--field);border:1px solid var(--line);border-radius:12px;padding:12px}
-.kpi span{font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;font-weight:700}
-.kpi b{display:block;font-family:var(--display);font-size:1.4rem;margin-top:2px}
-.kpi.main{background:var(--soft);border-color:transparent}
-/* pay stub + PD7A sheets: always light, they're printed */
-.sheet{background:#fff;color:#1b2628;border:1px solid #cfd8d6;border-radius:12px;padding:22px;font-size:.86rem;--line:#dfe6e4}
-.sheet h3{font-size:1.05rem}
-.sheet table th,.sheet table td{border-color:#e3e9e7}
-.sheet thead th{background:#f2f6f5;color:#55686a}
-.sheet tfoot td{background:#f2f6f5}
-.sheet .hd{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;border-bottom:2px solid #3f7a72;padding-bottom:10px;margin-bottom:12px}
-.sheet .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-@media (max-width:640px){.sheet .two{grid-template-columns:1fr}}
-.sheet .net{display:flex;justify-content:space-between;align-items:center;background:#dcebe7;border-radius:10px;padding:10px 14px;margin-top:12px;font-size:1rem}
-.sheet .net b{font-family:var(--display);font-size:1.4rem}
-.sheet .muted{color:#5a696b;font-size:.78rem}
-.sheet .box{border:1px solid #cfd8d6;border-radius:8px;padding:10px}
-.pd7a .lines div{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px dashed #dfe6e4}
-.pd7a .lines div.big{font-size:1.05rem;font-weight:700;border-bottom:2px solid #3f7a72}
-@media (max-width:560px){.sheet{padding:14px}.sheet th,.sheet td{padding:6px 5px;font-size:.76rem}}
-.stubs{display:flex;flex-direction:column;gap:16px}
-footer.site{padding-block:28px 44px;font-size:.84rem;color:var(--muted)}
-@media print{
-  body{background:#fff}
-  header.site,.hero,.tabs,.noprint,footer.site,#wpchat{display:none!important}
-  .panel{border:0;padding:0}
-  .tabpanel:not(.printing){display:none!important}
-  .printing .panel>*:not(.printable){display:none!important}
-  .sheet{border:0;break-inside:avoid;page-break-after:always;padding:0}
-  .sheet:last-child{page-break-after:auto}
-}
-</style>
+<link rel="stylesheet" href="/tools/payroll/payroll.css?v=2">
 </head>
 <body>
 <header class="site">
@@ -135,152 +28,41 @@ footer.site{padding-block:28px 44px;font-size:.84rem;color:var(--muted)}
     <nav class="navl" aria-label="Business"><a href="/business/">For business</a><a href="/job-network/">Post jobs</a><a href="/tools/">Tools</a></nav>
   </div>
 </header>
-
 <main class="in">
   <section class="hero">
-    <span class="eyebrow">For employers · Free · Stays in your browser</span>
+    <span class="eyebrow">For employers and employees · Free</span>
     <h1>Payroll</h1>
-    <p class="lede">Choose the province, enter the business and each employee's pay and hours, and get pay stubs, the total you owe CRA for the pay run, and a PD7A summary to remit from. Uses CRA's 2026 payroll formulas (T4127).</p>
+    <p class="lede">Employers run payroll for Alberta employees: pay stubs with CPP, CPP2, EI and income tax, the total to remit to CRA and a PD7A summary, from CRA's 2026 formulas. Employees see their own pay stubs online.</p>
   </section>
-
-  <div class="tabs" role="tablist" aria-label="Payroll steps">
-    <button role="tab" data-tab="biz" aria-selected="true"><b>1</b>Business</button>
-    <button role="tab" data-tab="emp" aria-selected="false"><b>2</b>Employees</button>
-    <button role="tab" data-tab="run" aria-selected="false"><b>3</b>Run payroll</button>
-    <button role="tab" data-tab="stubs" aria-selected="false"><b>4</b>Pay stubs</button>
-    <button role="tab" data-tab="pd7a" aria-selected="false"><b>5</b>Remittance &amp; PD7A</button>
-    <button role="tab" data-tab="hist" aria-selected="false"><b>6</b>History &amp; backup</button>
+  <div class="cards2">
+    <div class="pcard">
+      <span class="eyebrow">Employer portal</span>
+      <h2>Run payroll</h2>
+      <ul>
+        <li>Business, employees, pay type, hours and TD1 claims</li>
+        <li>Pay stubs, the employer's remittance and the PD7A with its due date</li>
+        <li>Every pay run and pay stub saved; change or delete a pay stub with a reason, and each change is recorded</li>
+        <li>Employees are emailed when their pay stub is ready</li>
+      </ul>
+      <div class="row"><a class="btn" href="/tools/payroll/employer/" data-track="Payroll: employer portal">Open the employer portal</a></div>
+    </div>
+    <div class="pcard">
+      <span class="eyebrow">Employee portal</span>
+      <h2>See my pay stubs</h2>
+      <ul>
+        <li>Every pay stub from your employer, by pay date</li>
+        <li>Year-to-date gross, deductions and net pay</li>
+        <li>Print or save any pay stub as a PDF</li>
+        <li>Sign in with the email your employer has on file; we confirm it with a one-time code</li>
+      </ul>
+      <div class="row"><a class="btn" href="/tools/payroll/employee/" data-track="Payroll: employee portal">Open the employee portal</a></div>
+    </div>
   </div>
-
-  <!-- 1 Business -->
-  <section class="tabpanel" id="tab-biz" role="tabpanel">
-    <div class="panel">
-      <h2>Province</h2>
-      <div class="grid two">
-        <div class="f"><label for="prov">Where employees report for work</label><select id="prov"></select></div>
-        <div class="f"><label>Tax year</label><input value="2026 (CRA T4127, January and July 2026 editions)" disabled></div>
-      </div>
-      <p class="sub">Alberta is available now. Other provinces are coming.</p>
-    </div>
-    <div class="panel">
-      <h2>Employer details</h2>
-      <div class="grid">
-        <div class="f"><label for="bizName">Legal business name</label><input id="bizName" data-k="employer.name" autocomplete="organization"></div>
-        <div class="f"><label for="bizOp">Operating name <small>(if different)</small></label><input id="bizOp" data-k="employer.opName"></div>
-        <div class="f"><label for="bizBN">CRA payroll account number</label><input id="bizBN" data-k="employer.bn" placeholder="123456789 RP 0001" maxlength="17"></div>
-        <div class="f full"><label for="bizAddr">Business address</label><input id="bizAddr" data-k="employer.address" autocomplete="street-address"></div>
-        <div class="f"><label for="bizCity">City</label><input id="bizCity" data-k="employer.city"></div>
-        <div class="f"><label for="bizPostal">Postal code</label><input id="bizPostal" data-k="employer.postal" maxlength="7"></div>
-        <div class="f"><label for="bizPhone">Phone</label><input id="bizPhone" data-k="employer.phone" type="tel"></div>
-        <div class="f"><label for="bizEmail">Payroll contact email</label><input id="bizEmail" data-k="employer.email" type="email"></div>
-        <div class="f"><label for="bizContact">Payroll contact name</label><input id="bizContact" data-k="employer.contact"></div>
-      </div>
-    </div>
-    <div class="panel">
-      <h2>Payroll settings</h2>
-      <div class="grid">
-        <div class="f"><label for="freq">Pay frequency</label><select id="freq" data-k="settings.freq"></select></div>
-        <div class="f"><label for="remitter">CRA remitter type <small>(on your CRA letter)</small></label>
-          <select id="remitter" data-k="settings.remitter">
-            <option value="regular">Regular: by the 15th of the next month</option>
-            <option value="quarterly">Quarterly: by the 15th after the quarter</option>
-            <option value="t1">Accelerated, threshold 1: twice a month</option>
-            <option value="t2">Accelerated, threshold 2: four times a month</option>
-          </select></div>
-        <div class="f"><label for="eiF">Employer EI rate <small>(× employee premium)</small></label><input id="eiF" data-k="settings.eiFactor" type="number" step="0.0001" min="0" placeholder="1.4"><span class="sub">1.4 unless CRA approved a reduced rate for you.</span></div>
-      </div>
-      <div class="row end"><button class="btn" data-go="emp">Next: employees →</button></div>
-    </div>
-  </section>
-
-  <!-- 2 Employees -->
-  <section class="tabpanel" id="tab-emp" role="tabpanel" hidden>
-    <div class="panel">
-      <div class="row"><h2 style="flex:1">Employees</h2><button class="btn sm" id="addEmp">+ Add employee</button></div>
-      <p class="sub">Pay type, rate and TD1 claim amounts are kept for every pay run. Leave the TD1 amounts empty if the employee didn't fill in a TD1 or TD1AB: the basic personal amounts are used.</p>
-      <div id="empList" class="stubs"></div>
-      <div class="row end"><button class="btn" data-go="run">Next: run payroll →</button></div>
-    </div>
-  </section>
-
-  <!-- 3 Run -->
-  <section class="tabpanel" id="tab-run" role="tabpanel" hidden>
-    <div class="panel">
-      <h2>Pay period</h2>
-      <div class="grid">
-        <div class="f"><label for="pStart">Period start</label><input id="pStart" type="date"></div>
-        <div class="f"><label for="pEnd">Period end</label><input id="pEnd" type="date"></div>
-        <div class="f"><label for="pDate">Pay date</label><input id="pDate" type="date"></div>
-      </div>
-      <p class="sub" id="periodNote"></p>
-      <div id="yearWarn"></div>
-    </div>
-    <div class="panel">
-      <h2>Hours and pay for this period</h2>
-      <p class="sub">Overtime is paid at the employee's overtime rate (Alberta: 1.5× after 8 hours a day or 44 hours a week, unless an overtime agreement says otherwise). General holiday pay is paid at the regular rate.</p>
-      <div class="tw"><table id="runTable"></table></div>
-    </div>
-    <div class="panel">
-      <h2>Results</h2>
-      <div class="kpis" id="runKpis"></div>
-      <div class="tw"><table id="resTable"></table></div>
-      <div id="runWarn"></div>
-      <div class="row end">
-        <button class="btn ghost" data-go="stubs">See pay stubs</button>
-        <button class="btn ghost" data-go="pd7a">Remittance &amp; PD7A</button>
-        <button class="btn" id="saveRun">Save this pay run</button>
-      </div>
-      <p class="sub">Saving keeps the run in your browser so year-to-date amounts carry forward (CPP, CPP2 and EI stop at the yearly maximums) and the PD7A adds up every pay date in the remitting period.</p>
-    </div>
-  </section>
-
-  <!-- 4 Stubs -->
-  <section class="tabpanel" id="tab-stubs" role="tabpanel" hidden>
-    <div class="panel">
-      <div class="row noprint"><h2 style="flex:1">Pay stubs</h2><button class="btn ghost sm" id="printStubs">Print or save all as PDF</button></div>
-      <div id="stubs" class="stubs printable"></div>
-    </div>
-  </section>
-
-  <!-- 5 PD7A -->
-  <section class="tabpanel" id="tab-pd7a" role="tabpanel" hidden>
-    <div class="panel">
-      <h2 id="remitH">This pay run: what the employer owes CRA</h2>
-      <div class="tw"><table id="remitTable"></table></div>
-    </div>
-    <div class="panel">
-      <div class="row noprint"><h2 style="flex:1">PD7A summary</h2>
-        <div class="f" style="min-width:240px"><label for="pdPeriod">Remitting period</label><select id="pdPeriod"></select></div>
-        <button class="btn ghost sm" id="printPd7a">Print or save as PDF</button></div>
-      <div id="pd7a" class="printable"></div>
-      <div class="note noprint"><b>How to remit.</b> Pay CRA by the due date in any of these ways: <b>online banking</b> (add CRA's federal payroll deductions payee, named something like "Federal – Payroll deductions – Regular/Current" depending on the bank, with the 15-character payroll account number as the account), <b>My Business Account</b> (pre-authorized debit or "My Payment"), a <b>debit card</b> through CRA's My Payment, or at a <b>Canadian bank</b> with the paper PD7A remittance voucher CRA mails you. A remittance is late if CRA receives it after the due date; if the due date falls on a Saturday, Sunday or public holiday, it's due the next business day (this page moves weekend dates only; check holidays).</div>
-    </div>
-  </section>
-
-  <!-- 6 History -->
-  <section class="tabpanel" id="tab-hist" role="tabpanel" hidden>
-    <div class="panel">
-      <h2>Saved pay runs</h2>
-      <div class="tw"><table id="histTable"></table></div>
-    </div>
-    <div class="panel">
-      <h2>Backup</h2>
-      <p class="sub">Everything you enter stays in this browser on this device. WorkerPool doesn't receive it. Download a backup regularly, and import it on another device or after clearing your browser.</p>
-      <div class="row">
-        <button class="btn ghost" id="exportBtn">Download backup (.json)</button>
-        <label class="btn ghost" for="importFile">Import backup</label><input id="importFile" type="file" accept="application/json,.json" hidden>
-        <button class="btn danger" id="resetBtn">Erase everything</button>
-      </div>
-    </div>
-  </section>
 
   <p class="sub" style="margin-top:22px">Deductions follow CRA's <a href="https://www.canada.ca/en/revenue-agency/services/forms-publications/payroll/t4127-payroll-deductions-formulas.html" target="_blank" rel="noopener">T4127 Payroll Deductions Formulas</a> (Option 1) for 2026: CPP 5.95% above the $3,500 exemption up to $74,600, CPP2 4% up to $85,000, EI 1.63% up to $68,900 (employer 1.4×), and federal and Alberta income tax with the Alberta supplemental credit. Bonuses use CRA's bonus method. Results can differ from CRA's Payroll Deductions Online Calculator by a few cents. Check unusual cases (commissions, taxable benefits, employees who start or stop CPP during the year, non-residents) with <a href="https://www.canada.ca/en/revenue-agency/services/e-services/digital-services-businesses/payroll-deductions-online-calculator.html" target="_blank" rel="noopener">CRA's calculator</a> or an accountant. WorkerPool isn't an accounting firm and this isn't tax advice.</p>
 </main>
 
 <footer class="site"><div class="in"><a href="/">Home</a> · <a href="/business/">For business</a> · <a href="/tools/">Tools</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></div></footer>
-
-<script src="/tools/payroll/engine.js?v=1"></script>
-<script src="/tools/payroll/app.js?v=1"></script>
 <script>window.WPA_PAGE="payroll";</script>
 <script src="/assets/wpa.js" defer></script>
 </body>
