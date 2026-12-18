@@ -61,21 +61,21 @@ export const CATALOG = [
   ]},
   { key: "permanent", label: "Permanent residence applications", groups: [
     { key: "economic", label: "Economic", forms: [
-      { key: "ee", name: "Express Entry (CEC, FSW, FST)" },
+      { key: "ee", name: "Express Entry (CEC, FSW, FST, PNP)", ready: 1 },
       { key: "bcpnp-skills", name: "BC PNP – Skills Immigration (Skilled Worker, Health Authority)", ready: 1 },
-      { key: "pnp", name: "Provincial Nominee Program (PNP)" },
-      { key: "rcip", name: "Rural Community Immigration Pilot (RCIP)" },
-      { key: "fcip", name: "Francophone Community Immigration Pilot (FCIP)" },
-      { key: "aip", name: "Atlantic Immigration Program (AIP)" },
-      { key: "caregiver", name: "Home care worker pathways" },
+      { key: "pnp", name: "Provincial Nominee Program (PNP) – after nomination", ready: 1 },
+      { key: "rcip", name: "Rural Community Immigration Pilot (RCIP)", ready: 1 },
+      { key: "fcip", name: "Francophone Community Immigration Pilot (FCIP)", ready: 1 },
+      { key: "aip", name: "Atlantic Immigration Program (AIP)", ready: 1 },
+      { key: "caregiver", name: "Home care worker pilots (closed by IRCC)" },
     ]},
     { key: "family", label: "Family sponsorship", forms: [
-      { key: "spousal", name: "Spousal or common-law sponsorship" },
-      { key: "pgp", name: "Parents and grandparents sponsorship" },
-      { key: "dependent", name: "Dependent child sponsorship" },
+      { key: "spousal", name: "Spousal, common-law or conjugal partner sponsorship", ready: 1 },
+      { key: "pgp", name: "Parents and grandparents sponsorship", ready: 1 },
+      { key: "dependent", name: "Dependent child sponsorship", ready: 1 },
     ]},
     { key: "humanitarian", label: "Humanitarian", forms: [
-      { key: "hc", name: "Humanitarian and compassionate (H&C)" },
+      { key: "hc", name: "Humanitarian and compassionate (H&C)", ready: 1 },
     ]},
   ]},
   { key: "alberta-pnp", label: "Alberta PNP", groups: [
@@ -2865,6 +2865,548 @@ const AAIP_WORKER = {
   docs: D_AB,
 };
 
+/* ==================== PERMANENT RESIDENCE ====================
+   Built from IRCC's document checklists and "Get your documents ready" pages, checked December 18, 2026:
+   Express Entry (personalized e-APR checklist; canada.ca "Get your documents ready", modified 2026-10-16),
+   Provincial Nominee non-Express Entry (IMM 0199; page modified 2026-06-05), Rural Community Immigration Pilot
+   (IMM 0246 May 2026, IMM 0247, IMM 0248, IMM 0249), Francophone Community Immigration Pilot (IMM 0250, IMM 0251,
+   IMM 0252, IMM 0253), Atlantic Immigration Program (IMM 0155, IMM 5501, IMM 0157; page modified 2026-05-28),
+   spouse / common-law / conjugal sponsorship (IMM 5533 / IMM 5589 / IMM 5629, IMM 1344, IMM 5532),
+   parents and grandparents (IMM 5771, IMM 5768, IMM 5748), dependent child (IMM 5534, IMM 5481 / IMM 1283) and
+   humanitarian and compassionate (IMM 5280, IMM 5283). Forms the team fills in (IMM 0008, Schedule A IMM 5669,
+   IMM 5406, IMM 5562, schedules, IMM 5476) come from the answers; the documents are what the client uploads.
+   The Home Care Worker Immigration pilots (key "caregiver") are closed to new applications, so that form isn't built. */
+const PR_IN = "about.where=Inside Canada";
+const PR_OUT = "about.where=Outside Canada";
+const PR_TESTS = ["CELPIP General", "IELTS General Training", "PTE Core", "TEF Canada", "TCF Canada"];
+
+const PR_ABOUT = (fields, intro) => ({ id: "about", title: "About this application", intro, fields: [
+  { k: "for_whom", l: "Who are you filling this form for?", t: "s", r: 1, o: ["Myself", "My spouse or partner", "My child", "My parent", "Another family member", "Someone else"] },
+  { k: "filler_name", l: "Your full name (the person filling this form)", t: "t", r: 1, if: "about.for_whom!=Myself" },
+  { k: "filler_rel", l: "Your relationship to the applicant", t: "t", r: 1, if: "about.for_whom!=Myself" },
+  ...fields,
+  { k: "where", l: "Where is the applicant living now?", t: "s", r: 1, o: ["Inside Canada", "Outside Canada"] },
+  { k: "has_uci", l: "Does the applicant have a UCI (client ID)?", t: "yn", r: 1, h: "The 8 or 10 digit number on Canadian permits, visas, visitor records or IRCC letters." },
+  { k: "uci", l: "UCI number", t: "t", r: 1, if: "about.has_uci=Yes" },
+  { k: "service_lang", l: "Language for IRCC to contact the applicant", t: "s", r: 1, o: ["English", "French"] },
+  { k: "prev_rep", l: "Did an agent, consultant or lawyer prepare any earlier Canadian application for the applicant?", t: "yn", r: 1, full: 1, h: "We compare earlier applications with this one so the answers match. Any difference can look like misrepresentation." },
+  { k: "prev_rep_details", l: "Who, which application and year, and do you have a copy of what was sent?", t: "ta", r: 1, if: "about.prev_rep=Yes", full: 1 },
+  { k: "source", l: "How did you hear about us?", t: "t" },
+]});
+
+const PR_LANG = (intro) => ({ id: "language", title: "Languages and language test", intro: intro || "IRCC accepts CELPIP-General, IELTS General Training or PTE Core for English and TEF Canada or TCF Canada for French. Results must be less than 2 years old on the day the application is submitted. Copy the scores exactly from the test report.", fields: [
+  { k: "native", l: "Native language (first language learned at home)", t: "t", r: 1 },
+  { k: "comm", l: "Can communicate in", t: "s", r: 1, o: ["English", "French", "Both", "Neither"] },
+  { k: "test_yn", l: "Has the applicant taken an approved language test?", t: "s", r: 1, o: ["Yes", "Booked", "Not yet"] },
+  { k: "test", l: "Test", t: "s", r: 1, if: "language.test_yn=Yes|Booked", o: PR_TESTS },
+  { k: "test_date", l: "Test date", t: "d", r: 1, if: "language.test_yn=Yes|Booked" },
+  { k: "trf", l: "Test report / registration number", t: "t", r: 1, if: "language.test_yn=Yes" },
+  { k: "listening", l: "Listening score", t: "t", r: 1, if: "language.test_yn=Yes" },
+  { k: "reading", l: "Reading score", t: "t", r: 1, if: "language.test_yn=Yes" },
+  { k: "writing", l: "Writing score", t: "t", r: 1, if: "language.test_yn=Yes" },
+  { k: "speaking", l: "Speaking score", t: "t", r: 1, if: "language.test_yn=Yes" },
+  { k: "second_yn", l: "Has the applicant taken a test in the other official language too?", t: "yn", if: "language.test_yn=Yes" },
+  { k: "second", l: "Second test: name, date and the four scores", t: "t", r: 1, if: "language.second_yn=Yes", full: 1 },
+]});
+
+const PR_EDU = { id: "education", title: "Education", intro: "Education completed outside Canada needs an Educational Credential Assessment (ECA) from an IRCC-designated organization to count.", fields: [
+  { k: "highest", l: "Highest level of education completed", t: "s", r: 1, o: ["Secondary (10th / 12th) or less", "Trade certificate or apprenticeship", "One-year diploma or certificate", "Two-year diploma", "Three-year (or longer) diploma or bachelor's degree", "Two or more credentials, one of 3+ years", "Master's or professional degree (medicine, law, dentistry)", "Doctorate (PhD)"] },
+  { k: "post_yn", l: "Has the applicant studied after secondary school?", t: "yn", r: 1 },
+  { k: "where", l: "Where was the highest credential completed?", t: "s", r: 1, if: "education.post_yn=Yes", o: ["In Canada", "Outside Canada", "Both (credentials in and outside Canada)"] },
+  { k: "eca", l: "Educational credential assessment (ECA)", t: "s", r: 1, if: "education.where=Outside Canada|Both (credentials in and outside Canada)", o: ["Have one", "Applied, waiting", "Don't have one"] },
+  { k: "eca_details", l: "ECA organization (WES, ICAS, IQAS, CES, ICES, MCC, PEBC), reference number, date and result", t: "t", r: 1, if: "education.eca=Have one", full: 1 },
+  { k: "trade_cert", l: "Does the applicant hold a Canadian certificate of qualification in a trade (from a province or territory)?", t: "yn", r: 1, full: 1 },
+  { k: "trade_details", l: "Trade, province, certificate number and date", t: "t", r: 1, if: "education.trade_cert=Yes", full: 1 },
+]};
+
+const PR_EXP = (intro) => ({ id: "exp", title: "Work experience for this application", intro: intro || "List every job you'll use to qualify, newest first: paid, at least 30 hours a week (or the same in part-time). We need these for the reference letters.", rep: { min: 1, max: 15, add: "Add a job" }, fields: [
+  { k: "employer", l: "Employer", t: "t", r: 1 },
+  { k: "title", l: "Job title", t: "t", r: 1 },
+  { k: "noc", l: "NOC 2021 code (if known)", t: "t" },
+  { k: "city", l: "City", t: "t", r: 1 },
+  { k: "province", l: "Province or state", t: "t" },
+  { k: "country", l: "Country", t: "c", r: 1 },
+  { k: "from", l: "From", t: "d", r: 1 },
+  { k: "to", l: "To (leave blank if current)", t: "d" },
+  { k: "hours", l: "Hours per week", t: "n", r: 1 },
+  { k: "status", l: "Status while doing this job (if in Canada)", t: "s", if: "@country=Canada", o: ["Work permit – employer-specific", "Open work permit", "Post-graduation work permit", "Study permit (doesn't count for CEC)", "Permanent resident", "Self-employed", "Other"] },
+  { k: "wage", l: "Wage", t: "t" },
+  { k: "duties", l: "Main duties", t: "ta", r: 1, full: 1 },
+  { k: "letter", l: "Can you get a reference letter from this employer?", t: "s", r: 1, o: ["Yes, I have it", "Yes, I can ask", "No – explain in notes"] },
+]});
+
+const PR_OFFER = (intro, cond) => ({ id: "offer", title: "The job offer", if: cond, intro, fields: [
+  { k: "employer", l: "Employer's legal business name", t: "t", r: 1 },
+  { k: "contact", l: "Employer contact (name, title, phone, email)", t: "ta", r: 1, full: 1 },
+  { k: "job_title", l: "Job title", t: "t", r: 1 },
+  { k: "noc", l: "NOC 2021 code", t: "t", r: 1 },
+  { k: "work_city", l: "City or town of work", t: "t", r: 1 },
+  { k: "wage", l: "Wage", t: "t", r: 1 },
+  { k: "hours", l: "Hours per week", t: "n", r: 1 },
+  { k: "permanent", l: "Is the job full-time and non-seasonal, with no end date?", t: "s", r: 1, o: ["Yes", "No", "Not sure"] },
+  { k: "start", l: "Start date (or the date you started)", t: "d" },
+  { k: "working_now", l: "Is the applicant already working for this employer?", t: "yn", r: 1 },
+  { k: "duties", l: "Main duties", t: "ta", r: 1, full: 1 },
+  { k: "fee", l: "Did the applicant or anyone pay money to get this job offer?", t: "yn", r: 1, full: 1, h: "Employers and recruiters may not charge workers for a job offer. Tell us honestly; we'll advise you." },
+  { k: "fee_details", l: "Who was paid, how much and when", t: "t", r: 1, if: "offer.fee=Yes", full: 1 },
+]});
+
+const PR_FAM = { id: "famsize", title: "Family members on this application", intro: "IRCC needs every family member listed, even those not coming: your spouse or partner and every dependent child (under 22 and not married or in a common-law relationship). Family members not listed now generally can't be sponsored later.", fields: [
+  { k: "spouse_incl", l: "Will the spouse or partner come to Canada with the applicant?", t: "s", r: 1, if: "marital.status=Married|Common-law", o: ["Yes", "No, but they'll be examined", "Not sure"] },
+  { k: "spouse_where", l: "Where does the spouse or partner live now, and what is their status there?", t: "t", r: 1, if: "marital.status=Married|Common-law", full: 1 },
+  { k: "kids", l: "Number of dependent children", t: "n", r: 1 },
+  { k: "kids_coming", l: "How many of them are coming to Canada?", t: "n", if: "famsize.kids&famsize.kids!=0" },
+  { k: "other_parent", l: "Does any child coming to Canada have another parent who isn't coming?", t: "yn", if: "famsize.kids&famsize.kids!=0", full: 1, h: "IRCC needs that parent's signed consent (IMM 5604) with a copy of their ID, or a custody order." },
+  { k: "adopted", l: "Is any child adopted?", t: "yn", if: "famsize.kids&famsize.kids!=0" },
+  { k: "adults18", l: "Number of family members aged 18 or over (including the spouse or partner)", t: "n", h: "Each one needs police certificates." },
+  { k: "size", l: "Family size (applicant + spouse or partner + dependent children, coming or not)", t: "n", r: 1 },
+]};
+
+const PR_FUNDS = (cond, intro) => ({ id: "funds", title: "Settlement funds", if: cond, intro: intro || "IRCC needs proof that the money is available, transferable and not borrowed, enough for your family size. Official letters from each bank are the main proof.", fields: [
+  { k: "amount", l: "Total funds available (CAD)", t: "n", r: 1 },
+  { k: "where", l: "Banks and countries where the money is held", t: "ta", r: 1, full: 1 },
+  { k: "owner", l: "Whose name is the money in?", t: "s", r: 1, o: ["Applicant", "Applicant and spouse or partner (joint)", "Spouse or partner", "Someone else"], h: "Money in someone else's name (a parent, for example) generally doesn't count." },
+  { k: "debts", l: "Any loans or debts? List them.", t: "ta", full: 1 },
+  { k: "recent", l: "Any large deposits in the last 6 months? Where did the money come from?", t: "ta", full: 1, h: "IRCC asks about large recent deposits. Gifts need a gift deed and proof of the giver's funds." },
+]});
+
+const PR_HIST = { id: "prhist", title: "Earlier applications and plans", fields: [
+  { k: "pr_before", l: "Has the applicant applied for permanent residence in Canada before (any program, including Express Entry profiles)?", t: "yn", r: 1, full: 1 },
+  { k: "pr_before_details", l: "Program, year, file number and outcome", t: "ta", r: 1, if: "prhist.pr_before=Yes", full: 1 },
+  { k: "quebec", l: "Does the applicant plan to live in Quebec?", t: "yn", r: 1, h: "Quebec runs its own selection; most federal programs don't apply to people planning to live there." },
+  { k: "settle", l: "Province or territory where the applicant plans to live", t: "t", r: 1 },
+  { k: "changes", l: "Do you expect any change soon: new job, new employer, layoff, permit expiring, marriage, divorce or baby?", t: "ta", full: 1, h: "Changes must be reported to IRCC while the application is in process." },
+]};
+
+const PR_SPINE_TOP = (status) => [
+  ref("personal"),
+  { ...ref("residence"), if: PR_OUT }, { ...ref("prev_res"), if: `residence.prev_yn=Yes&${PR_OUT}` },
+  { ...ENTRY_IN, if: PR_IN }, { ...EXITS, if: `entry.exits_yn=Yes&${PR_IN}` },
+  { ...STATUS_IN(), if: PR_IN, intro: status || "Copy these from the permit or visitor record you hold now." }, { ...PERMITS, if: `status.prev_yn=Yes&${PR_IN}` },
+  ref("marital"),
+];
+const PR_SPINE_END = [ref("jobs"), BC_ADDR, ref("travel"), ref("trips"),
+  { ...ref("family"), intro: "For IRCC's Additional Family Information form (IMM 5406). Add the spouse or partner, every child (including adult, adopted and step-children), both parents and every brother and sister (including half and step). Include those not coming and those who have died." },
+  ...["background", "military", "govpos", "memberships"].map(ref), ...END];
+
+const PR_FAM_KIDS = { ...PR_FAM, intro: "List every dependent child of the applicant (under 22 and not married or in a common-law relationship), coming or not.", fields: PR_FAM.fields.filter((f) => !["spouse_incl", "spouse_where"].includes(f.k)) };
+
+/* ----- documents ----- */
+const D_PR_ID = [
+  ...D_ID,
+  { k: "birth_cert", l: "Birth certificate", r: 1, h: "Naming both parents. If it doesn't exist, a letter explaining why and another official proof of birth." },
+  { k: "name_docs", l: "Legal name or date-of-birth change documents", if: "personal.other_names_yn=Yes" },
+  { k: "res_status", l: "Proof of legal status in the country where you live (residence card, permit or visa)", r: 1, if: `${PR_OUT}&residence.status!=Citizen` },
+];
+const D_PR_IN = [
+  { k: "status_doc", l: "Current Canadian permit (work or study permit, or visitor record)", r: 1, if: `${PR_IN}&status.doc_type=Work permit|Study permit|Visitor record|Temporary resident permit` },
+  { k: "prev_permits", l: "Earlier Canadian permits and visitor records", r: 1, if: `${PR_IN}&status.prev_yn=Yes` },
+  { k: "maint_proof", l: "Proof of an application still in process (IRCC submission confirmation or AOR)", r: 1, if: `${PR_IN}&status.maintained=Yes` },
+];
+const D_PR_FAMILY = [
+  { k: "marriage", l: "Marriage certificate", r: 1, if: "marital.status=Married" },
+  { k: "common_law", l: "Statutory Declaration of Common-law Union (IMM 5409) and proof of at least 12 months living together", r: 1, if: "marital.status=Common-law", h: "Joint lease or property, joint bank account, bills and IDs at the same address, covering 12 months in a row. We prepare IMM 5409 for both of you to sign by hand." },
+  { k: "divorce", l: "Final divorce or annulment certificate, or death certificate of a former spouse (for every earlier marriage)", r: 1, if: "marital.status=Divorced|Annulled marriage|Widowed;marital.prev_yn=Yes" },
+  { k: "separation", l: "Separation agreement or proof of separation", if: "marital.status=Legally separated" },
+  { k: "spouse_docs", l: "Spouse or partner: passport, birth certificate and photo", r: 1, if: "marital.status=Married|Common-law" },
+  { k: "kids_birth", l: "Birth certificates of every dependent child, naming both parents", r: 1, if: "famsize.kids&famsize.kids!=0" },
+  { k: "kids_passports", l: "Passports and photos of the dependent children", r: 1, if: "famsize.kids&famsize.kids!=0" },
+  { k: "custody", l: "For a child whose other parent isn't coming: that parent's signed consent (IMM 5604) with a copy of their ID, or a custody order or death certificate", r: 1, if: "famsize.other_parent=Yes" },
+  { k: "adoption", l: "Adoption papers from the recognized authority", r: 1, if: "famsize.adopted=Yes" },
+];
+const D_PR_WORK = [
+  { k: "language", l: "Language test result (full test report)", r: 1, if: "language.test_yn=Yes", h: "Less than 2 years old on the day the application is submitted." },
+  { k: "language2", l: "Second language test result", if: "language.second_yn=Yes" },
+  { k: "resume", l: "Resume (CV)", r: 1 },
+  { k: "education", l: "Education documents from 12th grade onwards: certificates, diplomas, degrees, mark sheets and transcripts", r: 1 },
+  { k: "eca", l: "Educational credential assessment (ECA) report, if done", r: 1, if: "education.eca=Have one", h: "From an IRCC-designated organization (WES, ICAS, IQAS, CES, ICES, MCC or PEBC)." },
+  { k: "trade_cert", l: "Canadian certificate of qualification in a trade", r: 1, if: "education.trade_cert=Yes" },
+  { k: "ref_letters", l: "Reference letters for every job used to qualify", r: 1, h: "On company letterhead, signed by a supervisor or HR, with the company's address, phone and email: job title, start and end dates, hours per week, salary, and the main duties. Self-employed: business registration, contracts and income proof." },
+  { k: "t4", l: "T4 slips for the last two years", r: 1, h: "Every T4 from every Canadian employer for the last two tax years. Never worked in Canada? Leave it empty; you can still submit." },
+  { k: "noa", l: "Notices of Assessment (NOA) from CRA for the last two years", r: 1, h: "Download them from CRA My Account. Never filed Canadian taxes? Leave it empty; you can still submit." },
+  { k: "paystubs3", l: "Latest 3 pay stubs from each employer", r: 1 },
+];
+const D_PR_FUNDS = (cond) => [
+  { k: "funds_letters", l: "Official letters from every bank or financial institution holding your funds", r: 1, if: cond, h: "On the bank's letterhead, with its contact details and your name: every current account and loan, account numbers, date each account was opened, current balance and the average balance for the last 6 months." },
+  { k: "funds_stmts", l: "Bank statements for the last 6 months for those accounts", r: 1, if: cond },
+  { k: "funds_gift", l: "Gift deed and proof of the giver's funds, for any gifted money", if: cond },
+];
+const D_PR_END = [
+  { k: "photos", l: "Digital photos of the applicant and every family member", r: 1, h: "Taken within the last 12 months, plain light background, face and shoulders centred, no glasses." },
+  { k: "police_pr", l: "Police certificates for the applicant and every family member 18 or over, from every country (not Canada) where they lived 6 months or more in a row since age 18", r: 1, h: "Start early: some countries take months. If one isn't ready, upload proof you asked for it." },
+  { k: "medical", l: "Immigration medical exam confirmation (IMM 1017 or eMedical information sheet), if done", h: "IRCC usually asks for the exam after you apply. If you had one in the last 12 months, upload it." },
+  ...D_BACK.filter((d) => !["birth_cert", "consent_letter", "custodian"].includes(d.k)),
+  { k: "missing_letter", l: "Letter explaining any document you can't get, and what you did to get it", h: "IRCC can return an application as incomplete if a required document is missing without an explanation." },
+  ...D_OTHER,
+];
+
+/* ----- Express Entry ----- */
+const EE_PROGRAMS = ["Canadian Experience Class", "Federal Skilled Worker", "Federal Skilled Trades", "Provincial Nominee Program (Express Entry stream)", "Not sure"];
+const EE_NOFUNDS = "about.program=Canadian Experience Class;ee.job_offer=Yes&about.where=Inside Canada";
+const EE = {
+  key: "ee",
+  name: "Express Entry – permanent residence (CEC, FSW, FST, PNP)",
+  intro: "This form collects everything needed to build or update an Express Entry profile and, once invited, to submit the electronic application for permanent residence (e-APR) within 60 days. Everything you claim in the profile must be proven with documents after the invitation; a claim you can't prove can lead to refusal or a finding of misrepresentation. Answer every question truthfully and completely.",
+  sections: [
+    PR_ABOUT([
+      { k: "program", l: "Program you qualify for (or were invited under)", t: "s", r: 1, o: EE_PROGRAMS, h: "When you qualify for more than one, IRCC invites under the Canadian Experience Class first, then Federal Skilled Worker, then Federal Skilled Trades." },
+      { k: "stage", l: "Where are you in Express Entry?", t: "s", r: 1, o: ["No profile yet", "Profile in the pool", "Invited to apply (ITA)", "Application submitted (AOR received)"] },
+      { k: "profile_no", l: "Express Entry profile number", t: "t", r: 1, if: "about.stage!=No profile yet" },
+      { k: "jsvc", l: "Job seeker validation code", t: "t", if: "about.stage!=No profile yet" },
+      { k: "expiry", l: "Profile expiry date", t: "d", if: "about.stage=Profile in the pool" },
+      { k: "crs", l: "CRS score", t: "n", if: "about.stage!=No profile yet" },
+      { k: "category", l: "Category of the draw you were invited in (if any)", t: "t", if: "about.stage=Invited to apply (ITA)|Application submitted (AOR received)", h: "For example general, Canadian Experience Class, French, health care, trades, STEM." },
+      { k: "ita_date", l: "Date of the invitation to apply", t: "d", r: 1, if: "about.stage=Invited to apply (ITA)|Application submitted (AOR received)", h: "The complete application is due 60 days after the invitation. Tell us the date right away." },
+      { k: "app_no", l: "Application number (E…)", t: "t", if: "about.stage=Application submitted (AOR received)" },
+    ], "Express Entry is a points-based pool for the Canadian Experience Class, Federal Skilled Worker and Federal Skilled Trades programs, and provincial nominee Express Entry streams."),
+    ...PR_SPINE_TOP("For the Canadian Experience Class, work done while studying full-time doesn't count. Copy these from the permit you hold now."),
+    PR_LANG(), ref("passport"), ref("contact"),
+    { id: "ee", title: "Express Entry claims", intro: "Each claim adds CRS points and must be proven after the invitation.", fields: [
+      { k: "job_offer", l: "Does the applicant have a valid job offer from a Canadian employer?", t: "yn", r: 1, full: 1, h: "Since 2025 a job offer no longer adds CRS points, but a valid offer can still exempt you from proof of funds and helps Federal Skilled Worker eligibility." },
+      { k: "lmia", l: "Is the job offer supported by an LMIA, or LMIA-exempt with at least a year on that employer's work permit?", t: "s", if: "ee.job_offer=Yes", o: ["LMIA", "LMIA-exempt work permit with this employer", "Neither", "Not sure"] },
+      { k: "nomination", l: "Does the applicant have a provincial or territorial nomination?", t: "yn", r: 1 },
+      { k: "nom_details", l: "Province, stream, nomination date and expiry", t: "t", r: 1, if: "ee.nomination=Yes", full: 1 },
+      { k: "sibling", l: "Does the applicant or the spouse have a brother or sister in Canada (18+, citizen or PR, living in Canada)?", t: "yn", r: 1, full: 1 },
+      { k: "sibling_details", l: "Sibling's name, status and city", t: "t", r: 1, if: "ee.sibling=Yes", full: 1 },
+      { k: "spouse_points", l: "Does the profile claim points for the spouse or partner's language, education or Canadian work?", t: "yn", if: "marital.status=Married|Common-law" },
+      { k: "french", l: "Does the applicant have French at NCLC 7 or higher in all four skills?", t: "yn" },
+    ]},
+    PR_EDU, ref("schools"), PR_EXP(), PR_OFFER("Copy the details from the signed job offer letter.", "ee.job_offer=Yes"),
+    PR_FAM, PR_FUNDS("about.program!=Canadian Experience Class", "Federal Skilled Worker and Federal Skilled Trades applicants must show settlement funds for their family size, unless they are authorized to work in Canada and have a valid job offer. Canadian Experience Class applicants don't need proof of funds."),
+    PR_HIST, ...PR_SPINE_END,
+  ],
+  docs: [
+    ...D_PR_ID, ...D_PR_IN, ...D_PR_WORK,
+    { k: "offer_letter", l: "Job offer letter (and LMIA, or the work permit showing the LMIA exemption)", r: 1, if: "ee.job_offer=Yes" },
+    { k: "nomination_cert", l: "Provincial or territorial nomination certificate", r: 1, if: "ee.nomination=Yes" },
+    { k: "sibling_docs", l: "Sibling in Canada: birth certificates showing a shared parent, their citizenship or PR proof, and proof they live in Canada", r: 1, if: "ee.sibling=Yes" },
+    { k: "spouse_claims", l: "Spouse or partner's language test, ECA and Canadian work proof (for the points claimed)", r: 1, if: "ee.spouse_points=Yes" },
+    { k: "ee_profile", l: "Express Entry profile summary and invitation letter", r: 1, if: "about.stage!=No profile yet" },
+    ...D_PR_FUNDS("about.program!=Canadian Experience Class"),
+    { k: "funds_exempt", l: "Letter explaining why proof of funds isn't needed (Canadian Experience Class, or a valid job offer and authorization to work in Canada)", if: EE_NOFUNDS },
+    ...D_PR_FAMILY, ...D_PR_END,
+  ],
+};
+
+/* ----- Provincial Nominee (non-Express Entry) ----- */
+const PNP = {
+  key: "pnp",
+  name: "Provincial Nominee Program (PNP) – permanent residence after nomination (non-Express Entry)",
+  intro: "For people a province or territory has already nominated through a non-Express Entry stream. This form collects everything for the federal permanent residence application in the PR Portal. Answer every question truthfully and completely; it must match what you told the province.",
+  sections: [
+    PR_ABOUT([
+      { k: "province", l: "Nominating province or territory", t: "s", r: 1, o: PROVINCES.filter((p) => p !== "Quebec") },
+      { k: "stream", l: "Provincial stream", t: "t", r: 1 },
+      { k: "nom_no", l: "Nomination certificate or file number", t: "t", r: 1 },
+      { k: "nom_date", l: "Nomination date", t: "d", r: 1 },
+      { k: "nom_expiry", l: "Nomination expiry date", t: "d", r: 1, h: "The PR application must reach IRCC before the nomination expires." },
+      { k: "business", l: "Is this a business or entrepreneur nomination?", t: "yn", r: 1 },
+    ]),
+    ...PR_SPINE_TOP(), PR_LANG(), ref("passport"), ref("contact"),
+    PR_EDU, ref("schools"), PR_EXP(), PR_OFFER("The job offer the province nominated you for, if any.", "offer_yn.has=Yes"),
+    PR_FAM, PR_HIST, ...PR_SPINE_END,
+  ],
+  docs: [
+    { k: "nomination_cert", l: "Nomination confirmation from the province or territory (approval letter or official notice)", r: 1 },
+    ...D_PR_ID, ...D_PR_IN, ...D_PR_WORK,
+    { k: "offer_letter", l: "Job offer letter or employment contract", if: "offer_yn.has=Yes" },
+    { k: "business_docs", l: "Business documents the province asked for (performance agreement, business registration)", if: "about.business=Yes" },
+    ...D_PR_FAMILY, ...D_PR_END,
+  ],
+};
+// PNP asks whether there is a job offer before the offer section
+PNP.sections.splice(PNP.sections.findIndex((s) => s.id === "offer"), 0, { id: "offer_yn", title: "Job offer", fields: [{ k: "has", l: "Was the nomination based on a job offer?", t: "yn", r: 1 }] });
+
+/* ----- Rural (RCIP) and Francophone (FCIP) community pilots ----- */
+const COMM_PILOT = (key, name, pilot, forms, french) => ({
+  key, name,
+  intro: `For workers with a job offer from a designated employer and a recommendation from a participating community under the ${pilot}. This form collects everything for the permanent residence application in the PR Portal (${forms}). ${french ? "French at NCLC 5 or higher in all four skills is required. " : ""}Answer every question truthfully and completely; it must match what you gave the community.`,
+  sections: [
+    PR_ABOUT([
+      { k: "community", l: "Community", t: "t", r: 1 },
+      { k: "edo", l: "Economic development organization that recommended you", t: "t", r: 1 },
+      { k: "rec_status", l: "Community recommendation", t: "s", r: 1, o: ["Received", "Applied, waiting", "Not yet"] },
+      { k: "rec_date", l: "Recommendation date", t: "d", r: 1, if: "about.rec_status=Received", h: key === "rcip" ? "The pilot closes on December 31, 2026. With a recommendation dated on or before that day, apply under the pilot before the recommendation expires; later candidates go to the new Rural Community Immigration Program." : "Apply before the recommendation expires." },
+      { k: "rec_no", l: "Recommendation number", t: "t", if: "about.rec_status=Received" },
+      { k: "graduate", l: "Is the applicant using the exemption for recent graduates of a post-secondary program in the community (instead of work experience)?", t: "yn", r: 1, full: 1 },
+    ]),
+    ...PR_SPINE_TOP(), PR_LANG(french ? "French at NCLC 5 or higher in listening, speaking, reading and writing is required: TEF Canada or TCF Canada, less than 2 years old when you apply." : "The minimum language level depends on the TEER of the job (CLB 6 for TEER 0 and 1, CLB 5 for TEER 2 and 3, CLB 4 for TEER 4 and 5). Results must be less than 2 years old when you apply."),
+    ref("passport"), ref("contact"),
+    PR_OFFER("The full-time, non-seasonal job offer from the designated employer, on the program's Offer of Employment form signed by the employer.", ""),
+    PR_EDU, ref("schools"),
+    PR_EXP("At least 1 year (1,560 hours) of paid work in the last 3 years in one occupation related to the job offer, unless you use the recent graduate exemption."),
+    PR_FAM, PR_FUNDS(`about.where=Outside Canada;status.current!=Worker`, "You must show settlement funds for your family size unless you are already working in Canada with a valid work permit."),
+    PR_HIST, ...PR_SPINE_END,
+  ],
+  docs: [
+    { k: "recommendation", l: `Community recommendation certificate (${forms.split(", ").pop()})`, r: 1, if: "about.rec_status=Received" },
+    { k: "offer_form", l: `Offer of Employment form signed by the designated employer (${forms.split(", ")[1]})`, r: 1 },
+    { k: "grad_docs", l: "Recent graduate: diploma or degree and transcript from the community's post-secondary school, and proof you lived in the community during your studies", r: 1, if: "about.graduate=Yes" },
+    ...D_PR_ID, ...D_PR_IN, ...D_PR_WORK,
+    ...D_PR_FUNDS(`about.where=Outside Canada;status.current!=Worker`),
+    ...D_PR_FAMILY, ...D_PR_END,
+  ],
+});
+const RCIP = COMM_PILOT("rcip", "Rural Community Immigration Pilot (RCIP) – permanent residence", "Rural Community Immigration Pilot", "IMM 0246 checklist, IMM 0247, IMM 0248, IMM 0249", false);
+const FCIP = COMM_PILOT("fcip", "Francophone Community Immigration Pilot (FCIP) – permanent residence", "Francophone Community Immigration Pilot", "IMM 0250 checklist, IMM 0251, IMM 0252, IMM 0253", true);
+
+/* ----- Atlantic Immigration Program ----- */
+const AIP = {
+  key: "aip",
+  name: "Atlantic Immigration Program (AIP) – permanent residence",
+  intro: "For candidates endorsed by New Brunswick, Newfoundland and Labrador, Nova Scotia or Prince Edward Island with a job offer from a designated employer. This form collects everything for the permanent residence application in the PR Portal (IMM 0155 checklist, IMM 5501 and the employer's IMM 0157). Answer every question truthfully and completely.",
+  sections: [
+    PR_ABOUT([
+      { k: "province", l: "Endorsing province", t: "s", r: 1, o: ["New Brunswick", "Newfoundland and Labrador", "Nova Scotia", "Prince Edward Island"] },
+      { k: "endorse_status", l: "Provincial endorsement", t: "s", r: 1, o: ["Received", "Applied, waiting", "Not yet"] },
+      { k: "endorse_date", l: "Endorsement date", t: "d", r: 1, if: "about.endorse_status=Received" },
+      { k: "endorse_no", l: "Endorsement or file number", t: "t", if: "about.endorse_status=Received" },
+      { k: "graduate", l: "Is the applicant an international graduate of a recognized post-secondary school in an Atlantic province (instead of work experience)?", t: "yn", r: 1, full: 1 },
+    ]),
+    ...PR_SPINE_TOP(), PR_LANG("The minimum language level depends on the TEER of the job (CLB 5 for TEER 0 to 3, CLB 4 for TEER 4). Results must be less than 2 years old when you apply."), ref("passport"), ref("contact"),
+    PR_OFFER("The job offer from the designated employer, on the Offer of Employment form (IMM 0157) signed by the employer.", ""),
+    PR_EDU, ref("schools"),
+    PR_EXP("At least 1 year (1,560 hours) of paid work in the last 5 years, unless you are an eligible international graduate."),
+    PR_FAM, PR_FUNDS(`about.where=Outside Canada;status.current!=Worker`, "You must show settlement funds for your family size unless you are already working in Canada with a valid work permit."),
+    PR_HIST, ...PR_SPINE_END,
+  ],
+  docs: [
+    { k: "endorsement", l: "Confirmation of Provincial Endorsement", r: 1, if: "about.endorse_status=Received" },
+    { k: "offer_form", l: "Offer of Employment to a Foreign National under the AIP (IMM 0157), signed by the employer", r: 1 },
+    { k: "settlement_plan", l: "Settlement plan from a settlement service provider (if you have it)" },
+    { k: "grad_docs", l: "International graduate: study permit(s), diploma and transcript, and proof you lived in the Atlantic province for at least 16 of the 24 months before graduating", r: 1, if: "about.graduate=Yes" },
+    ...D_PR_ID, ...D_PR_IN, ...D_PR_WORK,
+    ...D_PR_FUNDS(`about.where=Outside Canada;status.current!=Worker`),
+    ...D_PR_FAMILY, ...D_PR_END,
+  ],
+};
+
+/* ----- Family sponsorship: the sponsor ----- */
+const SPONSOR = (extra = []) => ({ id: "sponsor", title: "The sponsor", intro: "The person in Canada who signs the sponsorship undertaking (IMM 1344).", fields: [
+  { k: "name", l: "Sponsor's full name", t: "t", r: 1 },
+  { k: "dob", l: "Sponsor's date of birth", t: "d", r: 1 },
+  { k: "status", l: "Sponsor's status in Canada", t: "s", r: 1, o: ["Canadian citizen", "Permanent resident", "Registered under the Indian Act"] },
+  { k: "since", l: "Citizen or permanent resident since", t: "d" },
+  { k: "lives", l: "Does the sponsor live in Canada now?", t: "yn", r: 1, h: "Permanent residents must live in Canada. Citizens living abroad must show they will return when the person they sponsor becomes a permanent resident." },
+  { k: "address", l: "Sponsor's address", t: "ta", r: 1, full: 1 },
+  { k: "email", l: "Sponsor's email", t: "e", r: 1 },
+  { k: "phone", l: "Sponsor's phone", t: "p", r: 1 },
+  { k: "occupation", l: "Sponsor's occupation and employer", t: "t", r: 1 },
+  { k: "quebec", l: "Does the sponsor live in Quebec?", t: "yn", r: 1, h: "Quebec residents also sign an undertaking with Quebec (MIFI)." },
+  ...extra,
+  { k: "prev_sponsor", l: "Has the sponsor sponsored anyone before (a spouse, partner, parent or anyone else)?", t: "yn", r: 1, full: 1 },
+  { k: "prev_sponsor_details", l: "Who, when, and is that undertaking still in effect?", t: "ta", r: 1, if: "sponsor.prev_sponsor=Yes", full: 1 },
+  { k: "was_sponsored", l: "Was the sponsor sponsored as a spouse or partner within the last 5 years?", t: "yn", r: 1, full: 1, h: "Then they generally can't sponsor a spouse or partner yet." },
+  { k: "assistance", l: "Is the sponsor receiving social assistance for a reason other than a disability?", t: "yn", r: 1, full: 1 },
+  { k: "default", l: "Has the sponsor ever defaulted on a sponsorship undertaking, a court-ordered support payment or an immigration loan?", t: "yn", r: 1, full: 1 },
+  { k: "bankrupt", l: "Is the sponsor an undischarged bankrupt?", t: "yn", r: 1 },
+  { k: "crime", l: "Has the sponsor been convicted of a violent or sexual offence, or an offence against a relative, or is under a removal order or in prison?", t: "yn", r: 1, full: 1 },
+  { k: "crime_details", l: "Explain", t: "ta", r: 1, if: "sponsor.crime=Yes;sponsor.default=Yes", full: 1 },
+]});
+const D_SPONSOR = [
+  { k: "sp_status", l: "Sponsor's proof of status: Canadian passport, citizenship certificate, PR card (both sides) or Confirmation of Permanent Residence", r: 1 },
+  { k: "sp_id", l: "Sponsor's government photo ID", r: 1 },
+  { k: "sp_lives", l: "Sponsor's proof of living in Canada (lease or property, recent bills, employment letter)", r: 1, if: "sponsor.lives=Yes" },
+  { k: "sp_return", l: "Sponsor living abroad: proof they will return to Canada (job offer, lease, return ticket, plan)", r: 1, if: "sponsor.lives=No" },
+  { k: "sp_prev", l: "Earlier sponsorship papers (undertaking, letters), and divorce or separation papers from earlier sponsored spouses", if: "sponsor.prev_sponsor=Yes" },
+  { k: "sp_quebec", l: "Quebec undertaking (CSQ or MIFI decision), if already received", if: "sponsor.quebec=Yes" },
+];
+
+/* ----- Spouse, common-law or conjugal partner ----- */
+const SPOUSAL = {
+  key: "spousal",
+  name: "Spousal, common-law or conjugal partner sponsorship",
+  intro: "For a Canadian citizen or permanent resident sponsoring their spouse, common-law partner or conjugal partner (and that person's dependent children). This form collects the sponsor's and the applicant's information and the proof of a genuine relationship that IRCC checks against its document checklist (IMM 5533, IMM 5589 or IMM 5629). Fill it in for the person being sponsored; the sponsor's part is near the top. Answer every question truthfully and completely: a relationship entered into mainly for immigration is refused.",
+  sections: [
+    PR_ABOUT([
+      { k: "type", l: "Relationship being sponsored", t: "s", r: 1, o: ["Spouse (married)", "Common-law partner (lived together 12 months or more)", "Conjugal partner (couldn't live together or marry because of barriers)"] },
+      { k: "class", l: "Where will the application be processed?", t: "s", r: 1, o: ["Spouse or common-law partner in Canada class (living together in Canada)", "Family class (applicant outside Canada, or wants to travel during processing)", "Not sure – advise me"], h: "In-Canada applicants can usually get an open work permit while waiting." },
+      { k: "owp", l: "Does the applicant want an open work permit while the application is processed?", t: "yn", if: "about.class=Spouse or common-law partner in Canada class (living together in Canada)" },
+    ]),
+    SPONSOR(),
+    { id: "relation", title: "Your relationship", intro: "IRCC uses these answers (Relationship Information and Sponsorship Evaluation, IMM 5532) to decide whether the relationship is genuine. Be precise with dates and places; they must match the documents.", fields: [
+      { k: "met_date", l: "When did you first meet in person?", t: "d", r: 1 },
+      { k: "met_place", l: "Where did you first meet (city and country)?", t: "t", r: 1 },
+      { k: "met_how", l: "How did you meet? (introduced by family, online, at school or work…)", t: "ta", r: 1, full: 1 },
+      { k: "rel_start", l: "When did the relationship begin?", t: "d", r: 1 },
+      { k: "arranged", l: "Was the marriage arranged?", t: "yn", if: "about.type=Spouse (married)" },
+      { k: "wedding_date", l: "Date of marriage", t: "d", r: 1, if: "about.type=Spouse (married)" },
+      { k: "wedding_place", l: "Place of marriage (city, country) and type of ceremony", t: "t", r: 1, if: "about.type=Spouse (married)" },
+      { k: "guests", l: "How many guests attended, and did both families attend?", t: "t", if: "about.type=Spouse (married)" },
+      { k: "cohab", l: "Date you started living together", t: "d", r: 1, if: "about.type!=Conjugal partner (couldn't live together or marry because of barriers)" },
+      { k: "live_now", l: "Do you live together now?", t: "yn", r: 1 },
+      { k: "apart_why", l: "Why not, and how do you keep in touch?", t: "ta", r: 1, if: "relation.live_now=No", full: 1 },
+      { k: "barriers", l: "What prevents you from living together or marrying?", t: "ta", r: 1, if: "about.type=Conjugal partner (couldn't live together or marry because of barriers)", full: 1 },
+      { k: "visits", l: "Times you have been together in person (dates and places) since you met", t: "ta", r: 1, full: 1 },
+      { k: "kids_together", l: "Do you have children together?", t: "yn", r: 1 },
+      { k: "families_know", l: "Do both families know about and accept the relationship?", t: "yn", r: 1 },
+      { k: "lang_shared", l: "Language(s) you speak together", t: "t", r: 1 },
+      { k: "sp_married_before", l: "Has the sponsor been married or in a common-law relationship before?", t: "yn", r: 1 },
+      { k: "sp_married_details", l: "Former partner's name, dates and how it ended", t: "ta", r: 1, if: "relation.sp_married_before=Yes", full: 1 },
+    ]},
+    ...PR_SPINE_TOP("Applicants in the spouse or common-law partner in Canada class must live with the sponsor in Canada. Copy these from the permit or visitor record you hold now."),
+    PR_LANG("No language test is needed for sponsorship. Tell us which languages the applicant speaks."), ref("passport"), ref("contact"),
+    { ...ref("education"), intro: "For the IRCC forms." }, ref("schools"),
+    PR_FAM_KIDS, PR_HIST, ...PR_SPINE_END,
+  ],
+  docs: [
+    ...D_SPONSOR,
+    ...D_PR_ID, ...D_PR_IN,
+    { k: "marriage", l: "Marriage certificate (registered with the civil authority)", r: 1, if: "about.type=Spouse (married)" },
+    { k: "wedding", l: "Wedding photos, invitation and proof of the ceremony", if: "about.type=Spouse (married)" },
+    { k: "common_law", l: "Statutory Declaration of Common-law Union (IMM 5409), signed by both of you", r: 1, if: "about.type=Common-law partner (lived together 12 months or more)", h: "We prepare it for both of you to sign by hand." },
+    { k: "cohab_proof", l: "Proof you live (or lived) together: joint lease or mortgage, bills, bank statements, IDs or mail at the same address", r: 1, if: "about.type!=Conjugal partner (couldn't live together or marry because of barriers)" },
+    { k: "joint_finance", l: "Shared finances: joint bank accounts or credit cards, insurance or pension naming each other, joint purchases", r: 1 },
+    { k: "rel_photos", l: "Photos of you together over time (up to 20), each with the date, place and who is in it", r: 1 },
+    { k: "communication", l: "Communication while apart: chats, calls and emails (up to 10 pages, with your names and dates visible)", if: "relation.live_now=No" },
+    { k: "visits_proof", l: "Proof of visits: boarding passes, tickets, passport stamps, hotel bookings", if: "relation.live_now=No" },
+    { k: "kids_together", l: "Birth certificates of children you have together", r: 1, if: "relation.kids_together=Yes" },
+    { k: "barriers_proof", l: "Proof of the barriers that prevent you from living together or marrying", r: 1, if: "about.type=Conjugal partner (couldn't live together or marry because of barriers)" },
+    { k: "family_letters", l: "Letters from family or friends who know you as a couple, with a copy of their ID" },
+    { k: "sp_prev_marriage", l: "Sponsor: divorce, annulment or death certificate for every earlier marriage", r: 1, if: "relation.sp_married_before=Yes" },
+    ...D_PR_FAMILY.filter((d) => !["marriage", "common_law", "spouse_docs"].includes(d.k)),
+    ...D_PR_END,
+  ],
+};
+
+/* ----- Parents and grandparents ----- */
+const PGP = {
+  key: "pgp",
+  name: "Parents and grandparents sponsorship (PGP)",
+  intro: "For a Canadian citizen or permanent resident invited to sponsor their parents or grandparents. This form collects the sponsor's income and status, the co-signer if any, and the parents' or grandparents' information and documents (IRCC checklist IMM 5771, Financial Evaluation IMM 5768). The sponsor must have met the minimum necessary income plus 30% in each of the 3 tax years before applying. Answer every question truthfully and completely.",
+  sections: [
+    PR_ABOUT([
+      { k: "who", l: "Who is being sponsored?", t: "s", r: 1, o: ["Parent(s)", "Grandparent(s)"] },
+      { k: "ita", l: "Has the sponsor received an invitation to apply for the parents and grandparents program?", t: "s", r: 1, o: ["Yes", "Submitted an interest to sponsor form, waiting", "No"], h: "IRCC only accepts applications from sponsors it invites. Since January 1, 2026 new ministerial instructions apply." },
+      { k: "ita_date", l: "Invitation date and number", t: "t", r: 1, if: "about.ita=Yes", h: "The complete application is due by the deadline in the invitation." },
+      { k: "super_visa", l: "Would a super visa work as an alternative while waiting?", t: "s", o: ["Yes, tell me more", "No", "Already have one"] },
+    ]),
+    SPONSOR([
+      { k: "income1", l: "Sponsor's total income (line 15000 of the Notice of Assessment) – most recent tax year", t: "n", r: 1 },
+      { k: "income2", l: "– the year before", t: "n", r: 1 },
+      { k: "income3", l: "– two years before", t: "n", r: 1 },
+      { k: "household", l: "Number of people in the sponsor's family unit (sponsor, spouse, dependent children, people sponsored before still under undertaking, plus everyone in this application)", t: "n", r: 1 },
+      { k: "cra_consent", l: "Will the sponsor let IRCC get the tax information directly from CRA (giving the SIN on IMM 5768)?", t: "s", r: 1, o: ["Yes", "No – I'll send Notices of Assessment and the income sources form"] },
+      { k: "cosigner", l: "Will the sponsor's spouse or common-law partner co-sign to add their income?", t: "yn", r: 1 },
+      { k: "cosigner_details", l: "Co-signer's name, date of birth, status and income for each of the 3 years", t: "ta", r: 1, if: "sponsor.cosigner=Yes", full: 1 },
+    ]),
+    ...PR_SPINE_TOP("Copy these from the permit or visitor record the parent or grandparent holds now."),
+    PR_LANG("No language test is needed. Tell us which languages the parent or grandparent speaks."), ref("passport"), ref("contact"),
+    { ...ref("education"), intro: "For the IRCC forms." }, ref("schools"),
+    { ...PR_FAM, intro: "Include the parent's or grandparent's spouse or partner and any dependent children (under 22). Everyone must be listed, coming or not." },
+    PR_HIST, ...PR_SPINE_END,
+  ],
+  docs: [
+    ...D_SPONSOR,
+    { k: "noa_3", l: "Sponsor's Notices of Assessment from CRA for each of the 3 tax years before applying", r: 1, h: "Not needed if the sponsor lets IRCC get them from CRA (consent on IMM 5768), but useful for us to check the income." },
+    { k: "income_proof", l: "Sponsor's other income proof: T4s, T5s, employment insurance statements, if the Notices of Assessment aren't used", if: "sponsor.cra_consent=No – I'll send Notices of Assessment and the income sources form" },
+    { k: "cosigner_docs", l: "Co-signer: proof of status, Notices of Assessment for the 3 years, and marriage certificate or IMM 5409", r: 1, if: "sponsor.cosigner=Yes" },
+    { k: "rel_parent", l: "Sponsor's birth certificate naming the parent being sponsored", r: 1 },
+    { k: "rel_grandparent", l: "Sponsor's parent's birth certificate naming the grandparent", r: 1, if: "about.who=Grandparent(s)" },
+    { k: "sp_adoption", l: "Adoption papers, if the sponsor was adopted" },
+    { k: "ita_letter", l: "Invitation to apply (IRCC email or letter)", r: 1, if: "about.ita=Yes" },
+    ...D_PR_ID, ...D_PR_IN,
+    ...D_PR_FAMILY,
+    ...D_PR_END,
+  ],
+};
+
+/* ----- Dependent child ----- */
+const DEPENDENT = {
+  key: "dependent",
+  name: "Dependent child sponsorship",
+  intro: "For a Canadian citizen or permanent resident sponsoring their dependent child (under 22 and not married or in a common-law relationship, or 22 or older and depending on the parent because of a physical or mental condition). IRCC checklist IMM 5534. Fill it in for the child; the sponsor's part is near the top. Answer every question truthfully and completely.",
+  sections: [
+    PR_ABOUT([
+      { k: "basis", l: "Why is the child a dependent child?", t: "s", r: 1, o: ["Under 22 and not married or in a common-law relationship", "22 or older, depending on the parent because of a physical or mental condition"] },
+      { k: "relation", l: "The child is the sponsor's", t: "s", r: 1, o: ["Biological child", "Adopted child (adoption already complete)", "Child of the sponsor's spouse or partner"] },
+      { k: "own_kids", l: "Does the child have dependent children of their own?", t: "yn", r: 1, h: "Then the sponsor must meet the minimum income (Financial Evaluation IMM 1283)." },
+      { k: "other_parent", l: "Is the child's other parent alive and not the sponsor's spouse or partner?", t: "yn", r: 1, full: 1, h: "If the child is under 18, IRCC needs the other parent's consent or a custody order." },
+    ]),
+    SPONSOR(),
+    ...PR_SPINE_TOP("Copy these from the permit or visitor record the child holds now."),
+    PR_LANG("No language test is needed. Tell us which languages the child speaks."), ref("passport"), ref("contact"),
+    { ...ref("education"), intro: "For the IRCC forms." }, ref("schools"),
+    { id: "dep", title: "Dependency", if: "about.basis=22 or older, depending on the parent because of a physical or mental condition", fields: [
+      { k: "condition", l: "The physical or mental condition, and since when", t: "ta", r: 1, full: 1 },
+      { k: "support", l: "How has the sponsor supported the child financially since age 22?", t: "ta", r: 1, full: 1 },
+    ]},
+    PR_HIST, ...PR_SPINE_END,
+  ],
+  docs: [
+    ...D_SPONSOR,
+    { k: "child_birth", l: "Child's birth certificate naming the sponsor as a parent (both parents)", r: 1 },
+    { k: "adoption_docs", l: "Adoption order and papers from the recognized authority", r: 1, if: "about.relation=Adopted child (adoption already complete)" },
+    { k: "step_docs", l: "Marriage certificate or IMM 5409 between the sponsor and the child's parent", r: 1, if: "about.relation=Child of the sponsor's spouse or partner" },
+    { k: "consent", l: "Other parent's signed consent (IMM 5604) with a copy of their ID, or a custody order or death certificate", r: 1, if: "about.other_parent=Yes" },
+    { k: "dep_medical", l: "Medical reports on the condition, and proof of the sponsor's financial support since age 22", r: 1, if: "about.basis=22 or older, depending on the parent because of a physical or mental condition" },
+    { k: "grandkids", l: "Birth certificates of the child's own dependent children", r: 1, if: "about.own_kids=Yes" },
+    { k: "sp_income", l: "Sponsor's income proof for the minimum income (Notice of Assessment, employment letter)", r: 1, if: "about.own_kids=Yes" },
+    ...D_ID, { k: "name_docs", l: "Legal name or date-of-birth change documents", if: "personal.other_names_yn=Yes" },
+    { k: "res_status", l: "Proof of legal status in the country where the child lives", r: 1, if: `${PR_OUT}&residence.status!=Citizen` },
+    ...D_PR_IN,
+    { k: "photos", l: "Digital photo of the child", r: 1, h: "Taken within the last 12 months." },
+    { k: "police_pr", l: "Police certificates, if the child is 18 or over, from every country (not Canada) where they lived 6 months or more in a row since 18", r: 1, if: "about.basis=22 or older, depending on the parent because of a physical or mental condition" },
+    { k: "medical", l: "Immigration medical exam confirmation, if done" },
+    ...D_BACK.filter((d) => !["birth_cert", "consent_letter", "custodian"].includes(d.k)),
+    { k: "missing_letter", l: "Letter explaining any document you can't get, and what you did to get it" },
+    ...D_OTHER,
+  ],
+};
+DEPENDENT.sections = DEPENDENT.sections.filter((s) => s.id !== "famsize");
+
+/* ----- Humanitarian and compassionate ----- */
+const HC = {
+  key: "hc",
+  name: "Humanitarian and compassionate (H&C) – permanent residence from inside Canada",
+  intro: "For people in Canada asking to become permanent residents on humanitarian and compassionate grounds because they don't qualify under another program (IRCC checklist IMM 5280, Supplementary Information IMM 5283). An H&C application is decided on its evidence: how settled you are in Canada, the best interests of any children affected, and the hardship you would face if you had to leave. Tell us everything, and upload proof for every point. Answer every question truthfully and completely.",
+  sections: [
+    PR_ABOUT([
+      { k: "refugee", l: "Has the applicant made a refugee claim in Canada?", t: "s", r: 1, o: ["No", "Yes – still pending", "Yes – refused or withdrawn", "Yes – accepted"], h: "Within 12 months of a negative IRB or RAD decision, an H&C application generally can't be made unless it involves the best interests of a child or a serious risk to life or health." },
+      { k: "refugee_details", l: "Claim number, dates and decision", t: "t", r: 1, if: "about.refugee!=No" },
+      { k: "removal", l: "Has the applicant been given a removal order or a date to leave Canada?", t: "yn", r: 1 },
+      { k: "removal_details", l: "Type of order, date, and any removal date", t: "t", r: 1, if: "about.removal=Yes" },
+    ], "The H&C application is made from inside Canada."),
+    ...PR_SPINE_TOP("Tell us your status now, even if it has expired."),
+    PR_LANG("No language test is needed, but proof of English or French helps show you are settled in Canada."), ref("passport"), ref("contact"),
+    { ...ref("education"), intro: "For the IRCC forms." }, ref("schools"),
+    { id: "grounds", title: "Your humanitarian and compassionate grounds", intro: "This becomes your Supplementary Information form (IMM 5283) and your written submissions. Write in your own words; we'll organize it.", fields: [
+      { k: "factors", l: "Which factors apply?", t: "t", r: 1, full: 1, h: "For example: settled in Canada (work, studies, community, property), family in Canada, best interests of a child, hardship back home (danger, discrimination, no health care, no family or home), health, family violence." },
+      { k: "establish", l: "How you are settled in Canada: years here, work, studies, volunteering, community, home, taxes paid", t: "ta", r: 1, full: 1 },
+      { k: "family_canada", l: "Family in Canada: who, their status, and how you depend on each other", t: "ta", full: 1 },
+      { k: "children", l: "Are any children (in Canada or abroad) affected by this decision?", t: "yn", r: 1 },
+      { k: "bioc", l: "Each child: name, age, status, school, health, and how the decision affects them", t: "ta", r: 1, if: "grounds.children=Yes", full: 1 },
+      { k: "hardship", l: "What would happen if you had to return to your country (or another country)?", t: "ta", r: 1, full: 1 },
+      { k: "health", l: "Health conditions and the treatment you get in Canada (and whether it's available back home)", t: "ta", full: 1 },
+      { k: "violence", l: "Family violence or abuse that affects your situation", t: "ta", full: 1 },
+      { k: "exemptions", l: "Requirements you need an exemption from (if known): for example, applying from outside Canada, not having status, a medical or criminal issue", t: "ta", full: 1 },
+    ]},
+    PR_FAM, PR_HIST, ...PR_SPINE_END,
+  ],
+  docs: [
+    ...D_PR_ID, ...D_PR_IN,
+    { k: "hc_letter", l: "Your own statement (letter) explaining why you are asking for H&C", r: 1 },
+    { k: "establish_work", l: "Proof of work in Canada: employment letters, pay stubs, T4s and Notices of Assessment", r: 1 },
+    { k: "t4", l: "T4 slips for the last two years", r: 1 },
+    { k: "noa", l: "Notices of Assessment (NOA) from CRA for the last two years", r: 1 },
+    { k: "paystubs3", l: "Latest 3 pay stubs from each employer", r: 1 },
+    { k: "establish_home", l: "Proof of your home and finances in Canada: lease or property, bank statements, savings, insurance" },
+    { k: "establish_comm", l: "Community ties: volunteer letters, religious or community groups, certificates, courses" },
+    { k: "support_letters", l: "Letters of support from family, friends, employers and community members, with a copy of their ID", r: 1 },
+    { k: "family_status", l: "Proof of status of family members in Canada (citizenship, PR card)", if: "grounds.family_canada" },
+    { k: "bioc_docs", l: "For each child: birth certificate, school records and letters, medical records, and anything showing how the decision affects them", r: 1, if: "grounds.children=Yes" },
+    { k: "hardship_docs", l: "Proof of hardship: country condition reports, news, letters, police or medical reports from your country", r: 1 },
+    { k: "health_docs", l: "Medical reports and letters from your doctors", if: "grounds.health" },
+    { k: "violence_docs", l: "Proof of family violence: police reports, protection orders, shelter or counsellor letters", if: "grounds.violence" },
+    { k: "refugee_docs", l: "Refugee claim papers and decisions (Basis of Claim, IRB/RAD decisions)", r: 1, if: "about.refugee!=No" },
+    { k: "removal_docs", l: "Removal order and any CBSA letters", r: 1, if: "about.removal=Yes" },
+    { k: "language", l: "Proof of English or French (test result, course certificates)", if: "language.test_yn=Yes" },
+    { k: "education", l: "Education documents from 12th grade onwards: certificates, diplomas, degrees, mark sheets and transcripts" },
+    ...D_PR_FAMILY, ...D_PR_END,
+  ],
+};
+HC.sections.find((s) => s.id === "about").fields = HC.sections.find((s) => s.id === "about").fields.map((f) => (f.k === "where" ? { ...f, o: ["Inside Canada"], h: "H&C under this form is only for people in Canada." } : f));
+
 /* Tax and pay records asked in every work permit form (required; a client can still submit without them, with a warning). They replace the older combined Canadian
    "pay stubs and T4s" slot (key "pay") where a form had one, keeping its question-specific slots. */
 const D_WP_TAX = [
@@ -2883,7 +3425,7 @@ const withWpTax = (f) => {
   return { ...f, docs: [...keep.slice(0, i), ...tax, ...keep.slice(i)] };
 };
 
-export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, C11_OUT, C16_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, C11_IN, C16_IN, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR, BCPNP_SKILLS, AAIP_WORKER].map(withWpTax).map((f) => [f.key, f]));
+export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, C11_OUT, C16_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, C11_IN, C16_IN, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR, BCPNP_SKILLS, AAIP_WORKER, EE, PNP, RCIP, FCIP, AIP, SPOUSAL, PGP, DEPENDENT, HC].map(withWpTax).map((f) => [f.key, f]));
 
 /* ---------- consent shown before every submission (stored word for word with the submission) ----------
    Bump CONSENT_V when the wording changes. KEEP_DAYS must match functions/_intake_file.js. */
