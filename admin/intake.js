@@ -171,8 +171,14 @@
         </tbody></table></div>` : ""}
       </details></div>`;
   }
+  // Personal links already shared with a client but not started yet show in Client forms too, as "Link sent" / "Opened" rows.
+  function sentRows() {
+    return ((S.list && S.list.invites) || []).filter((v) => !v.started).map((v) => ({ sent: true, code: v.code, id: "", status: "sent", form_key: v.form_key,
+      name: v.label || "", email: v.email || "", note: v.note || "", opens: v.opens || 0, last_open: v.last_open, created: v.created, updated: v.created, progress: 0, files: 0 }));
+  }
+  function allRows() { return ((S.list && S.list.rows) || []).concat(sentRows()); }
   function rows() {
-    const R = (S.list && S.list.rows) || [], q = S.q.trim().toLowerCase();
+    const R = allRows(), q = S.q.trim().toLowerCase();
     return R.filter((r) => {
       const isNew = (r.status === "submitted" && !r.admin_seen) || !!r.req_new || !!r.replies;
       if (S.filter === "new" && !isNew) return false;
@@ -180,11 +186,11 @@
       if (S.filter === "progress" && r.status === "submitted") return false;
       if (S.filter === "partner" && !r.partner_id) return false;
       if (!q) return true;
-      return [r.name, r.acct_name, r.acct_email, r.acct_phone, r.email, r.phone, formName(r.form_key), r.invite_label, stLabel(r.admin_status), r.partner_firm].some((x) => String(x || "").toLowerCase().includes(q));
+      return [r.name, r.acct_name, r.acct_email, r.acct_phone, r.email, r.phone, formName(r.form_key), r.invite_label, r.sent ? "link sent not started" : stLabel(r.admin_status), r.partner_firm, r.note].some((x) => String(x || "").toLowerCase().includes(q));
     });
   }
   function listHtml() {
-    const R = (S.list && S.list.rows) || [];
+    const R = allRows();
     const n = { new: R.filter((r) => (r.status === "submitted" && !r.admin_seen) || r.req_new || r.replies).length, submitted: R.filter((r) => r.status === "submitted").length, progress: R.filter((r) => r.status !== "submitted").length, partner: R.filter((r) => r.partner_id).length, all: R.length };
     const L = rows();
     const segs = [["new", `New (${n.new})`], ["submitted", `Submitted (${n.submitted})`], ["progress", `Still filling (${n.progress})`], ["partner", `Partner firms (${n.partner})`], ["all", `All (${n.all})`]];
@@ -192,7 +198,7 @@
       <div class="ik-acts"><div class="wpa-seg">${segs.map(([v, l]) => `<button type="button" data-f="${v}" aria-pressed="${S.filter === v}">${l}</button>`).join("")}</div>
       <input id="ikQ" class="ik-in" type="search" placeholder="Search name, email, phone, form…" value="${esc(S.q)}" style="width:240px"></div></div>
       ${L.length ? `<div class="wpa-tbl"><table><thead><tr><th>Status</th><th>Applicant</th><th>Form</th><th>Account</th><th>Progress</th><th>Files</th><th>Submitted</th></tr></thead><tbody>
-        ${L.map((r) => { const isNew = (r.status === "submitted" && !r.admin_seen) || !!r.req_new || !!r.replies;
+        ${L.map((r) => { if (r.sent) return sentRowHtml(r); const isNew = (r.status === "submitted" && !r.admin_seen) || !!r.req_new || !!r.replies;
           const fresh = r.status === "submitted" && !r.admin_seen;
           const badge = (r.req_new ? `<span class="ik-badge new">New documents</span> ` : "") + (fresh ? `<span class="ik-badge new">${r.resubmitted ? "Updated" : "New"}</span>` : r.status === "submitted" ? `<span class="ik-badge sub">${esc(stLabel(r.admin_status))}</span>` : r.ret_open ? `<span class="ik-badge edit" title="Sections sent back to the client">Sent back</span>` : r.status === "editing" ? `<span class="ik-badge edit">Making changes</span> ${presBadge(presenceOf(r), r.active_at)}` : presBadge(presenceOf(r), r.active_at))
             + (r.replies ? ` <span class="ik-badge new" title="The client answered your message">Reply</span>` : "")
@@ -202,13 +208,20 @@
             <td><span class="ik-meter"><i style="width:${r.progress || 0}%"></i></span>${r.progress || 0}%</td><td>${r.files}${r.reqs_open ? `<br><span class="ik-badge edit" title="Document request waiting for the client">Requested</span>` : ""}</td><td>${r.submitted ? when(r.resubmitted || r.submitted) : `<span class="ik-note">Last saved ${when(r.updated)}</span>`}</td></tr>`; }).join("")}
       </tbody></table></div>` : `<div class="wpa-empty">${S.filter === "new" ? "No new submissions. Forms clients submit appear here, highlighted, until you open them." : "Nothing here yet."}</div>`}</div>`;
   }
+  function sentRowHtml(r) {
+    const badge = r.opens ? `<span class="ik-badge away" title="Opened ${r.opens}× · last ${esc(when(r.last_open))}">Opened · not started</span>` : `<span class="ik-badge" title="The client hasn't opened the link yet">Link sent</span>`;
+    return `<tr class="ik-row"><td>${badge}</td><td>${esc(r.name || "(no name)")}${r.note ? `<br><span class="ik-note">${esc(r.note)}</span>` : ""}</td>
+      <td>${esc(formName(r.form_key))}</td><td>${r.email ? `<span class="ik-note">${esc(r.email)}</span>` : `<span class="ik-note">No account yet</span>`}</td>
+      <td><span class="ik-meter"><i style="width:0%"></i></span>0%</td><td>0</td>
+      <td><span class="ik-note">Sent ${when(r.created)}</span><br><button class="dl" type="button" data-cp="${esc(site() + "/intake/?i=" + r.code)}">Copy link</button></td></tr>`;
+  }
   function draw() {
     body.innerHTML = `<div class="ik-wrap">${catalogHtml()}<div id="ikLinkWrap">${linkHtml()}</div><div id="ikList">${listHtml()}</div></div>`;
     wire(); views();
   }
   function drawList() { const l = body.querySelector("#ikList"); if (l) { l.innerHTML = listHtml(); wire(); views(); } }
   // Client forms on top, the form catalog (new link) one click away (admin/console.js).
-  function views() { const R = (S.list && S.list.rows) || [];
+  function views() { const R = allRows();
     if (window.WPConsole && window.WPConsole.views) window.WPConsole.views(body.querySelector(".ik-wrap"), "intake", { cases: body.querySelector("#ikList"), make: [body.querySelector(".ik-cats"), body.querySelector("#ikLinkWrap")],
       casesLabel: "Client forms", makeLabel: "New intake link", total: R.length, fresh: ((n) => n ? n + " new" : 0)(R.filter((r) => (r.status === "submitted" && !r.admin_seen) || r.req_new || r.replies).length) }); }
   function wire() {
