@@ -23,6 +23,7 @@
 import { PDFDocument, StandardFonts, rgb, degrees } from "./_vendor/pdf-lib.js";
 import { rcicGet, rcicFromName, rcicReplyTo } from "./_rcic.js";
 import { sha256hex, isEmail } from "./_lib.js";
+import { firmFromName, rcicOfFirm } from "./_ptools.js";
 
 export const SITE = (env) => env.SITE_URL || "https://workerpool.ca";
 export const BRAND = "WorkerPool eSign";
@@ -150,6 +151,11 @@ const escH = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "
 // The sender shows as "Owner Name via WorkerPool eSign"; replies go to the owner.
 // Who the signers' emails come from: the RCIC chosen on an admin envelope (functions/_rcic.js), else "<sender> via WorkerPool eSign".
 export async function senderOf(env, e) {
+  // a partner firm's envelope: from "RCIC | Firm · powered by WorkerPool Canada", replies to the firm
+  if (typeof e.owner === "string" && e.owner.startsWith("p:")) {
+    const p = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(e.owner.slice(2)).first().catch(() => null);
+    if (p) { const r = rcicOfFirm(p); return { from: r.name || p.firm, fromName: firmFromName(p), rc: null, replyTo: p.notify_email || p.email }; }
+  }
   const rc = e.owner === "admin" && e.rcic_id ? await rcicGet(env, e.rcic_id).catch(() => null) : null;
   if (rc) return { from: rc.name, fromName: rcicFromName(rc), rc, replyTo: rcicReplyTo(env) };
   const from = e.owner_name || "WorkerPool";
@@ -528,7 +534,7 @@ export async function sendCompleted(env, e, recipients, finalBytes) {
   for (const p of people) {
     const email = (p.r ? p.r.email : p.email || "").toLowerCase();
     if (!email || seen.has(email)) continue; seen.add(email);
-    const link = p.owner ? `${SITE(env)}${e.owner === "admin" ? "/admin/" : "/esign/"}` : await signLink(env, p.r);
+    const link = p.owner ? `${SITE(env)}${e.owner === "admin" ? "/admin/" : String(e.owner).startsWith("p:") ? "/partners/" : "/esign/"}` : await signLink(env, p.r);
     // The admin's own copy carries a link, not the PDF: it is small, forwards to Gmail reliably, and the signed
     // document is always in admin → eSign. Signers, CC'd people and subscribers still get the PDF attached.
     const att = p.owner && e.owner === "admin" ? [] : attach;

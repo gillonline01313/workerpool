@@ -175,6 +175,7 @@ footer a{color:var(--muted)}
 <script src="/admin/review.js?v=pt1"></script>
 <script src="/admin/cards.js?v=pt1"></script>
 <script src="/admin/file-status.js?v=pt1"></script>
+<script src="/assets/esign-ui.js?v=10"></script>
 <script type="module">
 import { FORMS, formOf, sectionOn, fieldOn, when as cond, applicantName, returnLabels } from "/assets/intake-config.js?v=16";
 import { pickerHtml, pickerWire, pickerValue, questionsHtml, questionsWire, questionsValue } from "/assets/intake-sendback.js?v=5";
@@ -191,7 +192,7 @@ const stLabel = (k) => (STATUS.find((s) => s[0] === k) || [0, k || "New"])[1];
 const KINDS = [["rcic", "Regulated Canadian Immigration Consultant (RCIC)"], ["lawyer", "Lawyer"], ["paralegal", "Paralegal (Law Society of Ontario)"], ["notary", "Notary (Quebec)"], ["firm", "Immigration law or consulting firm"]];
 const PROV = ["Alberta", "British Columbia", "Manitoba", "New Brunswick", "Newfoundland and Labrador", "Nova Scotia", "Ontario", "Prince Edward Island", "Quebec", "Saskatchewan", "Northwest Territories", "Nunavut", "Yukon", "Outside Canada"];
 
-let ME = null, D = null, tab = location.hash === "#messages" ? "messages" : location.hash === "#access" ? "account" : "clients", S = { filter: "new", q: "", pick: null, made: null, item: null };
+let ME = null, D = null, tab = location.hash === "#messages" ? "messages" : location.hash === "#access" ? "account" : location.hash === "#esign" ? "esign" : location.hash === "#payroll" ? "payroll" : "clients", S = { filter: "new", q: "", pick: null, made: null, item: null };
 const qs = new URLSearchParams(location.search);
 
 async function api(path, opts = {}) {
@@ -358,10 +359,10 @@ async function dash() {
   D = r.j; ME.partner = D.partner; header();
   const R = D.rows, newN = R.filter((x) => x.status === "submitted" && !x.partner_seen).length;
   const TOOLV = ["intake", "quick", "review", "fstatus", "cards"];
-  if (!["home", "client", "jobs", "messages", "credits", "account", ...TOOLV].includes(tab)) tab = "home";
+  if (!["home", "client", "jobs", "esign", "payroll", "messages", "credits", "account", ...TOOLV].includes(tab)) tab = "home";
   if ((TOOLV.includes(tab) || tab === "client") && !S.client) tab = "home";
   view.innerHTML = `<div class="row sp" style="align-items:flex-end;flex-wrap:wrap;gap:10px"><div><span class="eyebrow">Integrated File Management System</span><h1>${esc(ME.partner.firm)}</h1></div>
-      <div class="nav2" role="tablist" style="margin:0">${[["home", "🏠 Home"], ["jobs", "💼 Job ads"], ["messages", `Messages${S.unread ? ` (${S.unread})` : ""}`], ["credits", "Credits & billing"], ["account", "Account"]].map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${tab === k || (k === "home" && (tab === "client" || TOOLV.includes(tab)))}">${l}</button>`).join("")}</div></div>
+      <div class="nav2" role="tablist" style="margin:0">${[["home", "🏠 Home"], ["jobs", "💼 Job ads"], ...(firmTool("es").on ? [["esign", "✍️ eSign"]] : []), ...(firmTool("py").on ? [["payroll", "🧾 Payroll"]] : []), ["messages", `Messages${S.unread ? ` (${S.unread})` : ""}`], ["credits", "Credits & billing"], ["account", "Account"]].map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${tab === k || (k === "home" && (tab === "client" || TOOLV.includes(tab)))}">${l}</button>`).join("")}</div></div>
     ${S.flash ? `<div class="note" style="margin-bottom:14px">${esc(S.flash)}</div>` : ""}
     ${tab === "home" || tab === "account" ? privacyBanner() : ""}
     ${TOOLV.includes(tab) || tab === "client" ? clientBar() : ""}
@@ -377,7 +378,7 @@ async function dash() {
   if (tab === "client") return homePane();
   if (tab === "intake") return intakePane();
   if (TOOL_MOD[tab]) return toolPane(tab);
-  ({ jobs: jobsPane, messages: messagesPane, credits: creditsPane, account: accountPane })[tab]();
+  ({ jobs: jobsPane, esign: esignPane, payroll: payrollPane, messages: messagesPane, credits: creditsPane, account: accountPane })[tab]();
   api("threads").then((t) => { if (t.ok && t.j.unread !== (S.unread || 0)) { S.unread = t.j.unread; const b = view.querySelector('[data-tab="messages"]'); if (b) b.textContent = `Messages${S.unread ? ` (${S.unread})` : ""}`; } });
 }
 
@@ -676,12 +677,44 @@ async function jobsPane() {
     if (!x.ok) { $("#jbOpen").disabled = false; return $("#jbErr").textContent = x.j.error || "Couldn't open the job desk."; } location.href = x.j.url; };
   const buy = $("#jbBuy"); if (buy) buy.onclick = () => { tab = "credits"; dash(); };
 }
+/* ---------- eSign and Payroll: the same tools WorkerPool uses, for your firm's own documents and businesses ---------- */
+// What one use of a tool costs this firm, and whether it can use it now. k = "es" (one envelope sent) or "py" (one pay run saved).
+function firmTool(k) {
+  const T = ME && ME.tools; if (!T || !T.prices) return { on: false };
+  const price = T.prices.credit[k], mon = T.prices.monthly[k], P = T.active && T.active[k], left = T.balances && T.balances[k] ? T.balances[k].total : 0, lbl = T.tools[k].label;
+  const on = price !== null || mon !== null || !!P;
+  const text = !on ? `${lbl} isn't switched on for your firm yet. Contact WorkerPool.` : price === 0 ? "Free for your firm." : P ? (P.comp ? "Included for your firm." : `Your monthly plan covers it until ${when(P.until)}.`)
+    : left ? `${left} credit${left === 1 ? "" : "s"} left${price ? ` · ${money(price)} per ${T.tools[k].unit}` : ""}.` : `No credits yet.${price ? ` ${money(price)} per ${T.tools[k].unit}` : ""}${price && mon ? ", or " : ""}${mon ? ` ${money(mon)}/month for unlimited use` : ""}.`;
+  return { on, ready: on && (price === 0 || !!P || left > 0), text };
+}
+function toolNote(k, what) { const f = firmTool(k);
+  return `<div class="note" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px"><span><b>${esc(ME.tools.tools[k].label)}:</b> ${esc(f.text)} ${esc(what)}</span>${f.on && !f.ready ? `<button class="btn sm" type="button" data-buy="1">Buy credits or a plan</button>` : ""}</div>`; }
+function wireBuy(pane) { pane.querySelectorAll("[data-buy]").forEach((b) => b.onclick = () => { tab = "credits"; dash(); }); }
+let ESUI = null;
+function esignPane() {
+  const pane = $("#pane"), f = firmTool("es");
+  pane.innerHTML = toolNote("es", "Each document you send for signature uses one. Drafts are free.") + `<div id="esHost"></div>`;
+  wireBuy(pane);
+  if (!f.on) return;
+  if (!window.WPEsign) { $("#esHost").innerHTML = `<div class="card"><p class="err">eSign didn't load. Refresh the page.</p></div>`; return; }
+  const host = $("#esHost"), d = document.createElement("div"); host.append(d);
+  const p = ME.partner;
+  ESUI = window.WPEsign.mount(d, { base: "/api/esign/partner/", headers: {}, admin: false, me: { name: p.rcic_name || p.contact || "", email: p.notify_email || p.email || "" },
+    onNeedPlan: (msg) => { S.flash = msg || "You have no eSign credits left."; tab = "credits"; dash(); } });
+}
+function payrollPane() {
+  const pane = $("#pane"), f = firmTool("py");
+  pane.innerHTML = toolNote("py", "Each new pay run you save uses one. Fixing or replacing a saved pay run doesn't.") + `<div class="card"><h2>Payroll</h2>
+    <p style="margin:0">Run payroll for the businesses your firm manages: employees, pay stubs, CPP, EI and tax, the amount owed to CRA and the PD7A summary (Alberta for now). Employees see their pay stubs in the WorkerPool employee portal. Your businesses and pay runs are kept under your firm's partner account, private to your firm.</p>
+    <div class="row"><a class="btn${f.on ? "" : " disabled"}" ${f.on ? `href="/tools/payroll/employer/?firm=1"` : `aria-disabled="true"`}>Open payroll →</a></div></div>`;
+  wireBuy(pane);
+}
 async function pickPane() {
   const pane = $("#pane");
   { const r = await api("clients"); S.clients = r.ok ? r.j.rows : S.clients || []; }
   const draw = () => {
     const q = (S.pq || "").trim().toLowerCase(), L = S.clients.filter((x) => !q || [x.name, x.email, x.phone].join(" ").toLowerCase().includes(q)).slice(0, 60);
-    pane.innerHTML = `<div class="stack"><button type="button" class="card" id="toJobs" style="text-align:left;cursor:pointer;font:inherit;color:inherit;padding:12px 16px"><b>💼 Job ads on all 4 job boards</b> <span class="muted">Post an employer's ad to Newcomer, Youth, Aboriginal and Jobs For All Pool in one go →</span></button><div class="card"><h2>Choose your client</h2>
+    pane.innerHTML = `<div class="stack"><button type="button" class="card" id="toJobs" style="text-align:left;cursor:pointer;font:inherit;color:inherit;padding:12px 16px"><b>💼 Job ads on all 4 job boards</b> <span class="muted">Post an employer's ad to Newcomer, Youth, Aboriginal and Jobs For All Pool in one go →</span></button>${firmTool("es").on ? `<button type="button" class="card" data-go="esign" style="text-align:left;cursor:pointer;font:inherit;color:inherit;padding:12px 16px"><b>✍️ eSign documents</b> <span class="muted">Send a document for signature, with a full audit trail and Certificate of Completion →</span></button>` : ""}${firmTool("py").on ? `<button type="button" class="card" data-go="payroll" style="text-align:left;cursor:pointer;font:inherit;color:inherit;padding:12px 16px"><b>🧾 Payroll</b> <span class="muted">Pay stubs, CRA remittance and PD7A for the businesses you manage →</span></button>` : ""}<div class="card"><h2>Choose your client</h2>
         <input id="pkQ" type="search" placeholder="Search your clients: name, email, phone…" value="${esc(S.pq || "")}" autocomplete="off">
         ${L.length ? `<div class="tbl"><table style="min-width:0"><tbody>${L.map((x, i) => `<tr class="click" data-pk="${i}" tabindex="0"><td><b>${esc(x.name || x.email)}</b><br><span class="muted">${esc(x.email || "")}${x.phone ? " · " + esc(x.phone) : ""}</span></td>
           <td class="muted">${[...new Set(x.items.filter((it) => TNAME[it.tool]).map((it) => TNAME[it.tool]))].join(" · ") || "–"}</td><td class="muted" style="white-space:nowrap">${when(x.last)}</td></tr>`).join("")}</tbody></table></div>`
@@ -690,6 +723,7 @@ async function pickPane() {
         <div class="f"><label for="ncE">Email</label><input id="ncE" type="email" value="${esc(/@/.test(q) ? S.pq : "")}"></div><div class="f"><label for="ncP">Phone (optional)</label><input id="ncP" type="tel"></div></div>
         <div class="row"><button class="btn" type="button" id="ncGo">Continue with this client</button></div><div class="err" id="ncErr"></div></div></div>`;
     $("#toJobs").onclick = () => { tab = "jobs"; dash(); };
+    pane.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => { tab = b.dataset.go; dash(); });
     const qi = $("#pkQ"); qi.oninput = () => { S.pq = qi.value; const pos = qi.selectionStart; draw(); const n = $("#pkQ"); n.focus(); n.setSelectionRange(pos, pos); };
     pane.querySelectorAll("[data-pk]").forEach((tr) => tr.onclick = () => { const x = L[+tr.dataset.pk]; go({ name: x.name || x.email, email: String(x.email || "").toLowerCase(), phone: x.phone || "" }); });
     $("#ncGo").onclick = () => { const name = $("#ncN").value.trim(), email = $("#ncE").value.trim().toLowerCase();
