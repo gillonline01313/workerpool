@@ -1,4 +1,4 @@
-// Homepage main news: saved in Admin → Hot & New → Main news, served by /api/news as `main`.
+// Homepage main news: saved in Admin → Immigration news → Main news, served by /api/news as `main`.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";

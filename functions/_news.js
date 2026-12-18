@@ -1,4 +1,4 @@
-// Shared "Hot & New" news feed helpers: starter items and ranking.
+// Shared Immigration news feed helpers: starter items and ranking.
 // Starter items show on the site until the news table exists, and the admin "Add starter items" button saves them.
 const G = "/express-entry-2026/";
 export const NEWS_SEED = [
@@ -32,7 +32,7 @@ export function rankNews(rows) {
 }
 
 
-// Homepage main news (Admin → Hot & New → Main news): one record, shown in the homepage banner, at the top of the
+// Homepage main news (Admin → Immigration news → Main news): one record, shown in the homepage banner, at the top of the
 // homepage news list and at the top of /news/. body is plain text with light formatting (assets/news-format.js).
 export async function ensureMainNews(env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS news_main (id TEXT PRIMARY KEY, title TEXT, body TEXT, buttons TEXT,

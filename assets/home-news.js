@@ -1,71 +1,78 @@
-// Homepage news. The banner shows the main news written in Admin → Hot & New → Main news (formatted by
-// assets/news-format.js). Until one has been saved, a recent pinned Hot story (or the built-in notice) is used instead.
+// Homepage Immigration news. The banner shows the newest news (the main news from Admin → Immigration news → Main news,
+// else the newest item); tapping it opens the full timeline on /news/ at that news. Links typed in the news open the
+// source page directly (assets/news-format.js). The list under "Immigration news" shows the latest few, newest first.
 const flash = document.getElementById("newsFlash");
 const list = document.getElementById("newsList");
-const now = Date.now();
-const week = 7 * 86400000;
+const F = window.wpNewsFormat;
 const notice = {
   id: "cec-458", created: "2026-12-12T00:00:00Z",
   title: "Dec 9 CEC draw · IRCC is reviewing missed invitations",
   summary: "The December 9, 2026 CRS cutoff was 550. IRCC says some candidates missed an invitation in a recent Canadian Experience Class round. As of December 12, no action is needed while IRCC reviews the issue.",
   link: "https://www.canada.ca/en/immigration-refugees-citizenship/services/immigrate-canada/express-entry/rounds-invitations.html"
 };
-const drawURL = "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions-agreements/ministerial-instructions/express-entry-rounds/invitations.html?q=458";
-const recent = item => now >= Date.parse(item.created) && now - Date.parse(item.created) < week;
-function link(item,label) {
+const day = (t) => { const x = Date.parse(t || ""); return x ? new Date(x).toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" }) : ""; };
+const own = (h) => !/^https:/.test(h) || /^https:\/\/(www\.)?workerpool\.ca\//.test(h);
+const timeline = (item) => "/news/#n-" + encodeURIComponent(item.id === "main" ? "main" : item.id);
+
+// A link to a source page (opens on that site) or to a WorkerPool page
+function srcLink(url, label) {
+  const h = F ? F.safeHref(url) : "";
+  if (!h) return null;
   const a = document.createElement("a");
-  a.textContent = label;
-  a.href = "/news/";
-  try {
-    const url = new URL(item.link || "/news/",location.origin);
-    if (url.protocol === "https:" && !url.username && !url.password) {
-      a.href = url.href;
-      if (url.origin !== location.origin) {
-        a.target = "_blank";
-        a.rel = "noopener noreferrer";
-      }
-    }
-  } catch {}
-  if (item.id && item !== notice) a.onclick = () => {
-    navigator.sendBeacon?.("/api/news",new Blob([JSON.stringify({id:item.id})],{type:"application/json"}));
-  };
+  a.href = h;
+  a.textContent = label || (own(h) ? "Read more" : "Open on " + F.host(h) + " ↗");
+  if (!own(h)) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
   return a;
 }
+// Links inside the news text (first one only, so the banner stays short)
+function firstLinkIn(text) {
+  const m = String(text || "").match(/\]\(([^)\s]+)\)|((?:https?:\/\/)+[^\s<)]+)/);
+  return m ? (m[1] || m[2]).replace(/[.,;:!?'"]+$/, "") : "";
+}
+const beacon = (id) => { if (id && id !== "main" && !String(id).startsWith("seed-") && id !== notice.id) navigator.sendBeacon?.("/api/news", new Blob([JSON.stringify({ id })], { type: "application/json" })); };
+
 function show(item) {
   const key = "wp-dismiss-" + item.id + "-" + (item.updated || item.created);
-  try { if (localStorage.getItem(key)) { flash.hidden=true; return; } } catch {}
-  flash.querySelector("summary").textContent = item.title;
-  const p = flash.querySelector("p"), F = window.wpNewsFormat;
-  if (item.id === "main" && F) { p.outerHTML = `<div class="nfBody">${F.render(item.body)}</div>`; }
-  else if (p) p.textContent = item.summary || "";
+  try { if (localStorage.getItem(key)) { flash.hidden = true; return; } } catch {}
+  const main = flash.querySelector(".nfMain");
+  main.href = item === notice ? "/news/" : timeline(item);
+  main.onclick = () => beacon(item.id);
+  flash.querySelector(".nfTitle").textContent = item.title;
+  flash.querySelector(".nfDate").textContent = day(item.created);
+  const prev = item.body !== undefined ? (F ? F.plain(item.body) : "") : (item.summary || "");
+  flash.querySelector(".nfPrev").textContent = prev;
   const actions = flash.querySelector(".newsActions");
-  if (item.id === "main") {
-    actions.replaceChildren(...(item.buttons || []).map(b => link({link:b.link}, b.label)));
-    if (!actions.children.length) actions.append(link({link:"/news/#main"},"Read more"));
-  } else {
-    actions.replaceChildren(link(item,item === notice ? "IRCC notice" : "Read update"));
-    if (item === notice) actions.append(link({link:drawURL},"Draw #458"));
-  }
-  actions.append(link({link:"/#draws"},"Latest draws"));
+  const links = [];
+  if (item.id === "main") for (const b of item.buttons || []) { const a = srcLink(b.link, b.label); if (a) links.push(a); }
+  const src = item.link || firstLinkIn(item.body);
+  if (src && !links.some((a) => a.href === F?.safeHref(src))) { const a = srcLink(src); if (a) { a.onclick = () => beacon(item.id); links.push(a); } }
+  const full = document.createElement("a"); full.href = main.href; full.textContent = "Full timeline →";
+  const draws = document.createElement("a"); draws.href = "/#draws"; draws.textContent = "Latest draws";
+  actions.replaceChildren(...links, full, draws);
   flash.querySelector("button").onclick = () => {
     flash.hidden = true;
-    try { localStorage.setItem(key,"1"); } catch {}
+    try { localStorage.setItem(key, "1"); } catch {}
   };
   flash.hidden = false;
+}
+function row(item, cls) {
+  const a = document.createElement("a");
+  a.href = timeline(item);
+  if (cls) a.className = cls;
+  const d = String(item.id).startsWith("seed-") ? "" : day(item.created);
+  if (d) { const s = document.createElement("small"); s.textContent = d; a.append(s); }
+  const t = document.createElement("span"); t.textContent = item.title; a.append(t);
+  a.onclick = () => beacon(item.id);
+  return a;
 }
 async function headlines() {
   const response = await fetch("/api/news");
   if (!response.ok) throw new Error("news");
-  const {items, main, mainSet} = await response.json();
-  if (main) {
-    show(main);
-    const a = link({link:"/news/#main"}, main.title); a.className = "newsMain"; list.append(a);
-  } else {
-    const priority = items.filter(i=>i.pinned && i.tag==="hot" && recent(i))
-      .sort((a,b)=>Date.parse(b.created)-Date.parse(a.created))[0];
-    if (priority && (mainSet || Date.parse(priority.created)>Date.parse(notice.created))) show(priority);
-    else if (!mainSet && recent(notice)) { show(notice); list.append(link(notice,notice.title)); }
-  }
-  for (const item of items.slice(0,3)) list.append(link(item,item.title));
+  const { items = [], main, mainSet } = await response.json();
+  // newest first, one stream
+  const all = (main ? [main] : []).concat(items).sort((a, b) => (Date.parse(b.created) || 0) - (Date.parse(a.created) || 0));
+  if (!main && !mainSet && Date.parse(notice.created) > (Date.parse(all[0]?.created) || 0) && Date.now() - Date.parse(notice.created) < 7 * 864e5) all.unshift(notice);
+  if (all[0]) show(all[0]);
+  for (const item of all.slice(0, 4)) list.append(item === notice ? (() => { const a = row(notice); a.href = "/news/"; return a; })() : row(item, item.id === "main" ? "newsMain" : ""));
 }
-headlines().catch(()=>{ if (recent(notice)) { show(notice); list.append(link(notice,notice.title)); } });
+headlines().catch(() => { show(notice); });

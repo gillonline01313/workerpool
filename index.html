@@ -601,23 +601,30 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
 #posterClose{position:absolute;right:10px;top:10px;width:40px;height:40px;color:inherit}
 @media(max-width:360px){#posterLinks{gap:10px;font-size:.84rem}}
 #newsFlash{background:var(--surface);border-bottom:1px solid var(--line);color:var(--fg);font-size:.95rem}
-#newsFlash .in{display:flex;align-items:flex-start;gap:8px}
-#newsFlash details{flex:1;border:0;padding:0;margin:0}
-#newsFlash summary{display:flex;align-items:center;gap:10px;cursor:pointer;font:inherit;font-weight:700;min-height:48px;padding:10px 0;line-height:1.35;list-style:none}
-#newsFlash summary::-webkit-details-marker{display:none}
-#newsFlash summary:before{content:"";background:#dc9322;width:9px;height:9px;border-radius:50%;flex:none}
-#newsFlash summary:after{content:"";rotate:none;border:solid var(--accent);border-width:0 2px 2px 0;width:8px;height:8px;transform:rotate(45deg);margin-left:auto;flex:none}
-#newsFlash details[open] summary:after{rotate:none;transform:rotate(225deg)}
-#newsFlash button{font:1.45rem system-ui;background:none;border:0;color:var(--muted);cursor:pointer;width:44px;height:48px}
-#newsFlash p{margin:0;max-width:75ch}
-#newsFlash .nfBody{max-width:78ch;line-height:1.55}#newsFlash .nfBody p{margin:0 0 8px}#newsFlash .nfBody ul{margin:0 0 8px;padding-left:20px}#newsFlash .nfBody li{margin:2px 0}#newsFlash .nfBody a{color:var(--accent);font-weight:650;text-decoration:underline}
-#newsList a.newsMain{font-weight:750}#newsList a.newsMain:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#dc9322;margin-right:8px;vertical-align:1px}
+#newsFlash .in{display:flex;align-items:flex-start;gap:8px;padding-top:12px;padding-bottom:6px}
+#newsFlash .nfCard{flex:1;min-width:0;border-left:4px solid #dc9322;padding-left:12px}
+#newsFlash .nfMain{display:flex;flex-direction:column;gap:3px;color:inherit;text-decoration:none}
+#newsFlash .nfEyebrow{display:flex;align-items:center;gap:8px;font-size:.72rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#b26f0c}
+#newsFlash .nfEyebrow:before{content:"";width:8px;height:8px;border-radius:50%;background:#dc9322;flex:none;animation:nfPulse 1.8s infinite}
+#newsFlash .nfDate{font-weight:650;letter-spacing:0;text-transform:none;color:var(--muted)}
+#newsFlash .nfDate:not(:empty):before{content:"· ";}
+#newsFlash .nfTitle{font-family:var(--display,inherit);font-size:1.08rem;font-weight:750;line-height:1.3}
+#newsFlash .nfMain:hover .nfTitle{text-decoration:underline;text-underline-offset:3px}
+#newsFlash .nfPrev{color:var(--muted);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#newsFlash .nfPrev:empty{display:none}
+#newsFlash button{font:1.45rem system-ui;background:none;border:0;color:var(--muted);cursor:pointer;width:44px;height:44px;flex:none}
+@keyframes nfPulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){#newsFlash .nfEyebrow:before{animation:none}}
+#newsList a.newsMain span{font-weight:750}
 .newsActions,.newsHeading{display:flex;align-items:center;flex-wrap:wrap;gap:4px 18px}
 .newsActions a,.newsPanel a{color:var(--accent-deep);text-decoration:underline;text-underline-offset:3px;font-weight:650;padding:12px 0}
 .newsPanel{margin-bottom:24px}
 .newsHeading{justify-content:space-between}
 .newsHeading h2{margin:0;font-size:1.4rem}
-#newsList a{display:block;border-top:1px solid var(--line)}
+#newsList a{display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--line);text-decoration:none!important;color:var(--fg)!important}
+#newsList a small{color:var(--muted);font-weight:600;font-size:.78rem}
+#newsList a span{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line)}
+#newsList a:hover span{text-decoration-color:var(--accent)}
 </style>
 </head>
 <body>
@@ -682,14 +689,17 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
   window.addEventListener("pagehide",()=>dialog.close());
   window.addEventListener("pageshow",event=>{ if (event.persisted) location.reload(); });
 </script>
-<aside id="newsFlash" aria-label="Important immigration update" hidden>
+<aside id="newsFlash" aria-label="Latest immigration news" hidden>
   <div class="in">
-    <details>
-      <summary></summary>
-      <p></p>
+    <div class="nfCard">
+      <a class="nfMain" href="/news/">
+        <span class="nfEyebrow">Immigration news<span class="nfDate"></span></span>
+        <strong class="nfTitle"></strong>
+        <span class="nfPrev"></span>
+      </a>
       <div class="newsActions"></div>
-    </details>
-    <button type="button" aria-label="Dismiss this update">×</button>
+    </div>
+    <button type="button" aria-label="Dismiss this news">×</button>
   </div>
 </aside>
 
@@ -746,7 +756,7 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
   <section class="draws-sec" id="draws" data-sec="Latest draws">
     <div class="in">
       <section class="dr-card newsPanel" aria-label="Immigration news">
-        <div class="newsHeading"><h2>Immigration news</h2><a href="/news/">All news →</a></div>
+        <div class="newsHeading"><h2>Immigration news</h2><a href="/news/">Full timeline →</a></div>
         <div id="newsList"></div>
       </section>
       <div class="dr-card">
@@ -982,7 +992,7 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
   <div class="in">
     <div class="fgrid">
       <div><a class="logo" href="#top" style="padding:0;margin-bottom:10px">WorkerPool</a><p>A candidate data platform for temporary residents in Canada and foreign workers abroad. Based in Alberta, Canada.</p></div>
-      <div><h4>Candidates</h4><a href="/explore/">Search all job boards</a><a href="/student-pool/">Study options (Student Pool)</a><a href="/about/">About</a><a class="apply" href="/apply/">Create free profile</a><a href="/apply/#signin">Sign in</a><a href="#pricing">Tools &amp; prices</a><a href="/draws/">Latest draws</a><a href="/forum/">Discussion forum</a><a href="/news/">Hot &amp; New updates</a><a href="#faq">FAQ</a></div>
+      <div><h4>Candidates</h4><a href="/explore/">Search all job boards</a><a href="/student-pool/">Study options (Student Pool)</a><a href="/about/">About</a><a class="apply" href="/apply/">Create free profile</a><a href="/apply/#signin">Sign in</a><a href="#pricing">Tools &amp; prices</a><a href="/draws/">Latest draws</a><a href="/forum/">Discussion forum</a><a href="/news/">Immigration news</a><a href="#faq">FAQ</a></div>
       <div><h4>Tools</h4><a href="/tools/calculators/">Immigration calculators</a><a href="/tools/profile-scanner/">Profile Scanner · <span data-p="scan">$9.99</span></a><a href="/tools/bc/">BC Pathway Check</a><a href="/tools/ab/">Alberta Pathway Check</a><a href="/tools/mb/">Manitoba Pathway Check</a><a href="/express-entry-2026/">Express Entry 2026 points</a><a href="/pr-by-job/">PR programs by job</a><a href="/pnp-by-noc/">PNP by NOC</a><a href="/low-crs-options/">Low CRS options</a><a href="/tools/noc/">NOC checker</a><a href="/noc/">NOC codes A to Z</a><a href="/noc-2026/">NOC 2026 changes</a><a href="/tools/wages/">Wage checker</a><a href="/tools/noc-scanner/">NOC Scanner · <span data-p="noc">$4.99</span></a><a href="/tools/flights/">Flight deals</a><a href="/tools/">All tools</a></div>
       <div><h4>Organizations</h4><a href="/business/">WorkerPool for business</a><a href="/tools/payroll/">Payroll</a><a href="/business/#employers">Employers</a><a href="/business/#partners">Licensed partners</a><a href="/b2b/">B2B Data Entry Clients</a><a href="/partners/">Intake forms for RCICs &amp; law firms</a><a href="/esign/">WorkerPool eSign</a><a href="/job-network/">Post jobs</a><a href="#about">Compliance</a><a href="/privacy/">Privacy policy</a><a href="/terms/">Terms of use</a></div>
       <div><h4>Contact</h4><a href="#chat">Live chat (8 a.m. to 11 p.m. MT)</a><p style="user-select:all">hello@workerpool.ca</p><p>Alberta, Canada</p></div>
@@ -1094,8 +1104,8 @@ footer{padding-block:48px 56px;border-top:1px solid var(--line);font-size:.88rem
 <script>window.WPA_PAGE="home";</script>
 <script src="/assets/wpa.js" defer></script>
 <script src="/assets/share.js?v=1" defer></script>
-<script src="/assets/news-format.js?v=1"></script>
-<script src="/assets/home-news.js?v=2" type="module"></script>
+<script src="/assets/news-format.js?v=2"></script>
+<script src="/assets/home-news.js?v=3" type="module"></script>
 <script src="/assets/draws.js?v=5" defer></script>
 <script src="/assets/chat.js?v=8" defer></script>
 

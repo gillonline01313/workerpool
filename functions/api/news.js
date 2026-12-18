@@ -1,4 +1,4 @@
-// Public "Hot & New" news feed. GET lists live items; POST {id} counts a click (used to rank trending items).
+// Public Immigration news feed. GET lists live items; POST {id} counts a click (used to rank trending items).
 import { json, readJson, str } from "../_lib.js";
 import { NEWS_SEED, rankNews, getMainNews, mainNewsLive, mainNewsHistory } from "../_news.js";
 

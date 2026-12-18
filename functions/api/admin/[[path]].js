@@ -98,7 +98,7 @@ export async function onRequestGet({ request, env, params }) {
     const r = await env.DB.prepare(`SELECT id, kind, created, expires, docs_used, docs_max, amount, note FROM scan_passes ORDER BY created DESC LIMIT 1000`).all();
     return json({ ok: true, rows: r.results });
   }
-  if (route === "news-main") { // Hot & New → Main news editor
+  if (route === "news-main") { // Immigration news → Main news editor
     const m = await getMainNews(env);
     return json({ ok: true, rows: m ? [{ ...m, history: await mainNewsHistory(env, 100) }] : [{ history: await mainNewsHistory(env, 100) }] });
   }
@@ -385,7 +385,7 @@ async function adminFile(request, env) {
   return json({ ok: true, emailed });
 }
 
-// "Hot & New" news feed: add, edit, archive, restore, delete, and load starter items.
+// Immigration news feed: add, edit, archive, restore, delete, and load starter items.
 const NEWS_TAGS = ["hot", "new", "trending", "update"];
 async function newsAction(env, route, b) {
   const now = new Date().toISOString();

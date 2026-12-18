@@ -133,7 +133,7 @@ def head(title, desc, url, ld, faqs=None, crumbs=None, extra=""):
 FOOT = f"""<footer class="site">
   <div class="in">
     <p>{DISCLAIMER}</p>
-    <p><a href="/">Home</a> · <a href="/about/">About</a> · <a href="/tools/">Tools</a> · <a href="/tools/calculators/">Calculators</a> · <a href="/tools/noc/">NOC lookup</a> · <a href="/news/">Hot &amp; New</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></p>
+    <p><a href="/">Home</a> · <a href="/about/">About</a> · <a href="/tools/">Tools</a> · <a href="/tools/calculators/">Calculators</a> · <a href="/tools/noc/">NOC lookup</a> · <a href="/news/">Immigration news</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></p>
   </div>
 </footer>
 <script src="/assets/wpa.js" defer></script>
