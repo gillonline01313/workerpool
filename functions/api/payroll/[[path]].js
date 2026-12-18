@@ -7,6 +7,7 @@
 //   POST biz-save {id, data, base} save business details, employees and the draft run (base = last "updated" seen)
 //   POST run-save {bizId, run, items, replaceRunId, notify}   save a pay run, one pay stub per employee
 //   POST stub-edit {id, data, reason, version}                change a pay stub (reason required)
+//   POST run-edit {id, run, items, reason}                    change a saved pay run: dates, its pay stubs, employees added
 //   POST stub-delete {id, reason} / run-delete {id, reason}   delete a pay stub / a whole pay run (kept for the log)
 //   GET  stub-log?id=             change history of one pay stub
 // Employee portal  /api/payroll/emp/*   signed in, and the account email confirmed with a one-time code
@@ -157,6 +158,58 @@ async function app(request, env, route) {
     await env.DB.prepare(`UPDATE payroll_stubs SET data = ?1, gross = ?2, net = ?3, version = version + 1, updated = ?4, revised = ?4, emp_name = ?5 WHERE id = ?6`)
       .bind(it.json, +it.data.res.gross || 0, +it.data.res.net || 0, t, empName(it.data.emp), s.id).run();
     await log(env, request, { ...actor, biz_id: b.id, biz_name: b.name, run_id: s.run_id, stub_id: s.id, emp_id: s.emp_id, emp_name: empName(it.data.emp), pay_date: s.pay_date, action: "stub_edited", reason, before, after: it.data, summary: changeSummary(before, it.data) });
+    return json({ ok: true, runs: await runsFor(env, b.id) });
+  }
+  if (route === "run-edit") {
+    // Change a saved pay run: its dates, any of its pay stubs, and employees added to it. Every changed stub is logged.
+    const r = await env.DB.prepare(`SELECT * FROM payroll_runs WHERE id = ?1 AND deleted IS NULL`).bind(str(body.id, 60)).first();
+    if (!r) return bad("Pay run not found.", 404);
+    const b = await ownBiz(env, user, r.biz_id); if (!b) return bad("Pay run not found.", 404);
+    const reason = str(body.reason, 500); if (reason.length < 3) return bad("Say why the pay run is being changed. It's kept in the change log.");
+    const run = body.run || {};
+    if (!isDate(run.payDate) || !isDate(run.start) || !isDate(run.end)) return bad("Enter the period start, end and pay date.");
+    if (run.payDate !== r.pay_date) {
+      const dup = await env.DB.prepare(`SELECT id FROM payroll_runs WHERE biz_id = ?1 AND pay_date = ?2 AND deleted IS NULL AND id <> ?3`).bind(b.id, run.payDate, r.id).first();
+      if (dup) return bad(`Another pay run already has the pay date ${fmtDate(run.payDate)}.`, 409);
+    }
+    const stubs = (await env.DB.prepare(`SELECT * FROM payroll_stubs WHERE run_id = ?1 AND deleted IS NULL`).bind(r.id).all()).results;
+    const items = Array.isArray(body.items) ? body.items.slice(0, 500) : [];
+    const t = now(), stmts = [], logs = [], dateChanged = run.payDate !== r.pay_date || run.start !== r.start || run.end !== r.end;
+    for (const raw of items) {
+      const it = cleanItem(raw); if (!it) return bad("One of the pay stubs isn't complete.");
+      const old = raw.stubId ? stubs.find((s) => s.id === raw.stubId) : null;
+      if (raw.stubId && !old) return bad("One of the pay stubs was deleted or changed in another window. Reload and try again.", 409);
+      if (old) {
+        const same = old.data === it.json;
+        if (same && !dateChanged) continue;
+        stmts.push(env.DB.prepare(`UPDATE payroll_stubs SET data = ?1, gross = ?2, net = ?3, emp_name = ?4, pay_date = ?5, version = version + 1, updated = ?6, revised = ?6 WHERE id = ?7`)
+          .bind(it.json, +it.data.res.gross || 0, +it.data.res.net || 0, empName(it.data.emp), run.payDate, t, old.id));
+        const before = parse(old.data, {});
+        logs.push({ run_id: r.id, stub_id: old.id, emp_id: old.emp_id, emp_name: empName(it.data.emp), pay_date: run.payDate, action: "stub_edited", reason, before, after: it.data,
+          summary: (same ? "" : changeSummary(before, it.data)) + (dateChanged ? (same ? "" : "; ") + `Pay date ${fmtDate(r.pay_date)} → ${fmtDate(run.payDate)}` : "") });
+      } else {
+        if (stubs.some((s) => s.emp_id === it.empId)) return bad("That employee already has a pay stub in this pay run.");
+        const sid = rid("pstub");
+        stmts.push(env.DB.prepare(`INSERT INTO payroll_stubs (id, run_id, biz_id, emp_id, emp_name, pay_date, gross, net, data, version, created, updated) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,1,?10,?10)`)
+          .bind(sid, r.id, b.id, it.empId, empName(it.data.emp), run.payDate, +it.data.res.gross || 0, +it.data.res.net || 0, it.json, t));
+        logs.push({ run_id: r.id, stub_id: sid, emp_id: it.empId, emp_name: empName(it.data.emp), pay_date: run.payDate, action: "stub_created", reason: "Added to a saved pay run: " + reason, after: it.data, summary: changeSummary(null, it.data) });
+      }
+    }
+    // stubs not sent keep their amounts but follow the run's new dates
+    if (dateChanged) for (const s of stubs.filter((s) => !items.some((i) => i.stubId === s.id))) {
+      stmts.push(env.DB.prepare(`UPDATE payroll_stubs SET pay_date = ?1, version = version + 1, updated = ?2, revised = ?2 WHERE id = ?3`).bind(run.payDate, t, s.id));
+      logs.push({ run_id: r.id, stub_id: s.id, emp_id: s.emp_id, emp_name: s.emp_name, pay_date: run.payDate, action: "stub_edited", reason, before: parse(s.data, {}), after: parse(s.data, {}), summary: `Pay date ${fmtDate(r.pay_date)} → ${fmtDate(run.payDate)}` });
+    }
+    if (!stmts.length && !dateChanged) return bad("Nothing was changed.");
+    const d = parse(r.data, {}); if (run.employer && typeof run.employer === "object") d.employer = run.employer;
+    stmts.push(env.DB.prepare(`UPDATE payroll_runs SET pay_date = ?1, start = ?2, end = ?3, data = ?4, updated = ?5 WHERE id = ?6`).bind(run.payDate, run.start, run.end, JSON.stringify(d), t, r.id));
+    await env.DB.batch(stmts);
+    const parts = [];
+    if (dateChanged) parts.push(`Dates ${fmtDate(r.start)}–${fmtDate(r.end)}, paid ${fmtDate(r.pay_date)} → ${fmtDate(run.start)}–${fmtDate(run.end)}, paid ${fmtDate(run.payDate)}`);
+    const nEd = logs.filter((l) => l.action === "stub_edited").length, nNew = logs.filter((l) => l.action === "stub_created").length;
+    if (nEd) parts.push(`${nEd} pay stub${nEd === 1 ? "" : "s"} changed`); if (nNew) parts.push(`${nNew} added`);
+    await log(env, request, { ...actor, biz_id: b.id, biz_name: b.name, run_id: r.id, pay_date: run.payDate, action: "run_edited", reason, summary: parts.join("; ") });
+    for (const l of logs) await log(env, request, { ...actor, biz_id: b.id, biz_name: b.name, ...l });
     return json({ ok: true, runs: await runsFor(env, b.id) });
   }
   if (route === "stub-delete") {

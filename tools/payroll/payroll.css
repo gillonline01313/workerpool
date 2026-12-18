@@ -134,3 +134,4 @@ footer.site{padding-block:28px 44px;font-size:.84rem;color:var(--muted)}
   body.printmode .sheet{border:0;padding:0;break-inside:avoid;page-break-after:always}
   body.printmode .sheet:last-child{page-break-after:auto}
 }
+.modal td input{width:76px}

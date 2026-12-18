@@ -148,7 +148,7 @@
   $("empList").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-del]"); if (!b) return;
     const e = S.employees.find((x) => x.id === b.dataset.del);
-    if (!confirm(`Remove ${empName(e)}? Their saved pay stubs stay in Pay runs & stubs, but they'll no longer see them in the employee portal.`)) return;
+    if (!confirm(`Remove ${empName(e)}? Their saved pay stubs stay in Payroll history, but they'll no longer see them in the employee portal.`)) return;
     S.employees = S.employees.filter((x) => x.id !== b.dataset.del); delete S.current.inputs[b.dataset.del]; save(); renderEmps();
   });
 
@@ -283,7 +283,7 @@
           ${items.map((it) => { const x = it.res; return `<tr class="stubrow"><td>${esc(U.empName(it.emp))}${it.revised ? `<span class="badge">Revised</span>` : ""}</td><td>${money(x.gross)}</td><td>${money(num(x.cpp) + num(x.cpp2))}</td><td>${money(x.ei)}</td><td>${money(x.tax)}</td><td>${money(num(x.rrsp) + num(x.union) + num(x.afterTax))}</td><td><b>${money(x.net)}</b></td>
             <td><button class="btn ghost sm" data-view="${it.stubId}">View</button> <button class="btn ghost sm" data-edit="${it.stubId}">Edit</button> <button class="btn ghost sm" data-hist="${it.stubId}">History</button> <button class="btn danger sm" data-rmstub="${it.stubId}">Delete</button></td></tr>`; }).join("")}
           </tbody></table></div>
-          <div class="row end"><button class="btn ghost sm" data-print="${r.id}">Print or save all pay stubs</button><button class="btn danger sm" data-rmrun="${r.id}">Delete this pay run</button></div>
+          <div class="row end"><button class="btn sm" data-editrun="${r.id}">Edit pay run</button><button class="btn ghost sm" data-print="${r.id}">Print or save all pay stubs</button><button class="btn danger sm" data-rmrun="${r.id}">Delete this pay run</button></div>
           <div class="stubs" data-show="${r.id}"></div>
         </div></details>`;
     }).join("");
@@ -298,6 +298,7 @@
     if (b.hasAttribute("data-close")) { b.closest("[data-show]").innerHTML = ""; return; }
     if (b.dataset.printone) { const f = findStub(b.dataset.printone); U.printSheets(U.stubHTML(f.run, withYtd(f.run, f.it))); return; }
     if (b.dataset.print) { const r = RUNS.find((x) => x.id === b.dataset.print); U.printSheets(r.items.map((it) => U.stubHTML(r, withYtd(r, it))).join("")); return; }
+    if (b.dataset.editrun) return editRun(b.dataset.editrun);
     if (b.dataset.edit) return editStub(b.dataset.edit);
     if (b.dataset.hist) return stubHistory(b.dataset.hist);
     if (b.dataset.rmstub) {
@@ -393,13 +394,88 @@
     document.addEventListener("keydown", function k(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", k); } });
     const first = m.querySelector("[data-i]"); if (first) first.focus();
   }
+  /* Edit a whole saved pay run: dates, every employee's hours and pay, add employees left out. Recalculates each line. */
+  function editRun(runId) {
+    const run = RUNS.find((r) => r.id === runId); if (!run) return;
+    const dates = { payDate: run.payDate, start: run.start, end: run.end };
+    // one line per pay stub, using the employee's pay details as they were on that stub
+    const lines = run.items.map((it) => ({ stubId: it.stubId, empId: it.empId, emp: JSON.parse(JSON.stringify(it.emp)), input: Object.assign({ regHours: "", otHours: "", statHours: "", vacTakenPay: "", bonus: "", otherTaxable: "", afterTax: "" }, it.input), orig: it, touched: false }));
+    const cols = [["regHours", "Regular hours"], ["otHours", "Overtime hours"], ["statHours", "Holiday hours"], ["vacTakenPay", "Vacation taken ($)"], ["bonus", "Bonus ($)"], ["otherTaxable", "Other taxable ($)"], ["afterTax", "One-time deduction ($)"]];
+    const m = document.createElement("div"); m.className = "modal"; m.setAttribute("role", "dialog"); m.setAttribute("aria-modal", "true");
+    const calcLine = (l) => {
+      const base = S.employees.find((e) => e.id === l.empId) || l.emp;
+      const ytd = U.ytdBefore(stubsOf(l.empId), dates.payDate, base.ytd, base.ytdYear, l.stubId);
+      return E.calcPay(l.emp, l.input, ytd, opts(run.freq));
+    };
+    const draw = () => {
+      const res = lines.map((l) => (l.touched || !l.stubId || dates.payDate !== run.payDate ? calcLine(l) : l.orig.res));
+      const notIn = S.employees.filter((e) => e.active && !lines.some((l) => l.empId === e.id));
+      const tot = (k) => res.reduce((a, r) => a + num(r[k]), 0);
+      m.innerHTML = `<div class="panel" style="width:min(1100px,100%)">
+        <div class="row"><h2 style="flex:1">Edit pay run of ${esc(fmtDate(run.payDate))}</h2><button class="btn ghost sm" data-x>Close</button></div>
+        <p class="sub">Change the dates or anyone's hours and pay; each changed line is recalculated with CRA's formulas. Lines you don't touch keep their amounts. Employees see changed pay stubs marked "Revised", and every change goes in the change log with your reason. To correct a single amount by hand, use <b>Edit</b> on that line instead.</p>
+        <div class="grid">
+          <div class="f"><label>Period start</label><input type="date" data-d="start" value="${esc(dates.start)}"></div>
+          <div class="f"><label>Period end</label><input type="date" data-d="end" value="${esc(dates.end)}"></div>
+          <div class="f"><label>Pay date</label><input type="date" data-d="payDate" value="${esc(dates.payDate)}"></div>
+        </div>
+        <div class="tw"><table><thead><tr><th>Employee</th><th>Pay</th><th>Gross</th><th>Net pay</th>${cols.map(([, l]) => `<th>${l}</th>`).join("")}</tr></thead><tbody>
+        ${lines.map((l, i) => { const r = res[i], was = l.orig ? l.orig.res : null, ch = was && Math.abs(num(was.net) - num(r.net)) >= 0.005;
+          return `<tr><td>${esc(U.empName(l.emp))}${l.stubId ? "" : ' <span class="badge">New</span>'}</td><td>${l.emp.payType === "salary" ? money(num(l.emp.salary) / (E.FREQ[run.freq] || 26)) : money(num(l.emp.rate)) + "/h"}</td>
+            <td data-g="${i}">${money(r.gross)}</td><td data-n="${i}"><b>${money(r.net)}</b>${ch ? `<div class="sub">was ${money(was.net)}</div>` : ""}</td>
+            ${cols.map(([k]) => `<td><input data-l="${i}" data-k="${k}" type="number" step="0.01" min="0" value="${esc(l.input[k])}" aria-label="${k}"></td>`).join("")}</tr>`; }).join("")}
+        </tbody><tfoot><tr><td>Total</td><td></td><td data-tg>${money(tot("gross"))}</td><td data-tn>${money(tot("net"))}</td>${cols.map(() => "<td></td>").join("")}</tr></tfoot></table></div>
+        ${notIn.length ? `<div class="row"><div class="f" style="min-width:240px"><label>Add an employee left out of this pay run</label><select data-add><option value="">Choose…</option>${notIn.map((e) => `<option value="${esc(e.id)}">${esc(U.empName(e))}</option>`).join("")}</select></div></div>` : ""}
+        <div class="kpis" data-k2><div class="kpi"><span>Gross</span><b>${money(tot("gross"))}</b></div><div class="kpi"><span>Net pay</span><b>${money(tot("net"))}</b></div><div class="kpi"><span>Employer's share</span><b>${money(res.reduce((a, r) => a + num((r.employer || {}).total), 0))}</b></div><div class="kpi main"><span>Remit to CRA</span><b>${money(tot("remit"))}</b></div></div>
+        <div class="f"><label for="erReason">Reason for the change <small>(required, kept in the change log)</small></label><input id="erReason" maxlength="500" placeholder="e.g. Overtime missed for two employees" value="${esc(m._reason || "")}"></div>
+        <div class="err" id="erErr"></div>
+        <div class="row end"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-save>Save changes</button></div>
+      </div>`;
+      m._res = res;
+    };
+    const refresh = () => {
+      const res = lines.map((l) => (l.touched || !l.stubId || dates.payDate !== run.payDate ? calcLine(l) : l.orig.res)); m._res = res;
+      const tot = (k) => res.reduce((a, r) => a + num(r[k]), 0);
+      res.forEach((r, i) => { const was = lines[i].orig ? lines[i].orig.res : null, ch = was && Math.abs(num(was.net) - num(r.net)) >= 0.005;
+        m.querySelector(`[data-g="${i}"]`).textContent = money(r.gross);
+        m.querySelector(`[data-n="${i}"]`).innerHTML = `<b>${money(r.net)}</b>${ch ? `<div class="sub">was ${money(was.net)}</div>` : ""}`; });
+      m.querySelector("[data-tg]").textContent = money(tot("gross")); m.querySelector("[data-tn]").textContent = money(tot("net"));
+      m.querySelector("[data-k2]").innerHTML = `<div class="kpi"><span>Gross</span><b>${money(tot("gross"))}</b></div><div class="kpi"><span>Net pay</span><b>${money(tot("net"))}</b></div><div class="kpi"><span>Employer's share</span><b>${money(res.reduce((a, r) => a + num((r.employer || {}).total), 0))}</b></div><div class="kpi main"><span>Remit to CRA</span><b>${money(tot("remit"))}</b></div>`;
+    };
+    m.addEventListener("input", (ev) => { const t = ev.target; if (t.dataset.l != null && t.dataset.k) { const l = lines[+t.dataset.l]; l.input[t.dataset.k] = t.value; l.touched = true; refresh(); } });
+    m.addEventListener("change", (ev) => {
+      const t = ev.target;
+      if (t.dataset.d) { dates[t.dataset.d] = t.value; if (t.dataset.d === "payDate") lines.forEach((l) => (l.touched = true)); keep(); draw(); }
+      if (t.hasAttribute("data-add") && t.value) { const e = S.employees.find((x) => x.id === t.value); lines.push({ stubId: null, empId: e.id, emp: JSON.parse(JSON.stringify(e)), input: { regHours: "", otHours: "", statHours: "", vacTakenPay: "", bonus: "", otherTaxable: "", afterTax: "" }, orig: null, touched: true }); keep(); draw(); }
+    });
+    const keep = () => { const r = m.querySelector("#erReason"); if (r) m._reason = r.value; };
+    const close = () => m.remove();
+    m.addEventListener("click", async (ev) => {
+      if (ev.target === m || ev.target.closest("[data-x]")) return close();
+      if (!ev.target.closest("[data-save]")) return;
+      keep(); const err = m.querySelector("#erErr"); const reason = (m._reason || "").trim();
+      if (reason.length < 3) { err.textContent = "Enter the reason for the change."; m.querySelector("#erReason").focus(); return; }
+      if (!dates.payDate || !dates.start || !dates.end) { err.textContent = "Enter the period start, end and pay date."; return; }
+      const dateChanged = dates.payDate !== run.payDate || dates.start !== run.start || dates.end !== run.end;
+      const items = lines.map((l, i) => ({ l, r: m._res[i] })).filter(({ l }) => l.touched || !l.stubId)
+        .map(({ l, r }) => ({ stubId: l.stubId, empId: l.empId, emp: l.emp, input: l.input, res: r }));
+      if (!items.length && !dateChanged) { err.textContent = "Nothing was changed."; return; }
+      const btn = ev.target.closest("[data-save]"); btn.disabled = true; btn.textContent = "Saving…";
+      try {
+        const j = await api("/api/payroll/app/run-edit", { id: run.id, reason, run: Object.assign({}, dates, { employer: run.employer }), items });
+        RUNS = j.runs; close(); openRun = run.id; renderRuns();
+      } catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = "Save changes"; }
+    });
+    document.addEventListener("keydown", function k(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", k); } });
+    draw(); document.body.appendChild(m);
+  }
   async function stubHistory(id) {
     const f = findStub(id);
     const m = document.createElement("div"); m.className = "modal";
     m.innerHTML = `<div class="panel"><div class="row"><h2 style="flex:1">Change history: ${esc(U.empName(f.it.emp))}, ${esc(fmtDate(f.run.payDate))}</h2><button class="btn ghost sm" data-x>Close</button></div><div id="hBody">Loading…</div></div>`;
     document.body.appendChild(m);
     m.addEventListener("click", (ev) => { if (ev.target === m || ev.target.closest("[data-x]")) m.remove(); });
-    const A = { stub_created: "Created", stub_edited: "Changed", stub_deleted: "Deleted" };
+    const A = { stub_created: "Created", stub_edited: "Changed", stub_deleted: "Deleted", run_edited: "Pay run changed" };
     try {
       const j = await api("/api/payroll/app/stub-log?id=" + encodeURIComponent(id));
       m.querySelector("#hBody").innerHTML = `<div class="tw"><table><thead><tr><th>When</th><th>What</th><th>By</th><th style="text-align:left">Reason</th><th style="text-align:left">Changes</th></tr></thead><tbody>${j.rows.map((r) => `<tr><td>${esc(fmtTime(r.t))}</td><td>${esc(A[r.action] || r.action)}</td><td>${esc(r.actor_email || "")}</td><td style="white-space:normal;text-align:left">${esc(r.reason || "")}</td><td style="text-align:left;white-space:normal">${esc(r.summary || "")}</td></tr>`).join("")}</tbody></table></div>`;
