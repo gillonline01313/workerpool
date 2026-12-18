@@ -6,6 +6,7 @@
 //   GET  biz?id=                  business data + every pay run and pay stub (deleted ones left out)
 //   POST biz-save {id, data, base} save business details, employees and the draft run (base = last "updated" seen)
 //   POST run-save {bizId, run, items, replaceRunId, notify}   save a pay run, one pay stub per employee
+//   GET sheets?stub= | sheets?run=   what the pay stub sheet needs (run, employer, stubs, year-to-date sources), deleted ones included
 //   POST stub-edit {id, data, reason, version}                change a pay stub (reason required)
 //   POST run-edit {id, run, items, reason}                    change a saved pay run: dates, its pay stubs, employees added
 //   POST stub-delete {id, reason} / run-delete {id, reason}   delete a pay stub / a whole pay run (kept for the log)
@@ -433,6 +434,31 @@ async function admin(request, env, route) {
         (SELECT MAX(r.pay_date) FROM payroll_runs r WHERE r.biz_id = b.id AND r.deleted IS NULL) AS last_pay
       FROM payroll_biz b WHERE b.deleted IS NULL ORDER BY b.updated DESC LIMIT 2000`).all();
     return json({ ok: true, rows: r.results });
+  }
+  if (route === "sheets") {
+    // For admin downloads: one pay stub (any state) or every pay stub of a pay run (live ones; a deleted run gives those deleted with it)
+    const sid = url.searchParams.get("stub"), rId = url.searchParams.get("run");
+    let run, stubs;
+    if (sid) {
+      const s = await env.DB.prepare(`SELECT * FROM payroll_stubs WHERE id = ?1`).bind(sid).first(); if (!s) return bad("Pay stub not found.", 404);
+      run = await env.DB.prepare(`SELECT * FROM payroll_runs WHERE id = ?1`).bind(s.run_id).first(); stubs = [s];
+    } else {
+      run = await env.DB.prepare(`SELECT * FROM payroll_runs WHERE id = ?1`).bind(rId || "").first(); if (!run) return bad("Pay run not found.", 404);
+      stubs = (await env.DB.prepare(run.deleted ? `SELECT * FROM payroll_stubs WHERE run_id = ?1 AND deleted = ?2 ORDER BY emp_name` : `SELECT * FROM payroll_stubs WHERE run_id = ?1 AND deleted IS NULL ORDER BY emp_name`)
+        .bind(run.id, ...(run.deleted ? [run.deleted] : [])).all()).results;
+    }
+    if (!run) return bad("Pay run not found.", 404);
+    const b = await bizRow(env, run.biz_id), bd = b ? parse(b.data, {}) : {}, rd = parse(run.data, {});
+    const emps = {}, ids = [...new Set(stubs.map((s) => s.emp_id))];
+    for (const e of bd.employees || []) if (e && ids.includes(e.id)) emps[e.id] = { opening: e.ytd || null, openingYear: e.ytdYear || null };
+    const all = [];
+    for (const id of ids) (await env.DB.prepare(`SELECT s.id, s.emp_id, s.pay_date, s.data FROM payroll_stubs s JOIN payroll_runs r ON r.id = s.run_id
+      WHERE s.biz_id = ?1 AND s.emp_id = ?2 AND s.deleted IS NULL AND r.deleted IS NULL`).bind(run.biz_id, id).all()).results
+      .forEach((x) => { const d = parse(x.data, {}); all.push({ id: x.id, empId: x.emp_id, payDate: x.pay_date, res: d.res || {}, input: d.input || {} }); });
+    return json({ ok: true, biz: b ? { id: b.id, name: b.name } : null,
+      run: { id: run.id, payDate: run.pay_date, start: run.start, end: run.end, freq: run.freq, employer: rd.employer || bd.employer || {}, deleted: run.deleted },
+      employees: emps, all,
+      stubs: stubs.map((s) => { const d = parse(s.data, {}); return { id: s.id, empId: s.emp_id, payDate: s.pay_date, emp: d.emp || {}, input: d.input || {}, res: d.res || {}, revised: s.revised, deleted: s.deleted }; }) });
   }
   if (route === "stub") {
     const s = await env.DB.prepare(`SELECT * FROM payroll_stubs WHERE id = ?1`).bind(url.searchParams.get("id") || "").first();
