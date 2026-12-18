@@ -12,15 +12,15 @@
    To add a form: add it to FORMS below and set ready: 1 on its catalog entry. Never change a form key that has intakes.
 
    Versions: every intake stores the form version it was started on (form_v). Intakes from before versions existed
-   (form_v empty) use the frozen copy in intake-forms-v1.js. Intakes started on form_v 2 use intake-forms-v2.js, form_v 3 intake-forms-v3.js.
-   A client part-way through, or a submitted file, never changes under them. This file is the current version (FORM_V).
-   Edit questions freely here for new intakes; when an edit would change what earlier intakes on this version see,
-   copy this file to intake-forms-v<N>.js, raise FORM_V and add it to formOf(). Always look a form up with formOf(intake),
+   (form_v empty) use the frozen copy in intake-forms-v1.js, and form_v 2 intakes use intake-forms-v2.js (their questions
+   were reorganized since). Every intake on form_v 3 or later uses this file.
+   RULE (owner's decision, December 18, 2026): a change to a form also reaches forms clients have already started.
+   Don't freeze new versions. Keep question and document keys stable when editing, so saved answers and uploads stay
+   attached; rename a key only with an upgrade step like upgradeIntake(). Always look a form up with formOf(intake),
    never FORMS[key] directly. */
 
 import { FORMS as FORMS_V1 } from "./intake-forms-v1.js";
 import { FORMS as FORMS_V2 } from "./intake-forms-v2.js";
-import { FORMS as FORMS_V3 } from "./intake-forms-v3.js";
 
 const YN = ["Yes", "No"];
 export const COUNTRIES = ["Afghanistan","Albania","Algeria","Andorra","Angola","Antigua and Barbuda","Argentina","Armenia","Australia","Austria","Azerbaijan","Bahamas","Bahrain","Bangladesh","Barbados","Belarus","Belgium","Belize","Benin","Bhutan","Bolivia","Bosnia and Herzegovina","Botswana","Brazil","Brunei","Bulgaria","Burkina Faso","Burundi","Cabo Verde","Cambodia","Cameroon","Canada","Central African Republic","Chad","Chile","China","Colombia","Comoros","Congo (Democratic Republic)","Congo (Republic)","Costa Rica","Côte d'Ivoire","Croatia","Cuba","Cyprus","Czechia","Denmark","Djibouti","Dominica","Dominican Republic","Ecuador","Egypt","El Salvador","Equatorial Guinea","Eritrea","Estonia","Eswatini","Ethiopia","Fiji","Finland","France","Gabon","Gambia","Georgia","Germany","Ghana","Greece","Grenada","Guatemala","Guinea","Guinea-Bissau","Guyana","Haiti","Honduras","Hong Kong SAR","Hungary","Iceland","India","Indonesia","Iran","Iraq","Ireland","Israel","Italy","Jamaica","Japan","Jordan","Kazakhstan","Kenya","Kiribati","Korea (North)","Korea (South)","Kosovo","Kuwait","Kyrgyzstan","Laos","Latvia","Lebanon","Lesotho","Liberia","Libya","Liechtenstein","Lithuania","Luxembourg","Macao SAR","Madagascar","Malawi","Malaysia","Maldives","Mali","Malta","Marshall Islands","Mauritania","Mauritius","Mexico","Micronesia","Moldova","Monaco","Mongolia","Montenegro","Morocco","Mozambique","Myanmar","Namibia","Nauru","Nepal","Netherlands","New Zealand","Nicaragua","Niger","Nigeria","North Macedonia","Norway","Oman","Pakistan","Palau","Palestinian Authority","Panama","Papua New Guinea","Paraguay","Peru","Philippines","Poland","Portugal","Qatar","Romania","Russia","Rwanda","Saint Kitts and Nevis","Saint Lucia","Saint Vincent and the Grenadines","Samoa","San Marino","Sao Tome and Principe","Saudi Arabia","Senegal","Serbia","Seychelles","Sierra Leone","Singapore","Slovakia","Slovenia","Solomon Islands","Somalia","South Africa","South Sudan","Spain","Sri Lanka","Sudan","Suriname","Sweden","Switzerland","Syria","Taiwan","Tajikistan","Tanzania","Thailand","Timor-Leste","Togo","Tonga","Trinidad and Tobago","Tunisia","Türkiye","Turkmenistan","Tuvalu","Uganda","Ukraine","United Arab Emirates","United Kingdom","United States","Uruguay","Uzbekistan","Vanuatu","Vatican City","Venezuela","Vietnam","Yemen","Zambia","Zimbabwe","Stateless"];
@@ -2875,9 +2875,12 @@ const D_WP_TAX = [
 const WP_KEYS = ["wp-lmia-out", "wp-exempt-out", "c11-out", "c16-out", "sowp-out", "iec-out", "wp-ext", "wp-renew", "c11-in", "c16-in", "pgwp", "sowp-in", "bowp", "vowp", "restore-wp"];
 const withWpTax = (f) => {
   if (!WP_KEYS.includes(f.key)) return f;
-  const keep = f.docs.filter((d) => !(d.k === "pay" && /T4|pay stubs/i.test(d.l) && f.key !== "vowp") && !D_WP_TAX.some((x) => x.k === d.k));
+  const old = f.docs.some((d) => d.k === "pay" && /T4|pay stubs/i.test(d.l) && f.key !== "vowp");
+  const keep = f.docs.filter((d) => !(old && d.k === "pay") && !D_WP_TAX.some((x) => x.k === d.k));
+  // where the form had the older "pay" slot, the pay stub slot keeps that key so files already uploaded stay attached
+  const tax = old ? D_WP_TAX.map((d) => (d.k === "paystubs3" ? { ...d, k: "pay" } : d)) : D_WP_TAX;
   const at = keep.findIndex((d) => d.k === "edu_canada"); const i = at < 0 ? keep.length : at + 1;
-  return { ...f, docs: [...keep.slice(0, i), ...D_WP_TAX, ...keep.slice(i)] };
+  return { ...f, docs: [...keep.slice(0, i), ...tax, ...keep.slice(i)] };
 };
 
 export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, C11_OUT, C16_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, C11_IN, C16_IN, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR, BCPNP_SKILLS, AAIP_WORKER].map(withWpTax).map((f) => [f.key, f]));
@@ -2888,15 +2891,12 @@ export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OU
 export const FORM_V = 4;
 // The form an intake uses: its own version, plus any documents the team requested for it. extra = custom documents,
 // asked = keys still being requested: those always show (whatever the answers) and are required until uploaded.
-// form_v 1 (or empty) → intake-forms-v1.js. form_v 2 → intake-forms-v2.js. form_v 3 → intake-forms-v3.js. form_v >= 4 → this file.
-const LIVE_ON_V3 = new Set(["aaip-worker"]);
+// form_v 1 (or empty) → intake-forms-v1.js. form_v 2 → intake-forms-v2.js. form_v >= 3 → this file (changes reach forms already started).
 export function formOf(row, extra, asked) {
   if (!row) return null;
   const k = row.form_key, v = Number(row.form_v) || 1;
-  const frozen = v >= 4 ? null : v >= 3 ? FORMS_V3 : v >= 2 ? FORMS_V2 : FORMS_V1;
-  // The Alberta PNP form was live for less than an hour on version 3: those intakes use the current form.
-  const live = v === 3 && LIVE_ON_V3.has(k);
-  const f = (!live && frozen && frozen[k]) || FORMS[k];
+  const frozen = v >= 3 ? null : v >= 2 ? FORMS_V2 : FORMS_V1;   // version 3 and later: always the current form
+  const f = (frozen && frozen[k]) || FORMS[k];
   if (!f) return null;
   const qs = (extra || []).filter((x) => x.q);   // questions the team added when sending parts of the form back
   const add = (extra || []).filter((x) => !x.q && !f.docs.some((d) => d.k === x.k));
