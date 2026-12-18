@@ -417,6 +417,23 @@ async function newsAction(env, route, b) {
       .bind(title, body, JSON.stringify(buttons), starts || null, ends || null, active, now, published).run();
     return json({ ok: true, updated: now, moved });
   }
+  if (route === "news-main-history-save") { // edit one earlier main news (headline, text, buttons, date)
+    const id = str(b.id, 64), title = str(b.title, 200), body = str(b.body, 6000), date = str(b.date, 10);
+    if (!id || !title) return json({ ok: false, error: "Add a headline." }, 400);
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ ok: false, error: "Use dates like 2026-12-31." }, 400);
+    const buttons = [];
+    for (const x of Array.isArray(b.buttons) ? b.buttons.slice(0, 3) : []) {
+      const label = str(x && x.label, 40), link = str(x && x.link, 400);
+      if (!label && !link) continue;
+      if (!label || !link) return json({ ok: false, error: "Each button needs a label and a link." }, 400);
+      if (!/^(\/(?!\/)|https:\/\/)/.test(link)) return json({ ok: false, error: "Button links must start with / (a page on this site) or https://" }, 400);
+      buttons.push({ label, link });
+    }
+    await ensureMainNews(env);
+    await env.DB.prepare(`UPDATE news_main_history SET title = ?1, body = ?2, buttons = ?3, shown_from = COALESCE(?4, shown_from) WHERE id = ?5`)
+      .bind(title, body, JSON.stringify(buttons), date ? date + "T12:00:00Z" : null, id).run();
+    return json({ ok: true });
+  }
   if (route === "news-main-history-delete") { // remove one entry from the timeline
     await ensureMainNews(env);
     await env.DB.prepare(`DELETE FROM news_main_history WHERE id = ?1`).bind(str(b.id, 64)).run();

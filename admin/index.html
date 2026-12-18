@@ -1705,15 +1705,15 @@ function mainNewsHtml(){
       <label>Headline <span id="nmCount" class="nm-count"></span><input id="nmTitle" maxlength="200" value="${esc(m.title)}" placeholder="e.g. Dec 9 CEC draw · IRCC is reviewing missed invitations"></label>
       <div class="nm-tb" role="toolbar" aria-label="Formatting"><button type="button" data-nf="b" title="Bold"><b>B</b></button><button type="button" data-nf="i" title="Italic"><i>I</i></button><button type="button" data-nf="link" title="Link">🔗 Link</button><button type="button" data-nf="list" title="Bullet points">• List</button><button type="button" data-nf="para" title="New paragraph">¶ Paragraph</button></div>
       <textarea id="nmBody" rows="9" maxlength="6000" placeholder="The full update. Select text and click B, I or Link to format it.">${esc(m.body)}</textarea>
-      <p class="nm-hint">**bold** · *italic* · [link text](https://…) · start a line with "- " for a bullet · blank line for a new paragraph</p>
+      <p class="nm-hint">**bold** · *italic* · [link text](https://…) · paste a web address and it becomes a clickable link · start a line with "- " for a bullet · blank line for a new paragraph</p>
       <div class="nm-btns"><b>Buttons <span style="font-weight:400;color:var(--muted)">(optional, up to 3)</span></b>${[0,1,2].map(i=>`<div><input data-bl="${i}" placeholder="Label, e.g. IRCC notice" maxlength="40" value="${esc((b[i]||{}).label||"")}"><input data-bh="${i}" placeholder="https://… or /page/" maxlength="400" value="${esc((b[i]||{}).link||"")}"></div>`).join("")}</div>
       <div class="nm-dates"><label>Show from <input type="date" id="nmStart" value="${esc(m.starts||"")}"></label><label>Until <input type="date" id="nmEnd" value="${esc(m.ends||"")}"></label><span style="color:var(--muted);font-size:.8rem">Empty = no limit</span></div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="dl" id="nmSave" style="background:var(--accent);color:#fff;border-color:var(--accent)">Save and publish</button><span id="nmMsg" style="font-size:.85rem;color:var(--muted)">${m.updated?"Last saved "+when(m.updated):"Not saved yet. The homepage shows the built-in notice until you save."}</span></div>
     </div>
     <div><b style="font-size:.85rem">Preview: homepage banner</b><div class="nm-prev" id="nmPrev"></div>
-      <div class="nm-hist"><b style="font-size:.85rem">Earlier main news (timeline on the News page)</b>
-      <p style="color:var(--muted);font-size:.78rem;margin:2px 0 6px">Saving with a new headline moves the current one here. Fixing the text of the same headline doesn't.</p>
-      ${(data.newsMainHistory||[]).length?`<ol>${data.newsMainHistory.map(h=>`<li><span>${esc(when(h.shown_from||h.replaced))} – ${esc(when(h.replaced))}</span><b>${esc(h.title)}</b><button type="button" data-nmdel="${esc(h.id)}" title="Remove from the timeline">Remove</button></li>`).join("")}</ol>`:`<p style="color:var(--muted);font-size:.82rem;margin:0">None yet.</p>`}</div></div></div></div>`;
+      <div class="nm-hist"><b style="font-size:.85rem">Earlier main news (still listed on the News page)</b>
+      <p style="color:var(--muted);font-size:.78rem;margin:2px 0 6px">Saving with a new headline moves the current one here. Fixing the text of the same headline doesn't. Click Edit to change any of them.</p>
+      ${(data.newsMainHistory||[]).length?`<ol>${data.newsMainHistory.map(h=>`<li><span>${esc(when(h.shown_from||h.replaced))} – ${esc(when(h.replaced))}</span><b>${esc(h.title)}</b><span style="display:flex;gap:6px"><button type="button" data-nmed="${esc(h.id)}">Edit</button><button type="button" data-nmdel="${esc(h.id)}" title="Remove from the News page">Remove</button></span></li>`).join("")}</ol>`:`<p style="color:var(--muted);font-size:.82rem;margin:0">None yet.</p>`}</div></div></div></div>`;
 }
 function mainNewsPreview(){
   const F=window.wpNewsFormat, m=nm, el=$("#nmPrev"); if(!el) return;
@@ -1725,8 +1725,9 @@ function wireMainNews(){
   const count=()=>{ const n=nm.title.length, c=$("#nmCount"); c.textContent=`${n}/200${n>120?" · long headline: put the details in the text box below":""}`; c.className="nm-count"+(n>120?" warn":""); };
   $("#nmTitle").oninput=e=>{ nm.title=e.target.value; count(); dirty(); };
   count();
-  document.querySelectorAll("[data-nmdel]").forEach(b=>b.onclick=async()=>{ if(!confirm("Remove this from the timeline on the News page?")) return;
+  document.querySelectorAll("[data-nmdel]").forEach(b=>b.onclick=async()=>{ if(!confirm("Remove this from the News page?")) return;
     try{ await newsPost("news-main-history-delete",{id:b.dataset.nmdel}); data.newsMainHistory=data.newsMainHistory.filter(h=>h.id!==b.dataset.nmdel); render(); }catch(x){ if(x.message==="auth") return lock("That admin key isn't right."); alert(x.message); } });
+  document.querySelectorAll("[data-nmed]").forEach(b=>b.onclick=()=>{ const h=(data.newsMainHistory||[]).find(x=>x.id===b.dataset.nmed); if(h){ newsEdit={hist:true,...h}; render(); } });
   ta.oninput=()=>{ nm.body=ta.value; dirty(); };
   $("#nmOn").onchange=e=>{ nm.active=e.target.checked; dirty(); };
   $("#nmStart").onchange=e=>{ nm.starts=e.target.value; dirty(); };
@@ -1746,7 +1747,7 @@ function wireMainNews(){
     try{ const j=await newsPost("news-main-save",{ title:nm.title, body:nm.body, buttons:nm.buttons.filter(x=>x&&(x.label||x.link)), starts:nm.starts, ends:nm.ends, active:nm.active });
       nmDirty=false; nm.updated=j.updated; data.newsMain={...nm};
       if(j.moved){ try{ const r=(await api("news-main"))[0]; data.newsMainHistory=(r&&r.history)||[]; }catch(x){} render(); }
-      $("#nmMsg").innerHTML=`<b style="color:var(--good,#1f7a52)">Published.</b> ${j.moved?"The previous main news moved to the timeline. ":""}Live on the homepage and News page within a minute.`; }
+      $("#nmMsg").innerHTML=`<b style="color:var(--good,#1f7a52)">Published.</b> ${j.moved?"The previous main news moved to Earlier main news. ":""}Live on the homepage and News page within a minute.`; }
     catch(x){ if(x.message==="auth") return lock("That admin key isn't right."); $("#nmMsg").textContent=x.message; }
     e.target.disabled=false;
   };
@@ -1763,7 +1764,7 @@ function renderNewsList(body){
   const today=new Date().toISOString().slice(0,10);
   const R=all.filter(r=>newsF==="all"||(newsF==="archived"?r.status==="archived":r.status!=="archived"));
   const head=`<h3>${live} live item${live===1?"":"s"} in Immigration news · ${all.length-live} archived</h3>
-    <p class="sub" style="color:var(--muted);font-size:.85rem;margin:4px 0 14px">Everything shows on one Immigration news timeline at /news/, newest first; the newest news also leads the homepage. Links you add open the source page directly. Archive an item to take it off the site; restore it any time.</p>`;
+    <p class="sub" style="color:var(--muted);font-size:.85rem;margin:4px 0 14px">Everything shows on the Immigration news page at /news/, newest first; the newest news also leads the homepage. Click Edit on any item to change it. Links you add open the source page directly. Archive an item to take it off the site; restore it any time.</p>`;
   if(!all.length){ body.innerHTML=`<div class="wpa-card wide">${head}<div class="wpa-empty">No items saved yet, so the site is showing the 8 starter items about the November 2026 Express Entry changes.<div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="dl" type="button" id="nwSeed">Add starter items so I can edit them</button></div></div></div>`;
     $("#nwSeed").onclick=async e=>{ e.target.disabled=true; try{ await newsPost("news-seed",{}); load(); }catch(x){ if(x.message==="auth") return lock("That admin key isn't right."); alert(x.message); e.target.disabled=false; } }; return; }
   body.innerHTML=`<div class="wpa-card wide">${head}<div class="nw-list">${R.length?R.map(r=>{
@@ -1778,11 +1779,34 @@ function renderNewsList(body){
   body.querySelectorAll("[data-nd]").forEach(b=>b.onclick=()=>act("news-delete",{id:b.dataset.nd},"Delete this item for good? This can't be undone."));
   body.querySelectorAll("[data-ne]").forEach(b=>b.onclick=()=>{ newsEdit=all.find(r=>r.id===b.dataset.ne)||{}; render(); });
 }
+// Edit an earlier main news: headline, full text, buttons and the date it shows under
+function histForm(body){
+  const r=newsEdit, bt=r.buttons||[], d=String(r.shown_from||r.replaced||"").slice(0,10);
+  body.innerHTML=`<div class="wpa-card wide"><h3>Edit earlier main news</h3><form class="nw-form" id="nhForm" style="margin-top:12px">
+    <label class="full">Headline<input id="nhT" maxlength="200" required value="${esc(r.title)}"></label>
+    <label class="full">Full text<textarea id="nhB" rows="8" maxlength="6000">${esc(r.body)}</textarea></label>
+    <p class="nm-hint full" style="margin:-4px 0 0">**bold** · *italic* · [link text](https://…) · paste a web address and it becomes a clickable link · "- " for a bullet · blank line for a new paragraph</p>
+    <div class="full nm-btns"><b>Buttons <span style="font-weight:400;color:var(--muted)">(optional, up to 3)</span></b>${[0,1,2].map(i=>`<div><input data-hl="${i}" placeholder="Label" maxlength="40" value="${esc((bt[i]||{}).label||"")}"><input data-hh="${i}" placeholder="https://… or /page/" maxlength="400" value="${esc((bt[i]||{}).link||"")}"></div>`).join("")}</div>
+    <label>Date shown on the News page<input id="nhD" type="date" value="${esc(d)}"></label>
+    <div class="err full" id="nhErr"></div>
+    <div class="nw-acts full"><button class="dl" type="submit" style="background:var(--accent);color:var(--surface);border-color:var(--accent)">Save changes</button><button class="dl" type="button" id="nhCancel">Cancel</button></div>
+  </form></div>`;
+  $("#nhCancel").onclick=()=>{ newsEdit=null; render(); };
+  $("#nhForm").onsubmit=async e=>{ e.preventDefault(); const btn=e.target.querySelector("button[type=submit]"); btn.disabled=true;
+    const buttons=[0,1,2].map(i=>({label:body.querySelector(`[data-hl="${i}"]`).value.trim(),link:body.querySelector(`[data-hh="${i}"]`).value.trim()})).filter(x=>x.label||x.link);
+    const p={id:r.id,title:$("#nhT").value,body:$("#nhB").value,buttons,date:$("#nhD").value};
+    try{ await newsPost("news-main-history-save",p);
+      const h=(data.newsMainHistory||[]).find(x=>x.id===r.id); if(h) Object.assign(h,{title:p.title,body:p.body,buttons,shown_from:p.date?p.date+"T12:00:00Z":h.shown_from});
+      newsEdit=null; render();
+    }catch(x){ if(x.message==="auth") return lock("That admin key isn't right."); $("#nhErr").textContent=x.message; btn.disabled=false; } };
+  setTimeout(()=>$("#nhT").focus(),30);
+}
 function newsForm(body){
+  if(newsEdit&&newsEdit.hist) return histForm(body);
   const r=newsEdit, opt=(v,l)=>`<option value="${v}"${(r.tag||"new")===v?" selected":""}>${l}</option>`;
   body.innerHTML=`<div class="wpa-card wide"><h3>${r.id?"Edit item":"New update"}</h3><form class="nw-form" id="nwForm" style="margin-top:12px">
     <label class="full">Headline<input id="nwT" maxlength="160" required value="${esc(r.title)}" placeholder="e.g. New Express Entry draw: 2,500 invitations, CRS 512"></label>
-    <label class="full">Summary (shown on the Immigration news timeline)<textarea id="nwS" maxlength="400" rows="2">${esc(r.summary)}</textarea></label>
+    <label class="full">Summary (shown on the Immigration news page)<textarea id="nwS" maxlength="400" rows="3">${esc(r.summary)}</textarea></label>
     <label>Link<input id="nwL" maxlength="400" value="${esc(r.link)}" placeholder="/express-entry-2026/ or https://…"></label>
     <label>Hide automatically after (optional)<input id="nwX" type="date" value="${esc(r.expires)}"></label>
     <label class="chk"><input id="nwP" type="checkbox"${r.pinned?" checked":""}> Pin to the top of Immigration news</label>
