@@ -236,7 +236,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
 .ml-prev div{margin-top:8px;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--bg)}
 .ml-prev pre{white-space:pre-wrap;font:inherit;font-size:.88rem;margin:8px 0 0}
 .nw-acts input{font:inherit;padding:8px 11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg)}
-/* Hot & New → Homepage main news editor */
+/* Immigration news → Homepage main news editor */
 .nm .nm-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px}@media(max-width:900px){.nm .nm-grid{grid-template-columns:1fr}}
 .nm .nm-ed{display:flex;flex-direction:column;gap:10px}.nm label{display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:650}
 .nm input:not([type=checkbox]),.nm textarea{font:inherit;font-size:.92rem;font-weight:400;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);width:100%;box-sizing:border-box}
@@ -383,7 +383,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
         <div class="adm-i"><button type="button" data-t="analytics" aria-pressed="true">Analytics</button><span class="adm-pin" role="button" tabindex="0" data-pin="analytics" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="analytics" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="chat" aria-pressed="false" id="chatTab">Live chat</button><span class="adm-pin" role="button" tabindex="0" data-pin="chat" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="chat" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="draws" aria-pressed="false">Latest draws</button><span class="adm-pin" role="button" tabindex="0" data-pin="draws" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="draws" title="Open in a new window">⧉</span></div>
-        <div class="adm-i"><button type="button" data-t="news" aria-pressed="false">Hot &amp; New</button><span class="adm-pin" role="button" tabindex="0" data-pin="news" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="news" title="Open in a new window">⧉</span></div>
+        <div class="adm-i"><button type="button" data-t="news" aria-pressed="false">Immigration news</button><span class="adm-pin" role="button" tabindex="0" data-pin="news" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="news" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="forum" aria-pressed="false">Forum</button><span class="adm-pin" role="button" tabindex="0" data-pin="forum" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="forum" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="assessments" aria-pressed="false">Shared assessments</button><span class="adm-pin" role="button" tabindex="0" data-pin="assessments" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="assessments" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="study" aria-pressed="false">Study options</button><span class="adm-pin" role="button" tabindex="0" data-pin="study" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="study" title="Open in a new window">⧉</span></div></div>
@@ -1686,14 +1686,14 @@ function mlRender(){
   const f=box.querySelector("iframe"); if(f){ f.srcdoc=m.html||""; f.onload=()=>{ try{ f.style.height=Math.max(260,f.contentDocument.documentElement.scrollHeight+20)+"px"; }catch(e){} }; }
   box.querySelectorAll('[data-seg="mvm"] button').forEach(b=>b.onclick=()=>{ mlv.mode=b.dataset.v; mlRender(); });
 }
-/* ---------- Hot & New news feed ---------- */
+/* ---------- Immigration news news feed ---------- */
 const NTAG={hot:"Hot",new:"New",trending:"Trending",update:"Update"};
 async function newsPost(route,body){
   const r=await fetch("/api/admin/"+route,{method:"POST",headers:{"x-admin-key":KEY,"content-type":"application/json"},body:JSON.stringify(body)});
   if(r.status===401) throw new Error("auth");
   const j=await r.json(); if(!j.ok) throw new Error(j.error||"Couldn't save"); return j;
 }
-/* Hot & New → Main news: the homepage banner text, also first in the homepage news list and on /news/.
+/* Immigration news → Main news: the homepage banner text, also first in the homepage news list and on /news/.
    Plain text with light formatting (assets/news-format.js renders it the same way on the site and in the preview). */
 let nmDirty=false, nm=null;
 function mainNewsHtml(){
@@ -1763,12 +1763,12 @@ function renderNewsList(body){
   const today=new Date().toISOString().slice(0,10);
   const R=all.filter(r=>newsF==="all"||(newsF==="archived"?r.status==="archived":r.status!=="archived"));
   const head=`<h3>${live} live item${live===1?"":"s"} in Immigration news · ${all.length-live} archived</h3>
-    <p class="sub" style="color:var(--muted);font-size:.85rem;margin:4px 0 14px">Pinned items lead the news feed. Newly published pinned Hot items can appear in the homepage alert for seven days. The rest are ordered by clicks, weighted toward newer posts; the two most-clicked items (10+ clicks) get a Trending label automatically. Archive an item to take it off the site; restore it any time.</p>`;
+    <p class="sub" style="color:var(--muted);font-size:.85rem;margin:4px 0 14px">Everything shows on one Immigration news timeline at /news/, newest first; the newest news also leads the homepage. Links you add open the source page directly. Archive an item to take it off the site; restore it any time.</p>`;
   if(!all.length){ body.innerHTML=`<div class="wpa-card wide">${head}<div class="wpa-empty">No items saved yet, so the site is showing the 8 starter items about the November 2026 Express Entry changes.<div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="dl" type="button" id="nwSeed">Add starter items so I can edit them</button></div></div></div>`;
     $("#nwSeed").onclick=async e=>{ e.target.disabled=true; try{ await newsPost("news-seed",{}); load(); }catch(x){ if(x.message==="auth") return lock("That admin key isn't right."); alert(x.message); e.target.disabled=false; } }; return; }
   body.innerHTML=`<div class="wpa-card wide">${head}<div class="nw-list">${R.length?R.map(r=>{
     const arch=r.status==="archived", expired=!arch&&r.expires&&r.expires<today;
-    return `<div class="nw-item${arch?" arch":""}"><div><b><span class="nw-tag ${esc(r.tag)}">${esc(NTAG[r.tag]||r.tag)}</span>${r.pinned?"📌 ":""}${esc(r.title)}</b>
+    return `<div class="nw-item${arch?" arch":""}"><div><b>${r.pinned?"📌 ":""}${esc(r.title)}</b>
       <small>${arch?"Archived "+when(r.archived_at):"Posted "+when(r.created)} · ${r.clicks||0} click${r.clicks===1?"":"s"}${r.expires?` · ${expired?"expired":"hides after"} ${esc(r.expires)}`:""}${r.link?` · <a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.link)}</a>`:""}</small></div>
       <div class="nw-btns">${arch?`<button class="dl" data-nr="${esc(r.id)}">Restore</button><button class="dl" data-nd="${esc(r.id)}">Delete</button>`:`<button class="dl" data-ne="${esc(r.id)}">Edit</button><button class="dl" data-na="${esc(r.id)}">Archive</button>`}</div></div>`;
   }).join(""):`<div class="wpa-empty">Nothing here.</div>`}</div></div>`;
@@ -1782,8 +1782,7 @@ function newsForm(body){
   const r=newsEdit, opt=(v,l)=>`<option value="${v}"${(r.tag||"new")===v?" selected":""}>${l}</option>`;
   body.innerHTML=`<div class="wpa-card wide"><h3>${r.id?"Edit item":"New update"}</h3><form class="nw-form" id="nwForm" style="margin-top:12px">
     <label class="full">Headline<input id="nwT" maxlength="160" required value="${esc(r.title)}" placeholder="e.g. New Express Entry draw: 2,500 invitations, CRS 512"></label>
-    <label class="full">Summary (shown on the All updates page)<textarea id="nwS" maxlength="400" rows="2">${esc(r.summary)}</textarea></label>
-    <label>Label<select id="nwG">${opt("hot","Hot")}${opt("new","New")}${opt("trending","Trending")}${opt("update","Update")}</select></label>
+    <label class="full">Summary (shown on the Immigration news timeline)<textarea id="nwS" maxlength="400" rows="2">${esc(r.summary)}</textarea></label>
     <label>Link<input id="nwL" maxlength="400" value="${esc(r.link)}" placeholder="/express-entry-2026/ or https://…"></label>
     <label>Hide automatically after (optional)<input id="nwX" type="date" value="${esc(r.expires)}"></label>
     <label class="chk"><input id="nwP" type="checkbox"${r.pinned?" checked":""}> Pin to the top of Immigration news</label>
@@ -1793,7 +1792,7 @@ function newsForm(body){
   $("#nwCancel").onclick=()=>{ newsEdit=null; render(); };
   $("#nwForm").onsubmit=async e=>{ e.preventDefault();
     const btn=e.target.querySelector("button[type=submit]"); btn.disabled=true;
-    try{ await newsPost("news-save",{id:r.id,title:$("#nwT").value,summary:$("#nwS").value,tag:$("#nwG").value,link:$("#nwL").value.trim(),expires:$("#nwX").value,pinned:$("#nwP").checked});
+    try{ await newsPost("news-save",{id:r.id,title:$("#nwT").value,summary:$("#nwS").value,tag:r.tag||"new",link:$("#nwL").value.trim(),expires:$("#nwX").value,pinned:$("#nwP").checked});
       newsEdit=null; newsF="live"; controls(); load();
     }catch(x){ if(x.message==="auth") return lock("That admin key isn't right."); $("#nwErr").textContent=x.message; btn.disabled=false; } };
   setTimeout(()=>$("#nwT").focus(),30);

@@ -1,4 +1,4 @@
-/* WorkerPool main news: turns the text typed in Admin → Hot & New → Main news into safe HTML.
+/* WorkerPool main news: turns the text typed in Admin → Immigration news → Main news into safe HTML.
    Used by the homepage banner (assets/home-news.js), the News page, and the admin preview, so all three look the same.
      **bold**   *italic*   [link text](https://... or /page/)
      "- " or "• " at the start of a line → bullet point
@@ -6,8 +6,11 @@
    Everything else is shown as plain text: no HTML from the editor ever reaches the page. */
 (function () {
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // "https://https://www…" or "http://…" typed by mistake → one https:// address
+  const fixUrl = (u) => String(u || "").trim().replace(/^(?:https?:\/\/)+(?=https?:\/\/)/i, "").replace(/^http:\/\//i, "https://");
+  const host = (h) => { try { return new URL(h).hostname.replace(/^www\./, ""); } catch (e) { return "source"; } };
   const safeHref = (u) => {
-    u = String(u || "").trim();
+    u = fixUrl(u);
     if (/^\/(?!\/)/.test(u)) return u;
     try { const x = new URL(u); return x.protocol === "https:" && !x.username && !x.password ? x.href : ""; } catch (e) { return ""; }
   };
@@ -20,6 +23,13 @@
       const ext = /^https:/.test(h) && !/^https:\/\/(www\.)?workerpool\.ca\//.test(h);
       links.push(`<a href="${esc(h)}"${ext ? ' target="_blank" rel="noopener noreferrer"' : ""}>${label}</a>`);
       return "\u0000" + (links.length - 1) + "\u0000";
+    });
+    // bare web addresses typed into the news become tidy clickable links ("Open on canada.ca ↗")
+    s = s.replace(/(^|[\s(])((?:https?:\/\/)+[^\s<]+[^\s<.,;:!?)'"])/g, (m, pre, raw) => {
+      const h = safeHref(fixUrl(raw.replace(/&amp;/g, "&"))); if (!h) return m;
+      const own = /^https:\/\/(www\.)?workerpool\.ca\//.test(h);
+      links.push(`<a class="nf-src" href="${esc(h)}"${own ? "" : ' target="_blank" rel="noopener noreferrer"'}>${own ? "Read more →" : "Open on " + esc(host(h)) + " ↗"}</a>`);
+      return pre + "\u0000" + (links.length - 1) + "\u0000";
     });
     s = s.replace(/\*\*([^*\n]+?)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, "$1<em>$2</em>");
     return s.replace(/\u0000(\d+)\u0000/g, (m, i) => links[+i]);
@@ -38,6 +48,6 @@
     }).join("");
   }
   // Plain text (for search previews and the collapsed line)
-  const plain = (text) => String(text || "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\*\*|\*/g, "").replace(/^\s*[-•]\s+/gm, "• ").replace(/\s+/g, " ").trim();
-  window.wpNewsFormat = { render, plain, safeHref, esc };
+  const plain = (text) => String(text || "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/(?:https?:\/\/)+\S+/g, "").replace(/\*\*|\*/g, "").replace(/^\s*[-•]\s+/gm, "• ").replace(/\s+/g, " ").trim();
+  window.wpNewsFormat = { render, plain, safeHref, esc, host };
 })();
