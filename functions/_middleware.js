@@ -11,12 +11,21 @@ export async function onRequest(context) {
   for (const key of ["content-length", "content-encoding", "etag", "last-modified"]) headers.delete(key);
   const host = new URL(context.request.url).hostname;
   const publicWorkerPool = /^(www\.)?workerpool\.ca$/.test(host);
+  const path = new URL(context.request.url).pathname;
+  // A slim "WorkerPool home · My services" bar at the top of every workerpool.ca page except the home page itself and admin
+  const homeBar = publicWorkerPool && (response.status < 400 || response.status === 404) && path !== "/" && path !== "/index.html" && !/^\/(admin|api|portals|account)(\/|$)/.test(path);
   return new HTMLRewriter()
     .on("#hn", { element(element) { element.remove(); } })
     .on('script[src*="/assets/ticker.js"]', { element(element) { element.remove(); } })
-    .on("body", { element(element) { if (publicWorkerPool) element.append('<script src="/assets/walkthrough.js?v=3" defer></script>', { html: true }); } })
+    .on("body", { element(element) {
+      if (homeBar) element.prepend(HOME_BAR, { html: true });
+      if (publicWorkerPool) element.append('<script src="/assets/walkthrough.js?v=3" defer></script>', { html: true });
+    } })
     .transform(new Response(response.body, { status: response.status, statusText: response.statusText, headers }));
 }
+
+// Inline styles only: some pages (e.g. /card/) allow inline styles but no stylesheet files.
+const HOME_BAR = '<nav id="wp-homebar" aria-label="WorkerPool"><style>#wp-homebar{flex:none;display:flex;justify-content:space-between;align-items:center;gap:12px;max-width:1100px;margin:0 auto 10px;padding:8px 2px;font:600 13px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;border-bottom:1px solid rgba(63,122,114,.18)}#wp-homebar a{color:#3f7a72;text-decoration:none;display:inline-flex;align-items:center;gap:6px;padding:4px 2px}#wp-homebar a:hover{text-decoration:underline}@media (prefers-color-scheme:dark){#wp-homebar a{color:#7fbcb2}}@media print{#wp-homebar{display:none}}</style><a href="/"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>WorkerPool home</a><a href="/account/">My services</a></nav>';
 
 async function route(context) {
   if (context.request.method === "POST" && context.env?.JOB_ALERT_ADDRESS && context.waitUntil) {

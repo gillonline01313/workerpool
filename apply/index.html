@@ -139,7 +139,7 @@ footer{font-size:.78rem;color:var(--muted);text-align:center}
       <svg width="28" height="28" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="var(--accent)"/><circle cx="10" cy="12" r="2.4" fill="var(--accent-fg)"/><circle cx="15" cy="12" r="2.4" fill="var(--accent-fg)" opacity=".75"/><circle cx="20" cy="12" r="2.4" fill="var(--accent-fg)" opacity=".5"/><path d="M7 19c2.6 2 5.4 2 8 0s5.4-2 8 0" fill="none" stroke="var(--accent-fg)" stroke-width="2" stroke-linecap="round"/></svg>
       WorkerPool
     </a>
-    <div class="who" id="who" hidden><span id="whoName"></span><button class="linkbtn" id="logout">Sign out</button></div>
+    <div class="who" id="who" hidden><span id="whoName"></span><a class="linkbtn" href="/account/">My services</a><button class="linkbtn" id="logout">Sign out</button></div>
   </header>
 
   <section class="hero" id="hero">
@@ -157,6 +157,7 @@ footer{font-size:.78rem;color:var(--muted);text-align:center}
 </div>
 
 <script src="/assets/next-step.js?v=1"></script>
+<script src="/assets/my-services.js?v=1"></script>
 <script>window.wpaSection=function(n){(window.__wpaq=window.__wpaq||[]).push(n)};</script>
 <script>
 (function(){
@@ -609,9 +610,11 @@ function done(){
     ${window.wpNextStep ? (() => { const j = (!p.noWork && (p.jobs || []).find((x) => x && x.title)) || null;
       return wpNextStep({ from: "questionnaire", title: j ? j.title : "", geo: p.country === "Canada" ? p.province : "",
         heading: j ? "While you wait: check if " + j.title + " can get you PR" : "While you wait: find out which PR programs take your job" }); })() : ""}
-    <div class="actions"><button class="btn ghost" id="edit" type="button">Edit my answers</button></div>
-  </div>`;
+    <div class="actions"><button class="btn ghost" id="edit" type="button">Edit my answers</button><a class="btn ghost" href="/" style="text-decoration:none">WorkerPool home</a></div>
+  </div>
+  <div class="card" id="mySvc" style="margin-top:18px"></div>`;
   $("#edit").onclick=()=>go("basics");
+  if(window.WPMyServices) WPMyServices.mount($("#mySvc"),{onSignedOut:()=>{$("#mySvc").hidden=true;}});
 }
 
 const RENDER={basics,location,province,country,status,work,lang,services,done};

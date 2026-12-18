@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#3f7a72">
+<meta name="robots" content="noindex">
+<title>My services – WorkerPool</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Crect width='30' height='30' rx='9' fill='%233f7a72'/%3E%3Ccircle cx='10' cy='12' r='2.4' fill='white'/%3E%3Ccircle cx='15' cy='12' r='2.4' fill='white' opacity='.75'/%3E%3Ccircle cx='20' cy='12' r='2.4' fill='white' opacity='.5'/%3E%3Cpath d='M7 19c2.6 2 5.4 2 8 0s5.4-2 8 0' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,650&family=Figtree:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#eef2f1;--surface:#fff;--fg:#1f2a2c;--muted:#5d6b6d;--line:#d5dedc;--accent:#3f7a72;--accent-soft:#e0ece9;--accent-fg:#fff;--warn:#9a6a2e;--warn-soft:#f6ecdd;--field:#f7faf9;
+  --display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;--body:"Figtree","Segoe UI",system-ui,sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#141a1b;--surface:#1c2426;--fg:#e4ecea;--muted:#9aaaa8;--line:#2e3a3c;--accent:#7fbcb2;--accent-soft:#233532;--accent-fg:#102220;--warn:#e0b27a;--warn-soft:#33291c;--field:#172022;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.5;padding:20px max(16px,env(safe-area-inset-right)) 48px max(16px,env(safe-area-inset-left))}
+.wrap{max-width:680px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:650;font-size:1.15rem;color:inherit;text-decoration:none}
+.who{font-size:.85rem;color:var(--muted);display:flex;gap:10px;align-items:center}
+.linkbtn{background:none;border:0;color:var(--accent);font:inherit;cursor:pointer;padding:0;text-decoration:underline;text-underline-offset:3px}
+h1{font-family:var(--display);font-weight:650;font-size:clamp(1.5rem,5vw,2rem);line-height:1.15;margin:0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px 20px;display:flex;flex-direction:column;gap:14px}
+.f{display:flex;flex-direction:column;gap:6px}
+label{font-size:.85rem;font-weight:600}
+input{font:inherit;color:var(--fg);background:var(--field);border:1px solid var(--line);border-radius:9px;padding:11px 12px;width:100%}
+.btn{font:inherit;font-weight:600;padding:12px 20px;border-radius:10px;cursor:pointer;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg)}
+.btn:disabled{opacity:.5}
+.err{font-size:.85rem;color:var(--warn)}
+.sub{margin:0;color:var(--muted);font-size:.92rem}
+footer{font-size:.78rem;color:var(--muted);text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="/" aria-label="WorkerPool home">
+      <svg width="28" height="28" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="var(--accent)"/><circle cx="10" cy="12" r="2.4" fill="var(--accent-fg)"/><circle cx="15" cy="12" r="2.4" fill="var(--accent-fg)" opacity=".75"/><circle cx="20" cy="12" r="2.4" fill="var(--accent-fg)" opacity=".5"/><path d="M7 19c2.6 2 5.4 2 8 0s5.4-2 8 0" fill="none" stroke="var(--accent-fg)" stroke-width="2" stroke-linecap="round"/></svg>
+      WorkerPool
+    </a>
+    <div class="who" id="who" hidden><span id="whoName"></span><button class="linkbtn" id="logout" type="button">Sign out</button></div>
+  </header>
+  <main id="view"><div class="card"><p class="sub">Loading…</p></div></main>
+  <footer><a href="/">WorkerPool home</a> · <a href="/privacy/">Privacy policy</a> · <a href="/terms/">Terms of use</a></footer>
+</div>
+<script src="/assets/my-services.js?v=1"></script>
+<script>
+(function(){
+const $ = (s) => document.querySelector(s), view = $("#view");
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+async function post(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  return { ok: r.ok && j.ok !== false, j };
+}
+function signIn(notice) {
+  $("#who").hidden = true;
+  view.innerHTML = `<div class="card"><h1>My services</h1><p class="sub">Sign in with your email to see everything you use on WorkerPool: intake forms, file status, payroll, invoices and more.</p>
+    ${notice ? `<div class="err">${esc(notice)}</div>` : ""}
+    <form id="f" novalidate style="display:flex;flex-direction:column;gap:12px">
+      <div class="f"><label for="em">Email</label><input id="em" type="email" autocomplete="email" placeholder="you@example.com"></div>
+      <div class="f"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"></div>
+      <div class="err" id="e"></div>
+      <button class="btn" type="submit">Sign in</button>
+    </form>
+    <p class="sub">New here? <a href="/apply/">Create a free account</a> · <a href="/apply/#signin">Forgot your password?</a></p></div>`;
+  $("#f").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const email = $("#em").value.trim().toLowerCase(), password = $("#pw").value;
+    if (!/^\S+@\S+\.\S+$/.test(email)) return ($("#e").textContent = "Enter a valid email address.");
+    if (!password) return ($("#e").textContent = "Enter your password.");
+    const b = ev.target.querySelector("button"); b.disabled = true; b.textContent = "Signing in…";
+    const r = await post("/api/auth/login", { email, password }).catch(() => ({ ok: false, j: { error: "Couldn't reach WorkerPool. Check your connection." } }));
+    if (!r.ok) { b.disabled = false; b.textContent = "Sign in"; return ($("#e").textContent = r.j.error || "Something went wrong. Try again."); }
+    boot();
+  };
+}
+async function boot() {
+  let j = null; try { j = await (await fetch("/api/auth/me")).json(); } catch (e) {}
+  if (!j || !j.user) return signIn();
+  $("#who").hidden = false; $("#whoName").textContent = j.user.name;
+  view.innerHTML = `<div class="card"><h1>Hi ${esc(j.user.name.split(" ")[0])}</h1><div id="svc"></div></div>`;
+  WPMyServices.mount($("#svc"), { onSignedOut: () => signIn("Your session ended. Sign in again.") });
+}
+$("#logout").onclick = async () => { try { await post("/api/auth/logout"); } catch (e) {} signIn(); };
+boot();
+})();
+</script>
+<script>window.WPA_PAGE="account";</script>
+<script src="/assets/wpa.js" defer></script>
+</body>
+</html>
