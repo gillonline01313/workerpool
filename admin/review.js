@@ -10,6 +10,12 @@
    The RCIC on the file is named in the email and on the client's page.
    API: functions/api/review/[[path]].js. Uses WPPdfTools.core (admin/pdf-tools.js) and the vendored pdf-lib. */
 (function () {
+  // Integrated File Management System (partner portal): when a client is chosen first (window.WP_CLIENT), this
+  // screen shows only that client's items and new ones start with their details.
+  const WPC = () => window.WP_CLIENT || null;
+  const forClient = (name, email) => { const c = WPC(); if (!c) return true; const e = String(email || "").trim().toLowerCase();
+    return c.email ? e === c.email : String(name || "").trim().toLowerCase() === c.name.trim().toLowerCase(); };
+
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const kb = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round((n || 0) / 1024)) + " KB");
   const fw = (t) => (t ? new Date(t).toLocaleString("en-CA", { timeZone: "America/Edmonton", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "–");
@@ -131,7 +137,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
   function drawList() {
     S.newForm = false;
     const q = S.q.toLowerCase(), F = S.filter;
-    const rows = (S.list || []).filter((r) => (F === "all" || (F === "wait" ? ["sent", "opened"].includes(r.status) : F === r.status))
+    const rows = (S.list || []).filter((r) => forClient(r.client_name, r.client_email)).filter((r) => (F === "all" || (F === "wait" ? ["sent", "opened"].includes(r.status) : F === r.status))
       && (!q || [r.client_name, r.title, r.client_email, r.client_phone, r.rcic && r.rcic.name].join(" ").toLowerCase().includes(q)));
     const n = (f) => (S.list || []).filter((r) => (f === "wait" ? ["sent", "opened"].includes(r.status) : r.status === f)).length;
     body.innerHTML = `<div class="fr">
@@ -188,7 +194,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
     try { await rcics(); } catch (e) {}
     body.innerHTML = `<div class="fr" id="frNew"><div><button class="fr-btn g s" id="frBack">← All final reviews</button></div>
       <div class="fr-card"><h3>New final review</h3><p class="sub">Start with who it's for and which RCIC is sending it. You'll add the documents next.</p>
-      <div id="frDet">${detailsHtml({ days: 30 })}</div><div class="fr-row"><button class="fr-btn" id="frCreate">Continue → add documents</button><span class="fr-err" id="frErr"></span></div></div></div>`;
+      <div id="frDet">${detailsHtml({ days: 30, ...(WPC() ? { client_name: WPC().name, client_email: WPC().email, client_phone: WPC().phone } : {}) })}</div><div class="fr-row"><button class="fr-btn" id="frCreate">Continue → add documents</button><span class="fr-err" id="frErr"></span></div></div></div>`;
     $("#frBack").onclick = () => { S.newForm = false; load(KEY, body); };
     wireDetails($("#frDet"));
     $("#frCreate").onclick = async () => {

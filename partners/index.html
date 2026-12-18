@@ -45,6 +45,8 @@ label,.lab{font-size:.86rem;font-weight:600}
 .help{font-size:.8rem;color:var(--muted)}
 input,select,textarea{font:inherit;color:var(--fg);background:var(--field);border:1px solid var(--line);border-radius:10px;padding:9px 12px;width:100%;min-width:0}
 textarea{min-height:70px;resize:vertical}
+/* the shared tool screens bring their own form styles: keep the portal's from stretching checkboxes and radios */
+#toolBody input[type=checkbox],#toolBody input[type=radio]{width:auto;padding:0;min-width:0;accent-color:var(--accent)}
 input:focus,select:focus,textarea:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--accent-2);outline-offset:1px}
 .cb{display:flex;gap:10px;align-items:flex-start;font-weight:500;font-size:.86rem;cursor:pointer}
 .cb input{width:19px;height:19px;flex:none;margin-top:2px;accent-color:var(--accent)}
@@ -353,19 +355,27 @@ async function dash() {
   const r = await api("dash"); if (!r.ok) { view.innerHTML = `<div class="card"><p class="err">${esc(r.j.error || "Couldn't load your dashboard.")}</p></div>`; return; }
   D = r.j; ME.partner = D.partner; header();
   const R = D.rows, newN = R.filter((x) => x.status === "submitted" && !x.partner_seen).length;
-  view.innerHTML = `<div><span class="eyebrow">${esc(ME.partner.kind_label)} · ${esc(ME.partner.licence)}</span><h1>${esc(ME.partner.firm)}</h1></div>
-    <div class="nav2" role="tablist">
-      ${[["clients", "Clients"], ["forms", `Intake forms${newN ? ` (${newN} new)` : ""}`], ["send", "Send a form"], ...TOOL_TABS.filter(([k]) => toolOn(k)).map(([k, l]) => [k, l]), ["messages", `Messages${S.unread ? ` (${S.unread})` : ""}`], ["crm", "CRM & Calls"], ["credits", "Credits & billing"], ["account", "Account"]].map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`).join("")}</div>
+  const TOOLV = ["intake", "quick", "review", "fstatus", "cards"];
+  if (!["home", "pick", "messages", "credits", "account", ...TOOLV].includes(tab)) tab = "home";
+  if (TOOLV.includes(tab) && !S.client) { S.tool = tab; tab = "pick"; }
+  view.innerHTML = `<div class="row sp" style="align-items:flex-end;flex-wrap:wrap;gap:10px"><div><span class="eyebrow">Integrated File Management System</span><h1>${esc(ME.partner.firm)}</h1></div>
+      <div class="nav2" role="tablist" style="margin:0">${[["home", "🏠 Home"], ["messages", `Messages${S.unread ? ` (${S.unread})` : ""}`], ["credits", "Credits & billing"], ["account", "Account"]].map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${tab === k || (k === "home" && (tab === "pick" || TOOLV.includes(tab)))}">${l}</button>`).join("")}</div></div>
     ${S.flash ? `<div class="note" style="margin-bottom:14px">${esc(S.flash)}</div>` : ""}
-    ${tab === "clients" || tab === "account" ? privacyBanner() : ""}
+    ${tab === "home" || tab === "account" ? privacyBanner() : ""}
+    ${TOOLV.includes(tab) ? clientBar() : ""}
     <div id="pane"></div>`;
   S.flash = "";
-  view.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { leaveTool(); tab = b.dataset.tab; S.item = null; S.thread = null; if (window.WPPartnerCrm) window.WPPartnerCrm.leave(); dash(); });
-  if (tab === "crm") { if (window.WPPartnerCrm) window.WPPartnerCrm.mount($("#pane")); else $("#pane").innerHTML = `<div class="card"><p class="err">CRM didn't load. Refresh the page.</p></div>`; return; }
+  view.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { leaveTool(); tab = b.dataset.tab; S.item = null; S.thread = null; if (tab === "home") { S.client = null; window.WP_CLIENT = null; } dash(); });
   window.WP_PORTAL = { from: ME.partner.from_name || ME.partner.firm, firm: ME.partner.firm };
+  window.WP_CLIENT = TOOLV.includes(tab) && S.client ? S.client : null;
   const pm = $("#pvMore"); if (pm) pm.onclick = (e) => { e.preventDefault(); leaveTool(); tab = "account"; dash().then(() => { const a = $("#accessBox"); if (a) a.scrollIntoView({ behavior: "smooth" }); }); };
+  const cb = $("#cbChange"); if (cb) cb.onclick = () => { leaveTool(); S.tool = tab; S.client = null; window.WP_CLIENT = null; tab = "pick"; dash(); };
+  const ch = $("#cbHome"); if (ch) ch.onclick = () => { leaveTool(); S.client = null; window.WP_CLIENT = null; tab = "home"; dash(); };
+  if (tab === "home") return homePane();
+  if (tab === "pick") return pickPane();
+  if (tab === "intake") return intakePane();
   if (TOOL_MOD[tab]) return toolPane(tab);
-  ({ clients: clientsPane, forms: formsPane, send: sendPane, messages: messagesPane, credits: creditsPane, account: accountPane })[tab]();
+  ({ messages: messagesPane, credits: creditsPane, account: accountPane })[tab]();
   api("threads").then((t) => { if (t.ok && t.j.unread !== (S.unread || 0)) { S.unread = t.j.unread; const b = view.querySelector('[data-tab="messages"]'); if (b) b.textContent = `Messages${S.unread ? ` (${S.unread})` : ""}`; } });
 }
 
@@ -545,7 +555,8 @@ function printView(r, form, A, docs, name) {
 
 /* ---- send a form ---- */
 function sendPane() {
-  const pane = $("#pane"), c = ME.partner.credits, pr = ME.prices;
+  // inside the Intake forms tool it draws under the client's forms (S.sendHost), elsewhere in the page pane
+  const pane = S.sendHost && S.sendHost.isConnected ? S.sendHost : $("#pane"), c = ME.partner.credits, pr = ME.prices;
   const pick = S.pick && FORMS[S.pick] ? S.pick : null, kindOf = (k) => (ME.catalog.find((cat) => cat.groups.some((g) => g.forms.some((f) => f.key === k))) || {}).kind || "tr";
   const links = D.links;
   pane.innerHTML = `<div class="stack">
@@ -554,8 +565,8 @@ function sendPane() {
         ${cat.groups.map((g) => `<div class="grp"><small>${esc(g.label)}</small><div class="forms">${g.forms.map((f) => `<button type="button" class="fbtn ${ME.forms.includes(f.key) ? "ready" : "soon"}" ${ME.forms.includes(f.key) ? `data-pick="${f.key}"` : "disabled"} aria-pressed="${pick === f.key}">${esc(f.name)}</button>`).join("")}</div></div>`).join("")}</div>`).join("")}</div></div>
     ${pick ? `<div class="hl" id="mk"><span class="muted">${esc(KL[kindOf(pick)])} · ${pr[kindOf(pick)] === 0 ? "free for your firm, no credit used" : `uses 1 ${c.free && c.free[kindOf(pick)] ? "complimentary form" : "credit"} (you have ${c[kindOf(pick)]}${c.free && c.free[kindOf(pick)] ? `, ${c.free[kindOf(pick)]} complimentary` : ""})`}</span><h2>2. ${esc(FORMS[pick].name)}: personal link for your client</h2>
       ${c[kindOf(pick)] || pr[kindOf(pick)] === 0 ? `<div class="grid">
-        <div class="f"><label for="lName">Client name</label><input id="lName" placeholder="e.g. Jaspreet Kaur"></div>
-        <div class="f"><label for="lEmail">Client email (optional)</label><input id="lEmail" type="email" placeholder="client@email.com"></div>
+        <div class="f"><label for="lName">Client name</label><input id="lName" placeholder="e.g. Jaspreet Kaur" value="${esc(S.client && tab === "intake" ? S.client.name : "")}"></div>
+        <div class="f"><label for="lEmail">Client email (optional)</label><input id="lEmail" type="email" placeholder="client@email.com" value="${esc(S.client && tab === "intake" ? S.client.email || "" : "")}"></div>
         <div class="f full"><label for="lNote">Private note (only your firm sees it)</label><input id="lNote" placeholder="e.g. file number"></div></div>
         <div class="row"><button class="btn" type="button" id="mk1">Create link</button><button class="btn ghost" type="button" id="mk2">Create &amp; email it to the client</button></div><div class="err" id="mkErr"></div>`
       : `<div class="note warn">You have no ${esc(KL[kindOf(pick)])} credits left. <button class="linkbtn" id="toBuy" type="button">Buy credits</button></div>`}
@@ -614,6 +625,73 @@ async function accessCard(box) {
     const x = await api("access-answer", { method: "POST", body: JSON.stringify({ id, approve, name: $("#pvN_" + id).value }) }); if (!x.ok) return $("#pvE_" + id).textContent = x.j.error; accessCard(box); });
   box.querySelectorAll("[data-pvr]").forEach((b) => b.onclick = async () => { await api("access-revoke", { method: "POST", body: JSON.stringify({ id: b.dataset.pvr }) }); accessCard(box); });
 }
+/* ---------- Integrated File Management System: home (five tools) → choose the client → the tool, for that client ---------- */
+const FIVE = [
+  ["intake", "Intake forms", "Send your client a full intake form for their application; see their answers and documents when they submit.", ["tr", "intake"]],
+  ["quick", "Temporary intake forms", "A short form you build for one client: only the details and documents you need.", ["qf", "qf"]],
+  ["review", "Final review file", "Send the complete final file before submission; the client views every document and certifies it, or asks for changes.", ["fr", "fr"]],
+  ["fstatus", "Status tool", "Keep the client updated after submission, until the final decision: status, messages and documents.", ["fs", "fs"]],
+  ["cards", "Payment capture tool", "A secure link for the client's card details for government fees; encrypted with your firm's own key.", ["cc", "cc"]],
+];
+const TNAME = Object.fromEntries(FIVE.map(([k, l]) => [k, l]));
+function costOf(k) { const T = ME.tools; if (!T) return ""; const [c, pl] = (FIVE.find((x) => x[0] === k) || [])[3] || [];
+  const P = T.active[pl], price = T.prices.credit[c], left = T.balances[c] ? T.balances[c].total : 0;
+  if (price === 0) return "Free for your firm"; if (P) return P.comp ? "Included for your firm" : `Monthly plan until ${when(P.until)}`;
+  if (price === null && T.prices.monthly[pl] === null) return "Not available yet: contact WorkerPool";
+  return price === null ? "Monthly plan" : `${money(price)} each · ${left} credit${left === 1 ? "" : "s"} left`; }
+const offered = (k) => k === "intake" || toolOn(k);
+async function homePane() {
+  const pane = $("#pane");
+  pane.innerHTML = `<div class="stack"><p class="muted" style="margin:0">Choose what you want to do. You'll pick the client next.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">${FIVE.map(([k, l, d], i) => `<button type="button" class="card" data-five="${k}" ${offered(k) ? "" : "disabled"} style="text-align:left;cursor:${offered(k) ? "pointer" : "not-allowed"};font:inherit;color:inherit;opacity:${offered(k) ? 1 : .55}">
+      <span class="eyebrow">${i + 1}</span><h2 style="margin:0">${esc(l)}</h2><p class="muted" style="margin:0">${esc(d)}</p><span class="chip" style="align-self:flex-start">${esc(costOf(k))}</span><span class="muted" data-count="${k}"></span></button>`).join("")}</div></div>`;
+  pane.querySelectorAll("[data-five]").forEach((b) => b.onclick = () => { S.tool = b.dataset.five; S.client = null; tab = "pick"; dash(); });
+  const r = await api("clients"); if (!r.ok) return; S.clients = r.j.rows;
+  const cnt = {}; for (const c of S.clients) for (const it of c.items) cnt[it.tool] = (cnt[it.tool] || 0) + 1;
+  pane.querySelectorAll("[data-count]").forEach((e) => { const n = cnt[e.dataset.count] || 0; e.textContent = n ? `${n} on file` : ""; });
+}
+// Step 2: choose the client (existing, or a new one) for the tool picked on the home screen.
+async function pickPane() {
+  const pane = $("#pane"), t = S.tool;
+  if (!S.clients) { const r = await api("clients"); S.clients = r.ok ? r.j.rows : []; }
+  const draw = () => {
+    const q = (S.pq || "").trim().toLowerCase(), L = S.clients.filter((x) => !q || [x.name, x.email, x.phone].join(" ").toLowerCase().includes(q)).slice(0, 60);
+    pane.innerHTML = `<div class="stack"><div class="card"><div class="row sp"><h2>${esc(TNAME[t])}: choose the client</h2><button class="btn ghost sm" type="button" id="pkHome">← Home</button></div>
+        <input id="pkQ" type="search" placeholder="Search your clients: name, email, phone…" value="${esc(S.pq || "")}" autocomplete="off">
+        ${L.length ? `<div class="tbl"><table style="min-width:0"><tbody>${L.map((x, i) => `<tr class="click" data-pk="${i}" tabindex="0"><td><b>${esc(x.name || x.email)}</b><br><span class="muted">${esc(x.email || "")}${x.phone ? " · " + esc(x.phone) : ""}</span></td>
+          <td class="muted">${x.items.filter((it) => it.tool === t).length ? `${x.items.filter((it) => it.tool === t).length} in ${esc(TNAME[t])}` : "None in this tool yet"}</td><td class="muted" style="white-space:nowrap">${when(x.last)}</td></tr>`).join("")}</tbody></table></div>`
+          : `<p class="muted" style="margin:0">${S.clients.length ? "No client matches. Add them below." : "No clients yet. Add your first client below."}</p>`}</div>
+      <div class="card"><h2>New client</h2><div class="grid"><div class="f"><label for="ncN">Full name</label><input id="ncN" value="${esc(q && !/@/.test(q) ? S.pq : "")}"></div>
+        <div class="f"><label for="ncE">Email</label><input id="ncE" type="email" value="${esc(/@/.test(q) ? S.pq : "")}"></div><div class="f"><label for="ncP">Phone (optional)</label><input id="ncP" type="tel"></div></div>
+        <div class="row"><button class="btn" type="button" id="ncGo">Continue with this client</button></div><div class="err" id="ncErr"></div></div></div>`;
+    const qi = $("#pkQ"); qi.oninput = () => { S.pq = qi.value; const pos = qi.selectionStart; draw(); const n = $("#pkQ"); n.focus(); n.setSelectionRange(pos, pos); };
+    $("#pkHome").onclick = () => { tab = "home"; dash(); };
+    pane.querySelectorAll("[data-pk]").forEach((tr) => tr.onclick = () => { const x = L[+tr.dataset.pk]; go({ name: x.name || x.email, email: String(x.email || "").toLowerCase(), phone: x.phone || "" }); });
+    $("#ncGo").onclick = () => { const name = $("#ncN").value.trim(), email = $("#ncE").value.trim().toLowerCase();
+      if (!name) return $("#ncErr").textContent = "Type the client's full name.";
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return $("#ncErr").textContent = "That email doesn't look right.";
+      if (!email && t !== "cards") return $("#ncErr").textContent = "Add the client's email: their links and updates are emailed.";
+      go({ name, email, phone: $("#ncP").value.trim() }); };
+  };
+  const go = (c) => { S.client = c; S.pq = ""; tab = t; dash(); };
+  draw();
+}
+function clientBar() { const c = S.client || {};
+  return `<div class="note" style="margin-bottom:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between"><span><b>${esc(TNAME[tab])}</b> · Client: <b>${esc(c.name || "")}</b>${c.email ? ` <span class="muted">${esc(c.email)}</span>` : ""} · <span class="muted">${esc(costOf(tab))}</span></span>
+    <span class="row"><button class="btn ghost sm" type="button" id="cbChange">Change client</button><button class="btn ghost sm" type="button" id="cbHome">← Home</button></span></div>`; }
+// Intake forms for the chosen client: their forms (open to view), and sending a new form, pre-filled.
+function intakePane() {
+  const pane = $("#pane"), c = S.client;
+  const mine = D.rows.filter((x) => c.email ? String(x.acct_email || "").toLowerCase() === c.email || String(x.invite_email || "").toLowerCase() === c.email : [x.name, x.acct_name, x.invite_label].some((v) => String(v || "").trim().toLowerCase() === c.name.toLowerCase()));
+  const links = (D.links || []).filter((v) => c.email ? String(v.email || "").toLowerCase() === c.email : String(v.label || "").trim().toLowerCase() === c.name.toLowerCase());
+  pane.innerHTML = `<div class="stack"><div class="card"><h2>${esc(c.name)}'s intake forms</h2>
+      ${mine.length ? `<div class="tbl"><table style="min-width:0"><tbody>${mine.map((x) => `<tr class="${x.submitted ? "click" : ""}" ${x.submitted ? `data-open="${x.id}" tabindex="0"` : ""}><td><b>${esc((FORMS[x.form_key] || {}).name || x.form_key)}</b></td><td>${x.submitted ? `Submitted ${when(x.resubmitted || x.submitted)}` : `Filling · ${x.progress || 0}%`}</td><td class="muted">${esc(stLabel(x.partner_status))}</td></tr>`).join("")}</tbody></table></div>`
+        : `<p class="muted" style="margin:0">${links.length ? `${links.length} link${links.length === 1 ? "" : "s"} sent, not started yet.` : "No intake forms for this client yet. Send one below."}</p>`}</div>
+    <div id="sendHere"></div></div>`;
+  pane.querySelectorAll("[data-open]").forEach((tr) => tr.onclick = () => openItem(tr.dataset.open));
+  // the existing "Send a form" screen, under the client's forms, with their name and email filled in
+  S.sendHost = $("#sendHere"); sendPane();
+}
 /* ---------- the other four tools: the same screens WorkerPool's admin uses, limited to your firm's own files ---------- */
 const TOOL_TABS = [["quick", "Temporary forms"], ["review", "Final review"], ["cards", "Card requests"], ["fstatus", "File status"]];
 const TOOL_MOD = { quick: "WPQuick", review: "WPReview", cards: "WPCards", fstatus: "WPFileStatus" };
@@ -625,7 +703,8 @@ function toolPane(t) {
   if (!mod) { pane.innerHTML = `<div class="card"><p class="err">This tool didn't load. Refresh the page.</p></div>`; return; }
   const T = ME.tools, [k, pl] = TOOL_KIND[t], P = T.active[pl], price = T.prices.credit[k], left = T.balances[k].total;
   const cost = price === 0 ? "Free for your firm" : P ? (P.comp ? "Included for your firm" : `Monthly plan until ${when(P.until)}`) : price === null ? "Monthly plan only" : `${money(price)} each · ${left} credit${left === 1 ? "" : "s"} left`;
-  pane.innerHTML = `<div class="note" style="margin-bottom:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center"><span><b>${esc(T.tools[k].label)}:</b> ${cost}.</span>${price !== 0 && !P && (price === null || !left) ? `<button class="btn sm" type="button" id="toBuy">Buy credits or a plan</button>` : ""}</div><div id="toolBody"></div>`;
+  const needBuy = price !== 0 && !P && (price === null || !left);
+  pane.innerHTML = `${S.client && !needBuy ? "" : `<div class="note" style="margin-bottom:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center"><span><b>${esc(T.tools[k].label)}:</b> ${cost}.</span>${needBuy ? `<button class="btn sm" type="button" id="toBuy">Buy credits or a plan</button>` : ""}</div>`}<div id="toolBody"></div>`;
   const tb = $("#toBuy"); if (tb) tb.onclick = () => { leaveTool(); tab = "credits"; dash(); };
   if (S.focus && S.focus.tool === t && mod.focus) { mod.focus(S.focus.id); S.focus = null; }
   mod.load("", $("#toolBody"));

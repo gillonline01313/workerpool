@@ -3,6 +3,12 @@
    it without signing up, fills it and uploads documents. Submissions show here highlighted (and are emailed to
    info@workerpool.ca). Loaded by admin/index.html; the API is functions/api/quick/[[path]].js. */
 (function () {
+  // Integrated File Management System (partner portal): when a client is chosen first (window.WP_CLIENT), this
+  // screen shows only that client's items and new ones start with their details.
+  const WPC = () => window.WP_CLIENT || null;
+  const forClient = (name, email) => { const c = WPC(); if (!c) return true; const e = String(email || "").trim().toLowerCase();
+    return c.email ? e === c.email : String(name || "").trim().toLowerCase() === c.name.trim().toLowerCase(); };
+
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const kb = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round((n || 0) / 1024)) + " KB";
   const when = (t) => t ? new Date(t).toLocaleString("en-CA", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "–";
@@ -123,6 +129,7 @@
 
   /* ---------- main ---------- */
   async function load(key, el) {
+    { const c = WPC(); if (c && S.f && !S.f.name && !S.f.email) { S.f.name = c.name || ""; S.f.email = c.email || ""; S.f.phone = c.phone || ""; } }
     KEY = key; body = el; addCss(); await cfg();
     if (S.busy) return;
     if (S.open) { if (!S.item) await openItem(S.open); else if (!$("#qkBack")) drawItem(); return; }   // keep an open form steady during the minute refresh
@@ -142,7 +149,7 @@
     };
     const n = f.blocks.size + f.docs.size + f.questions.filter((q) => q.l.trim()).length + f.customDocs.filter((d) => d.l.trim()).length;
     return `<div class="wpa-card"><h3>New temporary form</h3>
-      <p class="qk-sum" style="margin:2px 0 12px">Punch the client's name, tick only what you need from them, and send the link. They fill it without signing up; you'll see it here (highlighted) and in info@workerpool.ca as soon as they submit.</p>
+      <p class="qk-sum" style="margin:2px 0 12px">Punch the client's name, tick only what you need from them, and send the link. They fill it without signing up; you'll see it here (highlighted) and ${window.WP_PORTAL ? "by email" : "in info@workerpool.ca"} as soon as they submit.</p>
       <div class="qk-grid">
         <label class="qk-l">Client name *<input class="qk-in big" id="qkName" value="${esc(f.name)}" placeholder="e.g. Jaspreet Kaur" autocomplete="off"></label>
         <label class="qk-l">Phone / WhatsApp<input class="qk-in" id="qkPhone" value="${esc(f.phone)}" placeholder="+1 780 … or +91 …"></label>
@@ -186,7 +193,7 @@
       if (S.filter === "new" && !isNew) return false;
       if (S.filter === "submitted" && r.state !== "submitted") return false;
       if (S.filter === "waiting" && r.state === "submitted") return false;
-      return !q || [r.name, r.email, r.phone, r.title, r.note].join(" ").toLowerCase().includes(q);
+      return forClient(r.name, r.email) && (!q || [r.name, r.email, r.phone, r.title, r.note].join(" ").toLowerCase().includes(q));
     });
   }
   function listHtml() {
