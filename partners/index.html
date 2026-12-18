@@ -187,7 +187,7 @@ const stLabel = (k) => (STATUS.find((s) => s[0] === k) || [0, k || "New"])[1];
 const KINDS = [["rcic", "Regulated Canadian Immigration Consultant (RCIC)"], ["lawyer", "Lawyer"], ["paralegal", "Paralegal (Law Society of Ontario)"], ["notary", "Notary (Quebec)"], ["firm", "Immigration law or consulting firm"]];
 const PROV = ["Alberta", "British Columbia", "Manitoba", "New Brunswick", "Newfoundland and Labrador", "Nova Scotia", "Ontario", "Prince Edward Island", "Quebec", "Saskatchewan", "Northwest Territories", "Nunavut", "Yukon", "Outside Canada"];
 
-let ME = null, D = null, tab = location.hash === "#messages" ? "messages" : "clients", S = { filter: "new", q: "", pick: null, made: null, item: null };
+let ME = null, D = null, tab = location.hash === "#messages" ? "messages" : location.hash === "#access" ? "account" : "clients", S = { filter: "new", q: "", pick: null, made: null, item: null };
 const qs = new URLSearchParams(location.search);
 
 async function api(path, opts = {}) {
@@ -357,11 +357,13 @@ async function dash() {
     <div class="nav2" role="tablist">
       ${[["clients", "Clients"], ["forms", `Intake forms${newN ? ` (${newN} new)` : ""}`], ["send", "Send a form"], ...TOOL_TABS.filter(([k]) => toolOn(k)).map(([k, l]) => [k, l]), ["messages", `Messages${S.unread ? ` (${S.unread})` : ""}`], ["crm", "CRM & Calls"], ["credits", "Credits & billing"], ["account", "Account"]].map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`).join("")}</div>
     ${S.flash ? `<div class="note" style="margin-bottom:14px">${esc(S.flash)}</div>` : ""}
+    ${tab === "clients" || tab === "account" ? privacyBanner() : ""}
     <div id="pane"></div>`;
   S.flash = "";
   view.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { leaveTool(); tab = b.dataset.tab; S.item = null; S.thread = null; if (window.WPPartnerCrm) window.WPPartnerCrm.leave(); dash(); });
   if (tab === "crm") { if (window.WPPartnerCrm) window.WPPartnerCrm.mount($("#pane")); else $("#pane").innerHTML = `<div class="card"><p class="err">CRM didn't load. Refresh the page.</p></div>`; return; }
   window.WP_PORTAL = { from: ME.partner.from_name || ME.partner.firm, firm: ME.partner.firm };
+  const pm = $("#pvMore"); if (pm) pm.onclick = (e) => { e.preventDefault(); leaveTool(); tab = "account"; dash().then(() => { const a = $("#accessBox"); if (a) a.scrollIntoView({ behavior: "smooth" }); }); };
   if (TOOL_MOD[tab]) return toolPane(tab);
   ({ clients: clientsPane, forms: formsPane, send: sendPane, messages: messagesPane, credits: creditsPane, account: accountPane })[tab]();
   api("threads").then((t) => { if (t.ok && t.j.unread !== (S.unread || 0)) { S.unread = t.j.unread; const b = view.querySelector('[data-tab="messages"]'); if (b) b.textContent = `Messages${S.unread ? ` (${S.unread})` : ""}`; } });
@@ -589,6 +591,29 @@ function sendPane() {
 }
 
 /* ---- credits ---- */
+/* ---------- Privacy: what the firm is told, WorkerPool's access requests, its answers and the access log ---------- */
+function privacyText(comp) {
+  return comp
+    ? `Everything your firm and your clients do in these tools (forms, documents, messages, card requests and file status) is between your firm and your clients. It's kept on WorkerPool's secure servers so the tools can work. Because your account is complimentary, WorkerPool's team can also see your files, to support you. Card details are encrypted with your firm's own vault key, so nobody at WorkerPool can ever read them.`
+    : `Everything your firm and your clients do in these tools (forms, documents, messages, card requests and file status) is between your firm and your clients. It's kept on WorkerPool's secure servers only so the tools can work, and only your firm can see it. WorkerPool's team can't view it unless you give written permission here, for the number of days you choose. You can withdraw permission at any time and see everything opened under it. Card details are also encrypted with your firm's own vault key, so nobody at WorkerPool can ever read them. In rare emergencies, such as a legal order or a security incident, WorkerPool can open files under a logged emergency procedure.`;
+}
+function privacyBanner() { const comp = ME.tools && ME.tools.complimentary;
+  return `<div class="note" style="margin-bottom:14px"><b>🔒 Your clients' data is private to your firm.</b> ${esc(privacyText(comp))} <a href="#access" id="pvMore">Privacy & access →</a></div>`; }
+async function accessCard(box) {
+  const r = await api("access"); if (!r.ok) { box.innerHTML = ""; return; }
+  const R = r.j.rows, pend = R.filter((x) => x.status === "pending"), act = R.filter((x) => x.status === "active");
+  box.innerHTML = `<h2>Privacy & access</h2><p style="margin:0">${esc(privacyText(r.j.complimentary))}</p>
+    ${pend.map((x) => `<div class="sec"><b>WorkerPool asks to view your client files for ${x.days} day${x.days === 1 ? "" : "s"}</b><p style="margin:6px 0">Reason: ${esc(x.reason || "–")}</p><p class="muted" style="margin:0 0 8px">Asked ${when(x.created)} · If you approve, everything WorkerPool opens is logged below, and you can withdraw permission at any time.</p>
+      <div class="f"><label for="pvN_${x.id}">Type your full name to sign</label><input id="pvN_${x.id}" autocomplete="name"></div>
+      <div class="row"><button class="btn" type="button" data-pva="${x.id}">Approve</button><button class="btn ghost" type="button" data-pvd="${x.id}">Decline</button></div><div class="err" id="pvE_${x.id}"></div></div>`).join("")}
+    ${act.map((x) => `<div class="note">WorkerPool can view your client files until <b>${when(x.until)}</b> (you approved ${when(x.answered)}, signed ${esc(x.signed_name || "")}). <button class="btn ghost sm" type="button" data-pvr="${x.id}">Withdraw now</button></div>`).join("")}
+    ${R.filter((x) => !["pending", "active"].includes(x.status)).length ? `<details><summary style="cursor:pointer">Earlier requests</summary><div class="tbl"><table style="min-width:0"><tbody>${R.filter((x) => !["pending", "active"].includes(x.status)).map((x) => `<tr><td>${when(x.created)}</td><td>${esc(x.reason || "")}</td><td>${esc(x.status)}${x.ended_by === "firm" ? " (by you)" : ""}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
+    <details${r.j.log.length ? "" : " hidden"}><summary style="cursor:pointer">What WorkerPool opened under your permission (${r.j.log.length})</summary><div class="tbl"><table style="min-width:0"><tbody>${r.j.log.map((l) => `<tr><td>${when(l.at)}</td><td>${esc(l.what)}</td><td class="muted">${esc(l.ref || "")}</td></tr>`).join("")}</tbody></table></div></details>`;
+  box.querySelectorAll("[data-pva],[data-pvd]").forEach((b) => b.onclick = async () => { const id = b.dataset.pva || b.dataset.pvd, approve = !!b.dataset.pva;
+    if (approve && !confirm("Give WorkerPool permission to view your client files for this period? You can withdraw it at any time.")) return;
+    const x = await api("access-answer", { method: "POST", body: JSON.stringify({ id, approve, name: $("#pvN_" + id).value }) }); if (!x.ok) return $("#pvE_" + id).textContent = x.j.error; accessCard(box); });
+  box.querySelectorAll("[data-pvr]").forEach((b) => b.onclick = async () => { await api("access-revoke", { method: "POST", body: JSON.stringify({ id: b.dataset.pvr }) }); accessCard(box); });
+}
 /* ---------- the other four tools: the same screens WorkerPool's admin uses, limited to your firm's own files ---------- */
 const TOOL_TABS = [["quick", "Temporary forms"], ["review", "Final review"], ["cards", "Card requests"], ["fstatus", "File status"]];
 const TOOL_MOD = { quick: "WPQuick", review: "WPReview", cards: "WPCards", fstatus: "WPFileStatus" };
@@ -718,7 +743,8 @@ function accountPane() {
     <div class="row"><button class="btn" type="button" id="pSave">Save</button><span class="muted" id="pMsg"></span></div></div>
     <div class="card" style="max-width:640px;margin-top:14px"><h2>Your Google Drive</h2>
       <p class="muted" style="margin:0">Connect your firm's own Google Drive to add documents to Final review from Drive and to send Temporary forms into a Drive folder. WorkerPool only sees the files you pick and the folders it creates; it never sees the rest of your Drive. Your Drive is never connected to WorkerPool's own account.</p>
-      <div id="gdBox" class="muted">Checking…</div></div>`;
+      <div id="gdBox" class="muted">Checking…</div></div>
+    <div class="card" style="max-width:640px;margin-top:14px" id="accessBox"><p class="muted">Loading…</p></div>`;
   const gd = async () => {
     const box = $("#gdBox"); if (!box) return;
     const r = await api("../gdrive/status"); const d = r.ok ? r.j : null;
@@ -729,7 +755,7 @@ function accountPane() {
       window.open(x.j.url, "_blank", "noopener"); const back = () => { if (!document.hidden) { removeEventListener("visibilitychange", back); gd(); } }; addEventListener("visibilitychange", back); };
     const off = $("#gdOff"); if (off) off.onclick = async () => { if (!confirm("Disconnect your Google Drive from WorkerPool?")) return; await api("../gdrive/disconnect", { method: "POST" }); gd(); };
   };
-  gd();
+  gd(); accessCard($("#accessBox"));
   $("#pSave").onclick = async () => {
     const b = { contact: $("#pC").value, phone: $("#pP").value, website: $("#pW").value, rcic_name: $("#pRN").value, rcic_licence: $("#pRL").value, notify_email: $("#pNE").value, msg_email: $("#pME").checked };
     if ($("#pNew").value) { b.password = $("#pNew").value; b.current = $("#pCur").value; }

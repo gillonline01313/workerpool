@@ -1,4 +1,5 @@
 // Admin data API. Every request must carry the ADMIN_KEY secret set in Cloudflare.
+import { adminPrivacy } from "../../_scope.js";
 import { refreshDraws, BATCH, AUTO_SOURCE_IDS } from "../../_drawstore.js";
 import { json, readJson, str, sendEmail, ensureSignupLog, chatOpen, chatSchema, CHAT_MSG_SQL, fileName, fileCheck, fileResponse, FILE_MAX } from "../../_lib.js";
 import { NEWS_SEED, getMainNews, ensureMainNews, mainNewsHistory, sameHeadline } from "../../_news.js";
@@ -625,6 +626,11 @@ async function drawsAction(request, env, route, b) {
 export async function globalSearch(env, raw) {
   const q = String(raw).trim().toLowerCase().slice(0, 80);
   if (q.length < 2) return { ok: true, rows: [] };
+  // Phase 3: private (paying) partner firms' clients never show in the admin search unless the firm gave access,
+  // and partner firms' own CRM contacts and chats never do (functions/_scope.js).
+  let deny = new Set(); try { deny = (await adminPrivacy(env)).deny; } catch (e) {}
+  const ids = [...deny].filter((x) => /^[A-Za-z0-9-]{8,64}$/.test(x)).map((x) => `'${x}'`).join(",");
+  const DENY = (c) => (ids ? `(${c} IS NULL OR ${c} NOT IN (${ids}))` : "1=1");
   const like = "%" + q.replace(/[%_\\]/g, (c) => "\\" + c) + "%", digits = q.replace(/\D/g, "");
   const ph = digits.length >= 4 ? "%" + digits + "%" : "~";   // phone numbers match on their digits ("~" matches none)
   const PH = (c) => `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(${c},''),' ',''),'-',''),'(',''),')',''),'+','')`;
@@ -638,39 +644,39 @@ export async function globalSearch(env, raw) {
   const rName = (id) => (all.find((r) => r.id === id) || {}).name;
   const sets = await Promise.all([
     run(`SELECT id, name, email, phone, service, status, rcic_name, COALESCE(updated, created) AS at FROM crm_contacts
-         WHERE ${L("name")} OR ${L("email")} OR ${L("referred_by")} OR ${L("rcic_name")} OR ${L("rcic_firm")} OR ${PH("phone")} LIKE ?2 OR ${PH("whatsapp")} LIKE ?2 ORDER BY at DESC LIMIT 8`,
+         WHERE COALESCE(partner_id,'') = '' AND (${L("name")} OR ${L("email")} OR ${L("referred_by")} OR ${L("rcic_name")} OR ${L("rcic_firm")} OR ${PH("phone")} LIKE ?2 OR ${PH("whatsapp")} LIKE ?2) ORDER BY at DESC LIMIT 8`,
       (r) => ({ type: "crm", id: r.id, name: r.name || r.email || r.phone, sub: ["CRM", r.service, r.status, r.rcic_name ? "RCIC " + r.rcic_name : ""].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT i.id, i.form_key, i.status, i.rcic_id, u.name AS uname, u.email,
            TRIM(COALESCE(json_extract(i.data,'$.personal.given_names'),'') || ' ' || COALESCE(json_extract(i.data,'$.personal.family_name'),'')) AS applicant,
            COALESCE(i.submitted, i.updated, i.created) AS at
          FROM intakes i JOIN users u ON u.id = i.user_id
-         WHERE ${L("u.name")} OR ${L("u.email")} OR ${PH("u.phone")} LIKE ?2
+         WHERE ${DENY('i.partner_id')} AND (${L("u.name")} OR ${L("u.email")} OR ${PH("u.phone")} LIKE ?2
            OR LOWER(COALESCE(json_extract(i.data,'$.personal.given_names'),'') || ' ' || COALESCE(json_extract(i.data,'$.personal.family_name'),'')) LIKE ?1 ESCAPE '\\'
-           OR ${rIn("i")} ORDER BY at DESC LIMIT 8`,
+           OR ${rIn("i")}) ORDER BY at DESC LIMIT 8`,
       (r) => ({ type: "intake", id: r.id, name: r.applicant || r.uname, sub: ["Intake form", r.form_key, r.status, r.applicant && r.uname && r.applicant !== r.uname ? "account " + r.uname : "", rName(r.rcic_id) ? "RCIC " + rName(r.rcic_id) : ""].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT v.code, v.label, v.email, v.form_key, v.rcic_id, v.created AS at FROM intake_invites v
          WHERE v.archived = 0 AND v.partner_id IS NULL AND NOT EXISTS (SELECT 1 FROM intakes i WHERE i.invite_code = v.code)
            AND (${L("v.label")} OR ${L("v.email")} OR ${rIn("v")}) ORDER BY at DESC LIMIT 5`,
       (r) => ({ type: "tool:intake", id: r.code, name: r.label || r.email, sub: ["Intake link sent, not started", r.form_key, rName(r.rcic_id) ? "RCIC " + rName(r.rcic_id) : ""].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT id, name, email, state, rcic_id, json_extract(spec,'$.title') AS title, COALESCE(updated, created) AS at FROM quick_forms
-         WHERE ${L("name")} OR ${L("email")} OR ${PH("phone")} LIKE ?2 OR ${rIn()} ORDER BY at DESC LIMIT 8`,
+         WHERE ${DENY('partner_id')} AND (${L("name")} OR ${L("email")} OR ${PH("phone")} LIKE ?2 OR ${rIn()}) ORDER BY at DESC LIMIT 8`,
       (r) => ({ type: "quick", id: r.id, name: r.name, sub: ["Temporary form", r.title, r.state, rName(r.rcic_id) ? "RCIC " + rName(r.rcic_id) : ""].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT id, client_name, client_email, title, status, json_extract(rcic,'$.name') AS rc, COALESCE(updated, created) AS at FROM fr_reviews
-         WHERE ${L("client_name")} OR ${L("client_email")} OR ${PH("client_phone")} LIKE ?2 OR ${L("json_extract(rcic,'$.name')")} OR ${L("json_extract(rcic,'$.firm')")} ORDER BY at DESC LIMIT 8`,
+         WHERE ${DENY('partner_id')} AND (${L("client_name")} OR ${L("client_email")} OR ${PH("client_phone")} LIKE ?2 OR ${L("json_extract(rcic,'$.name')")} OR ${L("json_extract(rcic,'$.firm')")}) ORDER BY at DESC LIMIT 8`,
       (r) => ({ type: "review", id: r.id, name: r.client_name, sub: ["Final review", r.title, r.status, r.rc ? "RCIC " + r.rc : ""].filter(Boolean).join(" · "), at: r.at })),
-    run(`SELECT id, name, email, purpose, created AS at FROM card_requests WHERE ${L("name")} OR ${L("email")} OR ${PH("phone")} LIKE ?2 ORDER BY at DESC LIMIT 5`,
+    run(`SELECT id, name, email, purpose, created AS at FROM card_requests WHERE ${DENY('partner_id')} AND (${L("name")} OR ${L("email")} OR ${PH("phone")} LIKE ?2) ORDER BY at DESC LIMIT 5`,
       (r) => ({ type: "cards", id: r.id, name: r.name || r.email, sub: ["Card request", r.purpose].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT id, num, client_name, email, service, status, rcic_name, COALESCE(updated, created) AS at FROM leads
          WHERE ${L("client_name")} OR ${L("email")} OR ${L("rcic_name")} OR ${PH("phone")} LIKE ?2 OR ${PH("whatsapp")} LIKE ?2 ORDER BY at DESC LIMIT 8`,
       (r) => ({ type: "leads", id: r.id, name: r.client_name, sub: ["Lead #" + r.num, r.service, r.status, r.rcic_name ? "RCIC " + r.rcic_name : ""].filter(Boolean).join(" · "), at: r.at })),
-    run(`SELECT id, name, email, about, created AS at FROM cc_links WHERE ${L("name")} OR ${L("email")} OR ${PH("phone")} LIKE ?2 ORDER BY at DESC LIMIT 5`,
+    run(`SELECT id, name, email, about, created AS at FROM cc_links WHERE COALESCE(partner_id,'') = '' AND (${L("name")} OR ${L("email")} OR ${PH("phone")} LIKE ?2) ORDER BY at DESC LIMIT 5`,
       (r) => ({ type: "cchat", id: r.id, name: r.name || r.email, sub: ["Chat", r.about].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT e.id, e.title, e.status, e.rcic_id, r.name, r.email, r.role, COALESCE(e.updated, e.created) AS at
          FROM esign_recipients r JOIN esign_envelopes e ON e.id = r.env_id
          WHERE e.owner = 'admin' AND (${L("r.name")} OR ${L("r.email")} OR ${rIn("e")}) ORDER BY at DESC LIMIT 8`,
       (r) => ({ type: "esign", id: r.id, name: r.name || r.email, sub: [r.role === "cc" ? "eSign copy" : "eSign signer", r.title, r.status, rName(r.rcic_id) ? "RCIC " + rName(r.rcic_id) : ""].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT id, name, email, title, app_no, status, req_open, COALESCE(last_update, created) AS at FROM fs_files
-         WHERE ${L("name")} OR ${L("email")} OR ${L("app_no")} OR ${L("title")} OR ${PH("phone")} LIKE ?2 OR ${rIn()} ORDER BY at DESC LIMIT 8`,
+         WHERE ${DENY('partner_id')} AND (${L("name")} OR ${L("email")} OR ${L("app_no")} OR ${L("title")} OR ${PH("phone")} LIKE ?2 OR ${rIn()}) ORDER BY at DESC LIMIT 8`,
       (r) => ({ type: "fstatus", id: r.id, name: r.name || r.email, sub: ["File status", r.title, r.app_no, r.status, r.req_open ? "update requested" : ""].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT id, firm, contact, email, status, created AS at FROM partners WHERE ${L("firm")} OR ${L("contact")} OR ${L("email")} OR ${L("licence")} OR ${PH("phone")} LIKE ?2 ORDER BY at DESC LIMIT 5`,
       (r) => ({ type: "partners", id: r.id, name: r.firm, sub: ["Partner", r.contact, r.status].filter(Boolean).join(" · "), at: r.at })),

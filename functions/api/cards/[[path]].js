@@ -16,7 +16,7 @@
 // signed-in partner firm (functions/_scope.js): a firm sees only its own requests, has its own card vault (its own
 // key pair and passphrase: the admin can't read its clients' cards), and its clients' emails come from the firm.
 // Tables card_vault and card_requests are created automatically.
-import { scopeOf, own, charge, needCredit, asFirmOr } from "../../_scope.js";
+import { scopeOf, own, charge, needCredit, asFirmOr, denySql } from "../../_scope.js";
 import { json, readJson, str, isEmail, sendEmail, randomToken } from "../../_lib.js";
 import { rcicTables, rcicList, asRcic } from "../../_rcic.js";
 // Client emails for a request with an RCIC go out in the RCIC's name (functions/_rcic.js); none: as WorkerPool.
@@ -191,11 +191,11 @@ async function admin({ request, env }, route, m, sc) {
 
   await autoWipe(env);
   if (route === "count" && m === "GET") {
-    const c = await env.DB.prepare(`SELECT COUNT(*) AS n FROM card_requests WHERE state = 'submitted' AND admin_seen IS NULL${PID ? " AND partner_id = ?1" : ""}`).bind(...(PID ? [PID] : [])).first();
+    const c = await env.DB.prepare(`SELECT COUNT(*) AS n FROM card_requests WHERE state = 'submitted' AND admin_seen IS NULL${PID ? " AND partner_id = ?1" : denySql(sc)}`).bind(...(PID ? [PID] : [])).first();
     return noStore({ ok: true, unseen: (c && c.n) || 0 });
   }
   if (route === "list" && m === "GET") {
-    const rows = (await env.DB.prepare(`SELECT ${ROW}, partner_id FROM card_requests${PID ? " WHERE partner_id = ?1" : ""} ORDER BY COALESCE(submitted, created) DESC LIMIT 500`).bind(...(PID ? [PID] : [])).all()).results;
+    const rows = (await env.DB.prepare(`SELECT ${ROW}, partner_id FROM card_requests${PID ? " WHERE partner_id = ?1" : " WHERE 1=1" + denySql(sc)} ORDER BY COALESCE(submitted, created) DESC LIMIT 500`).bind(...(PID ? [PID] : [])).all()).results;
     return noStore({ ok: true, rows: rows.map(summary) });
   }
   if (route === "get" && m === "GET") {

@@ -7,7 +7,7 @@
 // and need x-admin-key, or a signed-in partner firm (functions/_scope.js): a firm sees only its own forms, uses one
 // credit (or its plan) per form, its clients' emails come from the firm, and submissions go to the firm only (no
 // WorkerPool email, Telegram alert or Google Drive). Tables are created automatically. Files live privately in the RESUMES R2 bucket under quick/.
-import { scopeOf, own, charge, needCredit, asFirmOr } from "../../_scope.js";
+import { scopeOf, own, charge, needCredit, asFirmOr, denySql } from "../../_scope.js";
 import { firmInbox } from "../../_ptools.js";
 import { json, readJson, str, isEmail, sendEmail, randomToken, fileName, fileCheck, fileResponse, FILE_MAX } from "../../_lib.js";
 import { rcicTables, rcicList, asRcic } from "../../_rcic.js";
@@ -246,7 +246,7 @@ ${r.partner_id ? `Open it in your partner portal: ${site(env)}/partners/ (Tempor
 /* ======================= admin ======================= */
 const LIST_COLS = `id, token, name, email, phone, note, message, state, progress, missing_n, created, expires, updated, opens, first_open, last_open, submitted, resubmitted, admin_seen, admin_status, admin_note, emailed, notified`;
 async function admin({ request, env }, route, m, sc) {
-  const url = new URL(request.url), PID = sc.admin ? null : sc.pid, W = PID ? " WHERE partner_id = ?1" : "", A = PID ? " AND partner_id = ?1" : "", BA = PID ? [PID] : [];
+  const url = new URL(request.url), PID = sc.admin ? null : sc.pid, W = PID ? " WHERE partner_id = ?1" : denySql(sc) ? " WHERE 1=1" + denySql(sc) : "", A = PID ? " AND partner_id = ?1" : denySql(sc), BA = PID ? [PID] : [];
   const one = async (id) => { const r = await env.DB.prepare(`SELECT * FROM quick_forms WHERE id = ?1`).bind(str(id, 60)).first(); return own(sc, r) ? r : null; };
   if (PID && route === "rcics") return json({ ok: true, rows: [] });
   const denv = forAccount(env, PID ? "p:" + PID : "main");   // Google Drive: a firm uses its own connected Drive

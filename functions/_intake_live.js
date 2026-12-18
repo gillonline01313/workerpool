@@ -66,7 +66,7 @@ export async function clientReply(env, a, u, b, who, formName) {
   const now = new Date().toISOString();
   await env.DB.prepare(`INSERT INTO intake_msgs (id, intake_id, sender, body, via, created) VALUES (?1, ?2, 'client', ?3, 'chat', ?4)`).bind(crypto.randomUUID(), a.id, text, now).run();
   await env.DB.prepare(`UPDATE intakes SET active_at = ?1 WHERE id = ?2`).bind(now, a.id).run();
-  await alert(env, "intake_msg", `💬 Client replied on their intake form\n${who || u.name} – ${formName}\n\n${text.slice(0, 1500)}\n\n${site(env)}/admin/#intake=${a.id}`);
+  if (!(await (await import("./_scope.js")).hiddenFirm(env, a.partner_id))) await alert(env, "intake_msg", `💬 Client replied on their intake form\n${who || u.name} – ${formName}\n\n${text.slice(0, 1500)}\n\n${site(env)}/admin/#intake=${a.id}`);
   return json({ ok: true, msgs: (await thread(env, a.id)).map(({ admin_read, ...m }) => m) });
 }
 

@@ -23,6 +23,7 @@ import { stripe } from "../../_scanpass.js";
 import { adminEvent } from "../../_admin_push.js";
 import { ensureIntake, getPartner, createPartnerSession, partnerCookie, partnerToken, addCredits, spendCredit, creditView, prices, kindOf, money,
   KIND_LABEL, MAX_QTY, partnerCatalog, PARTNER_TERMS, PARTNER_TERMS_V } from "../../_partners.js";
+import { privacyTables, adminPrivacy, EMERGENCY_MIN } from "../../_scope.js";
 import { ptoolsTables, TOOLS, PLANS, LIVE, LIVE_PLANS, standardPrices, saveStandardPrices, firmPrices, saveFirmPrices, isComplimentary, addToolCredits, balances,
   plansOf, planActive, planCheckout, planPaid, planCancel, planGrant, useTool, rcicOfFirm, firmFromName, firmInbox, firmMail, firmSend, threadFor } from "../../_ptools.js";
 
@@ -153,6 +154,40 @@ async function partner({ request, env }, route, m) {
   if (route === "plan-cancel" && m === "POST") {
     const b = await readJson(request, 500) || {};
     try { await planCancel(env, p, b.id); return json({ ok: true, tools: await toolInfo(env, p) }); } catch (e) { return json({ ok: false, error: e.message }, 400); }
+  }
+  /* ---- Privacy: WorkerPool's requests to see this firm's files, the firm's answers, and the access log ---- */
+  if (route === "access" && m === "GET") {
+    await privacyTables(env);
+    const rows = (await env.DB.prepare(`SELECT id, kind, reason, status, days, created, answered, signed_name, start, until, ended, ended_by FROM access_unlocks
+      WHERE partner_id = ?1 AND kind = 'consent' ORDER BY created DESC LIMIT 100`).bind(p.id).all()).results;
+    const log = (await env.DB.prepare(`SELECT l.at, l.what, l.ref FROM access_log l JOIN access_unlocks u ON u.id = l.unlock_id WHERE l.partner_id = ?1 AND u.kind = 'consent' ORDER BY l.at DESC LIMIT 200`).bind(p.id).all()).results;
+    const now = new Date().toISOString(), fp = await firmPrices(env, p);
+    return json({ ok: true, complimentary: await isComplimentary(env, p, fp), rows: rows.map((x) => ({ ...x, status: x.status === "active" && x.until <= now ? "expired" : x.status })), log });
+  }
+  if (route === "access-answer" && m === "POST") {   // { id, approve, name }: the firm's written answer, signed in as the firm
+    await privacyTables(env);
+    const b = await readJson(request, 2000) || {};
+    const u = await env.DB.prepare(`SELECT * FROM access_unlocks WHERE id = ?1 AND partner_id = ?2 AND kind = 'consent'`).bind(str(b.id, 60), p.id).first();
+    if (!u) return json({ ok: false, error: "Request not found." }, 404);
+    if (u.status !== "pending") return json({ ok: false, error: "This request was already answered." }, 409);
+    const name = str(b.name, 120), at = new Date().toISOString();
+    if (b.approve === true) {
+      if (name.length < 2) return json({ ok: false, error: "Type your full name to sign your permission." }, 400);
+      const until = new Date(Date.now() + (u.days || 7) * 864e5).toISOString();
+      await env.DB.prepare(`UPDATE access_unlocks SET status = 'active', answered = ?1, signed_name = ?2, start = ?1, until = ?3 WHERE id = ?4`).bind(at, `${name} (${p.email})`, until, u.id).run();
+      await sendEmail(env, env.ADMIN_EMAIL, `Access approved: ${p.firm}`, `${p.firm} approved your request to view its client files until ${until.slice(0, 10)}.\nSigned: ${name} (${p.email})\nReason you gave: ${u.reason || "–"}\n\nEverything you open is logged and the firm can see the log. The firm can withdraw access at any time.`);
+      return json({ ok: true, until });
+    }
+    await env.DB.prepare(`UPDATE access_unlocks SET status = 'declined', answered = ?1, signed_name = ?2 WHERE id = ?3`).bind(at, name ? `${name} (${p.email})` : p.email, u.id).run();
+    await sendEmail(env, env.ADMIN_EMAIL, `Access declined: ${p.firm}`, `${p.firm} declined your request to view its client files.\nReason you gave: ${u.reason || "–"}`);
+    return json({ ok: true });
+  }
+  if (route === "access-revoke" && m === "POST") {
+    await privacyTables(env);
+    const b = await readJson(request, 1000) || {}, at = new Date().toISOString();
+    const r = await env.DB.prepare(`UPDATE access_unlocks SET status = 'ended', ended = ?1, ended_by = 'firm', until = ?1 WHERE id = ?2 AND partner_id = ?3 AND kind = 'consent' AND status IN ('active', 'pending')`).bind(at, str(b.id, 60), p.id).run();
+    if (r.meta && r.meta.changes) await sendEmail(env, env.ADMIN_EMAIL, `Access withdrawn: ${p.firm}`, `${p.firm} withdrew WorkerPool's access to its client files.`);
+    return json({ ok: true });
   }
   /* ---- Clients: one file per person, everything the firm has for them across the five tools ---- */
   if (route === "clients" && m === "GET") {
@@ -459,14 +494,81 @@ async function admin({ request, env }, route, m) {
     return json({ ok: true, rows, payments: pay.results, prices: await prices(env), std, tools: TOOLS, plans_catalog: PLANS, live: LIVE, live_plans: LIVE_PLANS, plans, stripe: !!env.STRIPE_SECRET_KEY, ready: readyKinds() });
   }
   if (route === "ledger" && m === "GET") {
-    const pid = url.searchParams.get("id") || "";
+    const pid = url.searchParams.get("id") || "", hid = (await adminPrivacy(env)).deny.has(pid);
     const l = await env.DB.prepare(`SELECT kind, delta, reason, ref, amount, created, comp FROM partner_ledger WHERE partner_id = ?1 ORDER BY id DESC LIMIT 300`).bind(pid).all();
+    if (hid) {   // a private firm: billing stays visible, client names don't
+      for (const x of l.results) x.reason = String(x.reason || "").replace(/^(Client link|Card request|Temporary form|Final review|File status):.*$/, "$1 (client private)");
+    }
     const links = await env.DB.prepare(`SELECT v.code, v.form_key, v.label, v.email, v.created, v.opens, v.archived, v.refunded, v.price_kind, v.price_cents, v.comp,
         (SELECT COUNT(*) FROM intakes i WHERE i.invite_code = v.code AND i.submitted IS NOT NULL) AS done FROM intake_invites v WHERE v.partner_id = ?1 ORDER BY v.created DESC LIMIT 500`).bind(pid).all();
+    if (hid) for (const v of links.results) { v.label = "Client (private)"; v.email = null; }
     return json({ ok: true, ledger: l.results, links: links.results });
+  }
+  if (route === "privacy" && m === "GET") {   // one firm: private or not, open access, requests and the access log
+    await privacyTables(env);
+    const pid = str(url.searchParams.get("id"), 60), f = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(pid).first();
+    if (!f) return json({ ok: false, error: "Partner not found." }, 404);
+    const pv = await adminPrivacy(env), now = new Date().toISOString();
+    const rows = (await env.DB.prepare(`SELECT id, kind, reason, status, days, created, answered, signed_name, start, until, ended, ended_by FROM access_unlocks WHERE partner_id = ?1 OR (partner_id IS NULL AND kind = 'emergency') ORDER BY created DESC LIMIT 50`).bind(pid).all()).results;
+    const log = (await env.DB.prepare(`SELECT at, kind, what, ref FROM access_log WHERE partner_id = ?1 OR partner_id IS NULL ORDER BY at DESC LIMIT 100`).bind(pid).all()).results;
+    const pc = await env.DB.prepare(`SELECT set_at FROM access_passcode WHERE k = 'main' AND hash IS NOT NULL`).first();
+    return json({ ok: true, complimentary: await isComplimentary(env, f), hidden: pv.deny.has(pid), open: pv.open.get(pid) || pv.open.get("*") || null,
+      rows: rows.map((x) => ({ ...x, status: x.status === "active" && x.until <= now ? "expired" : x.status })), log, passcode: !!pc });
   }
   if (m !== "POST") return json({ ok: false, error: "Not found." }, 404);
   const b = await readJson(request, 6000) || {};
+  // Emergency passcode: separate from the admin key, set once (changing it needs the current one).
+  if (route === "passcode-set") {
+    await privacyTables(env);
+    const cur = await env.DB.prepare(`SELECT * FROM access_passcode WHERE k = 'main'`).first();
+    if (cur && cur.hash && !(await checkPassword(String(b.current || ""), cur.hash))) return json({ ok: false, error: "The current passcode doesn't match." }, 400);
+    const pc = String(b.passcode || "");
+    if (pc.length < 10 || pc.length > 200) return json({ ok: false, error: "Use at least 10 characters." }, 400);
+    await env.DB.prepare(`INSERT INTO access_passcode (k, hash, set_at, fails) VALUES ('main', ?1, ?2, 0) ON CONFLICT(k) DO UPDATE SET hash = excluded.hash, set_at = excluded.set_at, fails = 0, locked_until = NULL`)
+      .bind(await hashPassword(pc), new Date().toISOString()).run();
+    return json({ ok: true });
+  }
+  // Emergency access to one firm (or every firm: id "*"): passcode + reason, 60 minutes, logged; the firm isn't told.
+  if (route === "emergency") {
+    await privacyTables(env);
+    const cur = await env.DB.prepare(`SELECT * FROM access_passcode WHERE k = 'main'`).first(), now = new Date();
+    if (!cur || !cur.hash) return json({ ok: false, error: "Set the emergency passcode first." }, 409);
+    if (cur.locked_until && cur.locked_until > now.toISOString()) return json({ ok: false, error: "Too many wrong passcodes. Try again in 30 minutes." }, 429);
+    const reason = str(b.reason, 500);
+    if (reason.length < 5) return json({ ok: false, error: "Write the reason (it's kept in the access log)." }, 400);
+    if (!(await checkPassword(String(b.passcode || ""), cur.hash))) {
+      const fails = (cur.fails || 0) + 1;
+      await env.DB.prepare(`UPDATE access_passcode SET fails = ?1, locked_until = ?2 WHERE k = 'main'`).bind(fails >= 5 ? 0 : fails, fails >= 5 ? new Date(now.getTime() + 30 * 60000).toISOString() : null).run();
+      return json({ ok: false, error: "Wrong passcode." }, 401);
+    }
+    const pid = b.id === "*" ? null : str(b.id, 60);
+    if (pid && !(await env.DB.prepare(`SELECT id FROM partners WHERE id = ?1`).bind(pid).first())) return json({ ok: false, error: "Partner not found." }, 404);
+    const id = crypto.randomUUID(), until = new Date(now.getTime() + EMERGENCY_MIN * 60000).toISOString();
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE access_passcode SET fails = 0 WHERE k = 'main'`),
+      env.DB.prepare(`INSERT INTO access_unlocks (id, partner_id, kind, reason, status, created, start, until) VALUES (?1, ?2, 'emergency', ?3, 'active', ?4, ?4, ?5)`).bind(id, pid, reason, now.toISOString(), until),
+      env.DB.prepare(`INSERT INTO access_log (at, unlock_id, partner_id, kind, what, ref) VALUES (?1, ?2, ?3, 'emergency', 'Emergency access opened', ?4)`).bind(now.toISOString(), id, pid, reason.slice(0, 120)),
+    ]);
+    return json({ ok: true, until });
+  }
+  if (route === "access-request") {   // ask a firm for written permission to see its files
+    await privacyTables(env);
+    const f = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(str(b.id, 60)).first();
+    if (!f) return json({ ok: false, error: "Partner not found." }, 404);
+    const reason = str(b.reason, 1000), days = Math.max(1, Math.min(30, parseInt(b.days) || 7));
+    if (reason.length < 5) return json({ ok: false, error: "Write why you need access: the firm sees it." }, 400);
+    const id = crypto.randomUUID();
+    await env.DB.prepare(`INSERT INTO access_unlocks (id, partner_id, kind, reason, status, days, created) VALUES (?1, ?2, 'consent', ?3, 'pending', ?4, ?5)`).bind(id, f.id, reason, days, new Date().toISOString()).run();
+    const emailed = await sendEmail(env, f.email, `WorkerPool asks for permission to view your client files`,
+      `Hi ${String(f.contact || "").split(" ")[0] || "there"},\n\nWorkerPool is asking for permission to view ${f.firm}'s client files for ${days} day${days === 1 ? "" : "s"}.\n\nReason: ${reason}\n\nNothing is visible to WorkerPool unless you approve. To answer, sign in to your partner portal and open Account → Privacy & access:\n${site(env)}/partners/#access\n\nIf you approve, everything WorkerPool opens is logged and you can see the log there; you can withdraw permission at any time.\n\nWorkerPool`);
+    return json({ ok: true, id, emailed });
+  }
+  if (route === "access-end") {   // end every open access to a firm (consent or emergency)
+    await privacyTables(env);
+    const at = new Date().toISOString(), pid = b.id === "*" ? null : str(b.id, 60);
+    await env.DB.prepare(`UPDATE access_unlocks SET status = 'ended', ended = ?1, ended_by = 'admin', until = ?1 WHERE status IN ('active', 'pending') AND ${pid ? "(partner_id = ?2 OR (partner_id IS NULL AND kind = 'emergency'))" : "partner_id IS NULL"}`).bind(at, ...(pid ? [pid] : [])).run();
+    return json({ ok: true });
+  }
   if (route === "prices" && (b.credit || b.monthly)) {   // standard price of every tool, per use and monthly
     const err = await saveStandardPrices(env, b); if (err) return json({ ok: false, error: err }, 400);
     return json({ ok: true, std: await standardPrices(env), prices: await prices(env) });

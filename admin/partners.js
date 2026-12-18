@@ -56,6 +56,40 @@
         <button class="ik-btn g" type="button" id="ptDet">Save</button></div>
       <span class="ik-note">Their clients' emails come from <b id="ptFrom">${esc(p.from_name)}</b>. Clients' replies, and messages they send, are emailed to ${esc(p.notify_email || p.email)} and kept in the firm's portal; the firm's email replies go back to the client. These messages don't come to your Mail or Gmail.</span></div>`;
   }
+  // Phase 3: a paying firm's client files are private. This box shows whether you can see them, asks the firm for
+  // written permission, or opens a logged emergency session with your passcode (the firm isn't told).
+  function privacyHtml(p) {
+    return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px" id="ptPriv"><b style="font-size:.85rem">Privacy & access</b><span class="ik-note">Loading…</span></div>`;
+  }
+  async function privacyBox(p, msg) {
+    const box = body.querySelector("#ptPriv"); if (!box) return;
+    let d; try { d = await call("privacy?id=" + encodeURIComponent(p.id)); } catch (e) { box.innerHTML = `<b style="font-size:.85rem">Privacy & access</b><span class="ik-note">${esc(e.message)}</span>`; return; }
+    const pend = d.rows.find((x) => x.kind === "consent" && x.status === "pending");
+    box.innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b style="font-size:.85rem">Privacy & access</b>${d.complimentary ? `<span class="ik-badge sub">Complimentary: visible to you</span>` : d.hidden ? `<span class="ik-badge edit">Private: hidden from you</span>` : `<span class="ik-badge" style="background:#f6e0da;color:#8a2d1d;border-color:transparent">Open: ${d.open && d.open.kind === "emergency" ? "emergency" : "firm's permission"} until ${when(d.open && d.open.until)}</span>`}</div>
+      <span class="ik-note">${d.complimentary ? "This firm uses every tool free, so its clients' files show in your tabs." : "This firm pays, so its clients' files, names and messages are hidden from your tabs, search, alerts and emails. You can see its billing and counts. To view files, ask the firm for written permission, or use the emergency passcode (logged; the firm isn't told)."}</span>
+      ${d.complimentary ? "" : `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
+        ${pend ? `<span class="ik-note">Waiting for the firm to answer your request (sent ${when(pend.created)})</span>` : `${lbl("Why you need access (the firm sees this)", `<input class="ik-in" id="pvR" style="width:280px">`)}${lbl("Days", `<input class="ik-in" id="pvD" type="number" min="1" max="30" value="7" style="width:80px">`)}<button class="ik-btn" type="button" id="pvAsk">Ask the firm</button>`}
+        ${d.open ? `<button class="ik-btn red" type="button" id="pvEnd">End access now</button>` : ""}</div>
+      <details><summary class="ik-note" style="cursor:pointer">Emergency access</summary><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:8px">
+        ${d.passcode ? `${lbl("Emergency passcode", `<input class="ik-in" id="pvP" type="password" autocomplete="off" style="width:180px">`)}${lbl("Reason (logged)", `<input class="ik-in" id="pvRe" style="width:240px">`)}<button class="ik-btn red" type="button" id="pvEm">Open for 60 minutes</button>`
+          : `<span class="ik-note">Set the emergency passcode at the top of this tab first.</span>`}</div></details>`}
+      ${d.log.length ? `<details><summary class="ik-note" style="cursor:pointer">Access log (${d.log.length})</summary><div class="wpa-tbl"><table style="min-width:0"><tbody>${d.log.map((l) => `<tr><td>${when(l.at)}</td><td>${esc(l.kind)}</td><td>${esc(l.what)}</td><td class="ik-note">${esc(l.ref || "")}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
+      ${d.rows.length ? `<details><summary class="ik-note" style="cursor:pointer">Requests and sessions (${d.rows.length})</summary><div class="wpa-tbl"><table style="min-width:0"><tbody>${d.rows.map((x) => `<tr><td>${when(x.created)}</td><td>${x.kind === "consent" ? "Firm's permission" : "Emergency"}</td><td>${esc(x.status)}${x.signed_name ? " · signed " + esc(x.signed_name) : ""}</td><td class="ik-note">${esc(x.reason || "")}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
+      <span class="ik-note" id="pvMsg" style="color:#b3412e">${esc(msg || "")}</span>`;
+    const $ = (q) => box.querySelector(q), m = (t) => privacyBox(p, t);
+    if ($("#pvAsk")) $("#pvAsk").onclick = async () => { try { const r = await post("access-request", { id: p.id, reason: $("#pvR").value, days: $("#pvD").value }); m(r.emailed ? "Request emailed to the firm ✓" : "Request saved, but the email couldn't be sent."); } catch (e) { m(e.message); } };
+    if ($("#pvEnd")) $("#pvEnd").onclick = async () => { await post("access-end", { id: p.id }); D = await call("list"); m("Access ended ✓"); };
+    if ($("#pvEm")) $("#pvEm").onclick = async () => { if (!confirm(`Open ${p.firm}'s client files with the emergency passcode for 60 minutes? This is logged with your reason.`)) return;
+      try { const r = await post("emergency", { id: p.id, passcode: $("#pvP").value, reason: $("#pvRe").value }); m(`Emergency access open until ${when(r.until)}. Its files now show in your tabs.`); } catch (e) { m(e.message); } };
+  }
+  function passcodeHtml() {
+    return `<details style="border:1px solid var(--line);border-radius:12px;padding:12px"><summary style="cursor:pointer;font-weight:700;font-size:.9rem">Emergency passcode (paying firms' files)</summary>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:10px">
+        ${lbl("Current passcode (to change it)", `<input class="ik-in" id="pcCur" type="password" autocomplete="off" style="width:200px">`)}
+        ${lbl("New passcode (10+ characters)", `<input class="ik-in" id="pcNew" type="password" autocomplete="new-password" style="width:200px">`)}
+        <button class="ik-btn g" type="button" id="pcSave">Save passcode</button><span class="ik-note" id="pcMsg"></span></div>
+      <span class="ik-note">Separate from your admin key. With it (and a reason) you can open one paying firm's files for 60 minutes from that firm below. Every use is logged; the firm isn't told. Keep it somewhere safe: it can't be recovered, only changed with the current one.</span></details>`;
+  }
   const credText = (p, k) => `${k.toUpperCase()} ${(p["credits_" + k] || 0) + (p["free_" + k] || 0)}${p["free_" + k] ? ` <span class="ik-note">(${p["free_" + k]} free)</span>` : ""}`;
 
   async function call(path, opts = {}) {
@@ -95,6 +129,7 @@
         <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:.9rem"><span><b>${tot.firms}</b> firms (${tot.active} active)</span><span><b>${tot.submitted}</b> forms submitted</span><span><b>${money(tot.paid)}</b> paid online</span>
           <span>${D.stripe ? "Stripe payments: on" : "<b style='color:#b3412e'>Stripe payments: off</b> (set STRIPE_SECRET_KEY; until then add credits by hand)"}</span></div>
         ${stdHtml()}
+        ${passcodeHtml()}
         <div><button class="ik-btn${adding ? " g" : ""}" type="button" id="ptAdd">${adding ? "Close" : "+ Sign up a partner firm"}</button></div>
         ${made ? madeHtml() : ""}${adding ? addHtml() : ""}</div>
       <div class="wpa-card wide"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><h3>Firms</h3>
@@ -123,6 +158,7 @@
         <span><b>Not set up yet.</b> You signed this firm up ${when(p.invited_at || p.created)}; they haven't chosen a password. A set-up link works for 14 days.</span>
         <button class="ik-btn g" type="button" id="ptLink">New set-up link</button><button class="ik-btn g" type="button" id="ptLinkSend">Email a new set-up link</button></div>` : ""}
       ${firmToolsHtml(p)}
+      ${privacyHtml(p)}
       <div style="border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px">
         <b style="font-size:.85rem">Credits on the account</b>
         <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:.88rem"><span>Complimentary: <b>TR ${p.free_tr || 0} · PR ${p.free_pr || 0}</b> left${p.comp_used ? ` · ${p.comp_used} used` : ""}</span><span>Paid credits: <b>TR ${p.credits_tr || 0} · PR ${p.credits_pr || 0}</b></span></div>
@@ -186,6 +222,7 @@
 
   function wire() {
     const $ = (s) => body.querySelector(s);
+    const pcs = $("#pcSave"); if (pcs) pcs.onclick = async () => { try { await post("passcode-set", { current: $("#pcCur").value, passcode: $("#pcNew").value }); $("#pcMsg").textContent = "Saved ✓"; $("#pcCur").value = ""; $("#pcNew").value = ""; } catch (x) { $("#pcMsg").textContent = x.message; } };
     const sf = $("#ptStd"); if (sf) sf.onsubmit = async (e) => { e.preventDefault(); const credit = {}, monthly = {};
       body.querySelectorAll("[data-sc]").forEach((i) => credit[i.dataset.sc] = i.value); body.querySelectorAll("[data-sm]").forEach((i) => monthly[i.dataset.sm] = i.value);
       try { await post("prices", { credit, monthly }); D = await call("list"); draw(); const m = body.querySelector("#ptStdMsg"); if (m) m.textContent = "Saved ✓"; } catch (x) { $("#ptStdMsg").textContent = x.message; } };
@@ -210,6 +247,7 @@
     if (!open) return;
     const p = D.rows.find((x) => x.id === open), msg = (t) => $("#ptMsg").textContent = t;
     const refresh = async () => { D = await call("list"); detail = await call("ledger?id=" + encodeURIComponent(open)); draw(); };
+    privacyBox(p);
     const tp = $("#ptTP"); if (tp) tp.onsubmit = async (e) => { e.preventDefault(); const credit = {}, monthly = {};
       body.querySelectorAll("[data-fc]").forEach((i) => credit[i.dataset.fc] = i.value); body.querySelectorAll("[data-fm]").forEach((i) => monthly[i.dataset.fm] = i.value);
       try { await post("tool-prices", { id: open, credit, monthly }); await refresh(); msg("Prices saved ✓"); } catch (x) { msg(x.message); } };
