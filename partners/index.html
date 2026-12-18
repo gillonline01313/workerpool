@@ -358,10 +358,10 @@ async function dash() {
   D = r.j; ME.partner = D.partner; header();
   const R = D.rows, newN = R.filter((x) => x.status === "submitted" && !x.partner_seen).length;
   const TOOLV = ["intake", "quick", "review", "fstatus", "cards"];
-  if (!["home", "client", "messages", "credits", "account", ...TOOLV].includes(tab)) tab = "home";
+  if (!["home", "client", "jobs", "messages", "credits", "account", ...TOOLV].includes(tab)) tab = "home";
   if ((TOOLV.includes(tab) || tab === "client") && !S.client) tab = "home";
   view.innerHTML = `<div class="row sp" style="align-items:flex-end;flex-wrap:wrap;gap:10px"><div><span class="eyebrow">Integrated File Management System</span><h1>${esc(ME.partner.firm)}</h1></div>
-      <div class="nav2" role="tablist" style="margin:0">${[["home", "🏠 Home"], ["messages", `Messages${S.unread ? ` (${S.unread})` : ""}`], ["credits", "Credits & billing"], ["account", "Account"]].map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${tab === k || (k === "home" && (tab === "client" || TOOLV.includes(tab)))}">${l}</button>`).join("")}</div></div>
+      <div class="nav2" role="tablist" style="margin:0">${[["home", "🏠 Home"], ["jobs", "💼 Job ads"], ["messages", `Messages${S.unread ? ` (${S.unread})` : ""}`], ["credits", "Credits & billing"], ["account", "Account"]].map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${tab === k || (k === "home" && (tab === "client" || TOOLV.includes(tab)))}">${l}</button>`).join("")}</div></div>
     ${S.flash ? `<div class="note" style="margin-bottom:14px">${esc(S.flash)}</div>` : ""}
     ${tab === "home" || tab === "account" ? privacyBanner() : ""}
     ${TOOLV.includes(tab) || tab === "client" ? clientBar() : ""}
@@ -377,7 +377,7 @@ async function dash() {
   if (tab === "client") return homePane();
   if (tab === "intake") return intakePane();
   if (TOOL_MOD[tab]) return toolPane(tab);
-  ({ messages: messagesPane, credits: creditsPane, account: accountPane })[tab]();
+  ({ jobs: jobsPane, messages: messagesPane, credits: creditsPane, account: accountPane })[tab]();
   api("threads").then((t) => { if (t.ok && t.j.unread !== (S.unread || 0)) { S.unread = t.j.unread; const b = view.querySelector('[data-tab="messages"]'); if (b) b.textContent = `Messages${S.unread ? ` (${S.unread})` : ""}`; } });
 }
 
@@ -654,12 +654,34 @@ async function homePane() {
   pane.querySelectorAll("[data-count]").forEach((e) => { const n = cnt[e.dataset.count] || 0; e.textContent = n ? `${n} for ${c.name.split(" ")[0]}` : "Nothing yet"; });
 }
 // Step 2: choose the client (existing, or a new one) for the tool picked on the home screen.
+/* ---------- Job ads: one ad on all 4 job boards, through the job network's desk, billed to the firm ---------- */
+function jobsPays(b) {
+  if (!b.offered) return "Job ads aren't switched on for your firm yet. Contact WorkerPool.";
+  if (b.how === "free") return "Complimentary for your firm: no charge per ad.";
+  if (b.how === "plan") return `Your monthly job ads plan covers every ad${b.plan && b.plan.until && !b.plan.comp ? ` (renews or ends ${when(b.plan.until)})` : ""}.`;
+  if (b.how === "credit") return `You have ${b.credits} job ad credit${b.credits === 1 ? "" : "s"}. Each published ad uses one.`;
+  return `No job ad credits yet. ${b.price ? money(b.price) + " per ad" : ""}${b.price && b.monthly ? ", or " : ""}${b.monthly ? money(b.monthly) + "/month for unlimited ads" : ""}: buy in Credits & billing.`;
+}
+async function jobsPane() {
+  const pane = $("#pane"), r = await api("jobs");
+  if (!r.ok) { pane.innerHTML = `<div class="card"><p class="err">${esc(r.j.error || "Couldn't load job ads.")}</p></div>`; return; }
+  const b = r.j.billing;
+  pane.innerHTML = `<div class="stack"><div class="card"><h2>Job ads on all 4 job boards</h2>
+      <p style="margin:0">Post an employer's job ad once and it goes live on <b>Newcomer Jobs Pool, Youth Jobs Pool, Aboriginal Jobs Pool and Jobs For All Pool</b> together. Upload the Job Bank PDF or type the ad; the 12 ESDC fields are checked before it's published. You get the live links, applicants and their CVs, a PDF of each ad and a recruitment record for the LMIA file.</p>
+      <div class="note" style="margin:0">${esc(jobsPays(b))}</div>
+      <div class="row"><button class="btn" type="button" id="jbOpen"${b.offered ? "" : " disabled"}>Post or manage job ads →</button>${!b.ready && b.offered ? `<button class="btn ghost" type="button" id="jbBuy">Buy job ad credits</button>` : ""}</div>
+      <div class="err" id="jbErr"></div>
+      <p class="muted" style="margin:0">Job ads and the applications they receive are public job postings, not client files: WorkerPool's job network team can see them, as for every employer that posts.</p></div></div>`;
+  $("#jbOpen").onclick = async () => { $("#jbOpen").disabled = true; const x = await api("jobs-open", { method: "POST", body: "{}" });
+    if (!x.ok) { $("#jbOpen").disabled = false; return $("#jbErr").textContent = x.j.error || "Couldn't open the job desk."; } location.href = x.j.url; };
+  const buy = $("#jbBuy"); if (buy) buy.onclick = () => { tab = "credits"; dash(); };
+}
 async function pickPane() {
   const pane = $("#pane");
   { const r = await api("clients"); S.clients = r.ok ? r.j.rows : S.clients || []; }
   const draw = () => {
     const q = (S.pq || "").trim().toLowerCase(), L = S.clients.filter((x) => !q || [x.name, x.email, x.phone].join(" ").toLowerCase().includes(q)).slice(0, 60);
-    pane.innerHTML = `<div class="stack"><div class="card"><h2>Choose your client</h2>
+    pane.innerHTML = `<div class="stack"><button type="button" class="card" id="toJobs" style="text-align:left;cursor:pointer;font:inherit;color:inherit;padding:12px 16px"><b>💼 Job ads on all 4 job boards</b> <span class="muted">Post an employer's ad to Newcomer, Youth, Aboriginal and Jobs For All Pool in one go →</span></button><div class="card"><h2>Choose your client</h2>
         <input id="pkQ" type="search" placeholder="Search your clients: name, email, phone…" value="${esc(S.pq || "")}" autocomplete="off">
         ${L.length ? `<div class="tbl"><table style="min-width:0"><tbody>${L.map((x, i) => `<tr class="click" data-pk="${i}" tabindex="0"><td><b>${esc(x.name || x.email)}</b><br><span class="muted">${esc(x.email || "")}${x.phone ? " · " + esc(x.phone) : ""}</span></td>
           <td class="muted">${[...new Set(x.items.filter((it) => TNAME[it.tool]).map((it) => TNAME[it.tool]))].join(" · ") || "–"}</td><td class="muted" style="white-space:nowrap">${when(x.last)}</td></tr>`).join("")}</tbody></table></div>`
@@ -667,6 +689,7 @@ async function pickPane() {
       <div class="card"><h2>New client</h2><div class="grid"><div class="f"><label for="ncN">Full name</label><input id="ncN" value="${esc(q && !/@/.test(q) ? S.pq : "")}"></div>
         <div class="f"><label for="ncE">Email</label><input id="ncE" type="email" value="${esc(/@/.test(q) ? S.pq : "")}"></div><div class="f"><label for="ncP">Phone (optional)</label><input id="ncP" type="tel"></div></div>
         <div class="row"><button class="btn" type="button" id="ncGo">Continue with this client</button></div><div class="err" id="ncErr"></div></div></div>`;
+    $("#toJobs").onclick = () => { tab = "jobs"; dash(); };
     const qi = $("#pkQ"); qi.oninput = () => { S.pq = qi.value; const pos = qi.selectionStart; draw(); const n = $("#pkQ"); n.focus(); n.setSelectionRange(pos, pos); };
     pane.querySelectorAll("[data-pk]").forEach((tr) => tr.onclick = () => { const x = L[+tr.dataset.pk]; go({ name: x.name || x.email, email: String(x.email || "").toLowerCase(), phone: x.phone || "" }); });
     $("#ncGo").onclick = () => { const name = $("#ncN").value.trim(), email = $("#ncE").value.trim().toLowerCase();
