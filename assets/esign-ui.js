@@ -59,7 +59,15 @@
 @media (max-width:820px){.es-rc{grid-template-columns:14px 70px 1fr 40px;grid-template-areas:"dot role role del" ". name name name" ". email email email" ". ord acc acc";padding-bottom:10px;border-bottom:1px solid var(--line)}
 .es-rc .dot{grid-area:dot}.es-rc [data-k=role]{grid-area:role}.es-rc [data-k=name]{grid-area:name}.es-rc [data-k=email]{grid-area:email}.es-rc [data-k=ord]{grid-area:ord}.es-rc [data-k=access]{grid-area:acc}.es-rc [data-del]{grid-area:del;justify-content:center}}
 .es-build{display:grid;grid-template-columns:210px 1fr;gap:14px;align-items:start}
-@media (max-width:820px){.es-build{grid-template-columns:1fr}}
+.es-dock{position:fixed;left:0;right:0;bottom:0;z-index:8500;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -6px 18px rgba(0,0,0,.14);padding:8px 10px calc(8px + env(safe-area-inset-bottom));display:none;flex-direction:column;gap:6px;color:var(--fg)}
+.es-dock.on{display:flex}
+.es-dock .row{display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;align-items:center}.es-dock .row::-webkit-scrollbar{display:none}
+.es-dock button.f{font:inherit;font-size:.8rem;font-weight:600;flex:0 0 auto;border:1px solid var(--line);background:var(--surface);color:var(--fg);padding:7px 10px;border-radius:999px;display:flex;gap:6px;align-items:center;cursor:pointer}
+.es-dock button.f i{font-style:normal;font-size:.72rem;font-weight:700;border-radius:4px;padding:1px 5px}
+.es-dock button.f[aria-pressed="true"]{outline:2px solid var(--accent);background:var(--accent-soft)}
+.es-dock .hint{font-size:.76rem;color:var(--muted);display:flex;gap:8px;align-items:center;justify-content:space-between}
+.es-dock select{font:inherit;font-size:.8rem;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--fg);max-width:46vw}
+@media (max-width:820px){.es-build{grid-template-columns:1fr}.es-build .es-pal{position:static;order:2}.es-build .es-pal>button.f,.es-build .es-pal>.es-arm{display:none}.es-build .es-pages{order:1}.es-pages{max-height:none;overflow:visible;padding:8px}}
 .es-pal{position:sticky;top:10px;display:flex;flex-direction:column;gap:8px}
 .es-pal button.f{font:inherit;font-size:.86rem;font-weight:600;text-align:left;border:1px solid var(--line);background:var(--surface);color:var(--fg);padding:8px 10px;border-radius:9px;cursor:grab;display:flex;gap:8px;align-items:center}
 .es-pal button.f i{font-style:normal;width:26px;text-align:center;font-size:.8rem;font-weight:700;border-radius:5px;padding:2px 0}
@@ -141,7 +149,7 @@
 
     /* ---------------- list ---------------- */
     async function showList() {
-      S.view = "list"; S.id = null;
+      S.view = "list"; S.id = null; dockOff();
       root.innerHTML = `<div class="es-card"><div class="es-row es-sp"><h3>Envelopes</h3><div class="es-row">
         ${opts.admin ? `<select class="es-in" id="esScope"><option value="mine">Sent by WorkerPool</option><option value="subs">Sent by subscribers</option><option value="all">Everything</option></select>` : ""}
         <input class="es-in" id="esQ" type="search" placeholder="Search title or signer…" style="width:220px"><button class="es-btn g" id="esReact" type="button" title="Unlock signers who were locked out by too many code attempts">Reactivate locked signers</button><button class="es-btn" id="esNew" type="button">+ New envelope</button></div></div>
@@ -434,6 +442,41 @@
       });
       drawFieldPanel();
     }
+    /* Phones: the field list above the pages scrolls out of sight, so the same fields sit in a bar pinned to the bottom
+       of the screen while the pages are on screen. Tap a field, then tap the page (as often as needed). */
+    const narrow = () => matchMedia("(max-width:820px)").matches;
+    function dockShow() {
+      const d = S.dock; if (!d) return;
+      const pages = root.querySelector("#bPages");
+      let on = false;
+      if (S.view === "build" && pages && document.body.contains(pages) && narrow() && S.B && S.B.pages) {
+        const r = pages.getBoundingClientRect(); on = r.top < innerHeight - 60 && r.bottom > 80;
+      }
+      d.classList.toggle("on", on);
+      document.body.style.paddingBottom = on ? d.offsetHeight + "px" : "";
+    }
+    function dockOff() { if (S.dock) { S.dock.classList.remove("on"); document.body.style.paddingBottom = ""; } }
+    function drawDock() {
+      const B = S.B;
+      if (!S.dock) {
+        S.dock = document.createElement("div"); S.dock.className = "es-dock"; document.body.appendChild(S.dock);
+        const tick = () => requestAnimationFrame(dockShow);
+        addEventListener("scroll", tick, { passive: true, capture: true }); addEventListener("resize", tick);
+        setInterval(() => { if (S.dock.classList.contains("on")) dockShow(); }, 800);   // hides it if the builder was closed from elsewhere
+      }
+      const d = S.dock, signers = B ? B.recipients.filter((r) => r.role === "signer") : [];
+      if (!B || !signers.length) { d.innerHTML = ""; dockOff(); return; }
+      const sel = B.fields.find((x) => x.key === B.sel);
+      d.innerHTML = `<div class="row">${signers.length > 1 ? `<select id="dkCur" aria-label="Fields for">${signers.map((r) => `<option value="${r.key}">${esc(r.name || r.email || "Signer")}</option>`).join("")}</select>` : ""}
+          ${FIELDS.map((f) => `<button class="f" type="button" data-t="${f.t}" aria-pressed="${B.armed === f.t}"><i style="background:${color(B.cur)}">${f.icon}</i>${f.label}</button>`).join("")}</div>
+        <div class="hint"><span>${B.armed ? `Tap the page to place <b>${esc(FMAP[B.armed].label)}</b> — tap again for more` : sel ? `<b>${esc(FMAP[sel.type].label)}</b> selected — drag it to move` : "Pick a field, then tap the page"}</span>
+          <span style="display:flex;gap:6px">${sel && !B.armed ? `<button class="es-btn red sm" type="button" id="dkDel">Delete</button>` : ""}${B.armed ? `<button class="es-btn g sm" type="button" id="dkDone">Done</button>` : ""}</span></div>`;
+      if (d.querySelector("#dkCur")) { d.querySelector("#dkCur").value = B.cur; d.querySelector("#dkCur").onchange = (ev) => { B.cur = ev.target.value; drawPalette(); }; }
+      d.querySelectorAll("button.f").forEach((b) => b.onclick = () => { B.armed = B.armed === b.dataset.t ? null : b.dataset.t; drawPalette(); B.pageEls.forEach((p) => p.classList.toggle("arm", !!B.armed)); });
+      if (d.querySelector("#dkDone")) d.querySelector("#dkDone").onclick = disarm;
+      if (d.querySelector("#dkDel")) d.querySelector("#dkDel").onclick = () => { B.fields = B.fields.filter((x) => x.key !== B.sel); B.sel = null; drawFields(); drawPalette(); dirty(); };
+      requestAnimationFrame(dockShow);
+    }
     function disarm() { const B = S.B; if (!B || !B.armed) return; B.armed = null; drawPalette(); B.pageEls.forEach((x) => x.classList.remove("arm")); }
     async function drawPages() {
       const B = S.B, host = root.querySelector("#bPages");
@@ -454,7 +497,7 @@
         p.addEventListener("dragover", (ev) => { ev.preventDefault(); ev.dataTransfer.dropEffect = "copy"; });
         p.addEventListener("drop", (ev) => { const d = ev.dataTransfer.getData("text/plain"); if (!d.startsWith("esf:")) return; ev.preventDefault(); place(+p.dataset.page, d.slice(4), ev, p); });
       });
-      drawFields();
+      drawFields(); drawDock();
     }
     function place(page, type, ev, el) {
       const B = S.B; if (!B.cur) { toast("Add a signer first."); return; }
@@ -496,7 +539,7 @@
       window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
     }
     function drawFieldPanel() {
-      const B = S.B, box = root.querySelector("#bFp"); if (!box) return;
+      const B = S.B, box = root.querySelector("#bFp"); drawDock(); if (!box) return;
       const f = B.fields.find((x) => x.key === B.sel);
       if (!f) { box.innerHTML = ""; return; }
       const signers = B.recipients.filter((r) => r.role === "signer");
@@ -552,7 +595,7 @@
 
     /* ---------------- detail ---------------- */
     function showDetail(j) {
-      S.view = "detail"; document.removeEventListener("keydown", keyDel);
+      S.view = "detail"; dockOff(); document.removeEventListener("keydown", keyDel);
       const e = j.env, st = STATUS[e.status] || [e.status, ""];
       const signers = j.recipients.filter((r) => r.role === "signer"), ccs = j.recipients.filter((r) => r.role === "cc");
       const done = signers.filter((r) => r.status === "signed").length;
