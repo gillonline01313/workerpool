@@ -137,6 +137,19 @@ async function ownerRoutes({ request, env }, owner, route, m) {
     return json({ ok: true, rows: r.results, ...(owner.access ? { access: accessView(owner.access) } : {}) });
   }
   if (route === "rcics" && m === "GET" && owner.admin) return json({ ok: true, rows: await rcicList(env) });   // RCIC choice on admin envelopes
+  // Add an RCIC (name + organization) from the envelope screen; reuses an existing profile with the same name and organization.
+  if (route === "rcic-add" && m === "POST" && owner.admin) {
+    const b = await readJson(request, 4000) || {};
+    const name = str(b.name, 120), firm = str(b.firm, 160), licence = str(b.licence, 40);
+    if (!name) return json({ ok: false, error: "Type the RCIC's name." }, 400);
+    if (!firm) return json({ ok: false, error: "Type the organization." }, 400);
+    await rcicTables(env);
+    const had = await env.DB.prepare(`SELECT id FROM rcic_profiles WHERE lower(trim(name)) = lower(?1) AND lower(trim(COALESCE(firm,''))) = lower(?2)`).bind(name, firm).first();
+    const id = had ? had.id : crypto.randomUUID();
+    if (had) { if (licence) await env.DB.prepare(`UPDATE rcic_profiles SET licence = ?1, updated = ?2 WHERE id = ?3`).bind(licence, now(), id).run(); }
+    else await env.DB.prepare(`INSERT INTO rcic_profiles (id, name, licence, firm, updated) VALUES (?1, ?2, ?3, ?4, ?5)`).bind(id, name, licence || null, firm, now()).run();
+    return json({ ok: true, id, rows: await rcicList(env) });
+  }
   if (route === "new" && m === "POST") {
     const b = await readJson(request, 4000) || {};
     const id = envId(), t = now();
