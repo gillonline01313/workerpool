@@ -410,7 +410,7 @@
       setTimeout(fillRcic, 0);
       return `<form class="box g" id="aF"><label class="full">Intake form<select class="in" name="form" required><option value="">Choose a form…</option>${cats.map((cat) => cat.groups.filter((g) => g.forms.some((f) => C.FORMS[f.key])).map((g) => `<optgroup label="${esc(cat.label.replace(" applications", ""))} · ${esc(g.label)}">${g.forms.filter((f) => C.FORMS[f.key]).map((f) => `<option value="${f.key}">${esc(f.name)}</option>`).join("")}</optgroup>`).join("")).join("")}</select></label>
         <label class="w2">Their email<input class="in" name="email" type="email" value="${esc(c.email || "")}" placeholder="name@email.com"></label>
-        <label class="w2">Send as RCIC (optional)<select class="in" name="rcic" id="aRcic"><option value="">No RCIC: send as WorkerPool</option></select></label>
+        <label class="w2">Emails to the client come from (RCIC)<select class="in" name="rcic" id="aRcic"><option value="">No RCIC: send as WorkerPool</option></select></label>
         <label class="w2" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="send" checked> Email them the link</label>
         <div class="full row"><button class="btn" type="submit">Create link & send</button><button class="btn g" type="button" data-cancel>Cancel</button><span class="err" id="aErr"></span></div></form>`;
     }

@@ -169,8 +169,8 @@ textarea.fr-in{min-height:70px;resize:vertical}
         <div class="fr-row"><select class="fr-in" name="rcic_id" style="flex:1"><option value="">Pick the RCIC…</option>${R.map((x) => `<option value="${x.id}"${x.id === r.rcic_id ? " selected" : ""}>${esc(x.name)}${x.licence ? " · " + esc(x.licence) : ""}${x.firm ? " · " + esc(x.firm) : ""}</option>`).join("")}</select>
         ${window.WP_PORTAL ? "" : `<button type="button" class="fr-btn g s" id="frRcAdd">+ Add RCIC</button>`}</div></label>
       <div class="full" id="frRcNew" hidden><div class="fr-g" style="background:var(--bg);padding:12px;border-radius:10px">
-        <label class="fr-l">RCIC name<input class="fr-in" data-rc="name"></label><label class="fr-l">CICC licence<input class="fr-in" data-rc="licence" placeholder="R123456"></label>
-        <label class="fr-l">Firm<input class="fr-in" data-rc="firm"></label><label class="fr-l">Email<input class="fr-in" data-rc="email"></label>
+        <label class="fr-l">RCIC name *<input class="fr-in" data-rc="name"></label><label class="fr-l">CICC licence<input class="fr-in" data-rc="licence" placeholder="R123456"></label>
+        <label class="fr-l">Organization *<input class="fr-in" data-rc="firm"></label><label class="fr-l">Email<input class="fr-in" data-rc="email"></label>
         <div class="full fr-row"><button type="button" class="fr-btn s" id="frRcSave">Save RCIC</button><span class="fr-err" id="frRcErr"></span></div></div></div>
       <label class="fr-l full">Message to the client <small>(optional, shown in the email and on the page)</small><textarea class="fr-in" name="message" maxlength="3000" placeholder="e.g. Please check your name, date of birth, addresses and travel history carefully.">${esc(r.message || "")}</textarea></label>
       <label class="fr-l">Link works for (days)<input class="fr-in" name="days" type="number" min="1" max="90" value="${esc(r.days || 30)}"></label>
@@ -182,6 +182,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
     if (root.querySelector("#frRcAdd")) root.querySelector("#frRcAdd").onclick = () => { const b = root.querySelector("#frRcNew"); b.hidden = !b.hidden; };
     root.querySelector("#frRcSave").onclick = async () => {
       const v = {}; root.querySelectorAll("[data-rc]").forEach((i) => (v[i.dataset.rc] = i.value.trim()));
+      if (!v.name || !v.firm) { root.querySelector("#frRcErr").textContent = "Enter the RCIC's name and organization."; return; }
       try { const j = await post("rcic-save", v); await rcics(true); const sel = root.querySelector('[name="rcic_id"]');
         sel.innerHTML = `<option value="">Pick the RCIC…</option>` + S.rcics.map((x) => `<option value="${x.id}">${esc(x.name)}${x.licence ? " · " + esc(x.licence) : ""}${x.firm ? " · " + esc(x.firm) : ""}</option>`).join("");
         sel.value = j.id; root.querySelector("#frRcNew").hidden = true; } catch (e) { root.querySelector("#frRcErr").textContent = e.message; }

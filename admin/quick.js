@@ -155,7 +155,7 @@
         <label class="qk-l">Phone / WhatsApp<input class="qk-in" id="qkPhone" value="${esc(f.phone)}" placeholder="+1 780 … or +91 …"></label>
         <label class="qk-l">Email<input class="qk-in" id="qkEmail" type="email" value="${esc(f.email)}" placeholder="client@email.com"></label>
         <label class="qk-l">Private note (only you see it)<input class="qk-in" id="qkNote" value="${esc(f.note)}" placeholder="e.g. Gurdeep's file, TRV"></label>
-        ${window.WP_PORTAL ? "" : `<label class="qk-l">Send as RCIC (optional)<select class="qk-in" id="qkRcic">${rcicOpts()}</select></label>`}
+        ${window.WP_PORTAL ? "" : `<label class="qk-l">Emails to the client come from (RCIC)<select class="qk-in" id="qkRcic">${rcicOpts()}</select></label>`}
       </div>
       <h4 style="margin:16px 0 6px;font-family:var(--display)">What do you need from them?</h4>
       <div class="qk-pre"><span class="qk-sum">Quick picks:</span>${PRESETS.map((p, i) => `<button type="button" class="qk-chip" data-pre="${i}">+ ${esc(p[0])}</button>`).join("")}<button type="button" class="qk-chip x" id="qkClear">Clear all</button></div>

@@ -242,7 +242,7 @@
     };
     bar._apply = apply; bar._V = V; apply();
   }
-  /* Fills a "Send as RCIC (optional)" <select> with the saved RCICs; the last one picked (any tab) is the default. */
+  /* Fills an "Emails to the client come from (RCIC)" <select> with the saved RCICs; the last one picked (any tab) is the default. */
   let RCICS = null;
   async function rcicSelect(sel) {
     if (!sel) return;
@@ -257,6 +257,10 @@
   const RCIC_SELECTS = "#ikRcic,#qkRcic,#aRcic,#bRcic,#cnRcic,#ccRcic,#fsRcic,#fsURcic,#fsERcic";
   const addOpt = (sel) => { if (sel && sel.matches(RCIC_SELECTS) && !sel.querySelector('option[value="__new"]')) { const o = document.createElement("option"); o.value = "__new"; o.textContent = "＋ Add a new RCIC…"; sel.appendChild(o); } };
   ["mousedown", "focusin", "keydown"].forEach((ev) => document.addEventListener(ev, (e) => addOpt(e.target && e.target.closest && e.target.closest("select")), true));
+  // and keep it in every RCIC list as soon as the list is drawn or refilled, so it's visible without opening the list first
+  let rcObsT = 0;
+  new MutationObserver(() => { clearTimeout(rcObsT); rcObsT = setTimeout(() => document.querySelectorAll(RCIC_SELECTS).forEach((s) => { if (s.tagName === "SELECT") addOpt(s); }), 50); })
+    .observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener("change", (e) => {
     const sel = e.target; if (!sel.matches || !sel.matches(RCIC_SELECTS) || sel.value !== "__new") return;
     e.stopImmediatePropagation();
@@ -275,7 +279,7 @@
     const f = (k, l, ph, t) => `<label class="adm-fl">${l}<input id="arc_${k}" ${t ? `type="${t}"` : ""} placeholder="${ph}" autocomplete="off"></label>`;
     ov.innerHTML = `<form class="adm-find" id="arcF" style="gap:10px;padding:16px"><b style="font-size:1.05rem">Add a new RCIC</b>
       <p class="adm-hint" style="margin:0">Saved to your RCIC list for every tab. Client emails for files with this RCIC come from “name | organization · powered by WorkerPool Canada”.</p>
-      <div class="adm-fg">${f("name", "Name *", "e.g. Ritesh Vaid")}${f("licence", "CICC licence #", "R712345")}${f("firm", "Organization", "e.g. Ruby Immigration Ltd")}
+      <div class="adm-fg">${f("name", "RCIC name *", "e.g. Gurdeep Singh Sidhu")}${f("firm", "Organization *", "e.g. Sidhu Immigration Services")}${f("licence", "CICC licence #", "R712345")}
         ${f("email", "Email", "rcic@firm.ca", "email")}${f("phone", "Phone", "+1 306 …")}${f("address", "Address", "Street, city, province")}</div>
       <div style="display:flex;gap:8px;align-items:center"><button class="adm-chip on" type="submit" id="arcSave" style="padding:8px 16px">Save and use</button><button class="adm-chip" type="button" id="arcX" style="padding:8px 16px">Cancel</button><span id="arcErr" style="color:#c0392b;font-size:.84rem"></span></div></form>`;
     document.body.appendChild(ov);
@@ -288,6 +292,7 @@
       e.preventDefault();
       const rc = {}; ["name", "licence", "firm", "email", "phone", "address"].forEach((k) => (rc[k] = $("#arc_" + k).value.trim()));
       if (!rc.name) { $("#arcErr").textContent = "Enter the RCIC's name."; return; }
+      if (!rc.firm) { $("#arcErr").textContent = "Enter the organization."; return; }
       $("#arcSave").disabled = true;
       try {
         const r = await fetch("/api/intake/admin/rcic-save", { method: "POST", headers: { "x-admin-key": (window.__admKey && window.__admKey()) || "", "content-type": "application/json" }, body: JSON.stringify({ rcic: rc }) });

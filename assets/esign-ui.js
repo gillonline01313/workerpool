@@ -222,15 +222,9 @@
       root.innerHTML = `
       <div class="es-row es-sp"><button class="es-btn g" type="button" id="bBack">← Envelopes</button>
         <div class="es-row"><span class="es-note" id="bSaved"></span><button class="es-btn red" type="button" id="bDel">Delete draft</button><button class="es-btn g" type="button" id="bSave">Save draft</button><button class="es-btn" type="button" id="bSend">Send for signature</button></div></div>
-      ${opts.admin ? `<div class="es-card"><h3>Send as (RCIC)</h3>
-        <div class="es-note">Signers' emails come from “RCIC name | organization · powered by WorkerPool Canada”. Replies go to info@workerpool.ca.</div>
-        <select class="es-in" id="bRcic" style="width:100%"><option value="">No RCIC: send as WorkerPool</option></select>
-        <div id="bRcNew" hidden style="display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:10px">
-          <b style="font-size:.9rem">Add a new RCIC</b>
-          <input class="es-in" id="bRcName" maxlength="120" placeholder="RCIC full name, e.g. Gurdeep Singh Sidhu">
-          <input class="es-in" id="bRcFirm" maxlength="160" placeholder="Organization, e.g. Sidhu Immigration Services">
-          <input class="es-in" id="bRcLic" maxlength="40" placeholder="CICC licence number (optional)">
-          <div class="es-row"><button class="es-btn sm" type="button" id="bRcSave">Save RCIC</button><button class="es-btn g sm" type="button" id="bRcCancel">Cancel</button><span class="es-err" id="bRcErr"></span></div></div></div>` : ""}
+      ${opts.admin ? `<div class="es-card"><h3>Emails to the signers come from (RCIC)</h3>
+        <div class="es-note">Signers' emails come from “RCIC name | organization · powered by WorkerPool Canada”. Not on the list? Pick “＋ Add a new RCIC…” and enter the name and organization. Replies go to info@workerpool.ca.</div>
+        <select class="es-in" id="bRcic" style="width:100%"><option value="">No RCIC: send as WorkerPool</option></select></div>` : ""}
       <div class="es-card"><h3>1 · Document</h3>
         <label class="es-note">Envelope name (signers see this in the email subject)<input class="es-in" id="bTitle" style="width:100%;margin-top:4px" maxlength="160" placeholder="e.g. Employment agreement – Jasmine Kaur"></label>
         <div id="bDoc"></div>
@@ -248,23 +242,11 @@
       <div class="es-card"><div class="es-row es-sp"><h3>4 · Place fields</h3><span class="es-note">Pick a field once, then click every spot it goes — it stays selected until Esc (or drag it on). Drag to move, corner to resize, Delete key to remove.</span></div>
         <div class="es-build"><div class="es-pal" id="bPal"></div><div class="es-pages" id="bPages"><div class="es-note">Upload a document to place fields.</div></div></div></div>`;
       const $ = (s) => root.querySelector(s);
-      if ($("#bRcic")) { const sel = $("#bRcic"), box = $("#bRcNew");
-        const fill = (rows, pick) => { S.rcics = rows || []; sel.innerHTML = `<option value="">No RCIC: send as WorkerPool</option>` + S.rcics.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.firm ? " · " + esc(x.firm) : ""}</option>`).join("") + `<option value="__new">+ Add a new RCIC…</option>`; sel.value = pick || ""; };
-        const openNew = (on) => { box.hidden = !on; box.style.display = on ? "flex" : "none"; if (on) $("#bRcName").focus(); };
-        openNew(false);
-        api("rcics").then((j) => fill(j.rows, B.rcic)).catch(() => fill([], ""));
-        sel.onchange = () => { if (sel.value === "__new") { openNew(true); return; } openNew(false); B.rcic = sel.value; dirty(); };
-        $("#bRcCancel").onclick = () => { openNew(false); sel.value = B.rcic || ""; };
-        $("#bRcSave").onclick = async () => {
-          const err = $("#bRcErr"), go = $("#bRcSave"); err.textContent = "";
-          const name = $("#bRcName").value.trim(), firm = $("#bRcFirm").value.trim();
-          if (!name) { err.textContent = "Type the RCIC's name."; return; }
-          if (!firm) { err.textContent = "Type the organization."; return; }
-          go.disabled = true;
-          try { const r = await post("rcic-add", { name, firm, licence: $("#bRcLic").value.trim() }); B.rcic = r.id; fill(r.rows, r.id); openNew(false); $("#bRcName").value = $("#bRcFirm").value = $("#bRcLic").value = ""; dirty(); toast(`Emails will come from ${name} | ${firm}`); }
-          catch (x) { err.textContent = x.message; }
-          go.disabled = false;
-        }; }
+      if ($("#bRcic")) { const sel = $("#bRcic");
+        const fill = (rows) => { S.rcics = rows || []; const v = sel.value && sel.value !== "__new" ? sel.value : B.rcic; sel.innerHTML = `<option value="">No RCIC: send as WorkerPool</option>` + S.rcics.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.firm ? " · " + esc(x.firm) : ""}</option>`).join(""); sel.value = v || ""; };
+        api("rcics").then((j) => fill(j.rows)).catch(() => fill([]));
+        addEventListener("wp-rcics", (ev) => { if (root.contains(sel)) fill(ev.detail); });   // an RCIC added from "＋ Add a new RCIC…"
+        sel.onchange = () => { if (sel.value === "__new") return; B.rcic = sel.value; dirty(); }; }
       $("#bTitle").value = B.title; $("#bMsg").value = B.message; $("#bSeq").checked = B.seq; $("#bExp").value = B.expires_days; $("#bRem").value = B.remind_days;
       $("#bTitle").oninput = (ev) => { B.title = ev.target.value; dirty(); };
       $("#bMsg").oninput = (ev) => { B.message = ev.target.value; dirty(); };

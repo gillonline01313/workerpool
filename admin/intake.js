@@ -150,7 +150,7 @@
     const wa = (u) => `https://wa.me/?text=${encodeURIComponent(`Please fill your ${f.name} form here: ${u}`)}`;
     return `<div class="ik-link" id="ikLink">
       <div><small class="ik-note">${esc(where)}</small><h3>${esc(f.name)}: client link</h3></div>
-      <label class="ik-note" style="display:flex;flex-direction:column;gap:4px;max-width:440px;font-weight:600">Send as RCIC (optional): for this link and personal links below
+      <label class="ik-note" style="display:flex;flex-direction:column;gap:4px;max-width:440px;font-weight:600">Emails to the client come from (RCIC): for this link and personal links below
         <select class="ik-in" id="ikRcic">${rcicOpts()}</select></label>
       <div class="ik-url"><input readonly id="ikGen" value="${esc(genLink(k))}" aria-label="Client link"><button class="ik-btn" type="button" data-copy="ikGen">Copy link</button>
         <a class="ik-btn g" href="${esc(wa(genLink(k)))}" target="_blank" rel="noopener">WhatsApp</a><a class="ik-btn g" href="${esc(genLink(k))}" target="_blank" rel="noopener">Preview ↗</a></div>

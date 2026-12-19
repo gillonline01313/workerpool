@@ -217,7 +217,7 @@
         <div class="cr-grid">
           <label class="cr-l">Client name *<input class="cr-in" id="cnName" maxlength="120"></label>
           <label class="cr-l">Email<input class="cr-in" id="cnEmail" type="email" maxlength="160"></label>
-          ${window.WP_PORTAL ? "" : `<label class="cr-l">Send as RCIC (optional)<select class="cr-in" id="cnRcic"></select></label>`}
+          ${window.WP_PORTAL ? "" : `<label class="cr-l">Emails to the client come from (RCIC)<select class="cr-in" id="cnRcic"></select></label>`}
           <label class="cr-l">Phone / WhatsApp<input class="cr-in" id="cnPhone" maxlength="40"></label>
           <label class="cr-l">Payment for<input class="cr-in" id="cnPurpose" maxlength="200" value="IRCC application fees" list="crPurposes"></label>
           <label class="cr-l">Amount (optional)<input class="cr-in" id="cnAmount" maxlength="40" placeholder="e.g. $255 CAD"></label>
