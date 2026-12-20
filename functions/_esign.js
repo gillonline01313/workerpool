@@ -165,7 +165,8 @@ export async function mail(env, { to, subject, text, html, fromName, replyTo, at
   if (!env.RESEND_API_KEY || !to) return false;
   const addr = ((env.MAIL_FROM || "WorkerPool <noreply@workerpool.ca>").match(/<([^>]+)>/) || [, "noreply@workerpool.ca"])[1];
   const name = String(fromName || BRAND).replace(/[^\p{L}\p{N} .,'&|·-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 140);
-  const reply = [replyTo, env.REPLY_TO, env.ADMIN_EMAIL].find((e) => e && isEmail(e) && e !== to);
+  // eSign replies never fall back to the admin's own inbox: info@workerpool.ca (RCIC_REPLY_TO) unless a sender's address is given
+  const reply = [replyTo, rcicReplyTo(env)].find((e) => e && isEmail(e) && e !== to);
   try {
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
