@@ -129,7 +129,7 @@
 
   async function load(key, el, opts) {
     KEY = key; body = el; addCss(); if (opts && opts.share) SHARE = opts.share;
-    if (!C) { try { C = await import("/assets/intake-config.js?v=16"); } catch (e) {} }
+    if (!C) { try { C = await import("/assets/intake-config.js?v=17"); } catch (e) {} }
     if (S.busy) return;
     if (body.querySelector(".crm") && (S.open || document.activeElement && body.contains(document.activeElement))) return;   // don't redraw under the cursor on the minute refresh
     if (S.open) return openItem(S.open);

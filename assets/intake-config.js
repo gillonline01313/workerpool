@@ -61,6 +61,7 @@ export const CATALOG = [
   ]},
   { key: "permanent", label: "Permanent residence applications", groups: [
     { key: "economic", label: "Economic", forms: [
+      { key: "ee-profile", name: "Express Entry – profile creation", ready: 1 },
       { key: "ee", name: "Express Entry (CEC, FSW, FST, PNP)", ready: 1 },
       { key: "bcpnp-skills", name: "BC PNP – Skills Immigration (Skilled Worker, Health Authority)", ready: 1 },
       { key: "pnp", name: "Provincial Nominee Program (PNP) – after nomination", ready: 1 },
@@ -3425,7 +3426,137 @@ const withWpTax = (f) => {
   return { ...f, docs: [...keep.slice(0, i), ...tax, ...keep.slice(i)] };
 };
 
-export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, C11_OUT, C16_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, C11_IN, C16_IN, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR, BCPNP_SKILLS, AAIP_WORKER, EE, PNP, RCIP, FCIP, AIP, SPOUSAL, PGP, DEPENDENT, HC].map(withWpTax).map((f) => [f.key, f]));
+/* ----- Express Entry profile creation -----
+   What IRCC asks to create the profile and enter the pool (before any invitation). Shorter than the full Express Entry
+   form ("ee"), which collects the PR application after an invitation. Section and question keys match "ee" where the
+   question is the same. Checked December 21, 2026: canada.ca "Get your documents ready" (modified 2026-10-16), "Job offer"
+   (modified 2026-12-09) and the upfront medical exam rule (August 21, 2025). Police certificates and medical exams go in
+   with the application after the invitation, so those slots are optional here. */
+const pickF = (s, keys) => ({ ...s, fields: s.fields.filter((f) => keys.includes(f.k)) });
+const dropF = (s, keys) => ({ ...s, fields: s.fields.filter((f) => !keys.includes(f.k)) });
+const EP_SPOUSE = "marital.status=Married|Common-law";
+const EP_COUNTS = `${EP_SPOUSE}&spouse.coming=Yes|Not sure&spouse.canadian!=Yes`;   // the spouse's points only count then
+const EP_KIDS = "famsize.has=Yes";
+const EP_EDU = PR_EDU.fields.find((f) => f.k === "highest").o;
+const EE_PROFILE = {
+  key: "ee-profile",
+  name: "Express Entry – profile creation",
+  intro: "This form collects what we need to create your Express Entry profile and enter the pool: you, your spouse or partner, your children, language test, education, work experience, job offer and funds. Every claim in the profile must be proven with documents if you are invited to apply, so copy scores, dates and names exactly from your documents. A claim you can't prove can lead to refusal or a finding of misrepresentation.",
+  sections: [
+    PR_ABOUT([
+      { k: "program", l: "Program you think you qualify for", t: "s", r: 1, o: EE_PROGRAMS, h: "Not sure? Choose \"Not sure\" and we'll check it for you." },
+      { k: "stage", l: "Do you have an Express Entry profile already?", t: "s", r: 1, o: ["No, this is my first", "Yes, it is active in the pool", "Yes, but it expired or was withdrawn"], h: "You can have only one active profile at a time." },
+      { k: "profile_no", l: "Express Entry profile number", t: "t", r: 1, if: "about.stage!=No, this is my first&about.stage" },
+      { k: "expiry", l: "Profile expiry date", t: "d", if: "about.stage!=No, this is my first&about.stage" },
+      { k: "crs", l: "CRS score on that profile", t: "n", if: "about.stage!=No, this is my first&about.stage" },
+    ], "Your profile is scored on age, education, language, work experience and other points. IRCC then invites the highest-ranked people to apply for permanent residence."),
+    ref("personal"), dropF(ref("passport"), ["old_yn"]), ref("contact"),
+    { ...pickF(ref("residence"), ["country", "status", "status_other", "from", "to"]), if: PR_OUT },
+    { ...pickF(STATUS_IN(), ["current", "current_other", "doc_type", "doc_no", "doc_issue", "doc_expiry", "maintained", "maint_app"]), if: PR_IN, intro: "Copy these from the permit or visitor record you hold now." },
+    pickF(ref("marital"), ["status", "date", "spouse_family", "spouse_given"]),
+    { id: "spouse", title: "Spouse or common-law partner", if: EP_SPOUSE, intro: "Your spouse or partner must be in your profile even if they aren't coming to Canada. If they are coming, their education, language test and Canadian work can add points.", fields: [
+      { k: "coming", l: "Will they come to Canada with the applicant?", t: "s", r: 1, o: ["Yes", "No", "Not sure"] },
+      { k: "canadian", l: "Are they a Canadian citizen or permanent resident?", t: "yn", r: 1 },
+      { k: "dob", l: "Date of birth", t: "d", r: 1 },
+      { k: "sex", l: "Sex", t: "s", r: 1, o: ["Female", "Male", "Another gender (X)"] },
+      { k: "birth", l: "City and country of birth", t: "t", r: 1 },
+      { k: "citizenship", l: "Country of citizenship", t: "c", r: 1 },
+      { k: "residence", l: "Country where they live now, and their status there", t: "t", r: 1 },
+      { k: "passport_no", l: "Passport number", t: "t", if: "spouse.canadian!=Yes" },
+      { k: "passport_exp", l: "Passport expiry date", t: "d", if: "spouse.canadian!=Yes" },
+      { k: "uci", l: "UCI (client ID), if they have one", t: "t" },
+      { k: "edu", l: "Highest level of education completed", t: "s", r: 1, if: EP_COUNTS, o: EP_EDU },
+      { k: "eca", l: "Educational credential assessment (WES or other)", t: "s", r: 1, if: EP_COUNTS, o: ["Have one", "Applied, waiting", "Don't have one", "Not needed (studied in Canada)"] },
+      { k: "eca_details", l: "Organization, reference number, date and result", t: "t", r: 1, if: `${EP_COUNTS}&spouse.eca=Have one`, full: 1 },
+      { k: "test_yn", l: "Have they taken an approved language test?", t: "s", r: 1, if: EP_COUNTS, o: ["Yes", "Booked", "Not yet"] },
+      { k: "test", l: "Test", t: "s", r: 1, if: `${EP_COUNTS}&spouse.test_yn=Yes|Booked`, o: PR_TESTS },
+      { k: "test_date", l: "Test date", t: "d", r: 1, if: `${EP_COUNTS}&spouse.test_yn=Yes|Booked` },
+      { k: "trf", l: "Test report / registration number", t: "t", r: 1, if: `${EP_COUNTS}&spouse.test_yn=Yes` },
+      { k: "scores", l: "Listening, reading, writing and speaking scores", t: "t", r: 1, if: `${EP_COUNTS}&spouse.test_yn=Yes`, full: 1 },
+      { k: "cdn_work", l: "Have they worked in Canada with a valid work permit in the last 10 years?", t: "yn", r: 1, if: EP_COUNTS, full: 1 },
+      { k: "cdn_details", l: "Each job in Canada: employer, job title, NOC code (if known), dates and hours per week", t: "ta", r: 1, if: `${EP_COUNTS}&spouse.cdn_work=Yes`, full: 1 },
+    ]},
+    { id: "famsize", title: "Children and other dependants", intro: "List every dependent child, coming or not: yours, your spouse's or partner's, adopted and step-children. A dependent child is under 22 with no spouse or partner, or older and dependent on you because of a physical or mental condition. Family members you don't declare generally can't be sponsored later.", fields: [
+      { k: "has", l: "Does the applicant, or the spouse or partner, have any children or other dependants?", t: "yn", r: 1, full: 1 },
+      { k: "size", l: "Family size: applicant, spouse or partner and dependent children, coming or not", t: "n", r: 1, h: "This sets how much money you need to show." },
+    ]},
+    { id: "deps", title: "Each child or dependant", if: EP_KIDS, intro: "Fill in one entry for each person. Not sure if someone counts? Add them and we'll check. Parents, brothers and sisters can't be included in an Express Entry profile.", rep: { min: 1, max: 12, add: "Add a family member" }, fields: [
+      { k: "relation", l: "Relationship to the applicant", t: "s", r: 1, o: ["Child", "Adopted child", "Step-child (child of spouse or partner)", "Grandchild (child of a dependent child)", "Other"] },
+      { k: "relation_other", l: "Describe the relationship", t: "t", r: 1, if: "@relation=Other" },
+      { k: "family_name", l: "Family name", t: "t", r: 1 },
+      { k: "given_names", l: "Given names", t: "t" },
+      { k: "sex", l: "Sex", t: "s", r: 1, o: ["Female", "Male", "Another gender (X)"] },
+      { k: "dob", l: "Date of birth", t: "d", r: 1 },
+      { k: "birth", l: "City and country of birth", t: "t", r: 1 },
+      { k: "citizenship", l: "Country of citizenship", t: "c", r: 1 },
+      { k: "marital", l: "Marital status", t: "s", r: 1, o: ["Single", "Married or common-law", "Other"] },
+      { k: "residence", l: "Country where they live now", t: "c", r: 1 },
+      { k: "coming", l: "Coming to Canada with the applicant?", t: "s", r: 1, o: ["Yes", "No", "Already a Canadian citizen or permanent resident", "Not sure"] },
+      { k: "passport_no", l: "Passport number", t: "t" },
+      { k: "passport_exp", l: "Passport expiry date", t: "d" },
+    ]},
+    PR_LANG("You need a test result before you can enter the pool. IRCC accepts CELPIP-General, IELTS General Training or PTE Core for English and TEF Canada or TCF Canada for French (IELTS Academic isn't accepted). Results must be less than 2 years old. Copy the scores exactly from the test report."),
+    PR_EDU, ref("schools"),
+    (() => { const s = PR_EXP("List every paid job in the last 10 years, in Canada and abroad, newest first. The NOC code depends on your real duties, not your job title, so describe them well."); const at = s.fields.findIndex((f) => f.k === "wage");
+      return { ...s, title: "Work experience (last 10 years)", fields: [...s.fields.slice(0, at), { k: "student", l: "Were you a full-time student while doing this job?", t: "yn", if: "@country=Canada" }, ...s.fields.slice(at)] }; })(),
+    { id: "ee", title: "Job offer, nomination and other points", fields: [
+      { k: "cdn_work", l: "Has the applicant ever worked in Canada?", t: "yn", r: 1 },
+      { k: "job_offer", l: "Does the applicant have a written job offer from a Canadian employer?", t: "yn", r: 1, full: 1, h: "Since November 3, 2026 an offer in an eligible high-wage occupation can add CRS points, and no LMIA is needed. Other valid offers can still help you qualify." },
+      { k: "nomination", l: "Does the applicant have a provincial or territorial nomination?", t: "yn", r: 1 },
+      { k: "nom_details", l: "Province, stream, certificate number, nomination date and expiry", t: "t", r: 1, if: "ee.nomination=Yes", full: 1 },
+      { k: "sibling", l: "Does the applicant or the spouse have a brother or sister in Canada (18+, citizen or PR, living in Canada)?", t: "yn", r: 1, full: 1 },
+      { k: "sibling_details", l: "Sibling's name, status and city", t: "t", r: 1, if: "ee.sibling=Yes", full: 1 },
+      { k: "relative", l: "Any other relative in Canada who is a citizen or PR (parent, grandparent, child, aunt, uncle, niece, nephew)?", t: "yn", full: 1 },
+      { k: "relative_details", l: "Relative's name, relationship, status and city", t: "t", r: 1, if: "ee.relative=Yes", full: 1 },
+    ]},
+    (() => { const s = PR_OFFER("Copy the details from the written offer. It must be for full-time work (30 hours a week or more), not seasonal, and for at least 1 year.", "ee.job_offer=Yes"); const at = s.fields.findIndex((f) => f.k === "work_city");
+      return { ...s, fields: [...s.fields.slice(0, at), { k: "address", l: "Employer's full address", t: "t", r: 1, full: 1 }, ...s.fields.slice(at)] }; })(),
+    PR_FUNDS("about.program!=Canadian Experience Class", "The profile asks how much money you have to settle in Canada. It must be available, transferable and not borrowed. Canadian Experience Class applicants, and people authorized to work in Canada with a valid job offer, don't need to show funds."),
+    { ...PR_HIST, fields: [...PR_HIST.fields,
+      { k: "refused", l: "Has anyone in the family ever been refused a visa, permit or entry, by Canada or any other country?", t: "yn", r: 1, full: 1 },
+      { k: "refused_details", l: "Who, which country, what kind of application, date and reason", t: "ta", r: 1, if: "prhist.refused=Yes", full: 1 },
+      { k: "crime", l: "Has anyone in the family ever been arrested, charged or convicted, in any country?", t: "yn", r: 1, full: 1 },
+      { k: "crime_details", l: "Who, country, date and outcome", t: "ta", r: 1, if: "prhist.crime=Yes", full: 1 },
+    ]},
+    ...END,
+  ],
+  docs: [
+    { k: "passport", l: "Passport: bio page and every page with a stamp, visa or marking", r: 1, h: "Scan in colour. A single PDF is best. If it expires within 6 months, start the renewal now." },
+    D_ID.find((d) => d.k === "national_id"),
+    { k: "language", l: "Language test report: IELTS General Training, CELPIP-General, PTE Core, TEF Canada or TCF Canada", r: 1, if: "language.test_yn=Yes", h: "The full report with all four scores, less than 2 years old." },
+    { k: "language2", l: "Second language test report", if: "language.second_yn=Yes" },
+    { k: "education", l: "Education documents from 12th grade onwards: certificates, diplomas, degrees, mark sheets and transcripts", r: 1 },
+    { k: "eca", l: "Educational credential assessment (ECA) report: WES, ICAS, IQAS, CES, ICES, MCC or PEBC", r: 1, if: "education.eca=Have one", h: "The report made for immigration, less than 5 years old." },
+    { k: "resume", l: "Resume (CV)", r: 1 },
+    { k: "ref_letters", l: "Reference or experience letters for each job", r: 1, h: "On company letterhead, signed: job title, start and end dates, hours per week, salary and main duties. Don't have them yet? Upload offer letters or contracts for now." },
+    ...D_WP_TAX.map((d) => ({ ...d, if: "ee.cdn_work=Yes" })),
+    { k: "trade_cert", l: "Canadian certificate of qualification in a trade", r: 1, if: "education.trade_cert=Yes" },
+    ...D_PR_IN.filter((d) => d.k !== "prev_permits"),
+    { k: "offer_letter", l: "Written job offer or employment contract", r: 1, if: "ee.job_offer=Yes" },
+    { k: "nomination_cert", l: "Provincial or territorial nomination certificate", r: 1, if: "ee.nomination=Yes" },
+    { k: "sibling_docs", l: "Sibling in Canada: birth certificates showing a shared parent, their citizenship or PR proof, and proof they live in Canada", if: "ee.sibling=Yes" },
+    { k: "funds_letters", l: "Proof of funds: bank letters or the last 6 months of statements", r: 1, if: "about.program!=Canadian Experience Class" },
+    { k: "ee_profile", l: "Earlier Express Entry profile summary", if: "about.stage!=No, this is my first&about.stage" },
+    { k: "marriage", l: "Marriage certificate", r: 1, if: "marital.status=Married" },
+    { k: "common_law", l: "Proof of common-law relationship (at least 12 months living together)", r: 1, if: "marital.status=Common-law" },
+    { k: "divorce", l: "Divorce or annulment certificate, separation agreement, or death certificate of a former spouse", if: "marital.status=Divorced|Legally separated|Annulled marriage|Widowed" },
+    { k: "spouse_passport", l: "Spouse or partner: passport, or proof of Canadian citizenship or PR", r: 1, if: EP_SPOUSE },
+    { k: "spouse_lang", l: "Spouse or partner: language test report", r: 1, if: `${EP_COUNTS}&spouse.test_yn=Yes` },
+    { k: "spouse_edu", l: "Spouse or partner: education documents, and ECA report (WES or other) if done", r: 1, if: EP_COUNTS },
+    { k: "spouse_work", l: "Spouse or partner: Canadian work permits and reference letters", r: 1, if: `${EP_COUNTS}&spouse.cdn_work=Yes` },
+    { k: "kids_birth", l: "Children and dependants: birth certificate for each one, naming both parents", r: 1, if: EP_KIDS },
+    { k: "kids_passports", l: "Children and dependants: passport for each one", r: 1, if: EP_KIDS },
+    { k: "adoption", l: "Children and dependants: adoption or custody papers, if any", if: EP_KIDS },
+    { k: "police_pr", l: "Police clearance certificates (PCC), for you and every family member 18 or over, if you have them", h: "Not needed to create the profile, but required with the application after an invitation: from every country (not Canada) where each person lived 6 months or more in a row since age 18. Some countries take months, so ask us when to start." },
+    { k: "medical", l: "Immigration medical exam proof (IMM 1017B or information sheet), for you and every family member, if done", h: "Not needed to create the profile. Since August 21, 2025 it is required with the application after an invitation. Ask us before booking, because results are only valid for 12 months." },
+    { k: "photos", l: "Digital photos of you and each family member, if you have them", h: "Needed after an invitation. Plain light background, face and shoulders centred." },
+    { k: "refusals", l: "Refusal letters (any country)", r: 1, if: "prhist.refused=Yes" },
+    { k: "court", l: "Court or police records", r: 1, if: "prhist.crime=Yes" },
+    ...D_OTHER,
+  ],
+};
+
+export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, C11_OUT, C16_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, C11_IN, C16_IN, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR, BCPNP_SKILLS, AAIP_WORKER, EE_PROFILE, EE, PNP, RCIP, FCIP, AIP, SPOUSAL, PGP, DEPENDENT, HC].map(withWpTax).map((f) => [f.key, f]));
 
 /* ---------- consent shown before every submission (stored word for word with the submission) ----------
    Bump CONSENT_V when the wording changes. KEEP_DAYS must match functions/_intake_file.js. */

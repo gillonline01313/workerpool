@@ -89,7 +89,7 @@
   }
   const post = (path, b) => call(path, { method: "POST", body: JSON.stringify(b) });
   let SB = null;
-  async function cfg() { if (!C) C = await import("/assets/intake-config.js?v=16"); if (!SB) SB = await import("/assets/intake-sendback.js?v=5"); return C; }
+  async function cfg() { if (!C) C = await import("/assets/intake-config.js?v=17"); if (!SB) SB = await import("/assets/intake-sendback.js?v=6"); return C; }
   const site = () => location.origin;
   // &r=<RCIC id>: forms started from the link send the client's emails in that RCIC's name (functions/_rcic.js)
   const genLink = (k) => { const r = lastRcic(); return `${site()}/intake/?f=${encodeURIComponent(k)}${r ? "&r=" + encodeURIComponent(r) : ""}`; };
