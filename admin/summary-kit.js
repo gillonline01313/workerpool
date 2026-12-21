@@ -87,7 +87,7 @@ async function xlsxText(buf) {
   }
   return out.join("\n");
 }
-const pdfjs = () => (window.__wpPdfjs ||= import("/assets/vendor/pdfjs/pdf.min.js").then((m) => { m.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdfjs/pdf.worker.min.js"; return m; }));
+const pdfjs = () => window.wpPdfjs();
 async function pdfRead(buf) {
   const P = await pdfjs(); let doc;
   try { doc = await P.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise; } catch (e) { throw new Error(/password/i.test(e.name + e.message) ? "the PDF is password-protected" : "this isn't a readable PDF"); }
@@ -204,7 +204,7 @@ function toDocx(bs) {
   ]);
 }
 // --- PDF (pdf-lib, standard Helvetica; characters it can't draw become "?") ---
-const pdflib = () => import("/assets/vendor/pdf-lib/pdf-lib.esm.min.js");
+const pdflib = () => window.wpPdfLib();
 async function toPdf(bs) {
   const L = await pdflib(), pdf = await L.PDFDocument.create();
   const F = await pdf.embedFont(L.StandardFonts.Helvetica), FB = await pdf.embedFont(L.StandardFonts.HelveticaBold);

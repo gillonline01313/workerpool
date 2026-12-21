@@ -25,9 +25,8 @@
 (function () {
 "use strict";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-let LIB = null;
-const pdflib = () => (LIB ||= import("/assets/vendor/pdf-lib/pdf-lib.esm.min.js"));
-const pdfjs = () => window.__wpPdfjs || (window.__wpPdfjs = import("/assets/vendor/pdfjs/pdf.min.js").then((m) => { m.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdfjs/pdf.worker.min.js"; return m; }));
+const pdflib = () => window.wpPdfLib();
+const pdfjs = () => window.wpPdfjs();
 const fmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 1 : 2) + " MB" : n >= 1e3 ? Math.round(n / 1e3) + " KB" : n + " bytes");
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const baseName = (n) => String(n || "document").replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]+/g, "_");

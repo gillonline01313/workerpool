@@ -160,9 +160,9 @@ async function cleanDocx(f, en, opt) {
 }
 
 /* ================= .pdf ================= */
-let LIB = null, PJS = null;
-const pdflib = () => (LIB ||= import("/assets/vendor/pdf-lib/pdf-lib.esm.min.js"));
-const pdfjs = () => (PJS ||= window.__wpPdfjs || (window.__wpPdfjs = import("/assets/vendor/pdfjs/pdf.min.js").then((m) => { m.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdfjs/pdf.worker.min.js"; return m; })));
+
+const pdflib = () => window.wpPdfLib();
+const pdfjs = () => window.wpPdfjs();
 const latin1 = (u) => { let s = ""; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return s; };
 
 async function openPdf(buf, name) {

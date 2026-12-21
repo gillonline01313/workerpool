@@ -8,7 +8,7 @@
    Loaded by admin/index.html; used by admin/intake.js (window.WPAssemble.card). Uses the vendored pdf-lib. */
 (function () {
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  let LIB = null; const pdflib = () => (LIB ||= import("/assets/vendor/pdf-lib/pdf-lib.esm.min.js"));
+  const pdflib = () => window.wpPdfLib();
   const tick = () => new Promise((r) => setTimeout(r, 0));
   const LIMIT = 4 * 1024 * 1024; // IRCC portal: 4 MB per uploaded file
   const W = 612, H = 792;

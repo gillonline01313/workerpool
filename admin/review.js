@@ -22,7 +22,7 @@
   const fd = (t) => (t ? new Date(t).toLocaleDateString("en-CA", { timeZone: "America/Edmonton", month: "short", day: "numeric", year: "numeric" }) : "–");
   let KEY = "", body = null, bIv = null;
   const S = { list: null, open: null, item: null, busy: false, prog: [], rcics: null, filter: "all", q: "", newForm: false };
-  const pdflib = () => (window.__wpPdfLib ||= import("/assets/vendor/pdf-lib/pdf-lib.esm.min.js"));
+  const pdflib = () => window.wpPdfLib();
   const tick = () => new Promise((r) => setTimeout(r, 0));
 
   const css = `
@@ -497,8 +497,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
     try { const c = await cleanPdf(u, title, r); return { bytes: c.bytes, ext: "pdf", kind: "pdf", pages: c.pages }; }
     catch (e) { return { bytes: u, ext: "pdf", kind: "pdf", pages: pr.pages }; }
   }
-  let pjsP = null;
-  const pjs = () => (pjsP ||= import("/assets/vendor/pdfjs/pdf.min.js").then((m) => { if (!m.GlobalWorkerOptions.workerSrc) m.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdfjs/pdf.worker.min.js"; return m; }));
+  const pjs = () => window.wpPdfjs();
   // { pure, pages, fields, placeholder }: placeholder = page 1 is Adobe's "Please wait…" text (an XFA form pdf.js can't lay out).
   async function probe(u, xfa = true) {
     const P = await pjs(), task = P.getDocument({ data: u.slice(), isEvalSupported: false, enableXfa: xfa });

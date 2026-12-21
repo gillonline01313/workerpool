@@ -19,8 +19,8 @@
 "use strict";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const $ = (s, r) => (r || ROOT).querySelector(s), $$ = (s, r) => [...(r || ROOT).querySelectorAll(s)];
-const pdflib = () => (window.__wpPdfLib ||= import("/assets/vendor/pdf-lib/pdf-lib.esm.min.js"));
-const pdfjs = () => window.__wpPdfjs || (window.__wpPdfjs = import("/assets/vendor/pdfjs/pdf.min.js").then((m) => { m.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdfjs/pdf.worker.min.js"; return m; }));
+const pdflib = () => window.wpPdfLib();
+const pdfjs = () => window.wpPdfjs();
 const FONTS = ["Dancing Script", "Great Vibes", "Caveat", "Homemade Apple"];
 const TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Regina"; } catch { return "America/Regina"; } })();
 const TYPES = [

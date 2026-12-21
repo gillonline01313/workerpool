@@ -80,3 +80,6 @@
   Cache-Control: no-cache
 /news/*
   Cache-Control: no-cache
+
+/assets/pdf-libs.js
+  Cache-Control: no-cache

@@ -30,8 +30,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const fmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(2) + " MB" : n >= 1e3 ? Math.round(n / 1e3) + " KB" : n + " bytes");
 const baseName = (n) => String(n || "form").replace(/\.(pdf|xml)$/i, "").replace(/[\\/:*?"<>|]+/g, "_");
 const MAX_FILE = 40e6, MAX_PACKET = 30e6;
-let LIB = null;
-const pdflib = () => (LIB ||= import("/assets/vendor/pdf-lib/pdf-lib.esm.min.js"));
+const pdflib = () => window.wpPdfLib();
 function saveBlob(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 const latin1 = (s) => { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i) & 255; return u; };
 const unlatin1 = (u, a = 0, b = u.length) => { let s = ""; for (let i = a; i < b; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, Math.min(b, i + 0x8000))); return s; };

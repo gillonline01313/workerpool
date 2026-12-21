@@ -426,7 +426,7 @@
   }
 
   /* ---------- reading documents: PDF text rules first, Workers AI for scans and photos ---------- */
-  const pdfjs = () => (window.__wpPdfjs ||= import("/assets/vendor/pdfjs/pdf.min.js").then((m) => { m.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdfjs/pdf.worker.min.js"; return m; }));
+  const pdfjs = () => window.wpPdfjs();
   async function readDoc(fl) {
     let text = "", images = [];
     if (/\.pdf$/i.test(fl.name)) {

@@ -95,8 +95,7 @@
 .es-modal h3{margin:0}`;
 
   function loadPdfjs() {
-    if (!window.__wpPdfjs) window.__wpPdfjs = import("/assets/vendor/pdfjs/pdf.min.js").then((m) => { m.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdfjs/pdf.worker.min.js"; return m; });
-    return window.__wpPdfjs;
+    return window.wpPdfjs(); // assets/pdf-libs.js
   }
   // Renders every page of a PDF (ArrayBuffer) into `host`; returns the page wrapper elements.
   async function renderPdf(host, data, width) {
