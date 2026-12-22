@@ -10,6 +10,7 @@
 import { json, readJson, str, getUser, sendEmail } from "../../_lib.js";
 import { ensurePayroll, codeHash, newCode, parse } from "../../_payroll.js";
 import { FORMS } from "../../../assets/intake-config.js";
+import { fill } from "../../_notice_mail.js";
 import { STATUSES as FS_STATUS } from "../fstatus/[[path]].js";
 
 const now = () => new Date().toISOString();
@@ -117,6 +118,10 @@ async function services(env, u, email) {
   add("fstatus", "File status", "Your applications after they're submitted to IRCC", "",
     (await rows(env, `SELECT token, title, app_no, status, last_update, updated, closed_at, req_open FROM fs_files WHERE lower(email) = ?1 ORDER BY COALESCE(last_update, updated) DESC LIMIT 30`, email))
       .map((r) => ({ name: r.title || "My application", status: FS_STATUS[r.status] || r.status || "", sub: r.app_no ? "Application " + r.app_no : "", when: r.last_update || r.updated, href: "/fs/" + r.token, action: "View status" })));
+
+  add("notices", "Messages from your consultant", "Important information about your services", "",
+    (await rows(env, `SELECT s.token, s.name, s.service, s.at, s.viewed_at, s.acked_at, n.subject, n.ack FROM cn_sends s JOIN cn_notices n ON n.id = s.notice_id WHERE s.email = ?1 AND s.emailed = 1 AND s.withdrawn_at IS NULL ORDER BY s.at DESC LIMIT 30`, email))
+      .map((r) => ({ name: fill(r.subject, r), status: r.acked_at ? "Read" : r.ack ? "Please confirm you've read it" : r.viewed_at ? "Read" : "New", sub: r.service || "", when: r.at, href: "/cn/" + r.token, action: "Open" })));
 
   add("quick", "Temporary forms", "Short forms the team sent you", "",
     (await rows(env, `SELECT token, name, state, progress, expires, updated, submitted FROM quick_forms WHERE lower(email) = ?1 AND state != 'closed' ORDER BY updated DESC LIMIT 30`, email))

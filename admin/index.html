@@ -356,6 +356,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
         <div class="adm-i"><button type="button" data-t="quick" aria-pressed="false" id="qkTab">Temporary forms</button><span class="adm-pin" role="button" tabindex="0" data-pin="quick" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="quick" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="review" aria-pressed="false" id="frTab">Final review</button><span class="adm-pin" role="button" tabindex="0" data-pin="review" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="review" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="fstatus" aria-pressed="false" id="fsTab">File status</button><span class="adm-pin" role="button" tabindex="0" data-pin="fstatus" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="fstatus" title="Open in a new window">⧉</span></div>
+        <div class="adm-i"><button type="button" data-t="notices" aria-pressed="false" id="ntTab">Client notices</button><span class="adm-pin" role="button" tabindex="0" data-pin="notices" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="notices" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="cchat" aria-pressed="false" id="ccTab">Chats</button><span class="adm-pin" role="button" tabindex="0" data-pin="cchat" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="cchat" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="history" aria-pressed="false" id="fhTab">Client history</button><span class="adm-pin" role="button" tabindex="0" data-pin="history" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="history" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="esign" aria-pressed="false">eSign</button><span class="adm-pin" role="button" tabindex="0" data-pin="esign" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="esign" title="Open in a new window">⧉</span></div>
@@ -445,6 +446,7 @@ async function load(){
     if(tab==="chat"){ await chatList(); render(); return; }
     if(tab==="review"){ if(window.WPReview) await window.WPReview.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Final review didn't load. Refresh the page.</div>`; return; }
     if(tab==="fstatus"){ if(window.WPFileStatus) await window.WPFileStatus.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">File status didn't load. Refresh the page.</div>`; return; }
+    if(tab==="notices"){ if(window.WPNotices) await window.WPNotices.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Client notices didn't load. Refresh the page.</div>`; return; }
     if(tab==="history"){ if(window.WPHistory) await window.WPHistory.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Client history didn't load. Refresh the page.</div>`; return; }
     if(tab==="cchat"){ if(window.WPClientChat) await window.WPClientChat.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Chats didn't load. Refresh the page.</div>`; return; }
     if(tab==="crm"){ if(window.WPCrm) await window.WPCrm.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">CRM didn't load. Refresh the page.</div>`; return; }
@@ -505,7 +507,7 @@ async function load(){
     $("#wpaBody").innerHTML=`<div class="wpa-empty">Couldn't load data: ${esc(e.message)}</div>`;
   }
 }
-function lock(msg){ KEY=""; if(window.WPHistory) window.WPHistory.leave(); if(window.WPReview) window.WPReview.leave(); if(window.WPClientChat) window.WPClientChat.leave(); if(window.WPScan) window.WPScan.leave(); if(window.WPDocScan) window.WPDocScan.leave(); if(window.WPSmart) window.WPSmart.leave(); if(window.WPDocSum) window.WPDocSum.leave(); if(window.WPLinkSum) window.WPLinkSum.leave(); if(window.WPAiText) window.WPAiText.leave(); if(window.WPPdfTools) window.WPPdfTools.leave(); if(window.WPXfaEditor) window.WPXfaEditor.leave(); if(window.WPMarkets) window.WPMarkets.leave(); if(window.WPInvest) window.WPInvest.leave(); if(window.WPPayAttempts) window.WPPayAttempts.leave(); if(window.WPAlerts) window.WPAlerts.leave(); if(window.WPCrm) window.WPCrm.leave(); if(window.WPLeads) window.WPLeads.leave(); if(window.WPQuick) window.WPQuick.leave(); if(window.WPCards) window.WPCards.leave(); if(window.WPFileStatus) window.WPFileStatus.leave(); try{sessionStorage.removeItem("wp_admin");localStorage.removeItem("wp_admin_keep");}catch(e){} $("#app").hidden=true; $("#gate").hidden=false; $("#gErr").textContent=msg||""; }
+function lock(msg){ KEY=""; if(window.WPHistory) window.WPHistory.leave(); if(window.WPReview) window.WPReview.leave(); if(window.WPClientChat) window.WPClientChat.leave(); if(window.WPScan) window.WPScan.leave(); if(window.WPDocScan) window.WPDocScan.leave(); if(window.WPSmart) window.WPSmart.leave(); if(window.WPDocSum) window.WPDocSum.leave(); if(window.WPLinkSum) window.WPLinkSum.leave(); if(window.WPAiText) window.WPAiText.leave(); if(window.WPPdfTools) window.WPPdfTools.leave(); if(window.WPXfaEditor) window.WPXfaEditor.leave(); if(window.WPMarkets) window.WPMarkets.leave(); if(window.WPInvest) window.WPInvest.leave(); if(window.WPPayAttempts) window.WPPayAttempts.leave(); if(window.WPAlerts) window.WPAlerts.leave(); if(window.WPCrm) window.WPCrm.leave(); if(window.WPLeads) window.WPLeads.leave(); if(window.WPQuick) window.WPQuick.leave(); if(window.WPCards) window.WPCards.leave(); if(window.WPFileStatus) window.WPFileStatus.leave(); if(window.WPNotices) window.WPNotices.leave(); try{sessionStorage.removeItem("wp_admin");localStorage.removeItem("wp_admin_keep");}catch(e){} $("#app").hidden=true; $("#gate").hidden=false; $("#gErr").textContent=msg||""; }
 $("#gate").onsubmit=e=>{ e.preventDefault(); KEY=$("#key").value.trim(); if(!KEY) return; try{sessionStorage.setItem("wp_admin",KEY);localStorage.setItem("wp_me","1");}catch(x){} start(); };   // wp_me: no "visitor reading" alerts for the admin's own browsing
 $("#out").onclick=()=>lock("");
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=(e)=>{ if(window.WPConsole&&window.WPConsole.intercept(b.dataset.t,e)) return; tab=b.dataset.t; newsEdit=null; drEdit=null; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x===b)); controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load(); });
@@ -513,14 +515,14 @@ let iv=null;
 // Direct links from phone alerts: /admin/#intake=<id> intake form, #crm=<id> CRM contact, #quick=<id> temporary form, #leads=<id> lead.
 function intakeHash(){ const th=location.hash.match(/^#tab=([a-z0-9]{2,20})$/); if(th&&document.querySelector(`#tabs button[data-t="${th[1]}"]`)){ tab=th[1]; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t===tab)); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){} if(window.WPPush) window.WPPush.seen(tab); return true; }
   if(location.hash==="#jobs"){ tab="jobs"; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t==="jobs")); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){} return true; }
-  const h=location.hash.match(/^#(intake|crm|quick|cards|leads|review|fstatus|cchat|esign|partners)=([\w-]{6,64})$/); if(!h) return false;
-  const t=h[1], id=h[2], mod=()=>({crm:window.WPCrm,quick:window.WPQuick,cards:window.WPCards,leads:window.WPLeads,intake:window.WPIntake,review:window.WPReview,fstatus:window.WPFileStatus,cchat:window.WPClientChat,esign:window.WPEsignAdmin,partners:window.WPPartners})[t];
+  const h=location.hash.match(/^#(intake|crm|quick|cards|leads|review|fstatus|notices|cchat|esign|partners)=([\w-]{6,64})$/); if(!h) return false;
+  const t=h[1], id=h[2], mod=()=>({crm:window.WPCrm,quick:window.WPQuick,cards:window.WPCards,leads:window.WPLeads,intake:window.WPIntake,review:window.WPReview,fstatus:window.WPFileStatus,notices:window.WPNotices,cchat:window.WPClientChat,esign:window.WPEsignAdmin,partners:window.WPPartners})[t];
   tab=t; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t===t)); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){}
   if(mod()&&mod().focus) mod().focus(id);
   else addEventListener("DOMContentLoaded",()=>{ if(!mod()||!mod().focus) return; mod().focus(id); $("#wpaBody").innerHTML=`<div class="wpa-empty">Opening…</div>`; load(); },{once:true}); // tab scripts load after this one
   return true; }
 addEventListener("hashchange",()=>{ if(KEY&&intakeHash()){ controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load(); } });
-function start(){ $("#gate").hidden=true; $("#app").hidden=false; intakeHash(); controls(); load(); clearInterval(iv); iv=setInterval(load,60000); chatStart(); vsStart(); if(window.WPIntake) window.WPIntake.badge(KEY); if(window.WPQuick) window.WPQuick.badge(KEY); if(window.WPCards) window.WPCards.badge(KEY); if(window.WPCrm) window.WPCrm.badge(KEY); if(window.WPPartners) window.WPPartners.badge(KEY); if(window.WPLeads) window.WPLeads.badge(KEY); if(window.WPClientChat) window.WPClientChat.badge(KEY); if(window.WPHistory) window.WPHistory.badge(KEY); if(window.WPReview) window.WPReview.badge(KEY); if(window.WPFileStatus) window.WPFileStatus.badge(KEY); if(window.WPPush) window.WPPush.start(); }
+function start(){ $("#gate").hidden=true; $("#app").hidden=false; intakeHash(); controls(); load(); clearInterval(iv); iv=setInterval(load,60000); chatStart(); vsStart(); if(window.WPIntake) window.WPIntake.badge(KEY); if(window.WPQuick) window.WPQuick.badge(KEY); if(window.WPCards) window.WPCards.badge(KEY); if(window.WPCrm) window.WPCrm.badge(KEY); if(window.WPPartners) window.WPPartners.badge(KEY); if(window.WPLeads) window.WPLeads.badge(KEY); if(window.WPClientChat) window.WPClientChat.badge(KEY); if(window.WPHistory) window.WPHistory.badge(KEY); if(window.WPReview) window.WPReview.badge(KEY); if(window.WPFileStatus) window.WPFileStatus.badge(KEY); if(window.WPNotices) window.WPNotices.badge(KEY); if(window.WPPush) window.WPPush.start(); }
 /* ---------- Live visitors (unique visitors, Edmonton time; refreshed every 30 seconds) ---------- */
 let vsIv=null; const vsShown={};
 function vsAnim(el,to){ const from=vsShown[el.dataset.k]??0; vsShown[el.dataset.k]=to; const f0=n=>Number(n||0).toLocaleString("en-CA");
@@ -590,7 +592,7 @@ function controls(){
   } else if(tab==="mail"){
     c.innerHTML=`<button class="dl" type="button" id="mlRefresh">Refresh list</button>`;
     $("#mlRefresh").onclick=()=>{ ml.reload=true; load(); };
-  } else if(tab==="history"||tab==="review"||tab==="fstatus"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="leads"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="jobs"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="selfsign"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="docscan"||tab==="xfa"||tab==="markets"||tab==="invest"||tab==="esign"||tab==="payroll"||tab==="payatt"||tab==="alerts"){
+  } else if(tab==="history"||tab==="review"||tab==="fstatus"||tab==="notices"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="leads"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="jobs"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="selfsign"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="docscan"||tab==="xfa"||tab==="markets"||tab==="invest"||tab==="esign"||tab==="payroll"||tab==="payatt"||tab==="alerts"){
     c.innerHTML="";
   } else if(tab==="chat"){
     c.innerHTML=`<span class="chat-live"><i id="chatDot"></i><span id="chatHrs"></span></span>`; chatStatus();
@@ -710,7 +712,7 @@ const place=v=>v.city?`${v.city}, ${v.country||"?"}`:(v.country||(v.tz&&v.tz.spl
 
 function render(){
   const body=$("#wpaBody");
-  if(tab==="history"||tab==="review"||tab==="fstatus"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="selfsign"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="docscan"||tab==="xfa"||tab==="markets"||tab==="invest"||tab==="esign"||tab==="payroll"||tab==="payatt"||tab==="alerts") return;
+  if(tab==="history"||tab==="review"||tab==="fstatus"||tab==="notices"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="selfsign"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="docscan"||tab==="xfa"||tab==="markets"||tab==="invest"||tab==="esign"||tab==="payroll"||tab==="payatt"||tab==="alerts") return;
   if(tab==="interest") return renderInterest(body);
   if(tab==="submissions") return renderSubs(body);
   if(tab==="b2b") return renderB2B(body);
@@ -1949,13 +1951,14 @@ if(KEY) start();
 </script>
 <script src="/assets/pdf-libs.js?v=1"></script>
 <script src="/assets/cc-media.js?v=1"></script>
-<script src="/admin/console.js?v=6"></script>
+<script src="/admin/console.js?v=7"></script>
 <script src="/admin/client-chat.js?v=4"></script>
 <script src="/admin/history.js?v=4"></script>
 <script src="/admin/review.js?v=8"></script>
 <script src="/admin/quick.js?v=8"></script>
 <script src="/admin/cards.js?v=4"></script>
 <script src="/admin/file-status.js?v=3"></script>
+<script src="/admin/notices.js?v=1"></script>
 <script src="/admin/assemble.js?v=3"></script>
 <script src="/admin/intake.js?v=24"></script>
 <script src="/admin/crm.js?v=17"></script>

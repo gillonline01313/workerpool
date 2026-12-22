@@ -695,6 +695,9 @@ export async function globalSearch(env, raw) {
     run(`SELECT id, name, email, title, app_no, status, req_open, COALESCE(last_update, created) AS at FROM fs_files
          WHERE ${DENY('partner_id')} AND (${L("name")} OR ${L("email")} OR ${L("app_no")} OR ${L("title")} OR ${PH("phone")} LIKE ?2 OR ${rIn()}) ORDER BY at DESC LIMIT 8`,
       (r) => ({ type: "fstatus", id: r.id, name: r.name || r.email, sub: ["File status", r.title, r.app_no, r.status, r.req_open ? "update requested" : ""].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT s.notice_id AS id, s.name, s.email, s.service, n.subject, s.at FROM cn_sends s JOIN cn_notices n ON n.id = s.notice_id
+         WHERE ${L("s.name")} OR ${L("s.email")} OR ${L("n.subject")} OR ${PH("s.phone")} LIKE ?2 ORDER BY at DESC LIMIT 5`,
+      (r) => ({ type: "notices", id: r.id, name: r.name || r.email, sub: ["Notice", r.subject, r.service].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT id, firm, contact, email, status, created AS at FROM partners WHERE ${L("firm")} OR ${L("contact")} OR ${L("email")} OR ${L("licence")} OR ${PH("phone")} LIKE ?2 ORDER BY at DESC LIMIT 5`,
       (r) => ({ type: "partners", id: r.id, name: r.firm, sub: ["Partner", r.contact, r.status].filter(Boolean).join(" · "), at: r.at })),
   ]);
