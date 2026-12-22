@@ -12,6 +12,7 @@ import { buildCompleteFile, planCompleteFile, answersJson, flatName, otherName, 
 import { rootFolder, makeFolder, upload as driveUpload, folderAlive } from "../../_gdrive.js";
 import { openReturn, listReturns, pubReturn, secTitles, sendBack, returnAction, closeReturns } from "../../_intake_return.js";
 import { ensureIntake } from "../../_partners.js";
+import { noticeFrom, mailAsFirmOr } from "../../_ptools.js";
 import { ensureLive, clientPing, clientRead, clientReply, adminLive, adminSeen, adminNudge } from "../../_intake_live.js";
 import { intakeStarted, intakeSubmitted, intakeUploaded, intakeReopened, checkLink } from "../../_telegram.js";
 
@@ -224,8 +225,9 @@ async function client({ request, env }, route, m) {
         consent_at = ?1, consent_text = ?3, keep_file = ?4, keep_changed = ?1 WHERE id = ?5`)
       .bind(now, resub ? now : null, `[${CONSENT_V}] ${CONSENT_TEXT} | Keep a copy: ${KEEP_TEXT[keep]}`, keep, a.id, pct).run();
     await intakeSubmitted(env, { intakeId: a.id, who, form: form.name, pct, files, partial, resub, returned: !!ret });
+    const nf = await noticeFrom(env, { rcicId: a.rcic_id });   // from the file's RCIC
     await sendEmail(env, env.ADMIN_EMAIL, `${ret ? "Sections returned" : resub ? "Updated" : "New"}${partial ? " (partial)" : ""} intake form: ${form.name} – ${who}`,
-      `${ret ? "The client reviewed the sections you sent back and returned the form." : resub ? "A client made changes and resubmitted their intake form." : "A client submitted an intake form."}\n${extraLines}\nApplicant: ${who}\nAccount: ${u.name} (${u.email}, ${u.phone})\nForm: ${form.name}\nProgress: ${pct}%\nFiles uploaded: ${files}\nSubmitted: ${now}\nConsent given: yes (documents to be destroyed, complete file to be shared with the client)\nKeep a copy with WorkerPool: ${keep ? "YES" : "NO"}\n\nOpen it in the admin dashboard: ${site(env)}/admin/ (Intake forms tab)`, u.email);
+      `${ret ? "The client reviewed the sections you sent back and returned the form." : resub ? "A client made changes and resubmitted their intake form." : "A client submitted an intake form."}\n${extraLines}\nApplicant: ${who}\nAccount: ${u.name} (${u.email}, ${u.phone})\nForm: ${form.name}\nProgress: ${pct}%\nFiles uploaded: ${files}\nSubmitted: ${now}\nConsent given: yes (documents to be destroyed, complete file to be shared with the client)\nKeep a copy with WorkerPool: ${keep ? "YES" : "NO"}\n\nOpen it in the admin dashboard: ${site(env)}/admin/ (Intake forms tab)${nf.line}`, u.email, nf.opts);
     await sendR(env, a.rcic_id, u.email, `We received your ${form.name} form`,
       `Hi ${String(u.name || "").split(" ")[0] || "there"},\n\nThank you. We received ${resub ? "the changes to " : ""}your information and documents for: ${form.name}${who && who !== u.name ? ` (applicant: ${who})` : ""}.${partial ? `\n\nYou sent what you had so far (${pct}% complete). Sign in at ${site(env)}/intake/ and press Continue filling whenever you're ready to add the rest.` : ""}\n\nOur team will review everything and contact you if anything else is needed. As you agreed, once your file is complete we will share the complete file with you and permanently destroy the documents you uploaded. ${keep ? "You asked us to keep a copy of your complete file in your WorkerPool account." : `You chose not to have us keep a copy, so the complete file will be removed ${KEEP_DAYS} days after we share it. Download it when we tell you it's ready.`}\n\nYou can sign in at ${site(env)}/intake/ any time to see what you sent.\n\nWorkerPool`);
     return json({ ok: true });
@@ -259,10 +261,11 @@ async function client({ request, env }, route, m) {
     await env.DB.prepare(`UPDATE intakes SET status = 'editing', updated = ?1 WHERE id = ?2`).bind(new Date().toISOString(), a.id).run();
     const form = formOf(a);
     if (!(await hiddenFirm(env, a.partner_id))) await intakeReopened(env, { intakeId: a.id, who: applicantName(parse(a.data)) || u.name, form: form ? form.name : a.form_key });
+    const nf = await noticeFrom(env, { partnerId: a.partner_id, rcicId: a.rcic_id });
     if (a.partner_id && a.firm_email) await sendEmail(env, a.firm_email, `Client reopened their form: ${form ? form.name : a.form_key} – ${applicantName(parse(a.data)) || u.name}`,
-      `Your client reopened a submitted intake form to make changes. Hold work on it until they resubmit; you'll get another email when they do.\n\nClient account: ${u.name} (${u.email}, ${u.phone})\n\nPartner portal: ${site(env)}/partners/\n\nWorkerPool`, u.email);
+      `Your client reopened a submitted intake form to make changes. Hold work on it until they resubmit; you'll get another email when they do.\n\nClient account: ${u.name} (${u.email}, ${u.phone})\n\nPartner portal: ${site(env)}/partners/`, u.email, nf.opts);
     if (!(await hiddenFirm(env, a.partner_id))) await sendEmail(env, env.ADMIN_EMAIL, `Intake form reopened for changes: ${form ? form.name : a.form_key} – ${applicantName(parse(a.data)) || u.name}`,
-      `The client reopened a submitted intake form to make changes. Hold work on it until they resubmit.\n\nAccount: ${u.name} (${u.email}, ${u.phone})\n\n${site(env)}/admin/ (Intake forms tab)`, u.email);
+      `The client reopened a submitted intake form to make changes. Hold work on it until they resubmit.\n\nAccount: ${u.name} (${u.email}, ${u.phone})\n\n${site(env)}/admin/ (Intake forms tab)${nf.line}`, u.email, nf.opts);
     return json({ ok: true });
   }
   return json({ ok: false, error: "Not found." }, 404);
@@ -277,11 +280,14 @@ async function submitForPartner(env, u, a, form, { now, resub, who, files, pct, 
     .bind(now, resub ? now : null, `[${CONSENT_V}-partner] ${partnerConsent(firm)}`, a.id, pct).run();
   if (!(await hiddenFirm(env, a.partner_id))) await intakeSubmitted(env, { intakeId: a.id, who, form: form.name, firm, pct, files, partial, resub, returned: !!ret });
   const body = `${ret ? "Your client reviewed the sections sent back to them and returned the form." : resub ? "Your client made changes and resubmitted their intake form." : "Your client submitted an intake form."}\n${extraLines}\nApplicant: ${who}\nClient account: ${u.name} (${u.email}, ${u.phone})\nForm: ${form.name}\nFiles uploaded: ${files}\nSubmitted: ${now}\n\nOpen it in your partner portal to view and download the answers and documents: ${site(env)}/partners/`;
-  if (a.firm_email) await sendEmail(env, a.firm_email, `${ret ? "Sections returned" : resub ? "Updated" : "New"}${partial ? " (partial)" : ""} client intake form: ${form.name} – ${who}`, body + "\n\nWorkerPool", u.email);
+  const nf = await noticeFrom(env, { partnerId: a.partner_id });
+  if (a.firm_email) await sendEmail(env, a.firm_email, `${ret ? "Sections returned" : resub ? "Updated" : "New"}${partial ? " (partial)" : ""} client intake form: ${form.name} – ${who}`, body, u.email, nf.opts);
   if (!(await hiddenFirm(env, a.partner_id))) await sendEmail(env, env.ADMIN_EMAIL, `${ret ? "Sections returned" : resub ? "Updated" : "New"}${partial ? " (partial)" : ""} partner intake form (${firm}): ${form.name} – ${who}`,
-    body.replace("Your client", `${firm}'s client`).replace(`${site(env)}/partners/`, `${site(env)}/admin/ (Intake forms tab)`), u.email);
-  await sendEmail(env, u.email, `We received your ${form.name} form`,
-    `Hi ${String(u.name || "").split(" ")[0] || "there"},\n\nThank you. We received ${resub ? "the changes to " : ""}your information and documents for: ${form.name}${who && who !== u.name ? ` (applicant: ${who})` : ""}, and shared them securely with ${firm}.\n\n${firm} will review everything and contact you if anything else is needed. You can sign in at ${site(env)}/intake/ any time to see what you sent.\n\nWorkerPool (secure intake for ${firm})`, a.firm_email || undefined);
+    body.replace("Your client", `${firm}'s client`).replace(`${site(env)}/partners/`, `${site(env)}/admin/ (Intake forms tab)`), u.email, nf.opts);
+  const subj = `We received your ${form.name} form`;
+  const text = `Hi ${String(u.name || "").split(" ")[0] || "there"},\n\nThank you. We received ${resub ? "the changes to " : ""}your information and documents for: ${form.name}${who && who !== u.name ? ` (applicant: ${who})` : ""}, and shared them securely with ${firm}.\n\n${firm} will review everything and contact you if anything else is needed. You can sign in at ${site(env)}/intake/ any time to see what you sent.`;
+  await mailAsFirmOr(env, a.partner_id, { to: u.email, name: u.name, subject: subj, text, ref_type: "intake", ref_id: a.id },
+    () => sendEmail(env, u.email, subj, text + `\n\nWorkerPool (secure intake for ${firm})`, a.firm_email || undefined));
   return json({ ok: true });
 }
 
@@ -692,7 +698,8 @@ async function requestRoutes(env, request, url, route, m) {
     await env.DB.prepare(`UPDATE intakes SET req_new = ?1 WHERE id = ?2`).bind(now, a.id).run();
     const who = applicantName(parse(a.data)) || "the client";
     const body = `${who} uploaded ${F.length} file${F.length === 1 ? "" : "s"} for your document request on their ${form.name} file.${left.length ? `\n\nStill not sent:\n${left.map((it) => "  - " + (it.l || ((form.docs.find((d) => d.k === it.k) || {}).l) || it.k)).join("\n")}` : "\n\nEverything requested was sent."}`;
-    await sendEmail(env, env.ADMIN_EMAIL, `Documents received: ${who} – ${form.name}`, `${body}\n\nOpen it in the admin dashboard: ${site(env)}/admin/ (Intake forms tab)`);
+    const nf = await noticeFrom(env, { partnerId: a.partner_id, rcicId: a.rcic_id });
+    await sendEmail(env, env.ADMIN_EMAIL, `Documents received: ${who} – ${form.name}`, `${body}\n\nOpen it in the admin dashboard: ${site(env)}/admin/ (Intake forms tab)${nf.line}`, undefined, nf.opts);
     return json({ ok: true, complete, left: left.length });
   }
   return json({ ok: false, error: "Not found." }, 404);

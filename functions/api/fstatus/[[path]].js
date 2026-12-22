@@ -23,7 +23,7 @@
 // file, emails go out as the firm, and its clients' update requests go to the firm, not to WorkerPool.
 // Tables fs_files, fs_events, fs_docs are created automatically; documents go to the RESUMES R2 bucket under fstatus/.
 import { scopeOf, own, charge, needCredit, denySql, visibleTo } from "../../_scope.js";
-import { firmDeliver, firmInbox } from "../../_ptools.js";
+import { firmDeliver, firmInbox, noticeFrom } from "../../_ptools.js";
 import { json, readJson, str, isEmail, sendEmail, randomToken, fileName, fileCheck, fileResponse } from "../../_lib.js";
 import { rcicTables, rcicList, rcicGet, asRcic } from "../../_rcic.js";
 import { alert } from "../../_telegram.js";
@@ -223,14 +223,15 @@ async function client({ request, env, waitUntil }, route, m) {
     ]);
     const adminUrl = `${site(env)}/admin/#fstatus=${f.id}`;
     const firm = f.partner_id ? await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(f.partner_id).first() : null;
+    const nf = await noticeFrom(env, { partnerId: f.partner_id, rcicId: f.rcic_id });   // same sender as the updates the client gets
     const jobs = firm ? [   // a partner firm's client: only the firm is told
       sendEmail(env, firmInbox(firm), `Status update requested${reminder ? " (reminder)" : ""}: ${f.name || "Client"}${f.title ? " – " + f.title : ""}`,
-        `${f.name || "A client"} asked for a status update on their file.\n\nClient: ${f.name || "–"}\nEmail: ${f.email || "–"}\nFile: ${f.title || "–"}${f.app_no ? `\nIRCC application: ${f.app_no}` : ""}\nCurrent status: ${label(f.status)}\n\n${msg ? `Their message:\n${msg}\n\n` : ""}Answer with a status update in your partner portal → File status:\n${site(env)}/partners/\n\nWorkerPool`,
-        f.email && isEmail(f.email) ? f.email : undefined),
+        `${f.name || "A client"} asked for a status update on their file.\n\nClient: ${f.name || "–"}\nEmail: ${f.email || "–"}\nFile: ${f.title || "–"}${f.app_no ? `\nIRCC application: ${f.app_no}` : ""}\nCurrent status: ${label(f.status)}\n\n${msg ? `Their message:\n${msg}\n\n` : ""}Answer with a status update in your partner portal → File status:\n${site(env)}/partners/`,
+        f.email && isEmail(f.email) ? f.email : undefined, nf.opts),
     ] : [
       sendEmail(env, notifyTo(env), `Status update requested${reminder ? " (reminder)" : ""}: ${f.name || "Client"}${f.title ? " – " + f.title : ""}`,
-        `${f.name || "A client"} asked for a status update on their file.\n\nClient: ${f.name || "–"}\nEmail: ${f.email || "–"}${f.phone ? `\nPhone: ${f.phone}` : ""}\nFile: ${f.title || "–"}${f.app_no ? `\nIRCC application: ${f.app_no}` : ""}\nCurrent status: ${label(f.status)}${f.last_update ? ` (last update ${f.last_update.slice(0, 10)})` : ""}\n\n${msg ? `Their message:\n${msg}\n\n` : ""}Answer with a status update (it's emailed to them from the file's RCIC):\n${adminUrl}\n\nWorkerPool`,
-        f.email && isEmail(f.email) ? f.email : undefined),
+        `${f.name || "A client"} asked for a status update on their file.\n\nClient: ${f.name || "–"}\nEmail: ${f.email || "–"}${f.phone ? `\nPhone: ${f.phone}` : ""}\nFile: ${f.title || "–"}${f.app_no ? `\nIRCC application: ${f.app_no}` : ""}\nCurrent status: ${label(f.status)}${f.last_update ? ` (last update ${f.last_update.slice(0, 10)})` : ""}\n\n${msg ? `Their message:\n${msg}\n\n` : ""}Answer with a status update (it's emailed to them from the file's RCIC):\n${adminUrl}${nf.line || "\n\nWorkerPool"}`,
+        f.email && isEmail(f.email) ? f.email : undefined, nf.opts),
       alert(env, "fstatus", `🔔 Status update requested${reminder ? " (reminder)" : ""}\n${f.name || "Client"} – ${f.title || "File"}${f.app_no ? ` (${f.app_no})` : ""}${msg ? `\n${msg.slice(0, 300)}` : ""}\n\n📋 Open the file:\n${adminUrl}`),
     ];
     if (f.email && isEmail(f.email)) jobs.push(sendRf(env, f, `We got your request: ${f.title || "your file"}`,

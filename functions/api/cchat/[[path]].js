@@ -13,6 +13,7 @@ async function sendChat(env, rcicId, to, subject, text) { const x = await asRcic
   return sendEmail(env, to, n ? subject.replace("WorkerPool", n) : subject, n ? x.text.replace(/the WorkerPool team/g, n) : x.text, undefined, x.opts); }
 import { ccAddMsg as addMsg, ccEmailClient as emailClient } from "../../_chat_core.js";
 import { tgClientChat } from "../../_telegram.js";
+import { noticeFrom } from "../../_ptools.js";
 import { ensureCrmBridge, logTouch } from "../../_crm_bridge.js";
 
 const FILE_MAX = 25 * 1024 * 1024, MAX_FILES = 500, RING_SECS = 45, PING_SECS = 30, ONLINE_SECS = 30;
@@ -154,16 +155,17 @@ async function finishCall(env, link, c, state) {
   if (state === "missed" && c.caller === "client") {
     const owner = await staffAddress(env, link);
     await sendEmail(env, owner.email, `Missed call from ${link.name}`,
-      `${link.name}${link.phone ? " (" + link.phone + ")" : ""} tried to call and nobody answered.\n\n${owner.back}`, link.email || undefined);
+      `${link.name}${link.phone ? " (" + link.phone + ")" : ""} tried to call and nobody answered.\n\n${owner.back}`, link.email || undefined, owner.opts);
   }
   if (state === "missed" && c.caller === "admin") await emailClient(env, link, link.partner_id ? "We tried to call you in your consultation chat. Open your chat link to call back or send a message." : "We tried to call you in your WorkerPool chat. Open your chat link to call us back or send a message.", true);
 }
 async function staffAddress(env, link) {
+  const { opts, line } = await noticeFrom(env, { partnerId: link.partner_id, rcicId: link.rcic_id });   // notices carry the chat's firm or RCIC
   if (link.partner_id) {
     const p = await env.DB.prepare(`SELECT email, firm FROM partners WHERE id = ?1`).bind(link.partner_id).first();
-    if (p && p.email) return { email: p.email, name: p.firm || "your office", back: `Call back from your partner portal → CRM & Calls: ${site(env)}/partners/` };
+    if (p && p.email) return { email: p.email, name: p.firm || "your office", back: `Call back from your partner portal → CRM & Calls: ${site(env)}/partners/`, opts };
   }
-  return { email: env.ADMIN_EMAIL, name: "WorkerPool", back: `Call back or reply in admin → Chats: ${site(env)}/admin/#chats` };
+  return { email: env.ADMIN_EMAIL, name: "WorkerPool", back: `Call back or reply in admin → Chats: ${site(env)}/admin/#chats${line}`, opts };
 }
 async function brandOf(env, link) {
   if (!link.partner_id) return "WorkerPool team";
@@ -233,7 +235,7 @@ async function notifyAdmin(env, link, text) {
   if (seen && seen.v > ago(ONLINE_SECS)) return; // the console is open, so it already rang
   const owner = await staffAddress(env, link);
   await sendEmail(env, owner.email, `New message from ${link.name}`,
-    `${link.name}${link.about ? " · " + link.about : ""} wrote in their chat:\n\n${text}\n\n${owner.back}`, link.email || undefined);
+    `${link.name}${link.about ? " · " + link.about : ""} wrote in their chat:\n\n${text}\n\n${owner.back}`, link.email || undefined, owner.opts);
 }
 // emailClient (tell an away client we replied) lives in functions/_chat_core.js.
 

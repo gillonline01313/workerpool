@@ -18,6 +18,7 @@
 //   Mail and never forwarded to the admin's Gmail (mail-worker/worker.js skips them when the site says "routed").
 import { randomToken, isEmail, str } from "./_lib.js";
 import { parseEmail, htmlToText } from "./_webmail.js";
+import { rcicGet, rcicFromName } from "./_rcic.js";
 
 export const TOOLS = {
   tr: { label: "Intake form: Temporary residence", unit: "client link", plan: "intake" },
@@ -263,6 +264,20 @@ export async function useTool(env, p, kind, reason, ref) {
 // RCIC details come from the firm's profile: rcic_name / rcic_licence, else the contact person and the firm's licence.
 export const rcicOfFirm = (p) => ({ name: (p.rcic_name || p.contact || p.firm || "").trim(), licence: (p.rcic_licence || p.licence || "").trim(), firm: (p.firm || "").trim() });
 export const firmFromName = (p) => { const r = rcicOfFirm(p); return [r.name && r.name !== r.firm ? `${r.name} | ${r.firm}` : r.firm, "powered by WorkerPool Canada"].join(" · "); };
+// Notices that come BACK about a file (client submitted, certified, asked, paid...): they carry the same sender name as
+// the emails the client got, i.e. the file's firm or RCIC. rc = an RCIC already loaded (Final review keeps a copy).
+// { opts: for sendEmail (empty without an RCIC: goes out as WorkerPool), line: names the RCIC in the text }
+export async function noticeFrom(env, { partnerId, rcicId, rc } = {}) {
+  try {
+    if (partnerId) {
+      const p = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(partnerId).first();
+      return p ? { opts: { fromName: firmFromName(p) }, line: "" } : { opts: {}, line: "" };
+    }
+    const x = (rcicId && await rcicGet(env, rcicId)) || rc, n = rcicFromName(x);
+    if (n) return { opts: { fromName: n }, line: `\n\nRCIC on this file: ${x.name}${x.firm ? ` | ${x.firm}` : ""}` };
+  } catch (e) {}   // a notice must never be lost over its sender name
+  return { opts: {}, line: "" };
+}
 export const firmInbox = (p) => (isEmail(p.notify_email) ? p.notify_email : p.email);
 const KIND_TITLE = { rcic: "Regulated Canadian Immigration Consultant", lawyer: "Lawyer", notary: "Notary", paralegal: "Paralegal" };
 export function firmSignoff(p) {
