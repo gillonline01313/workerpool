@@ -388,8 +388,8 @@ async function partner({ request, env }, route, m) {
     if (r.docs_destroyed_at) return json({ ok: false, error: "The documents were already deleted, so the form can't be reopened." }, 409);
     await closeReturns(env, r.id);
     await env.DB.prepare(`UPDATE intakes SET status = 'editing', updated = ?1 WHERE id = ?2 AND status = 'submitted'`).bind(new Date().toISOString(), r.id).run();
-    if (b.notify !== false && r.acct_email) await sendEmail(env, r.acct_email, `${p.firm} asked you to update your ${form ? form.name : ""} form`,
-      `Hi ${String(r.acct_name || "").split(" ")[0] || "there"},\n\n${p.firm} reopened your intake form so you can make changes or add documents.${typeof b.message === "string" && b.message.trim() ? `\n\nMessage from ${p.firm}:\n${b.message.trim().slice(0, 2000)}` : ""}\n\nSign in, make the changes and press Submit again: ${site(env)}/intake/\n\nWorkerPool (secure intake for ${p.firm})`, p.email);
+    if (b.notify !== false && r.acct_email) await firmMail(env, p, { to: r.acct_email, name: r.acct_name, ref_type: "intake", ref_id: r.id, subject: `${p.firm} asked you to update your ${form ? form.name : ""} form`,
+      text: `Hi ${String(r.acct_name || "").split(" ")[0] || "there"},\n\n${p.firm} reopened your intake form so you can make changes or add documents.${typeof b.message === "string" && b.message.trim() ? `\n\nMessage from ${p.firm}:\n${b.message.trim().slice(0, 2000)}` : ""}\n\nSign in, make the changes and press Submit again: ${site(env)}/intake/` });
     return json({ ok: true });
   }
   if (route === "destroy") { // the firm has its complete file: delete the uploaded documents from WorkerPool (the answers stay)
@@ -400,8 +400,8 @@ async function partner({ request, env }, route, m) {
     const now = new Date().toISOString();
     await env.DB.prepare(`DELETE FROM intake_docs WHERE intake_id = ?1`).bind(r.id).run();
     await env.DB.prepare(`UPDATE intakes SET docs_destroyed_at = ?1, docs_destroyed_count = ?2 WHERE id = ?3`).bind(now, docs.length, r.id).run();
-    if (r.acct_email) await sendEmail(env, r.acct_email, "Your uploaded documents were deleted from WorkerPool",
-      `Hi ${String(r.acct_name || "").split(" ")[0] || "there"},\n\nAs you agreed, the ${docs.length} document${docs.length === 1 ? "" : "s"} you uploaded for ${form ? form.name : "your application"} were permanently deleted from WorkerPool on ${new Date(now).toLocaleDateString("en-CA", { dateStyle: "long" })}, after ${p.firm} received your complete file.\n\nWorkerPool (secure intake for ${p.firm})`, p.email);
+    if (r.acct_email) await firmMail(env, p, { to: r.acct_email, name: r.acct_name, ref_type: "intake", ref_id: r.id, subject: "Your uploaded documents were deleted from WorkerPool",
+      text: `Hi ${String(r.acct_name || "").split(" ")[0] || "there"},\n\nAs you agreed, the ${docs.length} document${docs.length === 1 ? "" : "s"} you uploaded for ${form ? form.name : "your application"} were permanently deleted from WorkerPool on ${new Date(now).toLocaleDateString("en-CA", { dateStyle: "long" })}, after ${p.firm} received your complete file.` });
     return json({ ok: true, destroyed: docs.length });
   }
   return json({ ok: false, error: "Not found." }, 404);

@@ -22,6 +22,7 @@ import { rcicTables, rcicList, asRcic } from "../../_rcic.js";
 // Client emails for a request with an RCIC go out in the RCIC's name (functions/_rcic.js); none: as WorkerPool.
 async function sendR(env, rcicId, to, subject, text, replyTo, opts) { const x = await asRcic(env, rcicId, text, opts); return sendEmail(env, to, subject, x.text, replyTo, x.opts); }
 import { tgCard } from "../../_telegram.js";
+import { noticeFrom } from "../../_ptools.js";
 
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
 const linkOf = (env, token) => `${site(env)}/pc/${token}`;
@@ -142,15 +143,16 @@ async function client({ request, env, waitUntil }, route, m) {
         addLog(r, `Client submitted card details (${brand} ending ${last4})`), r.id).run();
     if (!res.meta || !res.meta.changes) return noStore({ ok: false, error: "We already have your details for this link." }, 409);
     const after = async () => {
+      const nf = await noticeFrom(env, { partnerId: r.partner_id, rcicId: r.rcic_id });   // from the file's firm or RCIC
       if (r.partner_id) {   // a partner firm's client: only the firm is told
         const f = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(r.partner_id).first();
         if (f) await sendEmail(env, f.notify_email || f.email, `Card details received: ${r.name || holder}`,
-          `${holder} sent card details for ${r.purpose || "a payment"}${r.amount ? ` (${r.amount})` : ""}.\n\nOpen your partner portal → Card requests to copy them (your card vault passphrase is needed):\n${site(env)}/partners/\n\nThe card details are encrypted and are not in this email.\n\nWorkerPool`);
+          `${holder} sent card details for ${r.purpose || "a payment"}${r.amount ? ` (${r.amount})` : ""}.\n\nOpen your partner portal → Card requests to copy them (your card vault passphrase is needed):\n${site(env)}/partners/\n\nThe card details are encrypted and are not in this email.`, email, nf.opts);
         return;
       }
       await tgCard(env, { ...r, holder }, "submitted");
       await sendEmail(env, notifyTo(env), `Card details received: ${r.name || holder}`,
-        `${holder} sent card details for ${r.purpose || "a payment"}${r.amount ? ` (${r.amount})` : ""}.\n\nOpen admin → Card requests to copy them (vault passphrase needed):\n${site(env)}/admin/#cards=${r.id}\n\nThe card details are encrypted and are not included in this email.`);
+        `${holder} sent card details for ${r.purpose || "a payment"}${r.amount ? ` (${r.amount})` : ""}.\n\nOpen admin → Card requests to copy them (vault passphrase needed):\n${site(env)}/admin/#cards=${r.id}\n\nThe card details are encrypted and are not included in this email.${nf.line}`, email, nf.opts);
     };
     if (waitUntil) waitUntil(after().catch(() => {})); else await after().catch(() => {});
     return noStore({ ok: true });

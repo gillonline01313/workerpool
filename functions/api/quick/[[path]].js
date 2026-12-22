@@ -8,9 +8,9 @@
 // credit (or its plan) per form, its clients' emails come from the firm, and submissions go to the firm only (no
 // WorkerPool email, Telegram alert or Google Drive). Tables are created automatically. Files live privately in the RESUMES R2 bucket under quick/.
 import { scopeOf, own, charge, needCredit, asFirmOr, denySql } from "../../_scope.js";
-import { firmInbox } from "../../_ptools.js";
+import { firmInbox, noticeFrom } from "../../_ptools.js";
 import { json, readJson, str, isEmail, sendEmail, randomToken, fileName, fileCheck, fileResponse, FILE_MAX } from "../../_lib.js";
-import { rcicTables, rcicList, asRcic } from "../../_rcic.js";
+import { rcicTables, rcicList, asRcic, quotedFrom } from "../../_rcic.js";
 async function sendR(env, rcicId, to, subject, text, replyTo, opts) { const x = await asRcic(env, rcicId, text, opts); return sendEmail(env, to, subject, x.text, replyTo, x.opts); }
 // The consent a client gives: to WorkerPool, or (a partner firm's form) to that firm.
 async function consentOf(env, r) {
@@ -207,6 +207,7 @@ async function notify(env, r, spec, data, docs, miss, resub) {
     if (!f) return false; to = firmInbox(f);
   }
   if (!env.RESEND_API_KEY || !isEmail(to)) return false;
+  const nf = await noticeFrom(env, { partnerId: r.partner_id, rcicId: r.rcic_id });
   const attach = [], left = [];
   let total = 0;
   for (const d of docs) {
@@ -230,9 +231,11 @@ ${attach.length ? `\n${attach.length} file${attach.length === 1 ? " is" : "s are
 ANSWERS
 ${spec.sections.length ? answersText(spec, data) : "(documents only)"}
 
-${r.partner_id ? `Open it in your partner portal: ${site(env)}/partners/ (Temporary forms)` : `Open it in the admin dashboard: ${site(env)}/admin/ (Temporary forms tab)`}`;
+${r.partner_id ? `Open it in your partner portal: ${site(env)}/partners/ (Temporary forms)` : `Open it in the admin dashboard: ${site(env)}/admin/ (Temporary forms tab)`}${nf.line}`;
   const subject = `${resub ? "Updated" : "New"}${miss.length ? " (partial)" : ""} temporary form: ${r.name || "client"} – ${spec.title}`.slice(0, 200);
-  const body = { from: env.MAIL_FROM || "WorkerPool <noreply@workerpool.ca>", to: [to], subject, text, ...(r.email && isEmail(r.email) ? { reply_to: r.email } : {}), ...(attach.length ? { attachments: attach } : {}) };
+  const base = env.MAIL_FROM || "WorkerPool <noreply@workerpool.ca>";
+  const from = nf.opts.fromName ? quotedFrom(nf.opts.fromName, (base.match(/<([^>]+)>/) || [, base])[1]) : base;   // the file's firm or RCIC
+  const body = { from, to: [to], subject, text, ...(r.email && isEmail(r.email) ? { reply_to: r.email } : {}), ...(attach.length ? { attachments: attach } : {}) };
   try {
     let res = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!res.ok && attach.length) {   // if the attachments were refused, still send the answers

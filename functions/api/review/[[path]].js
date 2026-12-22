@@ -21,7 +21,7 @@
 //     doc-order, doc-delete, file, cfile, send, link, seen, email (correct the client's email after sending), void, unvoid, delete.
 // Tables (created automatically): fr_reviews, fr_docs, fr_views, fr_responses, fr_uploads, fr_events, fr_forwards.
 import { scopeOf, own, charge, needCredit, denySql } from "../../_scope.js";
-import { firmizeMsg, rcicOfFirm, firmInbox } from "../../_ptools.js";
+import { firmizeMsg, rcicOfFirm, firmInbox, noticeFrom } from "../../_ptools.js";
 import { json, readJson, str, isEmail, randomToken, fileName, fileCheck, FILE_MAX, sendEmail } from "../../_lib.js";
 import { rcicFromName, quotedFrom, rcicReplyTo } from "../../_rcic.js";
 import { FROM, ensureMailTables, logSend } from "../../_mail.js";
@@ -243,10 +243,11 @@ async function adminEmail(env, r, resp) {
   if (!to) return;
   const ok = resp.decision === "approve";
   const notes = Object.entries(resp.docComments || {}).map(([id, c]) => `• ${(resp.docs.find((d) => d.id === id) || {}).name || "Document"}: ${c}`).join("\n");
+  const nf = await noticeFrom(env, { partnerId: r.partner_id, rcicId: r.rcic_id, rc: rcicOf(r) });   // from the file's RCIC, like the emails the client got
   await sendEmail(env, to, `${ok ? "✅ Good to go" : "✏️ Changes requested"}: ${r.client_name} – ${r.title}`,
     `${r.client_name} ${ok ? "certified the final file as good to go" : "asked for changes to the final file"} (${r.title}${r.round > 1 ? `, version ${r.round}` : ""}).\n` +
     `Signed: ${resp.name}\n` + (notes ? `\nNotes on documents:\n${notes}\n` : "") + (resp.comments ? `\nComments:\n${resp.comments}\n` : "") +
-    (resp.files.length ? `\nFiles attached: ${resp.files.length}\n` : "") + `\n${where}`, r.client_email || undefined);
+    (resp.files.length ? `\nFiles attached: ${resp.files.length}\n` : "") + `\n${where}${nf.line}`, r.client_email || undefined, nf.opts);
 }
 
 /* ======================= admin ======================= */
@@ -544,7 +545,8 @@ async function forwardEmail(env, r, f, to, message, attachDocs) {
 <p style="margin:0 0 18px"><a href="${escH(link)}" style="display:inline-block;background:#24514b;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px">Open the certified file</a></p>
 ${message ? `<p style="margin:0 0 12px;white-space:pre-wrap;background:#f3f6f5;border-radius:8px;padding:10px 12px">${escH(message)}</p>` : ""}
 <p style="margin:0;font-size:13px;color:#5a696b">This link is private and works until ${escH(day(f.expires))}. If the button doesn't work, copy this link: ${escH(link)}</p></div></div></body></html>`;
-  const msg = { from: `WorkerPool <${from}>`, to: [to], reply_to: env.BULK_REPLY_TO || from, subject, text, html, ...(attachments.length ? { attachments } : {}) };
+  const nf = await noticeFrom(env, { partnerId: r.partner_id, rcicId: r.rcic_id, rc: rcicOf(r) });
+  const msg = { from: nf.opts.fromName ? quotedFrom(nf.opts.fromName, from) : `WorkerPool <${from}>`, to: [to], reply_to: r.partner_id && isEmail(rc.email) ? rc.email : nf.opts.fromName ? rcicReplyTo(env) : env.BULK_REPLY_TO || from, subject, text, html, ...(attachments.length ? { attachments } : {}) };
   let res;
   try {
     const x = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(msg) });
@@ -556,7 +558,7 @@ ${message ? `<p style="margin:0 0 12px;white-space:pre-wrap;background:#f3f6f5;b
     await ensureMailTables(env);
     const logged = { ...msg, attachments: undefined, text: text + (attachments.length ? `\n\n[${attachments.length} attachment(s)]` : "") };
     await logSend(env, { id: "review-fwd-" + crypto.randomUUID(), subject, body: logged.text, audience: "Final review forwarded to RCIC: " + r.client_name, total: 1, sent: res.ok ? 1 : 0, failed: res.ok ? 0 : 1,
-      skipped: 0, error: res.error || null, style: "review", sender: "WorkerPool", from: msg.from }, [logged], [{ name: f.name || to }], [res]);
+      skipped: 0, error: res.error || null, style: "review", sender: rc.name || "WorkerPool", from: msg.from }, [logged], [{ name: f.name || to }], [res]);
   } catch {}
   return res.ok ? { ok: true, attached, note } : res;
 }

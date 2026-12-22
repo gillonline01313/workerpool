@@ -315,16 +315,17 @@ async function ownerRoutes({ request, env }, owner, route, m) {
     const rs = (await env.DB.prepare(wasDone
       ? `SELECT * FROM esign_recipients WHERE env_id = ?1 AND (role = 'cc' OR status = 'signed')`
       : `SELECT * FROM esign_recipients WHERE env_id = ?1 AND role = 'signer' AND status != 'created'`).bind(e.id).all()).results;
+    const snV = await senderOf(env, e);
     const seen = new Set();
     for (const r of rs) {
       const to = String(r.email || "").toLowerCase(); if (!to || seen.has(to)) continue; seen.add(to);
-      if (wasDone) await mail(env, { to: r.email, subject: `Voided: ${e.title} (signed document cancelled)`, fromName: (await senderOf(env, e)).fromName, replyTo: (await senderOf(env, e)).replyTo || e.owner_email,
-        text: `${e.owner_name} voided "${e.title}", which was completed on ${fmtTime(e.completed_at)}. The signed copy you received should no longer be relied on.\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}\nAnyone who checks the signed copy at ${SITE(env)}/esign/verify/ will see that it was voided.`,
-        html: emailHtml({ heading: "A signed document was voided", lines: [`${esc(e.owner_name)} voided <b>${esc(e.title)}</b>, which was completed on ${esc(fmtTime(e.completed_at))}.`, "The signed copy you received should no longer be relied on.", `Reason: ${esc(reason)}`],
+      if (wasDone) await mail(env, { to: r.email, subject: `Voided: ${e.title} (signed document cancelled)`, fromName: snV.fromName, replyTo: snV.replyTo || e.owner_email,
+        text: `${snV.from} voided "${e.title}", which was completed on ${fmtTime(e.completed_at)}. The signed copy you received should no longer be relied on.\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}\nAnyone who checks the signed copy at ${SITE(env)}/esign/verify/ will see that it was voided.`,
+        html: emailHtml({ heading: "A signed document was voided", lines: [`${esc(snV.from)} voided <b>${esc(e.title)}</b>, which was completed on ${esc(fmtTime(e.completed_at))}.`, "The signed copy you received should no longer be relied on.", `Reason: ${esc(reason)}`],
           foot: [`Envelope ID: ${e.id}`, `Anyone who checks the signed copy at ${SITE(env)}/esign/verify/ will see that it was voided.`] }) });
-      else await mail(env, { to: r.email, subject: `Voided: ${e.title}`, fromName: (await senderOf(env, e)).fromName, replyTo: (await senderOf(env, e)).replyTo || e.owner_email,
-        text: `${e.owner_name} voided "${e.title}". You no longer need to sign it.\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}`,
-        html: emailHtml({ heading: "This document was voided", lines: [`${esc(e.owner_name)} voided <b>${esc(e.title)}</b>. You no longer need to sign it.`, `Reason: ${esc(reason)}`], foot: [`Envelope ID: ${e.id}`] }) });
+      else await mail(env, { to: r.email, subject: `Voided: ${e.title}`, fromName: snV.fromName, replyTo: snV.replyTo || e.owner_email,
+        text: `${snV.from} voided "${e.title}". You no longer need to sign it.\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}`,
+        html: emailHtml({ heading: "This document was voided", lines: [`${esc(snV.from)} voided <b>${esc(e.title)}</b>. You no longer need to sign it.`, `Reason: ${esc(reason)}`], foot: [`Envelope ID: ${e.id}`] }) });
     }
     return json({ ok: true, notified: seen.size });
   }
@@ -491,7 +492,8 @@ async function signerRoutes({ request, env }, route, m) {
     const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
     await env.DB.prepare(`UPDATE esign_recipients SET otp_hash = ?1, otp_expires = ?2, otp_tries = 0, otp_sent_at = ?3, otp_count = otp_count + 1 WHERE id = ?4`)
       .bind(await sha256hex("esign-otp|" + r.id + "|" + code), new Date(Date.now() + OTP_MS).toISOString(), now(), r.id).run();
-    const ok = await mail(env, { to: r.email, subject: `${code} is your code to sign "${e.title}"`, fromName: BRAND,
+    const snO = await senderOf(env, e);   // the code comes from the same sender as the invitation
+    const ok = await mail(env, { to: r.email, subject: `${code} is your code to sign "${e.title}"`, fromName: snO.fromName, replyTo: snO.replyTo,
       text: `Your one-time code to open "${e.title}" is:\n\n${code}\n\nIt works for 10 minutes. If you didn't open a signing link just now, ignore this email and don't share the code.\n\nEnvelope ID: ${e.id}`,
       html: emailHtml({ heading: "Your one-time signing code", lines: [`Use this code to open <b>${esc(e.title)}</b>:`, `<span style="font-size:30px;font-weight:700;letter-spacing:6px">${code}</span>`, "It works for 10 minutes."], foot: ["If you didn't open a signing link just now, ignore this email and don't share the code.", `Envelope ID: ${e.id}`] }) });
     await logEvent(env, e, { rcpt: r.id, actor: who, action: "One-time code sent", detail: `to ${r.email}${r.access_hash ? "; access code accepted" : ""}${ok ? "" : " (email not delivered)"}` +
@@ -618,7 +620,8 @@ async function verify({ request, env }, m) {
 async function expire(env, e) {
   await env.DB.prepare(`UPDATE esign_envelopes SET status = 'expired', ended_at = ?1, end_reason = 'Expired before everyone signed' WHERE id = ?2 AND status = 'sent'`).bind(now(), e.id).run();
   await logEvent(env, e, { actor: BRAND, action: "Envelope expired", detail: "Not everyone signed before the expiry date" });
-  if (e.owner_email) await mail(env, { to: e.owner_email, subject: `Expired: ${e.title}`, fromName: BRAND,
+  const snX = await senderOf(env, e);
+  if (e.owner_email) await mail(env, { to: e.owner_email, subject: `Expired: ${e.title}`, fromName: snX.fromName, replyTo: snX.replyTo,
     text: `"${e.title}" expired before everyone signed. Open eSign to make a copy and send it again.\n\nEnvelope ID: ${e.id}` });
 }
 // Reminders and expiry. Safe to call any time; does only what is due. Called by the cron Worker every 3 hours.

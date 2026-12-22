@@ -3,6 +3,7 @@
    live* = website live chat (admin → Live chat) */
 import { sendEmail } from "./_lib.js";
 import { asRcic } from "./_rcic.js";
+import { noticeFrom } from "./_ptools.js";
 import { logTouch } from "./_crm_bridge.js";
 
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
@@ -40,7 +41,7 @@ export async function ccEmailClient(env, link, text, force) {
     const x = await asRcic(env, link.rcic_id, body);
     if (x.rc) return sendEmail(env, link.email, `You have a new message from ${x.rc.name}`, x.text, undefined, x.opts);
   }
-  return sendEmail(env, link.email, `You have a new message from ${brand}`, body);
+  return sendEmail(env, link.email, `You have a new message from ${brand}`, body, undefined, (await noticeFrom(env, { partnerId: link.partner_id })).opts);
 }
 export async function ccReply(env, linkId, text) {
   const link = await env.DB.prepare(`SELECT * FROM cc_links WHERE id = ?1`).bind(linkId).first();
