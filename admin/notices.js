@@ -156,7 +156,7 @@
         <div class="nt-bar" role="group" aria-label="Editor">${[["visual", "Write"], ["html", "HTML"], ["preview", "Preview email"]].map(([k, l]) => `<button type="button" class="nt-b" data-mode="${k}">${l}</button>`).join("")}
           <label class="nt-b" style="margin-left:auto">Open an .html file<input type="file" id="ntHtml" accept=".html,.htm,text/html" hidden></label></div>
         <div id="ntArea"></div>
-        <p class="mut">{{first_name}}, {{name}} and {{service}} are filled in for each client. The greeting, the RCIC's sign-off and the buttons are added for you.</p></div>
+        <p class="mut">Text size: select some text and press A− or A+, or select nothing to change the whole message. {{first_name}}, {{name}} and {{service}} are filled in for each client. The greeting, the RCIC's sign-off and the buttons are added for you.</p></div>
       <div class="nt-card"><h3>3. Links and documents</h3><p class="mut">Links inside the message are tracked by themselves. Add others here to list them under the message.</p>
         <div class="nt" id="ntLinks" style="gap:8px"></div><div><button class="nt-b" type="button" id="ntAddL">＋ Add a link</button></div>
         <div class="nt" id="ntDocs" style="gap:8px"></div><div class="nt-bar"><label class="nt-b">📎 Add documents<input type="file" id="ntFile" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" hidden></label><small>PDF, JPG, PNG or Word, up to 10 MB each</small></div>
@@ -180,6 +180,25 @@
       try { await save(true); for (const f of F) { toast("Adding " + f.name + "…"); const r = await fetch("/api/notices/admin/upload?id=" + encodeURIComponent(c.id), { method: "POST", headers: { "x-admin-key": KEY, "x-file-name": encodeURIComponent(f.name) }, body: f }); const j = await r.json(); if (!j.ok) throw new Error(`${f.name}: ${j.error}`); c.docs.push(j.doc); drawDocs(); } } catch (x) { err(x); } };
     area("visual"); drawLinks(); drawDocs();
   }
+  /* Text size: changes the selected text, or the whole message when nothing is selected. pick(current px) → new px.
+     Sizes are inline styles, so the email and the client's page show the same. */
+  const SIZES = [11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 36];
+  const step = (d) => (n) => (d > 0 ? SIZES.find((x) => x > n + .5) : [...SIZES].reverse().find((x) => x < n - .5)) || n;
+  const pxOf = (n) => parseFloat(getComputedStyle(n.nodeType === 1 ? n : n.parentElement).fontSize) || 15;
+  function resize(ed, range, pick) {
+    const all = !range || range.collapsed, texts = [], w = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+    for (let n; (n = w.nextNode());) if (n.data.trim() && (all || range.intersectsNode(n))) texts.push(n);
+    // cut the first and last text at the selection's edges, so only what's selected changes
+    if (!all) { const { startContainer: a, startOffset: i, endContainer: b, endOffset: j } = range;
+      const e = texts.indexOf(b); if (e >= 0) { if (!j) texts.splice(e, 1); else if (j < b.length) b.splitText(j); }
+      const s = texts.indexOf(a); if (s >= 0) { if (i >= a.length) texts.splice(s, 1); else if (i) texts[s] = a.splitText(i); } }
+    const todo = texts.filter((n) => n.data.trim()).map((n) => [n, pick(pxOf(n))]);
+    const done = todo.map(([n, px]) => { let el = n.parentElement;
+      if (el === ed || el.tagName !== "SPAN" || el.childNodes.length > 1) { el = document.createElement("span"); n.replaceWith(el); el.append(n); }
+      el.style.fontSize = px + "px"; return n; });
+    if (!all && done.length) { const r = document.createRange(); r.setStart(done[0], 0); r.setEnd(done[done.length - 1], done[done.length - 1].length); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return r; }
+    return range;
+  }
   async function area(mode) {
     const c = S.c, A = $("#ntArea"); c.mode = mode;
     $$("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === mode));
@@ -191,12 +210,18 @@
       catch (e) { A.innerHTML = `<p class="nt-err">${esc(e.message)}</p>`; }
       return;
     }
-    A.innerHTML = `<div class="nt-tb"><select id="ntFmt" aria-label="Text style"><option value="p">Text</option><option value="h2">Heading</option><option value="h3">Small heading</option><option value="blockquote">Quote</option></select>${[["bold", "<b>B</b>", "Bold"], ["italic", "<i>I</i>", "Italic"], ["underline", "<u>U</u>", "Underline"], ["insertUnorderedList", "• List", "Bullet list"], ["insertOrderedList", "1. List", "Numbered list"], ["link", "🔗 Link", "Add a link"], ["unlink", "Unlink", "Remove the link"], ["removeFormat", "Clear", "Clear formatting"]].map(([k, l, t]) => `<button type="button" data-x="${k}" title="${t}">${l}</button>`).join("")}</div>
+    A.innerHTML = `<div class="nt-tb"><select id="ntFmt" aria-label="Text style"><option value="p">Text</option><option value="h2">Heading</option><option value="h3">Small heading</option><option value="blockquote">Quote</option></select><button type="button" data-fs="-1" title="Smaller text" aria-label="Smaller text">A−</button><select id="ntFs" title="Text size" aria-label="Text size">${SIZES.map((n) => `<option value="${n}"${n === 15 ? " selected" : ""}>${n}</option>`).join("")}</select><button type="button" data-fs="1" title="Larger text" aria-label="Larger text">A+</button>${[["bold", "<b>B</b>", "Bold"], ["italic", "<i>I</i>", "Italic"], ["underline", "<u>U</u>", "Underline"], ["insertUnorderedList", "• List", "Bullet list"], ["insertOrderedList", "1. List", "Numbered list"], ["link", "🔗 Link", "Add a link"], ["unlink", "Unlink", "Remove the link"], ["removeFormat", "Clear", "Clear formatting"]].map(([k, l, t]) => `<button type="button" data-x="${k}" title="${t}">${l}</button>`).join("")}</div>
       <div class="nt-ed" id="ntEd" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message"></div>`;
     const ed = $("#ntEd"); ed.innerHTML = clean(c.html) || "<p><br></p>";
     try { document.execCommand("defaultParagraphSeparator", false, "p"); } catch (e) {}
     ed.onpaste = (e) => { const h = e.clipboardData.getData("text/html"); e.preventDefault(); document.execCommand("insertHTML", false, h ? clean(h) : esc(e.clipboardData.getData("text/plain")).replace(/\r?\n/g, "<br>")); };
     ed.ondrop = (e) => e.preventDefault();
+    // remember what's selected: choosing from the size list takes the focus away from the message
+    let range = null; const track = () => { const s = getSelection(); if (!ed.isConnected) return document.removeEventListener("selectionchange", track); if (!s.rangeCount || !ed.contains(s.getRangeAt(0).commonAncestorContainer)) return; range = s.getRangeAt(0).cloneRange(); const n = pxOf(range.startContainer); $("#ntFs").value = SIZES.reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a)); };
+    document.addEventListener("selectionchange", track);
+    const size = (pick) => { if (!ed.textContent.trim()) return toast("Type the message first, then change its size"); range = resize(ed, range, pick); c.dirty = true; const t = range && !range.collapsed ? range.startContainer : document.createTreeWalker(ed, NodeFilter.SHOW_TEXT, (n) => (n.data.trim() && !n.parentElement.closest("h1,h2,h3") ? 1 : 3)).nextNode(); if (t) $("#ntFs").value = Math.round(pxOf(t)); };
+    $$("[data-fs]").forEach((b) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = () => size(step(+b.dataset.fs)); });
+    $("#ntFs").onchange = (e) => { const n = +e.target.value; size(() => n); };
     $("#ntFmt").onchange = (e) => { ed.focus(); document.execCommand("formatBlock", false, e.target.value); e.target.value = "p"; };
     $$("[data-x]").forEach((b) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = () => { ed.focus(); const x = b.dataset.x; if (x !== "link") { document.execCommand(x); c.dirty = true; return; }
       let u = prompt("Link address", "https://"); if (!u || u === "https://") return; u = u.trim(); if (!/^(https?:\/\/|mailto:|tel:)/i.test(u)) u = "https://" + u;
