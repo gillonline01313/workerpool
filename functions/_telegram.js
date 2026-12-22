@@ -50,7 +50,7 @@ export function mailboxList(saved) {
 const DEFAULT_OFF = new Set(["esign_all"]);
 const UPLOAD_GAP = 15 * 60 * 1000;
 export const LINK_HOURS = 24;
-const HOOK_V = "9";   // raise when the webhook settings change (2: buttons for the CRM, 4: /form in the menu, 5: /form wording, 6: /invoice, 7: /tform, 8: /scan, 9: /flight), so it's set again
+const HOOK_V = "10";   // raise when the webhook settings change (2: buttons for the CRM, 4: /form in the menu, 5: /form wording, 6: /invoice, 7: /tform, 8: /scan, 9: /flight, 10: /search, /notice, /notices), so it's set again
 
 /* Secure document links in alerts. The link names one document (k=d) or one form's documents (k=i), expires after
    LINK_HOURS, and is signed so it can't be changed to reach another file. Opening it still needs the admin key
@@ -188,6 +188,9 @@ export async function ensureHook(env, s) {
     if (!r.ok) return false;
     await tgSet(env, "hook_v", HOOK_V);
     await tgApi(s.token, "setMyCommands", { commands: [
+      { command: "search", description: "Search everything: /search name, email or phone" },
+      { command: "notice", description: "Email a client notice: /notice client name" },
+      { command: "notices", description: "Latest client notices and who opened them" },
       { command: "new", description: "Add a CRM query (sends the form to fill)" },
       { command: "find", description: "Find a CRM contact: /find name or phone" },
       { command: "leads", description: "Lead Desk: /leads (open leads) or /leads name, phone, L-1001" },
@@ -266,6 +269,13 @@ export async function tgClientChat(env, link, { text, fileMsg, fileName, voice, 
 
 const HELP = `WorkerPool bot
 
+🔍 Search everything
+/search name, email or phone – CRM, intake and temporary forms, final reviews, card requests, leads, chats, eSign, file status, notices and partners. Or just send the name on its own.
+
+📣 Client notices
+/notice client name – pick the client, service and RCIC, then reply with your message. You see a preview first; it's only emailed when you tap ✅ Yes, send. Replies to the notice: subject: · more: · link: https://… | label · add: another client
+/notices – the latest notices and who opened or confirmed them
+
 💬 Chats: reply to a client's message (swipe left on it, or long-press → Reply) and type your answer. It goes into their WorkerPool chat. Text only; send files from admin.
 
 👤 CRM
@@ -330,6 +340,8 @@ export async function tgHook(env, request) {
     if (/^l[sc]:/.test(cb.data || "")) { const ld = await import("./_tg_leads.js"); await ld.onLeadButton(env, cb.data, cb, io); return true; }
     if (/^sc:/.test(cb.data || "")) { const sc = await import("./_tg_scan.js"); await sc.onScanButton(env, cb.data, cb, io); return true; }
     if (/^q[mbpdtcx]:/.test(cb.data || "")) { const tq = await import("./_tg_quick.js"); await tq.onTformButton(env, cb.data, cb, io); return true; }
+    if (/^gs:/.test(cb.data || "")) { const gs = await import("./_tg_search.js"); await gs.onSearchButton(env, cb.data, cb, io); return true; }
+    if (/^n[a-z]:/.test(cb.data || "")) { const nt = await import("./_tg_notices.js"); await nt.onNoticeButton(env, cb.data, cb, io); return true; }
     if (/^i[va]:/.test(cb.data || "")) { const iv = await import("./_tg_invoices.js"); await iv.onInvoiceButton(env, cb.data, cb, io); return true; }
     if (/^f[pgf]:/.test(cb.data || "")) { const fm = await import("./_tg_forms.js"); await fm.onFormButton(env, cb.data, cb, io); return true; }
     const crm = await import("./_tg_crm.js");
@@ -340,6 +352,9 @@ export async function tgHook(env, request) {
   if (!msg || !msg.chat || String(msg.chat.id) !== String(s.chat)) return true;
   const text = String(msg.text || "").trim();
   if (/^\/(start|help)\b/.test(text)) { await say(HELP); return true; }
+  if (/^\/(search|s)\b/i.test(text)) { const gs = await import("./_tg_search.js"); await gs.onSearch(env, text.replace(/^\/(search|s)(@\w+)?/i, ""), io); return true; }
+  if (/^\/notices\b/i.test(text)) { const nt = await import("./_tg_notices.js"); await nt.onNotices(env, io); return true; }
+  if (/^\/notice\b/i.test(text)) { const nt = await import("./_tg_notices.js"); await nt.onNotice(env, text.replace(/^\/notice(@\w+)?/i, ""), io); return true; }
   if (/^\/new\b/i.test(text)) { const crm = await import("./_tg_crm.js"); await crm.onNew(env, text, io); return true; }
   if (/^\/(scan|scanner)\b/i.test(text)) { const sc = await import("./_tg_scan.js"); await sc.onScan(env, text.replace(/^\/(scan|scanner)(@\w+)?/i, ""), io); return true; }
   if (/^\/(tform|temp|quick)\b/i.test(text)) { const tq = await import("./_tg_quick.js"); await tq.onTform(env, text.replace(/^\/(tform|temp|quick)(@\w+)?/i, ""), io); return true; }
@@ -354,8 +369,11 @@ export async function tgHook(env, request) {
     return true;
   }
   const to = msg.reply_to_message && await env.DB.prepare(`SELECT kind, ref FROM tg_map WHERE tg_id = ?1`).bind(msg.reply_to_message.message_id).first();
-  if (!to) { await say("Who is this for? Reply to a client's message or a CRM card (swipe left on it, or long-press → Reply). /new adds a CRM query, /find looks one up, /form sends an intake form.", msg.message_id); return true; }
+  // A name, email or phone sent on its own is a search; anything longer was probably meant as a reply.
+  if (!to && !msg.reply_to_message && text && text.length <= 60 && !/^\/|\n/.test(text)) { const gs = await import("./_tg_search.js"); if (await gs.onSearch(env, text, io, true)) return true; }
+  if (!to) { await say("Who is this for? Reply to a client's message or a CRM card (swipe left on it, or long-press → Reply). /new adds a CRM query, /search looks anyone up, /notice emails a client notice, /form sends an intake form.", msg.message_id); return true; }
   if (!text) { await say("Only text goes through Telegram. Send files and voice notes from admin.", msg.message_id); return true; }
+  if (to.kind === "nt") { const nt = await import("./_tg_notices.js"); await nt.onNoticeReply(env, to.ref, text, io, msg.message_id); return true; }
   if (to.kind === "scan") { const sc = await import("./_tg_scan.js"); await sc.onScanReply(env, to.ref, text, io, msg.message_id); return true; }
   if (to.kind === "qd") { const tq = await import("./_tg_quick.js"); await tq.onTformReply(env, to.ref, text, io, msg.message_id); return true; }
   if (to.kind === "inv") { const iv = await import("./_tg_invoices.js"); await iv.onInvoiceReply(env, to.ref, text, io, msg.message_id); return true; }
