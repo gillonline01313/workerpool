@@ -31,7 +31,7 @@ const isAdmin = (request, env) => !!env.ADMIN_KEY && same(request.headers.get("x
 const hdr = (request, k, n) => { try { return str(decodeURIComponent(request.headers.get(k) || ""), n); } catch { return ""; } };
 
 let ready = false;
-async function ensure(env) {
+export async function ensure(env) {
   if (ready) return;
   await env.DB.batch([
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS cc_links (id TEXT PRIMARY KEY, token TEXT NOT NULL, name TEXT, phone TEXT, email TEXT, about TEXT,
@@ -228,7 +228,7 @@ async function iceServers(env) {
 
 /* ---------- notifications ---------- */
 // Admin gets an email for the first client message after 10 quiet minutes (the console also shows it live under Chats).
-async function notifyAdmin(env, link, text) {
+export async function notifyAdmin(env, link, text) {
   if (link.notified && Date.now() - Date.parse(link.notified) < 6e5) return;
   const seen = await env.DB.prepare(`SELECT v FROM cc_meta WHERE k = ?1`).bind(seenKey(link)).first();
   await env.DB.prepare(`UPDATE cc_links SET notified = ?1 WHERE id = ?2`).bind(now(), link.id).run();

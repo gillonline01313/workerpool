@@ -14,7 +14,7 @@
   const $ = (s) => document.querySelector(s);
   const narrow = () => matchMedia("(max-width: 900px)").matches || matchMedia("(display-mode: standalone)").matches;
   const mode = () => ls.get("wp_open_mode", narrow() ? "here" : "window");
-  const CLIENT_TABS = { crm: "CRM", intake: "Intake form", quick: "Temporary form", review: "Final review", fstatus: "File status", cards: "Card request", leads: "Lead", cchat: "Chat", esign: "eSign", partners: "Partner" };
+  const CLIENT_TABS = { crm: "CRM", intake: "Intake form", quick: "Temporary form", review: "Final review", fstatus: "File status", notices: "Notice", cards: "Card request", leads: "Lead", cchat: "Chat", esign: "eSign", partners: "Partner" };
   let lastAct = Date.now();
   ["pointerdown", "keydown", "wheel", "touchstart"].forEach((e) => addEventListener(e, () => (lastAct = Date.now()), { passive: true, capture: true }));
 
@@ -254,7 +254,7 @@
   }
   /* "＋ Add a new RCIC…" at the end of every "Send as RCIC" list (Intake, CRM, Temporary forms, Card requests, Chats,
      eSign): a small form saves the profile (the same list Final review and Intake forms use) and picks it there. */
-  const RCIC_SELECTS = "#ikRcic,#qkRcic,#aRcic,#bRcic,#cnRcic,#ccRcic,#fsRcic,#fsURcic,#fsERcic";
+  const RCIC_SELECTS = "#ikRcic,#qkRcic,#aRcic,#bRcic,#cnRcic,#ccRcic,#fsRcic,#fsURcic,#fsERcic,.ntRcic";
   const addOpt = (sel) => { if (sel && sel.matches(RCIC_SELECTS) && !sel.querySelector('option[value="__new"]')) { const o = document.createElement("option"); o.value = "__new"; o.textContent = "＋ Add a new RCIC…"; sel.appendChild(o); } };
   ["mousedown", "focusin", "keydown"].forEach((ev) => document.addEventListener(ev, (e) => addOpt(e.target && e.target.closest && e.target.closest("select")), true));
   // and keep it in every RCIC list as soon as the list is drawn or refilled, so it's visible without opening the list first
