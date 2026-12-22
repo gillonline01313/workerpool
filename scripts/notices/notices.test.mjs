@@ -27,7 +27,8 @@ const adm = async (p, b, h) => { const r = await req(notices, "admin/" + p, b ? 
 const put = (t, o) => db.prepare(`INSERT INTO ${t} (${Object.keys(o).join(",")}) VALUES (${Object.keys(o).map(() => "?").join(",")})`).run(...Object.values(o));
 for (const m of [cchat, fstatus, intake]) await req(m, "none"); await req(crm, "list", "GET", null, A); await req(notices, "none");
 const N = new Date().toISOString();
-put("rcic_profiles", { id: "g", name: "Test Rcic", licence: "R1", firm: "Test Firm" });
+put("rcic_profiles", { id: "g", name: "Test Rcic", licence: "R1", firm: "Test Firm", email: "rcic@firm.test" });
+put("rcic_profiles", { id: "h", name: "No Email", firm: "F" });
 put("partners", { id: "p1", firm: "Other Firm", kind: "rcic", contact: "X", email: "p@x.ca", pass_hash: "x", status: "active" });
 put("users", { id: "u1", email: "Ann@Test.ca", name: "Ann Test", phone: "4035550100", pass_hash: "x", created: N });
 try { db.exec("ALTER TABLE intakes ADD COLUMN rcic_id TEXT"); } catch {}
@@ -56,7 +57,7 @@ r = await adm("preview", { id, to }); assert(r.html.includes("Test Rcic") && !r.
 mode = 422; assert.equal((await adm("send", { id, to })).status, 502); assert.equal(db.prepare("SELECT COUNT(*) n FROM cn_sends").get().n, 0);
 mode = "throw"; assert.equal((await adm("send", { id, to })).status, 502); const keep = db.prepare("SELECT * FROM cn_sends").get(); assert(keep && !keep.emailed);
 mode = 200; r = await adm("send", { id, to }); assert.equal(r.status, 200, r.error); const m = sent[0];
-assert.equal(m.key, "cn-" + keep.id); assert.equal(m.from, '"Test Rcic | Test Firm · powered by WorkerPool Canada" <noreply@workerpool.ca>'); assert.equal(m.reply_to, "info@workerpool.ca"); assert.equal(m.subject, "Change for Work permit"); assert.equal(m.attachments.length, 1);
+assert.equal(m.key, "cn-" + keep.id); assert.equal(m.from, '"Test Rcic | Test Firm · powered by WorkerPool Canada" <noreply@workerpool.ca>'); assert.deepEqual(m.reply_to, ["info@workerpool.ca", "rcic@firm.test"]); assert.equal(m.subject, "Change for Work permit"); assert.equal(m.attachments.length, 1);
 assert(m.html.includes("Ann &lt;b&gt;Test") && !m.html.includes("https://www.canada.ca/x") && m.text.includes("https://ircc.ca/fees"));
 assert.equal((await adm("send", { id, to })).status, 409); assert.equal(sent.length, 1);
 assert((await adm("save", { id, subject: "changed" })).locked); assert.equal(db.prepare("SELECT subject FROM cn_notices WHERE id=?").get(id).subject, "Change for {{service}}"); assert.equal((await adm("delete", { id })).status, 409);
@@ -76,4 +77,5 @@ r = await (await req(notices, "view?t=" + t)).json(); assert.equal(r.messages.le
 r = await adm("copy", { id }); assert.equal((await adm("notice?id=" + r.id)).docs.length, 1); assert.equal((await adm("delete", { id: r.id })).status, 200);
 await adm("withdraw", { send: keep.id }); assert.equal((await req(notices, `doc?t=${t}&id=${doc}`)).status, 410);
 assert.equal((await adm("list")).rows.length, 1);
+r = await adm("copy", { id }); sent = []; assert.equal((await adm("send", { id: r.id, to: { ...to, rcic: "h" } })).status, 200); assert.deepEqual(sent[0].reply_to, ["info@workerpool.ca"]);
 console.log("notices: all passed");

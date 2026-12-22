@@ -187,7 +187,7 @@
     if (mode === "preview") {
       A.innerHTML = `<p class="mut">Loading the preview…</p>`;
       try { await save(true); const to = c.recips[0] || { name: "Client Name", service: "your immigration file", rcic: "" }; const j = await call("preview", { id: c.id, to: { ...to, svc: undefined } }); if (c.mode !== "preview") return;
-        A.innerHTML = `<p class="mut" style="margin-bottom:8px">From <b>${esc(j.from)}</b> · Subject <b>${esc(j.subject)}</b>${c.recips.length ? ` · as ${esc(to.name)} will get it` : " · sample client"}</p><iframe class="nt-pv" title="Email preview" sandbox="allow-popups"></iframe>`; A.querySelector("iframe").srcdoc = j.html.replace("<head>", '<head><base target="_blank">'); }
+        A.innerHTML = `<p class="mut" style="margin-bottom:8px">From <b>${esc(j.from)}</b> · Subject <b>${esc(j.subject)}</b> · Replies to ${esc(j.reply.join(" and "))}${c.recips.length ? ` · as ${esc(to.name)} will get it` : " · sample client"}</p><iframe class="nt-pv" title="Email preview" sandbox="allow-popups"></iframe>`; A.querySelector("iframe").srcdoc = j.html.replace("<head>", '<head><base target="_blank">'); }
       catch (e) { A.innerHTML = `<p class="nt-err">${esc(e.message)}</p>`; }
       return;
     }
@@ -256,8 +256,11 @@
       if (r.other) { f("service").oninput = (e) => (r.service = e.target.value.trim()); f("stage").onchange = (e) => (r.stage = e.target.value); } });
     sum();
   }
+  // where email replies go: info@ and each chosen RCIC's saved email
+  function replies(L) { const R = [...new Set(L.map((r) => r.rcic))].map((id) => S.rcics.find((x) => x.id === id)).filter(Boolean), no = R.filter((r) => !isEmail(r.email)).map((r) => r.name);
+    return ` Replies go to info@workerpool.ca${R.length > no.length ? " and " + (R.length === 1 ? R[0].email : "each client's RCIC") : ""}.${no.length ? ` ${no.join(", ")} ${no.length > 1 ? "have" : "has"} no email saved, so those replies go only to info@workerpool.ca. Add it to the RCIC's profile to include them.` : ""}`; }
   function sum() { const c = S.c, n = c.recips.length, b = $("#ntSend"); if (!b) return;
-    $("#ntSum").textContent = n ? [...new Set(c.recips.filter((r) => rcicOk(r.rcic)).map((r) => rcicName(r.rcic)))].map((x) => `From ${x}${x === "WorkerPool" ? "" : " · powered by WorkerPool Canada"}`).join("; ") + ". Replies go to info@workerpool.ca." : "Add at least one client above.";
+    $("#ntSum").textContent = n ? [...new Set(c.recips.filter((r) => rcicOk(r.rcic)).map((r) => rcicName(r.rcic)))].map((x) => `From ${x}${x === "WorkerPool" ? "" : " · powered by WorkerPool Canada"}`).join("; ") + "." + replies(c.recips) : "Add at least one client above.";
     b.textContent = n > 1 ? `Send to ${n} clients` : "Send"; b.disabled = !n; }
   async function send() {
     const c = S.c, E = $("#ntErr"), btn = $("#ntSend"); E.textContent = ""; grab();

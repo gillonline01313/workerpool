@@ -6,7 +6,8 @@
 //   Partner firms' clients aren't offered: they are written to by their firm.
 // - One notice = subject, HTML message, links and documents. It can be saved as a draft; once sent to someone its content
 //   can't change (it is the record of what they got), but it can be sent to more clients, or copied to a new notice.
-// - The email comes from "RCIC | Firm · powered by WorkerPool Canada" (functions/_rcic.js), replies go to info@workerpool.ca.
+// - The email comes from "RCIC | Firm · powered by WorkerPool Canada" (functions/_rcic.js), replies go to
+//   info@workerpool.ca and the RCIC's own email (from their profile).
 // - Receipts per client: delivery (Resend), email opened (image), page viewed, each link clicked, each document
 //   downloaded, and "I've read this" when the notice asks for it.
 // - Questions: the client writes on their page. That starts a client chat (cc_links, admin → Chats) for this notice only,
@@ -29,6 +30,8 @@ const now = () => new Date().toISOString();
 const uid = () => crypto.randomUUID();
 const parse = (s, d) => { try { return JSON.parse(s) ?? d; } catch { return d; } };
 const first = (n) => String(n || "").trim().split(/\s+/)[0] || "there";
+// A client's email reply reaches both WorkerPool (info@) and the RCIC, when the RCIC's profile has an email.
+const replyTo = (env, rc) => { const w = rcicReplyTo(env), e = String((rc && rc.email) || "").trim(); return isEmail(e) && e.toLowerCase() !== w.toLowerCase() ? [w, e] : [w]; };
 const STAGES = { starting: "About to start", active: "In process", done: "Completed" };
 const MAX_ATTACH = 15 * 1024 * 1024;
 
@@ -247,7 +250,7 @@ async function admin({ request, env }, route, m) {
     const n = await notice(b.id); if (!n) return json({ ok: false, error: "Notice not found." }, 404);
     const r = recip(b.to || {}), rc = await rcicGet(env, r.rcic), links = parse(n.links, []);
     const mail = noticeMail({ n, r, rc, links, docs: await docsOf(env, n.id), url: site(env) + "/", goUrl: (i) => links[i].url, docUrl: () => site(env) + "/", pixel: "" });
-    return json({ ok: true, html: mail.html, from: rc ? rcicFromName(rc) : "WorkerPool", subject: fill(n.subject, r) });
+    return json({ ok: true, html: mail.html, from: rc ? rcicFromName(rc) : "WorkerPool", reply: replyTo(env, rc), subject: fill(n.subject, r) });
   }
   // Send to one client: { id, to: { name, email, phone, service, stage, src, rcic } }. The admin screen calls this once per client.
   if (route === "send" && m === "POST") {
@@ -279,7 +282,7 @@ async function admin({ request, env }, route, m) {
     let ok = false, rid = null, why = "unknown";
     try {
       const x = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json", "Idempotency-Key": `cn-${s.id}` },
-        body: JSON.stringify({ from: rc ? quotedFrom(rcicFromName(rc), addr) : base, to: [r.email], subject: fill(n.subject, r).replace(/[\r\n]+/g, " "), html: mail.html, text: mail.text, reply_to: rcicReplyTo(env), ...(attachments.length ? { attachments } : {}) }) });
+        body: JSON.stringify({ from: rc ? quotedFrom(rcicFromName(rc), addr) : base, to: [r.email], subject: fill(n.subject, r).replace(/[\r\n]+/g, " "), html: mail.html, text: mail.text, reply_to: replyTo(env, rc), ...(attachments.length ? { attachments } : {}) }) });
       const j = await x.json().catch(() => ({})); ok = x.ok; rid = j.id || null; why = x.status === 429 ? "busy" : x.status >= 500 ? "unknown" : "refused";
     } catch {}
     // refused: nothing went out, so forget it. No clear answer: keep the row, so a retry has the same links and key (never two emails).
