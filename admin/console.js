@@ -35,10 +35,18 @@
      Shown over the tool in front, which stays as it was: opening it again from Home brings back what was on screen. */
   let homeTab = "";
   const atHome = () => document.body.classList.contains("at-home");
+  // Counts from last time stay on the tiles until this time's have arrived, so "(1 new)" doesn't blink off and on.
+  const T0 = Date.now(), WAIT = 6000, was = {};
+  try { const d = document.createElement("template"); d.innerHTML = localStorage.getItem("wp_home_html") || "";
+    d.content.querySelectorAll("[data-home]").forEach((b) => { const i = b.querySelector("i"); was[b.dataset.home] = { t: b.querySelector("span").textContent, n: i ? i.textContent : "" }; }); } catch (e) {}
+  setTimeout(() => drawHome(), WAIT + 50);
   function drawHome() {
     const box = $("#admHome"); if (!box || !atHome()) return;
     const P = ls.get("wp_pins", []).filter((t) => btnOf(t)), L = tools();
-    const tile = (x) => { const n = x.b.getAttribute("data-new"); return `<button type="button" data-home="${esc(x.id)}"><span>${esc(x.b.textContent.replace(/\s*↗$/, "").trim())}</span>${n ? `<i class="adm-n" style="font-style:normal">${esc(n)}</i>` : ""}</button>`; };
+    const tile = (x) => { const w = Date.now() - T0 < WAIT && was[x.id]; let n = x.b.getAttribute("data-new"), t = x.b.textContent.replace(/\s*↗$/, "").trim();
+      if (w && t === x.name && w.t.startsWith(x.name + " (")) t = w.t;
+      if (w && n === null) n = w.n;
+      return `<button type="button" data-home="${esc(x.id)}"><span>${esc(t)}</span>${n ? `<i class="adm-n" style="font-style:normal">${esc(n)}</i>` : ""}</button>`; };
     const sec = (h, l) => l.length ? `<section class="hm-g"><h3>${esc(h)}</h3><div class="hm-t">${l.map(tile).join("")}</div></section>` : "";
     const html = `<button type="button" class="hm-find" id="hmFind">🔎 Find a tool or client…</button>` + sec("★ Pinned", P.map((t) => L.find((x) => x.id === t)).filter(Boolean)) + [...new Set(L.map((x) => x.group))].map((g) => sec(g, L.filter((x) => x.group === g))).join("");
     if (box._h !== html) { box._h = html; box.innerHTML = html; try { localStorage.setItem("wp_home_html", html); } catch (e) {} }   // shown straight away next time (admin/index.html)
