@@ -60,6 +60,14 @@
 .ik-rep:first-of-type{border-top:0;margin-top:0;padding-top:0}
 .ik-doc{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:.86rem;flex-wrap:wrap}
 .ik-doc:last-child{border-bottom:0}
+.ik-shared .ik-top{align-items:center}
+.ik-shl{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr));gap:0 24px;margin-top:6px}
+.ik-shg{border-top:1px solid var(--line);padding:9px 0;min-width:0;font-size:.88rem}
+.ik-shf{display:flex;gap:6px;align-items:center;margin-top:4px}
+.ik-shn{font:inherit;flex:1;min-width:0;text-align:left;background:none;border:0;padding:2px 0;color:var(--accent);cursor:pointer;overflow-wrap:anywhere}
+.ik-shn:hover{text-decoration:underline}.ik-shn small{display:block;color:var(--muted);font-size:.76rem}
+.ik-shf .dl{flex:none;padding:6px 10px}
+#ikForm{scroll-margin-top:80px}
 .ik-doc .n{min-width:0;overflow-wrap:anywhere}
 .ik-miss{background:#f6ebdc;color:#5a3a12;border-radius:12px;padding:12px 14px;font-size:.86rem}
 .ik-miss ul{margin:6px 0 0;padding-left:18px;max-height:200px;overflow:auto}
@@ -379,6 +387,15 @@
     S.busy = false; drawItem(); badge();
     const r = S.list && S.list.rows.find((x) => x.id === id); if (r && !r.admin_seen && r.status === "submitted") r.admin_seen = new Date().toISOString();
   }
+  // Top of an opened form: only what the client has shared, by document name, in the form's order. Files whose question is no
+  // longer on the form are listed under "Other files", so nothing sent is ever missed.
+  function sharedCard(r, form, docs, name) {
+    if (r.docs_destroyed_at) return `<div class="wpa-card wide ik-shared"><h3>Documents shared by ${esc(name)}</h3><span class="ik-note">${r.docs_destroyed_count || 0} uploaded document${r.docs_destroyed_count === 1 ? " was" : "s were"} permanently deleted on ${when(r.docs_destroyed_at)}.</span></div>`;
+    const known = new Set(form.docs.map((x) => x.k));
+    const groups = form.docs.map((x) => [x.l, docs.filter((y) => y.doc_key === x.k)]).concat([["Other files", docs.filter((y) => !known.has(y.doc_key))]]).filter(([, f]) => f.length);
+    return `<div class="wpa-card wide ik-shared"><div class="ik-top"><h3>Documents shared by ${esc(name)} (${docs.length})</h3>${docs.length ? `<button class="dl" type="button" id="ikToForm">Go to the form ↓</button>` : ""}</div>
+      ${groups.length ? `<div class="ik-shl">${groups.map(([l, f]) => `<div class="ik-shg"><b>${esc(l)}</b>${f.map((y) => `<div class="ik-shf"><button type="button" class="ik-shn" data-view="${y.id}" data-name="${esc(y.name)}" title="View ${esc(y.name)}">${esc(y.name)}<small>${kb(y.size)} · ${when(y.uploaded)}</small></button><button class="dl" type="button" data-view="${y.id}" data-name="${esc(y.name)}" aria-label="View ${esc(y.name)}">View</button><button class="dl" type="button" data-dl="${y.id}" data-name="${esc(y.name)}" aria-label="Download ${esc(y.name)}">Download</button></div>`).join("")}</div>`).join("")}</div>` : `<span class="ik-note">Nothing shared yet.</span>`}</div>`;
+  }
   function drawItem() {
     const { row: r, docs, missing } = S.item, asked = new Set(S.item.asked || []), form = C.formOf(r, S.item.extra, asked);
     if (!form) { body.innerHTML = `<div class="wpa-empty">Unknown form ${esc(r.form_key)}.</div>`; return; }
@@ -397,7 +414,8 @@
     const phone = String(c.phone || r.acct_phone || "").replace(/[^\d+]/g, "");
     body.innerHTML = `<div class="ik-wrap">
       <div><button class="dl" type="button" id="ikBack">← All intake forms</button></div>
-      <div class="wpa-card wide"><div class="ik-top"><div><small class="ik-note">${esc(form.name)}</small><h3 style="font-size:1.3rem">${esc(name)}</h3>
+      ${sharedCard(r, form, docs, name)}
+      <div class="wpa-card wide" id="ikForm"><div class="ik-top"><div><small class="ik-note">${esc(form.name)}</small><h3 style="font-size:1.3rem">${esc(name)}</h3>
           <div class="ik-note">${esc(stat)}${r.invite_label ? ` · personal link: ${esc(r.invite_label)}` : ""}</div>
           ${r.partner_id ? `<div style="margin-top:6px"><span class="ik-badge sub">Partner form</span> Sent by <b>${esc(r.partner_firm || "a partner firm")}</b>${r.partner_licence ? ` · ${esc(r.partner_licence)}` : ""}${r.partner_email ? ` · <a href="mailto:${esc(r.partner_email)}">${esc(r.partner_email)}</a>` : ""} · firm's status: ${esc(stLabel(r.partner_status || "new"))}${r.partner_downloads ? ` · firm downloaded the ZIP ${r.partner_downloads}×` : ""}</div>` : ""}
           <div style="margin-top:8px;font-size:.88rem">Account: <b>${esc(r.acct_name)}</b> · <a href="mailto:${esc(r.acct_email)}">${esc(r.acct_email)}</a> · ${phone ? `<a href="tel:${esc(phone)}">${esc(r.acct_phone)}</a> · <a href="https://wa.me/${esc(phone.replace(/^\+/, ""))}" target="_blank" rel="noopener">WhatsApp</a>` : esc(r.acct_phone)}
@@ -429,6 +447,7 @@
         <p class="ik-note" style="margin:0">Only you can see this page. Files are stored privately and are never public.</p></div></div>`;
     const $ = (s) => body.querySelector(s), msg = (t) => $("#ikMsg").textContent = t;
     $("#ikBack").onclick = back;
+    const tf = $("#ikToForm"); if (tf) tf.onclick = () => $("#ikForm").scrollIntoView({ behavior: "smooth", block: "start" });
     const asmCtx = { name, form, docs, missing, rep: null };
     driveCard($("#ikDrive"), r, name, form, docs, asmCtx);
     if (window.WPAssemble && !r.docs_destroyed_at) window.WPAssemble.card($("#ikAsm"), KEY, asmCtx); else $("#ikAsm").remove();
