@@ -231,6 +231,14 @@ No webhook is needed: `functions/api/scanner/[[path]].js` confirms each payment 
 - **Google Play Billing.** Inside the app the Profile Scanner is sold through Google Play (in-app product `scanner_pass`, a one-time consumable) instead of Stripe. `POST /api/scanner/play` checks each purchase with the Google Play Developer API, issues the pass and consumes the purchase. It needs the Cloudflare secret `GOOGLE_PLAY_SERVICE_ACCOUNT` (the JSON key of a Google Cloud service account with the Google Play Android Developer API enabled, invited in Play Console → Users and permissions with "View financial data" and "Manage orders and subscriptions").
 - **Store listing assets:** `android/store/icon-512.png` and `android/store/feature-graphic.png`. Account deletion link for the Data safety form: https://workerpool.ca/privacy/#delete-account
 
+## Admin Android app (WP Admin)
+
+`android/admin/` is a second app (package `ca.workerpool.admin`, label **WP Admin**) that opens https://workerpool.ca/admin/ full screen, so every admin tool and every later change is in it straight away. Same workflow, same upload key, same GitHub release: `wp-admin-*.apk` installs directly on a phone, `wp-admin-*.aab` goes to Play Console. The admin key is not in the app. Push notifications are the console's own (see "Admin app on the phone and push notifications"), shown under the app's name; the app offers to turn them on after sign-in.
+
+- **Google Play:** use the **Internal testing** track (up to 100 people by email). A public listing would require giving Google's reviewers a working login to the console, which holds client files.
+- **After the first Play upload,** put Play Console → App integrity → App signing key certificate → SHA-256 in the Cloudflare variable `ANDROID_ADMIN_CERT_SHA256` and redeploy. Without it, the copy installed from Play shows an address bar and its notifications come from Chrome.
+- Listing images: `android/store/admin/`.
+
 ## Hot & New updates
 
 Run `schema-news.sql` in the D1 console once. Manage items in the admin dashboard under **Hot & New**: add (headline, summary, label Hot/New/Trending/Update, link, optional pin and auto-hide date), edit, **Archive** to take an item off the site, **Restore** to bring it back, and delete archived items for good. Until the first item is saved, the site shows 8 starter items about the November 2026 Express Entry changes; the **Add starter items** button saves them so you can edit or archive them. Pinned items lead the news feed; the rest are ranked by clicks weighted toward newer posts, and the two most-clicked items (10+ clicks) get a Trending label automatically. Recent pinned Hot items can appear as a dismissible homepage notice for up to seven days.

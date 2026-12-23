@@ -130,6 +130,19 @@
     if (!quiet) draw(sub ? "Saved." : ""); else if (sub) { const m = $("#npPanel .np-msg"); if (m) m.textContent = "Saved."; }
   }
 
+  /* ---------- installed app: offer notifications until they're on (or "Not now", asked again after a week) ---------- */
+  async function nudge() {
+    if (!standalone() || !supported() || $("#npNudge") || Date.now() < ls.get("wp_push_later", 0)) return;
+    if (Notification.permission === "granted" && await currentSub().catch(() => null)) return;
+    const app = $("#app"); if (!app || app.hidden) return;
+    const n = document.createElement("div"); n.id = "npNudge"; n.className = "np-msg"; n.setAttribute("role", "region"); n.setAttribute("aria-label", "Turn on notifications");
+    n.innerHTML = `<b>🔔 Get alerts on this phone?</b><p class="np-m">New intake forms, client chats, emails, leads, payments and eSign, the moment they happen.</p><div class="np-acts"><button type="button" class="np-btn">Turn on notifications</button><button type="button" class="wpa-close">Not now</button></div>`;
+    const [on, later] = n.querySelectorAll("button");
+    on.onclick = async () => { on.disabled = true; let m = "✅ Notifications are on. Try <b>Send a test</b>."; try { await turnOn(); } catch (e) { m = "⚠️ " + esc(e.message); } n.remove(); await openPanel(); draw(m); };
+    later.onclick = () => { ls.set("wp_push_later", Date.now() + 7 * 864e5); n.remove(); };
+    app.prepend(n);
+  }
+
   /* ---------- start ---------- */
   function ui() {
     const out = $("#out"); if (!out || $("#npBtn")) return;
@@ -145,7 +158,7 @@
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
   window.WPPush = {
-    start() { ui(); const cur = document.querySelector('#tabs button[aria-pressed="true"]'); if (cur) markSeen(cur.dataset.t); poll(); clearInterval(pollIv); pollIv = setInterval(poll, 60000);
+    start() { ui(); nudge(); const cur = document.querySelector('#tabs button[aria-pressed="true"]'); if (cur) markSeen(cur.dataset.t); poll(); clearInterval(pollIv); pollIv = setInterval(poll, 60000);
       // keep the subscription's tab choices in step if this device is subscribed
       currentSub().then((s) => { if (s) api("push-subscribe", { sub: s.toJSON(), off: ls.get(OFF, []), label: label() }).catch(() => {}); }).catch(() => {}); },
     seen: markSeen, poll,

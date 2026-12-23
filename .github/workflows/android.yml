@@ -1,4 +1,4 @@
-# Builds the WorkerPool Android app (android/).
+# Builds the WorkerPool Android apps: android/app (public, ca.workerpool.app) and android/admin (admin console, ca.workerpool.admin).
 # Every push that changes android/ builds a test APK. When the repository secret
 # ANDROID_KEYSTORE_PASSWORD is set, it also builds the signed .aab for Google Play and a signed .apk,
 # and attaches them to a GitHub release named "Android app 1.0.<build>".
@@ -39,7 +39,10 @@ jobs:
         run: |
           mkdir -p out
           cp android/app/build/outputs/apk/debug/app-debug.apk out/workerpool-test-${{ github.run_number }}.apk
+          cp android/admin/build/outputs/apk/debug/admin-debug.apk out/wp-admin-test-${{ github.run_number }}.apk
           if [ -n "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            cp android/admin/build/outputs/bundle/release/admin-release.aab out/wp-admin-1.0.${{ github.run_number }}.aab
+            cp android/admin/build/outputs/apk/release/admin-release.apk out/wp-admin-1.0.${{ github.run_number }}.apk
             cp android/app/build/outputs/bundle/release/app-release.aab out/workerpool-1.0.${{ github.run_number }}.aab
             cp android/app/build/outputs/apk/release/app-release.apk out/workerpool-1.0.${{ github.run_number }}.apk
           fi
@@ -54,5 +57,5 @@ jobs:
         with:
           tag_name: android-1.0.${{ github.run_number }}
           name: Android app 1.0.${{ github.run_number }}
-          body: "Upload the .aab file to Google Play Console. The .apk is for installing on a phone directly (Play billing only works when installed from Google Play)."
+          body: "workerpool-* is the public app, wp-admin-* is the admin console app. Upload the .aab file to Google Play Console. The .apk is for installing on a phone directly (Play billing only works when installed from Google Play)."
           files: out/*
