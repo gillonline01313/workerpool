@@ -401,6 +401,7 @@ One private chat link per client for every discussion about their file. **+ New 
 - The link works until you **Turn off link**. **Turn link back on** restores it; **Replace link** issues a new link and stops the old one, keeping the history.
 - Every chat stays in the Chats tab with its link. New messages show a count on the tab, a sound, a pop-up and (after **Turn on desktop alerts**) a desktop notification. Incoming calls ring on any tab.
 - If the console isn't open, a client message or missed call emails `ADMIN_EMAIL` (at most every 10 minutes per chat). If the client gave an email and isn't on the chat, your reply emails them a note with their link (at most every 30 minutes).
+- **Calls reach a closed app**: when a client presses Call, every device with admin notifications on gets "📞 Name is calling" at once and again every 12 seconds while it rings (60 seconds at most), then "Missed call" in its place if nobody answered, also when the client hung up first. Tapping opens the chat, where Accept shows. Missed calls also go to Telegram and by email (one email for several tries within 10 minutes). Partner firms' calls stay with the firm.
 - Tables (`cc_links`, `cc_msgs`, `cc_calls`, `cc_meta`) are created automatically. Files are stored privately in the `RESUMES` R2 bucket under `cchat/`. Calls use public STUN servers; add the optional TURN settings below for strict networks.
 
 ## Settings (Pages project → Settings → Variables and Secrets)

@@ -65,7 +65,14 @@
   // States: idle, calling (their phone rings), incoming, connecting, active, then back to idle.
   class Call {
     constructor(o) { Object.assign(this, o); this.state = "idle"; this.id = null; this.ctx = null; }
-    set(state, info) { this.state = state; if (this.onChange) this.onChange(state, info || {}); }
+    // The screen stays on during a call: a phone that locks itself can stop the page and end the call.
+    async awake(on) {
+      try {
+        if (on && !this.lock && navigator.wakeLock) { this.lock = await navigator.wakeLock.request("screen"); if (this.state === "idle") this.awake(false); }
+        else if (!on && this.lock) { const l = this.lock; this.lock = null; await l.release(); }
+      } catch (e) {}
+    }
+    set(state, info) { this.state = state; this.awake(state !== "idle"); if (this.onChange) this.onChange(state, info || {}); }
     async peer() {
       this.stream = await mic();
       const servers = await this.ice().catch(() => [{ urls: "stun:stun.l.google.com:19302" }]);

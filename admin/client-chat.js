@@ -153,9 +153,12 @@
     ice: () => api(`ice?id=${encodeURIComponent(call.ctx)}`).then((j) => j.iceServers),
     audioEl, onChange: (st, info) => showCall(info),
   }) : { observe() {}, state: "idle" };
-  let callIv = null;
+  let callIv = null, wasIn = "";
+  // answered or declined here: take the "is calling" notification away
+  async function clearRing(id) { try { const r = await navigator.serviceWorker.getRegistration("/admin/"); (await r.getNotifications({ tag: "call:" + id })).forEach((n) => { if (n.data && n.data.kind === "call") n.close(); }); } catch (e) {} }
   function showCall(info = {}) {
     clearInterval(callIv);
+    if (call.state === "incoming") wasIn = call.ctx; else if (wasIn) { clearRing(wasIn); wasIn = ""; }
     let box = document.getElementById("ccCall");
     const r = S.rows.find((x) => x.id === call.ctx) || { name: "Client" };
     if (call.state === "idle") {
@@ -203,7 +206,7 @@
         <button class="cc-btn g" type="button" id="ccAlerts" hidden>🔔 Turn on desktop alerts</button></div>
       <div id="ccForm"></div>
       <div class="cc-grid" id="ccGrid"><div class="cc-list" id="ccList"></div><div class="cc-conv" id="ccConv"></div></div>
-      <p class="cc-note" style="margin:0;font-size:.78rem">Each link opens the client's chat at <b>workerpool.ca/c/…</b> without signing up and keeps working until you turn it off. Clients can send PDFs, photos, Word, Excel and ZIP files up to 25 MB, voice notes up to 5 minutes, and call you here while this console is open. ${S.turn ? "Calls use the TURN relay when needed." : "Tip: add TURN_KEY_ID and TURN_KEY_API_TOKEN (Cloudflare Realtime TURN) so calls connect on strict office or mobile networks too."}</p></div>`;
+      <p class="cc-note" style="margin:0;font-size:.78rem">Each link opens the client's chat at <b>workerpool.ca/c/…</b> without signing up and keeps working until you turn it off. Clients can send PDFs, photos, Word, Excel and ZIP files up to 25 MB, voice notes up to 5 minutes, and call you: your phone gets a notification even when the app is closed. ${S.turn ? "Calls use the TURN relay when needed." : "Tip: add TURN_KEY_ID and TURN_KEY_API_TOKEN (Cloudflare Realtime TURN) so calls connect on strict office or mobile networks too."}</p></div>`;
     $("#ccNew").onclick = () => { S.form = !S.form; S.made = null; drawForm(); if (S.form) setTimeout(() => $("#ccName") && $("#ccName").focus(), 30); };
     $("#ccQ").oninput = (e) => { S.q = e.target.value; drawList(); };
     $("#ccSeg").querySelectorAll("button").forEach((b) => b.onclick = () => { S.filter = b.dataset.f; $("#ccSeg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b)); drawList(); });

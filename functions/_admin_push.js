@@ -55,14 +55,15 @@ export const tabUrl = (tab) => tab === "invoices" ? "/admin/invoices/" : tab ===
 /* Records one event and pushes it.
    tab: one of PUSH_TABS. title / body / url: what the notification shows and where a tap goes (an /admin/ path).
    group: { key, minutes } sends at most one push per key in that time (the event is still counted on the tab).
-   tag: notifications with the same tag replace each other on the phone (default: the url). */
-export async function adminEvent(env, tab, { title, body = "", url = "", group = null, tag = "" } = {}) {
+   tag: notifications with the same tag replace each other on the phone (default: the url).
+   count: false only pushes (not counted on the tab). ttl: seconds it is still worth delivering. extra: more for sw.js (calls). */
+export async function adminEvent(env, tab, { title, body = "", url = "", group = null, tag = "", count = true, ttl = 86400, extra = {} } = {}) {
   try {
     if (!env.DB || !PUSH_TABS[tab]) return false;
     await ensurePush(env);
     const now = new Date(), iso = now.toISOString();
     url = url && url.startsWith("/admin") ? url : tabUrl(tab);
-    await env.DB.prepare(`INSERT INTO admin_events (tab, at, title, body, url) VALUES (?1, ?2, ?3, ?4, ?5)`)
+    if (count) await env.DB.prepare(`INSERT INTO admin_events (tab, at, title, body, url) VALUES (?1, ?2, ?3, ?4, ?5)`)
       .bind(tab, iso, String(title || PUSH_TABS[tab]).slice(0, 160), String(body || "").slice(0, 500), url).run();
     if (Math.random() < 0.02) await env.DB.prepare(`DELETE FROM admin_events WHERE at < ?1`).bind(new Date(now - DAYS_KEPT * 864e5).toISOString()).run();
     let held = 0;
@@ -79,9 +80,9 @@ export async function adminEvent(env, tab, { title, body = "", url = "", group =
       .filter((s) => { try { return !JSON.parse(s.off || "[]").includes(tab); } catch { return true; } });
     if (!subs.length) return true;
     const payload = { title: String(title || PUSH_TABS[tab]).slice(0, 120), body: (String(body || "") + (held ? `\n(+${held} more since the last notification)` : "")).slice(0, 400),
-      url, tag: tag || url, tab, at: iso, icon: "/assets/icon-192.png" };
+      url, tag: tag || url, tab, at: iso, icon: "/assets/icon-192.png", ...extra };
     await Promise.allSettled(subs.map(async (s) => {
-      const status = await Promise.race([sendPush(env, { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload),
+      const status = await Promise.race([sendPush(env, { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, ttl),
         new Promise((r) => setTimeout(() => r(0), 8000))]);
       if (status === 404 || status === 410) await env.DB.prepare(`DELETE FROM admin_push_subs WHERE id = ?1`).bind(s.id).run();
       else if (status >= 200 && status < 300) await env.DB.prepare(`UPDATE admin_push_subs SET last_ok = ?1, fails = 0 WHERE id = ?2`).bind(iso, s.id).run();
