@@ -1,9 +1,11 @@
 package ca.workerpool.admin;
 
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
+import android.window.SplashScreenView;
 import com.google.androidbrowserhelper.trusted.LauncherActivity;
 
 /**
@@ -19,6 +21,8 @@ public class AdminLauncher extends LauncherActivity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        // Android fades its logo out over ours, which looked like a blink: just swap them
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) getSplashScreen().setOnExitAnimationListener(SplashScreenView::remove);
         ready = !isFinishing();
         View content = findViewById(android.R.id.content);
         if (content != null) content.setTranslationY(SHIFT_DP * getResources().getDisplayMetrics().density);
