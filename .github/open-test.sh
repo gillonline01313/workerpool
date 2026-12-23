@@ -3,7 +3,7 @@ adb shell dumpsys package com.android.chrome | grep -m1 versionName | tee /tmp/f
 adb shell "echo '_ --disable-fre --no-default-browser-check --no-first-run --disable-digital-asset-link-verification-for-url=https://workerpool.ca' > /data/local/tmp/chrome-command-line"
 adb shell am set-debug-app --persistent com.android.chrome
 adb shell settings put global window_animation_scale 1; adb shell settings put global transition_animation_scale 1; adb shell settings put global animator_duration_scale 1
-for v in old new; do
+for v in new; do
   adb install -r /tmp/$v.apk; adb shell pm grant $A android.permission.POST_NOTIFICATIONS
   adb shell am start -W -n $L -a android.intent.action.MAIN -c android.intent.category.LAUNCHER; sleep 25; adb exec-out screencap -p > /tmp/films/$v-first.png
   for i in 1 2; do

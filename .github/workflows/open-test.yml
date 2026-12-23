@@ -18,7 +18,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.11.1" }
       - run: gradle -p android :admin:assembleDebug --stacktrace && cp android/admin/build/outputs/apk/debug/admin-debug.apk /tmp/new.apk
-      - run: git fetch --depth=1 origin main && git checkout FETCH_HEAD -- android/admin && git clean -fdq android/admin/src && rm -rf android/admin/src/main/java android/admin/src/main/res/values-v31 android/admin/src/main/res/drawable-xxxhdpi android/admin/src/main/res/values/themes.xml && gradle -p android :admin:assembleDebug && cp android/admin/build/outputs/apk/debug/admin-debug.apk /tmp/old.apk
+      - run: git fetch --depth=1 origin main && git checkout FETCH_HEAD -- android/admin && git clean -fdq android/admin/src && rm -f android/admin/src/main/res/drawable/launch.xml && rm -rf android/admin/src/main/java android/admin/src/main/res/values-v31 android/admin/src/main/res/drawable-xxxhdpi android/admin/src/main/res/values/themes.xml && gradle -p android :admin:assembleDebug && cp android/admin/build/outputs/apk/debug/admin-debug.apk /tmp/old.apk
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
