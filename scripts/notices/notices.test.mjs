@@ -81,4 +81,18 @@ r = await adm("copy", { id }); assert.equal((await adm("notice?id=" + r.id)).doc
 await adm("withdraw", { send: keep.id }); assert.equal((await req(notices, `doc?t=${t}&id=${doc}`)).status, 410);
 assert.equal((await adm("list")).rows.length, 1);
 r = await adm("copy", { id }); sent = []; assert.equal((await adm("send", { id: r.id, to: { ...to, rcic: "h" } })).status, 200); assert.deepEqual(sent[0].reply_to, ["info@workerpool.ca"]);
+
+// reminders to confirm
+{ const nid = r.id; const s = () => db.prepare("SELECT * FROM cn_sends WHERE notice_id = ?").get(nid), rem = (b) => adm("remind", { send: s().id, ...b });
+  db.prepare("UPDATE cn_sends SET rcic_id = (SELECT id FROM rcic_profiles WHERE email = 'rcic@firm.test') WHERE id = ?").run(s().id); sent = []; rcicGot.length = 0;
+  let x = await rem(); assert.equal(x.status, 200, x.error); assert.equal(sent.length, 1); const e = sent[0];
+  assert.equal(e.key, `cn-${s().id}-r1`); assert.match(e.subject, /^Reminder: please confirm/); assert(e.from.includes("Test Rcic")); assert.deepEqual(e.reply_to, ["info@workerpool.ca", "rcic@firm.test"]);
+  assert(e.html.includes("/cn/" + s().token) && e.text.includes("/cn/" + s().token) && e.html.includes("Ann") && !e.html.includes("Ann <b>"));
+  assert.equal(rcicGot.length, 1); assert(!rcicGot[0].text.includes(s().token)); assert.equal(s().reminders, 1);
+  x = await rem(); assert.equal(x.status, 409); assert(x.recent); assert.equal(sent.length, 1);
+  assert.equal((await rem({ again: true })).status, 200); assert.equal(s().reminders, 2); assert.equal(sent[1].key, `cn-${s().id}-r2`);
+  const was = s().reminded_at; mode = 422; assert.equal((await rem({ again: true })).status, 502); assert.equal(s().reminders, 2); assert.equal(s().reminded_at, was); mode = 200;
+  const two = await Promise.all([rem({ again: true }), rem({ again: true })]); assert.equal(two.filter((y) => y.status === 200).length, 1); assert.equal(sent.length, 3);
+  db.prepare("UPDATE cn_sends SET email_state = 'bounced'").run(); assert.equal((await rem({ again: true })).status, 409); db.prepare("UPDATE cn_sends SET email_state = 'delivered'").run();
+  await req(notices, "ack", "POST", { t: s().token }); x = await rem({ again: true }); assert(x.already); assert.equal(sent.length, 3); }
 console.log("notices: all passed");

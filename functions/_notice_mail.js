@@ -83,3 +83,25 @@ ${box("Documents", docs.map((d) => row(docUrl(d), "&#128196;", d.name, `${kb(d.s
     `${n.ack ? "Confirm you've read this, ask" : "Ask"} a question or chat with us:\n${url}`, sign, note].filter(Boolean).join("\n\n");
   return { html, text };
 }
+
+/* "Please confirm you've read this": a short email about a notice the client already has. sentAt: when they got it. */
+export function reminderMail({ n, r, rc, url, sentAt }) {
+  const who = rc ? [rc.name, rc.firm].filter(Boolean).join(" | ") : "WorkerPool Canada", subject = fill(n.subject, r).replace(/[\r\n]+/g, " ");
+  const day = new Date(sentAt).toLocaleDateString("en-CA", { timeZone: "America/Edmonton", year: "numeric", month: "long", day: "numeric" });
+  const sign = rcicSignoff(rc).trim() || "WorkerPool Canada\nworkerpool.ca", hi = `Hi ${String(r.name || "").trim().split(/\s+/)[0] || "there"},`;
+  const p1 = `On ${day} we sent you an important message${r.service ? ` about your file (${r.service})` : ""}:`, p2 = "We don't have your confirmation that you've read it yet. Please open it, read it, and press “I've read this”. It only takes a minute.",
+    p3 = "If anything isn't clear, ask us on the same page before you confirm.", note = `This message was sent to you by ${rc ? "your consultant's office" : "WorkerPool"}. It is not from IRCC or the Government of Canada.`;
+  const btn = (href, label, solid) => `<a href="${escH(href)}" style="display:inline-block;padding:11px 20px;margin:0 8px 8px 0;border-radius:24px;border:1px solid #24514b;text-decoration:none;font-weight:600;${solid ? "background:#24514b;color:#ffffff" : "background:#ffffff;color:#24514b"}">${label}</a>`;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#f1f4f5">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f4f5"><tr><td align="center" style="padding:20px 10px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;background:#ffffff;border:1px solid #d2dbdd;border-radius:14px;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.55;color:#1a2629">
+<tr><td style="padding:16px 24px;background:#24514b;border-radius:13px 13px 0 0;color:#ffffff"><b style="font-size:17px">${escH(who)}</b>${rc ? `<br><span style="font-size:12px">powered by WorkerPool Canada</span>` : ""}</td></tr>
+<tr><td style="padding:22px 24px 24px"><p style="margin:0 0 12px">${escH(hi)}</p><p style="margin:0 0 12px">${escH(p1)}</p>
+<p style="margin:0 0 14px;padding:12px 14px;border:1px solid #d2dbdd;border-radius:10px;background:#f7f9fa;font-weight:600">${escH(subject)}</p>
+<p style="margin:0 0 12px">${escH(p2)}</p><p style="margin:0 0 20px">${escH(p3)}</p>
+<div>${btn(url, "Read and confirm", true)}${btn(url + "#ask", "Ask a question")}</div>
+<p style="margin:18px 0 0;white-space:pre-line">${escH(sign)}</p></td></tr></table>
+<p style="max-width:600px;margin:12px auto 0;font-family:'Segoe UI',Arial,sans-serif;font-size:12px;line-height:1.5;color:#59686c">${escH(note)} Your links are private to you, so please don't forward them.</p>
+</td></tr></table></body></html>`;
+  return { subject: `Reminder: please confirm you've read “${subject}”`.slice(0, 250), html, text: [hi, p1, subject, p2, p3, `Read and confirm:\n${url}`, sign, note].join("\n\n") };
+}
