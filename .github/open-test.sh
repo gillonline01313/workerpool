@@ -6,7 +6,7 @@ adb shell settings put global window_animation_scale 1; adb shell settings put g
 for v in new; do
   adb install -r /tmp/$v.apk; adb shell pm grant $A android.permission.POST_NOTIFICATIONS
   adb shell am start -W -n $L -a android.intent.action.MAIN -c android.intent.category.LAUNCHER; sleep 25; adb exec-out screencap -p > /tmp/films/$v-first.png
-  for i in 1 2; do
+  for i in 1 2 3; do
     adb shell input keyevent HOME; sleep 2; adb shell am force-stop $A; adb shell am stack list | grep -i "workerpool\|taskId" | head -5
     adb shell "for t in \$(am stack list | grep -i workerpool | sed -n 's/.*taskId=\([0-9]*\).*/\1/p'); do am stack remove \$t; done"; sleep 2
     adb shell screenrecord --time-limit 30 --bit-rate 12000000 /sdcard/$v$i.mp4 & sleep 6
