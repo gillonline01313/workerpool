@@ -26,6 +26,7 @@ input{font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:
 </head>
 <body>
 <main id="app"><p class="muted">Loading…</p></main>
+<script src="/admin/key.js?v=1"></script>
 <script>
 (function () {
   const app = document.getElementById("app");
@@ -33,20 +34,20 @@ input{font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:
   const kb = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round((n || 0) / 1024)) + " KB";
   const when = (t) => t ? new Date(t).toLocaleString("en-CA", { timeZone: "America/Edmonton", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
   const p = new URLSearchParams(location.search), q = ["k", "id", "exp", "sig"].map((k) => k + "=" + encodeURIComponent(p.get(k) || "")).join("&");
-  let KEY = ""; try { KEY = sessionStorage.getItem("wp_admin") || ""; } catch (e) {}
+  let KEY = WPKey.get();
   const urls = [];
 
   function gate(msg) {
     app.innerHTML = `<h1>WorkerPool admin</h1><form class="card" id="g"><p class="muted" style="margin:0">Enter your admin key to open this document. It's remembered until you close this browser tab.</p>
       ${msg ? `<div class="err">${esc(msg)}</div>` : ""}<input id="key" type="password" autocomplete="current-password" placeholder="Admin key" required><button class="btn" type="submit">Open</button></form>`;
-    document.getElementById("g").onsubmit = (e) => { e.preventDefault(); KEY = document.getElementById("key").value.trim(); try { sessionStorage.setItem("wp_admin", KEY); } catch (x) {} load(); };
+    document.getElementById("g").onsubmit = (e) => { e.preventDefault(); KEY = document.getElementById("key").value.trim(); WPKey.save(KEY); load(); };
   }
   function fail(msg) { app.innerHTML = `<h1>WorkerPool admin</h1><div class="err">${esc(msg)}</div><p><a class="btn g" href="/admin/#home">🏠 Admin home</a></p>`; }
 
   async function get(path, extra) {
     const base = /^[cmqfl]$/.test(p.get("k") || "") ? "/api/alerts/" : "/api/intake/admin/";   // chat, temporary-form and lead files vs intake documents
     const r = await fetch(`${base}${path}?${q}${extra || ""}`, { headers: { "x-admin-key": KEY }, cache: "no-store", referrerPolicy: "no-referrer" });
-    if (r.status === 401) { try { sessionStorage.removeItem("wp_admin"); } catch (e) {} KEY = ""; throw Object.assign(new Error("Wrong admin key."), { gate: true }); }
+    if (r.status === 401) { WPKey.clear(); KEY = ""; throw Object.assign(new Error("Wrong admin key."), { gate: true }); }
     return r;
   }
   async function blob(id) {
@@ -91,7 +92,7 @@ input{font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:
       catch (e) { if (e.gate) return gate(e.message); alert(e.message); }
       b.disabled = false;
     }));
-    document.getElementById("lock").onclick = () => { try { sessionStorage.removeItem("wp_admin"); } catch (e) {} KEY = ""; urls.forEach((u) => URL.revokeObjectURL(u)); gate(); };
+    document.getElementById("lock").onclick = () => { WPKey.clear(); KEY = ""; urls.forEach((u) => URL.revokeObjectURL(u)); gate(); };
     if (one && j.docs.length === 1) app.querySelector("[data-view]").click();
   }
   addEventListener("pagehide", () => urls.forEach((u) => URL.revokeObjectURL(u)));

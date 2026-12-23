@@ -16,7 +16,7 @@ button,input,select,textarea{font:inherit;color:inherit}a{color:var(--a)}
 #gate input{width:100%;border:1px solid var(--line);border-radius:8px;padding:10px;margin:10px 0}
 .app{display:grid;grid-template-columns:230px 1fr;grid-template-rows:auto 1fr;height:100vh;height:100dvh}
 .top{grid-column:1/-1;display:flex;align-items:center;gap:10px;padding:8px 12px;background:#fff;border-bottom:1px solid var(--line)}
-.top .logo{font-weight:800;font-size:16px;white-space:nowrap}.top .logo span{color:var(--a)}
+.qb{display:none}.top .logo{cursor:pointer;font-weight:800;font-size:16px;white-space:nowrap}.top .logo span{color:var(--a)}
 .top input{flex:1;max-width:620px;border:1px solid var(--line);background:#f1f5f9;border-radius:10px;padding:9px 12px}
 #menuBtn{display:none}
 .side{background:#fff;border-right:1px solid var(--line);overflow:auto;padding:10px 8px 30px}
@@ -30,7 +30,7 @@ button,input,select,textarea{font:inherit;color:inherit}a{color:var(--a)}
 .main.single{grid-template-columns:1fr}
 .list{overflow:auto;border-right:1px solid var(--line);background:#fff;min-height:0}
 .lbar{display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:2;flex-wrap:wrap}
-.lbar .t{font-weight:800;font-size:15px;margin-right:auto;text-transform:capitalize}
+.lbar .t{font-weight:800;font-size:15px;margin-right:auto}
 .row{display:grid;grid-template-columns:22px 22px 1fr auto;gap:8px;padding:10px 12px;border-bottom:1px solid #f1f5f9;cursor:pointer;align-items:start}
 .row:hover{background:#f8fafc}.row.on{background:var(--sel)}.row.unread .who,.row.unread .sub{font-weight:800}
 .row .who{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -83,7 +83,7 @@ iframe.body{width:100%;border:0;min-height:60px;display:block}
 .addr textarea{grid-column:1/-1}.lp{display:flex;align-items:center}.lp input{border-radius:8px 0 0 8px!important}.lp span{border:1px solid var(--line);border-left:0;padding:8px;border-radius:0 8px 8px 0;margin-top:4px;background:#f8fafc;color:var(--mut);white-space:nowrap}
 .hint{font-size:12px;color:var(--mut)}.ok{color:#047857;font-weight:700}.bad{color:var(--red);font-weight:700}
 @media(max-width:1000px){.main{grid-template-columns:minmax(0,1fr)}.main.reading .list{display:none}.main:not(.reading) .reader{display:none}}
-@media(max-width:760px){.app{grid-template-columns:minmax(0,1fr)}#menuBtn{display:inline-flex}.side{position:fixed;inset:52px auto 0 0;width:260px;z-index:30;box-shadow:4px 0 20px rgba(0,0,0,.15);transform:translateX(-105%);transition:transform .2s}
+@media(max-width:760px){.app{grid-template-columns:minmax(0,1fr)}#menuBtn{display:inline-flex}#admHome{display:none}.app{grid-template-rows:auto auto minmax(0,1fr)}.qb{display:flex;gap:6px;padding:7px 10px;background:#fff;border-bottom:1px solid var(--line)}.qb .btn{flex:1;justify-content:center;padding:9px 4px;font-size:13px;min-width:0}.side{position:fixed;inset:52px auto 0 0;width:260px;z-index:30;box-shadow:4px 0 20px rgba(0,0,0,.15);transform:translateX(-105%);transition:transform .2s}
  .side.open{transform:none}.top .logo{display:none}.top input{min-width:0}.cmp,.cmp.max{right:0;left:0;top:0;bottom:0;width:100vw;height:100dvh;border-radius:0}.cmp .ch{border-radius:0}.addr{grid-template-columns:1fr}}
 </style>
 </head>
@@ -92,10 +92,15 @@ iframe.body{width:100%;border:0;min-height:60px;display:block}
 <div class="app hide" id="app">
  <div class="top">
   <button class="btn ic" id="menuBtn" aria-label="Menu">☰</button>
-  <div class="logo">✉️ WorkerPool <span>Mail</span></div>
+  <div class="logo" id="logo" role="button" tabindex="0" title="Mail home: inbox of all mailboxes">✉️ WorkerPool <span>Mail</span></div>
   <input id="q" type="search" placeholder="Search all mail">
   <button class="btn ic" id="refresh" title="Refresh">⟳</button>
-  <a class="btn" href="/admin/#home" title="Admin home: all tools" style="white-space:nowrap;text-decoration:none">🏠 Home</a>
+  <a class="btn" id="admHome" href="/admin/#home" title="Admin home: all tools">🏠 Admin home</a>
+ </div>
+ <div class="qb">
+  <button class="btn p" id="qCompose">✏️ Compose</button>
+  <button class="btn" id="qHome">📬 Mail home</button>
+  <a class="btn" href="/admin/#home">🏠 Admin home</a>
  </div>
  <aside class="side" id="side">
   <button class="btn p compose" id="composeBtn">✏️ Compose</button>
@@ -106,19 +111,20 @@ iframe.body{width:100%;border:0;min-height:60px;display:block}
   <div class="reader" id="reader"><div class="empty">Select a conversation</div></div>
  </section>
 </div>
+<script src="/admin/key.js?v=1"></script>
 <script>
 (()=>{
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let KEY='';try{KEY=sessionStorage.getItem('wp_admin')||''}catch(e){}
+let KEY=WPKey.get();
 let S=null,HAS={},ST={folder:'inbox',mailbox:'',q:'',page:0,thread:null,sel:new Set(),threads:[]},COUNTS=null,lastUnread=null;
 const FOLD=[['inbox','📥','Inbox'],['starred','⭐','Starred'],['sent','📤','Sent'],['archive','🗄️','Archive'],['all','📚','All mail'],['spam','⚠️','Spam'],['trash','🗑️','Trash']];
 function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2600)}
 async function api(qs,body){const r=await fetch('/api/admin/webmail'+(qs||''),{method:body?'POST':'GET',headers:{'x-admin-key':KEY,'content-type':'application/json'},body:body?JSON.stringify(body):undefined});
  const d=await r.json().catch(()=>({ok:false,error:'Server error '+r.status}));if(r.status===401){lock();throw new Error('Wrong admin key')}if(!d.ok)throw new Error(d.error||'Error');return d}
-function lock(){try{sessionStorage.removeItem('wp_admin')}catch(e){}$('#app').classList.add('hide');$('#gate').classList.remove('hide')}
+function lock(){WPKey.clear();$('#app').classList.add('hide');$('#gate').classList.remove('hide')}
 $('#gate').onsubmit=e=>{e.preventDefault();KEY=$('#key').value.trim();start()};
-async function start(){try{const d=await api('?settings=1');S=d.settings;HAS=d.has;try{sessionStorage.setItem('wp_admin',KEY)}catch(e){}$('#gate').classList.add('hide');$('#app').classList.remove('hide');
+async function start(){try{const d=await api('?settings=1');S=d.settings;HAS=d.has;WPKey.save(KEY);$('#gate').classList.add('hide');$('#app').classList.remove('hide');
  fromHash();await counts();await list();setInterval(poll,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()})}catch(e){$('#gErr').textContent=e.message}}
 const color=a=>(S.addresses.find(x=>x.address===a)||{}).color||'#94a3b8';
 const MB_SHORT={'info@workerpool.ca':'WorkerPool','info@newcomerjobspool.ca':'Newcomer','info@youthjobspool.ca':'Youth','info@aboriginaljobspool.ca':'Aboriginal','info@jobsforallpool.ca':'Jobs For All'};
@@ -142,6 +148,13 @@ function renderNav(){
 }
 function go(){$('#side').classList.remove('open');location.hash=[ST.view||ST.folder,ST.mailbox,ST.thread||''].join('/');ST.view==='settings'?settings():(list(),ST.thread?thread(ST.thread):clearReader());renderNav()}
 function fromHash(){const [f,m,t]=location.hash.slice(1).split('/').map(x=>{try{return decodeURIComponent(x)}catch(e){return x}});if(f==='settings')ST.view='settings';else if(FOLD.some(x=>x[0]===f))ST.folder=f;ST.mailbox=m||'';ST.thread=t||null;if(ST.view==='settings')settings();else if(ST.thread)thread(ST.thread)}
+// Mail home: the inbox of all mailboxes
+const mailHome=()=>{Object.assign(ST,{view:'',folder:'inbox',mailbox:'',thread:null,page:0,q:''});$('#q').value='';go()};
+$('#qHome').onclick=$('#logo').onclick=mailHome;$('#logo').onkeydown=e=>{if(e.key==='Enter')mailHome()};
+// a notification tapped while Mail is open, or the phone's Back button, only changes the address: follow it
+const here=()=>[ST.view||ST.folder,ST.mailbox,ST.thread||''].join('/');
+addEventListener('hashchange',()=>{if(!S)return;const h=location.hash.slice(1).split('/').map(x=>{try{return decodeURIComponent(x)}catch(e){return x}});while(h.length<3)h.push('');if(h.join('/')===here())return;
+ Object.assign(ST,{view:'',folder:'inbox',mailbox:'',thread:null,page:0,q:''});$('#q').value='';fromHash();if(ST.view!=='settings'){list();if(!ST.thread)clearReader()}renderNav();$('#side').classList.remove('open')});
 $('#menuBtn').onclick=()=>$('#side').classList.toggle('open');
 $('#refresh').onclick=()=>{counts();if(ST.view!=='settings')list()};
 let qt;$('#q').oninput=e=>{clearTimeout(qt);qt=setTimeout(()=>{ST.q=e.target.value;ST.page=0;ST.view='';list()},350)};
@@ -234,7 +247,7 @@ let CMP=null;
 function compose(o={}){
  if(CMP&&!confirm('Discard the current draft?'))return;closeCmp(true);
  const m=o.m,mine=S.addresses.map(a=>a.address);
- let from=S.default_from,to=[],cc=[],subject='',quote='',replyId='',fwdId='';
+ let from=mine.includes(ST.mailbox)?ST.mailbox:S.default_from,to=[],cc=[],subject='',quote='',replyId='',fwdId='';
  if(m){const myAddr=[m.mailbox,...m.to.map(x=>x.email),...m.cc.map(x=>x.email)].find(e=>mine.includes(e));if(myAddr)from=myAddr;else if(m.direction==='out')from=m.from_addr;
   const when=new Date(m.date).toLocaleString('en-CA',{dateStyle:'medium',timeStyle:'short'});
   const orig=m.html?sanitize(m.html):esc(m.text).replace(/\n/g,'<br>');
@@ -292,7 +305,7 @@ async function sendNow(){
  try{const attachments=[];for(const f of CMP.files)attachments.push({filename:f.name,type:f.type||'application/octet-stream',content:await toB64(f)});
   const sent=await api('',{action:'send',from:$('#cFrom').value,to,cc,bcc,subject:$('#cSub').value,html:ed.innerHTML,reply_to_id:CMP.replyId||undefined,forward_id:CMP.fwdId||undefined,forward_atts:$('#cFa')?$('#cFa').checked:false,attachments});
   closeCmp(true);toast(sent.notice||'Sent ✓');if(ST.thread)thread(ST.thread);list()}catch(e){toast(e.message);b.disabled=false;$('#cInfo').textContent=''}}
-$('#composeBtn').onclick=()=>compose();
+$('#composeBtn').onclick=$('#qCompose').onclick=()=>{$('#side').classList.remove('open');compose()};
 /* ---------- settings ---------- */
 async function settings(){
  $('#main').classList.add('single');$('#main').classList.remove('reading');$('#list').innerHTML='';

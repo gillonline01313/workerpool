@@ -76,6 +76,7 @@ h2{margin:0 0 12px;font-size:18px}h3{margin:0 0 10px;font-size:15px}
 </header>
 <main id="view"></main>
 </div>
+<script src="/admin/key.js?v=1"></script>
 <script>
 (()=>{
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -85,7 +86,7 @@ const fd=d=>d?new Date(d.length===10?d+'T12:00:00':d).toLocaleDateString('en-CA'
 const ft=d=>d?new Date(d).toLocaleString('en-CA',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
 const today=()=>new Date().toLocaleDateString('en-CA',{timeZone:'America/Edmonton'});
 const addDays=(d,n)=>{const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)};
-let KEY='';try{KEY=sessionStorage.getItem('wp_admin')||''}catch(e){}
+let KEY=WPKey.get();
 let S=null,HAS={},CLIENTS=[];
 function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2600)}
 async function api(qs,body){
@@ -94,9 +95,9 @@ async function api(qs,body){
   if(r.status===401){logout();throw new Error('Wrong admin key')}
   if(!r.ok)throw new Error(d.error||'Error '+r.status);return d;
 }
-function logout(){try{sessionStorage.removeItem('wp_admin')}catch(e){}$('#shell').classList.add('hide');$('#gate').classList.remove('hide')}
+function logout(){WPKey.clear();$('#shell').classList.add('hide');$('#gate').classList.remove('hide')}
 async function boot(){
-  try{const d=await api('?settings=1');S=d.settings;HAS=d.has;try{sessionStorage.setItem('wp_admin',KEY)}catch(e){}
+  try{const d=await api('?settings=1');S=d.settings;HAS=d.has;WPKey.save(KEY);
     $('#gate').classList.add('hide');$('#shell').classList.remove('hide');api('?clients=1').then(c=>CLIENTS=c.clients).catch(()=>{});route()}
   catch(e){$('#gateErr').textContent=e.message}
 }

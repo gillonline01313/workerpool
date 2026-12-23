@@ -433,15 +433,16 @@ body.at-home .adm-main>:not(.adm-top):not(#admHome):not(#npNudge){display:none!i
   </main>
 </div>
 </div>
+<script src="/admin/key.js?v=1"></script>
 <script>
 (function(){
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmtDur=s=>!s?"–":s<60?s+"s":Math.floor(s/60)+"m "+String(s%60).padStart(2,"0")+"s";
 const when=t=>new Date(t).toLocaleString("en-CA",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
-let KEY=""; try{KEY=sessionStorage.getItem("wp_admin")||""; if(!KEY&&localStorage.getItem("wp_admin_keep")){ KEY=localStorage.getItem("wp_admin_keep"); sessionStorage.setItem("wp_admin",KEY); }}catch(e){}   // wp_admin_keep: "Keep me signed in on this device" (🔔 panel)
+let KEY=WPKey.get();   // admin/key.js: also the key kept on this device
 // A tool opened in its own window from this console: take the sign-in from the window that opened it.
-try{ if(!KEY&&window.opener&&window.opener.location.pathname.startsWith("/admin")&&window.opener.__admKey){ KEY=window.opener.__admKey()||""; if(KEY) sessionStorage.setItem("wp_admin",KEY); } }catch(e){}
+try{ if(!KEY&&window.opener&&window.opener.location.pathname.startsWith("/admin")&&window.opener.__admKey){ KEY=window.opener.__admKey()||""; if(KEY) WPKey.save(KEY); } }catch(e){}
 window.__admKey=()=>KEY; window.__admHash=location.hash;   // the link this page was opened with (console.js: show Home or that tool)
 let soF="programs", soQ="", soAb=false, soEdit=null, smId=null, smData=null, smPick=new Set(), stF="open", stQ="", stOpen=null, anView="visits", anBots=false, qF="left", qQ="", qShown=100, suF="all", suQ="", suOpen=null, suShown=100, drF="all", drQ="", drEdit=null, fvTopic=null, forumF="reports", tab="analytics", range=7, pageF="all", data={}, newsF="live", newsEdit=null;
 async function api(path){
@@ -519,7 +520,7 @@ async function load(){
   }
 }
 function lock(msg){ KEY=""; if(window.WPHistory) window.WPHistory.leave(); if(window.WPReview) window.WPReview.leave(); if(window.WPClientChat) window.WPClientChat.leave(); if(window.WPScan) window.WPScan.leave(); if(window.WPDocScan) window.WPDocScan.leave(); if(window.WPSmart) window.WPSmart.leave(); if(window.WPDocSum) window.WPDocSum.leave(); if(window.WPLinkSum) window.WPLinkSum.leave(); if(window.WPAiText) window.WPAiText.leave(); if(window.WPPdfTools) window.WPPdfTools.leave(); if(window.WPXfaEditor) window.WPXfaEditor.leave(); if(window.WPMarkets) window.WPMarkets.leave(); if(window.WPInvest) window.WPInvest.leave(); if(window.WPPayAttempts) window.WPPayAttempts.leave(); if(window.WPAlerts) window.WPAlerts.leave(); if(window.WPCrm) window.WPCrm.leave(); if(window.WPLeads) window.WPLeads.leave(); if(window.WPQuick) window.WPQuick.leave(); if(window.WPCards) window.WPCards.leave(); if(window.WPFileStatus) window.WPFileStatus.leave(); if(window.WPNotices) window.WPNotices.leave(); try{sessionStorage.removeItem("wp_admin");localStorage.removeItem("wp_admin_keep");}catch(e){} $("#app").hidden=true; $("#gate").hidden=false; $("#gErr").textContent=msg||""; }
-$("#gate").onsubmit=e=>{ e.preventDefault(); KEY=$("#key").value.trim(); if(!KEY) return; try{sessionStorage.setItem("wp_admin",KEY);localStorage.setItem("wp_me","1");}catch(x){} start(); };   // wp_me: no "visitor reading" alerts for the admin's own browsing
+$("#gate").onsubmit=e=>{ e.preventDefault(); KEY=$("#key").value.trim(); if(!KEY) return; WPKey.save(KEY); try{localStorage.setItem("wp_me","1");}catch(x){} start(); };   // wp_me: no "visitor reading" alerts for the admin's own browsing
 $("#out").onclick=()=>lock("");
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=(e)=>{ if(window.WPConsole&&window.WPConsole.intercept(b.dataset.t,e)) return; tab=b.dataset.t; newsEdit=null; drEdit=null; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x===b)); controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load(); });
 let iv=null;
@@ -2000,7 +2001,7 @@ if(KEY) start();
 <script src="/admin/payroll.js?v=5"></script>
 <script src="/admin/pay-attempts.js?v=1"></script>
 <script src="/admin/alerts.js?v=5"></script>
-<script src="/admin/push.js?v=3"></script>
+<script src="/admin/push.js?v=4"></script>
 <script src="/admin/mobile.js?v=1"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
    • 📲 Install: Chrome's install prompt (admin/manifest.webmanifest, scope /admin/), or the steps to add it by hand.
    • 🔔 Notifications: turn them on for this device, switch tabs on/off, send a test, see and remove devices.
    • Counts on the tab buttons: what happened since this browser last opened each tab (data-new on the button).
-   • "Keep me signed in on this device": keeps the admin key in this browser so the home-screen app opens straight in. */
+   • "Keep me signed in on this device": see admin/key.js. */
 (function () {
   "use strict";
   const $ = (s, r) => (r || document).querySelector(s);
@@ -112,7 +112,7 @@
         ${standalone() ? `<p class="np-m">✅ You're using the installed WorkerPool Admin app.</p>`
           : installEvt ? `<p class="np-m">Add WorkerPool Admin to this phone's home screen. It opens full screen, straight to the dashboard.</p><button type="button" class="np-btn" data-np="install">📲 Add to home screen</button>`
           : `<p class="np-m">In Chrome on your Pixel: tap <b>⋮</b> (top right) → <b>Add to Home screen</b> → <b>Install</b>. The icon <b>WP Admin</b> opens this dashboard full screen. (If you see <b>Open in app</b> instead, it's already installed.)</p>`}
-        <label class="np-row"><input type="checkbox" data-np="keep"${kept ? " checked" : ""}> <span>Keep me signed in on this device <small>(the admin key stays in this browser until you press Lock; use only on your own phone)</small></span></label>
+        <label class="np-row"><input type="checkbox" data-np="keep"${kept ? " checked" : ""}> <span>Keep me signed in on this device <small>(the admin key stays on this device until you press Lock, so notifications open without asking for it. Always on in the WP Admin app unless you untick it. Use only on your own phone)</small></span></label>
       </section>
       <section><h4>This device</h4>
         ${perm === "unsupported" ? `<p class="np-m">This browser can't receive push notifications. Use Chrome on Android, or Chrome / Edge on a computer.</p>`
@@ -131,7 +131,7 @@
     const act = async (fn, ok) => { try { await fn(); draw(ok); } catch (e) { draw("⚠️ " + esc(e.message)); } };
     p.querySelectorAll("[data-np]").forEach((b) => {
       const k = b.dataset.np;
-      if (k === "keep") b.onchange = () => { try { if (b.checked) localStorage.setItem("wp_admin_keep", key()); else localStorage.removeItem("wp_admin_keep"); } catch (e) {} };
+      if (k === "keep") b.onchange = () => { window.WPKey.keep(b.checked); };
       else b.onclick = () => {
         if (k === "close") p.hidden = true;
         else if (k === "install") act(async () => { installEvt.prompt(); const c = await installEvt.userChoice; installEvt = null; if (c.outcome !== "accepted") throw new Error("Not installed."); }, "✅ Added. Open <b>WP Admin</b> from your home screen.");
