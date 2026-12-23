@@ -27,10 +27,12 @@
   async function currentSub() { if (!supported()) return null; const r = await navigator.serviceWorker.getRegistration("/"); return r ? r.pushManager.getSubscription() : null; }
   const label = () => { const ua = navigator.userAgent, m = ua.match(/Pixel[^;)]*|SM-[A-Z0-9]+|iPhone|iPad|Windows|Macintosh|Android|Linux/); return (m ? m[0].trim() : "Device") + (standalone() ? " · app" : " · browser"); };
 
+  const BLOCKED = () => standalone() ? "Notifications are blocked for this app. Android Settings → Apps → WP Admin → Notifications → Allow, then reopen the app."
+    : "Notifications are blocked for workerpool.ca. Chrome: ⋮ → Settings → Site settings → Notifications → workerpool.ca → Allow, then come back.";
   async function turnOn() {
     if (!supported()) throw new Error("This browser can't receive push notifications. On a phone use Chrome.");
     const perm = await Notification.requestPermission();
-    if (perm !== "granted") throw new Error(perm === "denied" ? "Notifications are blocked for workerpool.ca. Allow them in Chrome: ⋮ → Settings → Site settings → Notifications." : "Notifications weren't allowed.");
+    if (perm !== "granted") throw new Error(perm === "denied" ? BLOCKED() : "Notifications weren't allowed.");
     const { key: pub, tabs: t } = await api("push-key"); tabs = t || tabs;
     const r = await reg();
     let sub = await r.pushManager.getSubscription();
@@ -97,7 +99,7 @@
       <section><h4>This device</h4>
         ${perm === "unsupported" ? `<p class="np-m">This browser can't receive push notifications. Use Chrome on Android, or Chrome / Edge on a computer.</p>`
           : sub ? `<p class="np-m">✅ Notifications are <b>on</b> for this device.</p><div class="np-acts"><button type="button" class="np-btn" data-np="test">Send a test</button><button type="button" class="wpa-close" data-np="off">Turn off on this device</button></div>`
-          : `<p class="np-m">${perm === "denied" ? "⛔ Notifications are blocked for workerpool.ca in this browser. Chrome: ⋮ → Settings → Site settings → Notifications → workerpool.ca → Allow, then come back." : "Get a notification on this device the moment something happens in any admin tab."}</p><button type="button" class="np-btn" data-np="on"${perm === "denied" ? " disabled" : ""}>🔔 Turn on notifications</button>`}
+          : `<p class="np-m">${perm === "denied" ? "⛔ " + BLOCKED() : "Get a notification on this device the moment something happens in any admin tab."}</p><button type="button" class="np-btn" data-np="on"${perm === "denied" ? " disabled" : ""}>🔔 Turn on notifications</button>`}
       </section>
       <section><h4>Tabs that notify${sub ? "" : " (choose now, applies when you turn them on)"}</h4>
         <div class="np-acts"><button type="button" class="wpa-close" data-np="all">All on</button><button type="button" class="wpa-close" data-np="none">All off</button></div>
