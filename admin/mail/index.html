@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="robots" content="noindex,nofollow">
 <title>WorkerPool Mail</title>
 <style>
@@ -63,6 +63,7 @@ iframe.body{width:100%;border:0;min-height:60px;display:block}
 .cmp.max{right:0;left:0;margin:auto;top:4vh;bottom:auto;height:92vh;width:min(980px,100vw);border-radius:14px}
 .cmp .ch{display:flex;align-items:center;gap:8px;padding:9px 12px;background:#0f172a;color:#fff;border-radius:14px 14px 0 0}
 .cmp .ch b{flex:1}.cmp .ch button{background:none;border:0;color:#fff;cursor:pointer;font-size:16px;padding:2px 6px}
+.cmp .ch .snd{background:#0f766e;font-size:15px;font-weight:700;padding:8px 16px;border-radius:9px;margin-right:4px}.cmp .ch .snd:disabled{opacity:.6}
 .cmp .f{display:flex;align-items:center;border-bottom:1px solid var(--line);padding:0 12px;position:relative}
 .cmp .f label{color:var(--mut);width:52px;font-size:13px}.cmp .f input,.cmp .f select{flex:1;border:0;padding:9px 0;outline:none;background:transparent;min-width:0}
 .cmp .tb{display:flex;gap:2px;padding:4px 8px;border-bottom:1px solid var(--line);flex-wrap:wrap}
@@ -84,7 +85,7 @@ iframe.body{width:100%;border:0;min-height:60px;display:block}
 .hint{font-size:12px;color:var(--mut)}.ok{color:#047857;font-weight:700}.bad{color:var(--red);font-weight:700}
 @media(max-width:1000px){.main{grid-template-columns:minmax(0,1fr)}.main.reading .list{display:none}.main:not(.reading) .reader{display:none}}
 @media(max-width:760px){.app{grid-template-columns:minmax(0,1fr)}#menuBtn{display:inline-flex}#admHome{display:none}.app{grid-template-rows:auto auto minmax(0,1fr)}.qb{display:flex;gap:6px;padding:7px 10px;background:#fff;border-bottom:1px solid var(--line)}.qb .btn{flex:1;justify-content:center;padding:9px 4px;font-size:13px;min-width:0}.side{position:fixed;inset:52px auto 0 0;width:260px;z-index:30;box-shadow:4px 0 20px rgba(0,0,0,.15);transform:translateX(-105%);transition:transform .2s}
- .side.open{transform:none}.top .logo{display:none}.top input{min-width:0}.cmp,.cmp.max{right:0;left:0;top:0;bottom:0;width:100vw;height:100dvh;border-radius:0}.cmp .ch{border-radius:0}.addr{grid-template-columns:1fr}}
+ .side.open{transform:none}.top .logo{display:none}.top input{min-width:0}.cmp,.cmp.max{right:0;left:0;top:0;bottom:0;width:100vw;height:100dvh;border-radius:0}.cmp .ch{border-radius:0}.cmp .cf,.cmp .ch [data-c=max]{display:none}.cmp .ch [data-c=x]{font-size:20px;padding:6px 10px}.addr{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -259,7 +260,7 @@ function compose(o={}){
    quote=`<br><br><div>On ${esc(when)}, ${esc(m.from_name||m.from_addr)} &lt;${esc(m.from_addr)}&gt; wrote:</div><blockquote>${orig}</blockquote>`}}
  if(o.draft){({from,to,cc,subject}=o.draft)}
  const w=document.createElement('div');w.className='cmp';w.innerHTML=`
- <div class="ch"><b>${o.mode==='fwd'?'Forward':o.mode?'Reply':'New message'}</b><button data-c="max" title="Full screen">⤢</button><button data-c="x" title="Close">✕</button></div>
+ <div class="ch"><b>${o.mode==='fwd'?'Forward':o.mode?'Reply':'New message'}</b><button class="snd" id="cSendTop" title="Send this email">Send ➤</button><button data-c="max" title="Full screen">⤢</button><button data-c="x" title="Close">✕</button></div>
  <div class="f"><label>From</label><select id="cFrom">${S.addresses.map(a=>`<option value="${esc(a.address)}" ${a.address===from?'selected':''}>${esc(a.name)} &lt;${esc(a.address)}&gt;</option>`).join('')}</select></div>
  <div class="f"><label>To</label><input id="cTo" autocomplete="off" value="${esc(to.join(', '))}"><button class="btn ic" id="ccT" style="border:0">Cc/Bcc</button></div>
  <div class="f ${cc.length?'':'hide'}" id="ccRow"><label>Cc</label><input id="cCc" autocomplete="off" value="${esc(cc.join(', '))}"></div>
@@ -279,7 +280,7 @@ function compose(o={}){
  $('#cFile').onchange=e=>{for(const f of e.target.files)CMP.files.push(f);e.target.value='';chips()};
  function chips(){$('#cAtt').innerHTML=CMP.files.map((f,i)=>`<span class="chip">📎 ${esc(f.name)} <span class="hint">${fsize(f.size)}</span><button data-rm="${i}">✕</button></span>`).join('');$$('[data-rm]').forEach(b=>b.onclick=()=>{CMP.files.splice(+b.dataset.rm,1);chips()})}
  ['cTo','cCc','cBcc'].forEach(id=>suggest($('#'+id)));
- $('#cDel').onclick=()=>closeCmp();$('#cSend').onclick=sendNow;
+ $('#cDel').onclick=()=>closeCmp();$('#cSend').onclick=$('#cSendTop').onclick=sendNow;
  const save=()=>{try{localStorage.setItem('wp_mail_compose',JSON.stringify({from:$('#cFrom').value,to:split($('#cTo').value),cc:split($('#cCc').value),subject:$('#cSub').value,html:ed.innerHTML,replyId,fwdId,t:Date.now()}))}catch(e){}};
  w.addEventListener('input',()=>{clearTimeout(CMP.st);CMP.st=setTimeout(save,800)});
  (to.length?ed:$('#cTo')).focus();if(to.length){const r=document.createRange();r.setStart(ed,0);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r)}
@@ -301,10 +302,10 @@ async function sendNow(){
  if(!to.length)return toast('Add a recipient');if(bad.length)return toast('Check this address: '+bad[0]);
  const ed=$('#cEd');if(!$('#cSub').value.trim()&&!confirm('Send without a subject?'))return;
  const size=CMP.files.reduce((a,f)=>a+f.size,0);if(size>25*1048576)return toast('Attachments over 25 MB — share a link instead');
- const b=$('#cSend');b.disabled=true;$('#cInfo').textContent=CMP.files.length?'Uploading attachments…':'Sending…';
+ const bs=[$('#cSend'),$('#cSendTop')],busy=on=>{bs.forEach(b=>{b.disabled=on});bs[1].textContent=on?'Sending…':'Send ➤';$('#cInfo').textContent=on?(CMP.files.length?'Uploading attachments…':'Sending…'):''};busy(true);
  try{const attachments=[];for(const f of CMP.files)attachments.push({filename:f.name,type:f.type||'application/octet-stream',content:await toB64(f)});
   const sent=await api('',{action:'send',from:$('#cFrom').value,to,cc,bcc,subject:$('#cSub').value,html:ed.innerHTML,reply_to_id:CMP.replyId||undefined,forward_id:CMP.fwdId||undefined,forward_atts:$('#cFa')?$('#cFa').checked:false,attachments});
-  closeCmp(true);toast(sent.notice||'Sent ✓');if(ST.thread)thread(ST.thread);list()}catch(e){toast(e.message);b.disabled=false;$('#cInfo').textContent=''}}
+  closeCmp(true);toast(sent.notice||'Sent ✓');if(ST.thread)thread(ST.thread);list()}catch(e){toast(e.message);busy(false)}}
 $('#composeBtn').onclick=$('#qCompose').onclick=()=>{$('#side').classList.remove('open');compose()};
 /* ---------- settings ---------- */
 async function settings(){
