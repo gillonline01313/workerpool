@@ -23,8 +23,26 @@
   // same id the server keeps for a subscription (first 32 hex characters of SHA-256 of the endpoint)
   const idOf = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
   const b64ToBytes = (s) => { const p = "=".repeat((4 - s.length % 4) % 4); const r = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(r, (c) => c.charCodeAt(0)); };
-  async function reg() { const r = await navigator.serviceWorker.register("/sw.js"); await navigator.serviceWorker.ready; return r; }
-  async function currentSub() { if (!supported()) return null; const r = await navigator.serviceWorker.getRegistration("/"); return r ? r.pushManager.getSubscription() : null; }
+  // The admin has its own registration of /sw.js with scope /admin/. Chrome hands a notification to the WP Admin Android app
+  // only when the app's link filter (/admin/) matches the registration's scope; with scope "/" Chrome showed it itself.
+  const SCOPE = "/admin/";
+  async function reg() {
+    const r = await navigator.serviceWorker.register("/sw.js", { scope: SCOPE });
+    if (!r.active) await new Promise((ok) => { const w = r.installing || r.waiting; if (!w) return ok(); w.addEventListener("statechange", () => { if (w.state === "activated" || w.state === "redundant") ok(); }); if (w.state === "activated") ok(); });
+    return r;
+  }
+  const regAt = async (path) => (await navigator.serviceWorker.getRegistrations()).find((r) => new URL(r.scope).pathname === path) || null;
+  const subAt = async (path) => { const r = supported() ? await regAt(path) : null; return r ? r.pushManager.getSubscription() : null; };
+  const currentSub = () => subAt(SCOPE);
+  // Devices turned on before the admin had its own registration: subscribe on it, then drop the old one from the admin list.
+  // (The old browser subscription itself stays: flight deal alerts use it.)
+  async function moveOld() {
+    const old = await subAt("/"); if (!old) return;
+    const id = await idOf(old.endpoint);
+    if (!(await api("push-devices")).devices.some((d) => d.id === id)) return;
+    if (!(await currentSub())) { if (Notification.permission !== "granted") return; await turnOn(); }
+    await api("push-unsubscribe", { id });
+  }
   const label = () => { const ua = navigator.userAgent, m = ua.match(/Pixel[^;)]*|SM-[A-Z0-9]+|iPhone|iPad|Windows|Macintosh|Android|Linux/); return (m ? m[0].trim() : "Device") + (standalone() ? " · app" : " · browser"); };
 
   const BLOCKED = () => standalone() ? "Notifications are blocked for this app. Android Settings → Apps → WP Admin → Notifications → Allow, then reopen the app."
@@ -155,12 +173,12 @@
   window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; draw(); });
   window.addEventListener("appinstalled", () => { installEvt = null; draw("✅ Installed. Open <b>WP Admin</b> from your home screen."); });
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").catch(() => {});   // needed for the install prompt and for notifications
+    reg().catch(() => {});   // needed for the install prompt and for notifications
     navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.type === "admin-event") poll(); });
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
   window.WPPush = {
-    start() { ui(); nudge(); const cur = document.querySelector('#tabs button[aria-pressed="true"]'); if (cur) markSeen(cur.dataset.t); poll(); clearInterval(pollIv); pollIv = setInterval(poll, 60000);
+    start() { ui(); moveOld().catch(() => {}).then(nudge); const cur = document.querySelector('#tabs button[aria-pressed="true"]'); if (cur) markSeen(cur.dataset.t); poll(); clearInterval(pollIv); pollIv = setInterval(poll, 60000);
       // keep the subscription's tab choices in step if this device is subscribed
       currentSub().then((s) => { if (s) api("push-subscribe", { sub: s.toJSON(), off: ls.get(OFF, []), label: label() }).catch(() => {}); }).catch(() => {}); },
     seen: markSeen, poll,
