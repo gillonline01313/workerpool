@@ -67,7 +67,16 @@
 .ik-shn{font:inherit;flex:1;min-width:0;text-align:left;background:none;border:0;padding:2px 0;color:var(--accent);cursor:pointer;overflow-wrap:anywhere}
 .ik-shn:hover{text-decoration:underline}.ik-shn small{display:block;color:var(--muted);font-size:.76rem}
 .ik-shf .dl{flex:none;padding:6px 10px}
-#ikForm{scroll-margin-top:80px}
+#ikForm,#ikLive{scroll-margin-top:80px}
+.ik-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:6px 0 10px}
+.ik-tabs button{font:inherit;font-size:.92rem;font-weight:600;background:none;border:0;border-bottom:3px solid transparent;color:var(--muted);padding:10px 12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center;margin-bottom:-1px}
+.ik-tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
+.ik-tn{font-size:.74rem;font-weight:700;border-radius:999px;padding:1px 8px;background:var(--accent-soft);color:var(--fg)}.ik-tn.warn{background:#f6ebdc;color:#7a4a17}
+@media (max-width:620px){.ik-tabs{gap:0}.ik-tabs button{flex:1 1 auto;justify-content:center;padding:10px 2px;font-size:.84rem;gap:4px;white-space:nowrap}.ik-tn{padding:1px 6px;font-size:.7rem}}
+.ik-inf{display:flex;flex-direction:column;gap:10px}
+.ik-mis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px 28px;font-size:.88rem}
+.ik-mis h4{margin:0 0 6px;font-size:.96rem}.ik-mis ul{margin:4px 0 10px;padding-left:20px}.ik-mis li{margin:3px 0;overflow-wrap:anywhere}.ik-mis summary{cursor:pointer;color:var(--muted);margin-top:6px}
+@media (prefers-color-scheme:dark){.ik-tn.warn{background:#33281b;color:#e3b27c}}
 .ik-doc .n{min-width:0;overflow-wrap:anywhere}
 .ik-miss{background:#f6ebdc;color:#5a3a12;border-radius:12px;padding:12px 14px;font-size:.86rem}
 .ik-miss ul{margin:6px 0 0;padding-left:18px;max-height:200px;overflow:auto}
@@ -381,20 +390,51 @@
     return out.join("\n");
   }
   async function openItem(id) {
-    S.open = id; S.item = null; S.busy = true; S.reqOpen = false; S.reqMade = null;
+    if (S.last !== id) { topTab = "docs"; S.last = id; } S.open = id; S.item = null; S.busy = true; S.reqOpen = false; S.reqMade = null;
     body.innerHTML = `<div class="wpa-empty">Opening…</div>`;
     try { S.item = await call("item?id=" + encodeURIComponent(id)); } catch (e) { S.busy = false; S.open = null; body.innerHTML = `<div class="wpa-empty">Couldn't open it: ${esc(e.message)}</div>`; return; }
     S.busy = false; drawItem(); badge();
     const r = S.list && S.list.rows.find((x) => x.id === id); if (r && !r.admin_seen && r.status === "submitted") r.admin_seen = new Date().toISOString();
   }
-  // Top of an opened form: only what the client has shared, by document name, in the form's order. Files whose question is no
-  // longer on the form are listed under "Other files", so nothing sent is ever missed.
-  function sharedCard(r, form, docs, name) {
-    if (r.docs_destroyed_at) return `<div class="wpa-card wide ik-shared"><h3>Documents shared by ${esc(name)}</h3><span class="ik-note">${r.docs_destroyed_count || 0} uploaded document${r.docs_destroyed_count === 1 ? " was" : "s were"} permanently deleted on ${when(r.docs_destroyed_at)}.</span></div>`;
-    const known = new Set(form.docs.map((x) => x.k));
+  // Top of an opened form: three tabs. Documents = only what the client shared, by name (files whose question is no longer on
+  // the form are under "Other files", so nothing sent is missed); Info filled = every answer given; Missing = required
+  // documents and required answers still to come (the same list the client sees). The regular form follows below.
+  let topTab = "docs";
+  function topCard(r, form, docs, A, missing, sec, name) {
+    const known = new Set(form.docs.map((x) => x.k)), n1 = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
     const groups = form.docs.map((x) => [x.l, docs.filter((y) => y.doc_key === x.k)]).concat([["Other files", docs.filter((y) => !known.has(y.doc_key))]]).filter(([, f]) => f.length);
-    return `<div class="wpa-card wide ik-shared"><div class="ik-top"><h3>Documents shared by ${esc(name)} (${docs.length})</h3>${docs.length ? `<button class="dl" type="button" id="ikToForm">Go to the form ↓</button>` : ""}</div>
-      ${groups.length ? `<div class="ik-shl">${groups.map(([l, f]) => `<div class="ik-shg"><b>${esc(l)}</b>${f.map((y) => `<div class="ik-shf"><button type="button" class="ik-shn" data-view="${y.id}" data-name="${esc(y.name)}" title="View ${esc(y.name)}">${esc(y.name)}<small>${kb(y.size)} · ${when(y.uploaded)}</small></button><button class="dl" type="button" data-view="${y.id}" data-name="${esc(y.name)}" aria-label="View ${esc(y.name)}">View</button><button class="dl" type="button" data-dl="${y.id}" data-name="${esc(y.name)}" aria-label="Download ${esc(y.name)}">Download</button></div>`).join("")}</div>`).join("")}</div>` : `<span class="ik-note">Nothing shared yet.</span>`}</div>`;
+    const docsHtml = r.docs_destroyed_at ? `<span class="ik-note">${n1(r.docs_destroyed_count || 0, "uploaded document")} permanently deleted on ${when(r.docs_destroyed_at)}.</span>`
+      : groups.length ? `<div class="ik-shl">${groups.map(([l, f]) => `<div class="ik-shg"><b>${esc(l)}</b>${f.map((y) => `<div class="ik-shf"><button type="button" class="ik-shn" data-view="${y.id}" data-name="${esc(y.name)}" title="View ${esc(y.name)}">${esc(y.name)}<small>${kb(y.size)} · ${when(y.uploaded)}</small></button><button class="dl" type="button" data-view="${y.id}" data-name="${esc(y.name)}" aria-label="View ${esc(y.name)}">View</button><button class="dl" type="button" data-dl="${y.id}" data-name="${esc(y.name)}" aria-label="Download ${esc(y.name)}">Download</button></div>`).join("")}</div>`).join("")}</div>` : `<span class="ik-note">Nothing shared yet.</span>`;
+    // answers: only what's filled
+    const F = A.map((x) => (x.reps ? { ...x, reps: x.reps.filter((q) => q.length) } : x)).filter((x) => (x.reps || x.pairs).length);
+    const filled = F.reduce((n, x) => n + (x.reps ? x.reps.reduce((m, q) => m + q.length, 0) : x.pairs.length), 0);
+    const infoHtml = F.length ? `<div class="ik-inf">${F.map(sec).join("")}</div>` : `<span class="ik-note">Nothing filled in yet.</span>`;
+    // missing: documents, then answers by section ("Section: question", "Section #2: question")
+    const mDocs = missing.filter((x) => x.startsWith("Document: ")).map((x) => x.slice(10)), by = new Map();
+    missing.filter((x) => !x.startsWith("Document: ")).forEach((x) => {
+      const t = form.sections.map((q) => q.title).filter((q) => x.startsWith(q)).sort((a, b) => b.length - a.length)[0] || "";
+      const m = x.slice(t.length).match(/^( #\d+)?: ([\s\S]*)$/), k = t + ((m && m[1]) || ""), v = m ? m[2] : x;
+      by.set(k, (by.get(k) || []).concat(v));
+    });
+    const mInfo = missing.length - mDocs.length;
+    const opt = r.docs_destroyed_at ? [] : form.docs.filter((x) => !x.r && C.when(x.if, r.data) && !docs.some((y) => y.doc_key === x.k));
+    const missHtml = `<div class="ik-mis"><section><h4>Missing documents (${mDocs.length})</h4>${mDocs.length ? `<ul>${mDocs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<span class="ik-note">Every required document is in.</span>`}
+        ${opt.length ? `<details><summary>Optional, not uploaded (${opt.length})</summary><ul>${opt.map((x) => `<li>${esc(x.l)}</li>`).join("")}</ul></details>` : ""}</section>
+      <section><h4>Missing info (${mInfo})</h4>${mInfo ? [...by].map(([t, L]) => `${t ? `<b>${esc(t)}</b>` : ""}<ul>${L.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`).join("") : `<span class="ik-note">Every required answer is filled in.</span>`}</section></div>
+      ${missing.length ? `<div class="ik-acts" style="margin-top:12px"><button class="ik-btn" type="button" id="ikAskMiss">Message the client about these</button></div>` : ""}`;
+    const T = [["docs", "Documents", docs.length, docsHtml], ["info", "Info filled", filled, infoHtml], ["miss", "Missing", missing.length, missHtml]];
+    return `<div class="wpa-card wide ik-shared"><div class="ik-top"><h3>${esc(name)}</h3><button class="dl" type="button" id="ikToForm">Go to the form ↓</button></div>
+      <div class="ik-tabs" role="tablist" aria-label="What the client sent">${T.map(([k, l, n]) => `<button type="button" role="tab" id="ikT_${k}" data-top="${k}" aria-controls="ikP_${k}" aria-selected="${topTab === k}"${topTab === k ? "" : ' tabindex="-1"'}>${l} <span class="ik-tn${k === "miss" && n ? " warn" : ""}">${n}</span></button>`).join("")}</div>
+      ${T.map(([k, , , h]) => `<div role="tabpanel" id="ikP_${k}" aria-labelledby="ikT_${k}"${topTab === k ? "" : " hidden"}>${h}</div>`).join("")}</div>`;
+  }
+  function wireTop() {
+    const B = [...body.querySelectorAll("[data-top]")], show = (k) => { topTab = k;
+      B.forEach((b) => { const on = b.dataset.top === k; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; body.querySelector("#ikP_" + b.dataset.top).hidden = !on; }); };
+    B.forEach((b, i) => { b.onclick = () => show(b.dataset.top);
+      b.onkeydown = (e) => { const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (d) { const n = B[(i + d + B.length) % B.length]; show(n.dataset.top); n.focus(); } }; });
+    body.querySelector("#ikToForm").onclick = () => body.querySelector("#ikForm").scrollIntoView({ behavior: "smooth", block: "start" });
+    // fills the message box in "Live status & messages"; nothing is sent until Send is pressed there
+    const a = body.querySelector("#ikAskMiss"); if (a) a.onclick = () => { const m = body.querySelector("#ikNudgeMiss"); if (m) m.click(); body.querySelector("#ikLive").scrollIntoView({ behavior: "smooth", block: "start" }); };
   }
   function drawItem() {
     const { row: r, docs, missing } = S.item, asked = new Set(S.item.asked || []), form = C.formOf(r, S.item.extra, asked);
@@ -414,7 +454,7 @@
     const phone = String(c.phone || r.acct_phone || "").replace(/[^\d+]/g, "");
     body.innerHTML = `<div class="ik-wrap">
       <div><button class="dl" type="button" id="ikBack">← All intake forms</button></div>
-      ${sharedCard(r, form, docs, name)}
+      ${topCard(r, form, docs, A, missing, sec, name)}
       <div class="wpa-card wide" id="ikForm"><div class="ik-top"><div><small class="ik-note">${esc(form.name)}</small><h3 style="font-size:1.3rem">${esc(name)}</h3>
           <div class="ik-note">${esc(stat)}${r.invite_label ? ` · personal link: ${esc(r.invite_label)}` : ""}</div>
           ${r.partner_id ? `<div style="margin-top:6px"><span class="ik-badge sub">Partner form</span> Sent by <b>${esc(r.partner_firm || "a partner firm")}</b>${r.partner_licence ? ` · ${esc(r.partner_licence)}` : ""}${r.partner_email ? ` · <a href="mailto:${esc(r.partner_email)}">${esc(r.partner_email)}</a>` : ""} · firm's status: ${esc(stLabel(r.partner_status || "new"))}${r.partner_downloads ? ` · firm downloaded the ZIP ${r.partner_downloads}×` : ""}</div>` : ""}
@@ -447,7 +487,7 @@
         <p class="ik-note" style="margin:0">Only you can see this page. Files are stored privately and are never public.</p></div></div>`;
     const $ = (s) => body.querySelector(s), msg = (t) => $("#ikMsg").textContent = t;
     $("#ikBack").onclick = back;
-    const tf = $("#ikToForm"); if (tf) tf.onclick = () => $("#ikForm").scrollIntoView({ behavior: "smooth", block: "start" });
+    wireTop();
     const asmCtx = { name, form, docs, missing, rep: null };
     driveCard($("#ikDrive"), r, name, form, docs, asmCtx);
     if (window.WPAssemble && !r.docs_destroyed_at) window.WPAssemble.card($("#ikAsm"), KEY, asmCtx); else $("#ikAsm").remove();
