@@ -107,16 +107,17 @@ export async function analyticsDigest(env, now = new Date()) {
   return r;
 }
 
-export function formatPortalDwell(board, { page, path, where, dev, src, earlier, dur }) {
+export function formatPortalDwell(board, { page, path, where, dev, src, earlier, dur, vid }) {
   const spent = Math.min(86400, Math.max(0, parseInt(dur, 10) || 0));
   return [
     `👀 ${board.name} · visitor reading for ${mins(spent)}`,
     `${board.email} · ${board.host}`,
-    `📄 ${page || "page"}${path ? ` (${path})` : ""}`,
+    `🌐 ${page || "page"}${path ? ` (${path})` : ""}`,
     "📌 Whole page",
     `📍 ${where || "location unknown"} · ${dev || "device?"} · from ${src || "Direct"}`,
     earlier ? `🔁 Returning visitor (${earlier} earlier page view${earlier === 1 ? "" : "s"})` : "🆕 First visit",
     `⏱ ${mins(spent)} on the page so far`,
+    ...(vid ? [`🔎 This visitor: https://workerpool.ca/admin/#visitor=${vid}`] : []),
   ].join("\n");
 }
 
@@ -139,6 +140,6 @@ export async function portalDwellAlert(env, { portal, page, path, dur, vid, visi
     const before = await env.DB.prepare(`SELECT COUNT(*) AS n FROM jn_visits WHERE vid = ?1 AND id != ?2`).bind(vid, visitId).first();
     const earlier = before && before.n ? before.n : 0;
     const where = [cf && cf.city, cf && cf.region, cf && cf.country].filter(Boolean).join(", ");
-    return await alert(env, "dwell", formatPortalDwell(board, { page, path, where, dev, src, earlier, dur: spent }));
+    return await alert(env, "dwell", formatPortalDwell(board, { page, path, where, dev, src, earlier, dur: spent, vid }));
   } catch { return false; }
 }

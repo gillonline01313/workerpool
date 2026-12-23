@@ -6,7 +6,7 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const when = (t) => t ? new Date(t).toLocaleString("en-CA", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "–";
   const money = (c) => "$" + ((c || 0) / 100).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  let KEY = "", body = null, D = null, open = null, detail = null, q = "", adding = false, made = null;
+  let KEY = "", body = null, D = null, open = null, detail = null, act = null, q = "", adding = false, made = null;
   const KINDS = [["rcic", "Regulated Canadian Immigration Consultant (RCIC)"], ["lawyer", "Lawyer"], ["paralegal", "Paralegal (Law Society of Ontario)"], ["notary", "Notary (Quebec)"], ["firm", "Immigration law or consulting firm"]];
   const PROV = ["Alberta", "British Columbia", "Manitoba", "New Brunswick", "Newfoundland and Labrador", "Nova Scotia", "Ontario", "Prince Edward Island", "Quebec", "Saskatchewan", "Northwest Territories", "Nunavut", "Yukon", "Outside Canada"];
   const lbl = (t, inner, extra = "") => `<label style="display:flex;flex-direction:column;gap:4px;font-size:.78rem;font-weight:600;color:var(--muted)${extra}">${t}${inner}</label>`;
@@ -82,6 +82,70 @@
     if ($("#pvEm")) $("#pvEm").onclick = async () => { if (!confirm(`Open ${p.firm}'s client files with the emergency passcode for 60 minutes? This is logged with your reason.`)) return;
       try { const r = await post("emergency", { id: p.id, passcode: $("#pvP").value, reason: $("#pvRe").value }); m(`Emergency access open until ${when(r.until)}. Its files now show in your tabs.`); } catch (e) { m(e.message); } };
   }
+  // Activity: what the firm did, what its clients did and every error it saw. Never whose file it was.
+  const AF = [["all", "All"], ["bad", "Problems"], ["sign", "Sign-ins"], ["client", "Client files"], ["money", "Billing"]];
+  function activityHtml(p) {
+    const on = act && act.id === p.id;
+    return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px" id="ptAct">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><b style="font-size:.95rem">Activity and problems</b>
+        <button class="ik-btn${on ? " g" : ""}" type="button" id="acGo">${on ? "Hide" : "View activity"}</button></div>
+      ${on ? activityList() : `<span class="ik-note">Sign-ins, links, client forms, payments and any error they saw.${p.problems ? ` <b style="color:#b3412e">${p.problems} problem${p.problems === 1 ? "" : "s"} in the last 7 days.</b>` : ""}</span>`}</div>`;
+  }
+  function activityList() {
+    if (act.err) return `<span class="ik-note" style="color:#b3412e">Couldn't load the activity: ${esc(act.err)}</span>`;
+    if (!act.d) return `<span class="ik-note">Loading…</span>`;
+    const d = act.d, L = d.rows.filter((x) => act.f === "all" || (act.f === "bad" ? x.bad : x.group === act.f));
+    return `<div class="pa-ck">${d.checks.map((c) => `<span class="${c.ok ? "ok" : c.soft ? "" : "no"}">${c.ok ? "✓" : c.soft ? "–" : "!"} ${esc(c.text)}</span>`).join("")}</div>
+      ${clientBar(d)}
+      <div class="pa-f">${AF.map(([k, t]) => `<button type="button" data-af="${k}" aria-pressed="${act.f === k}">${t}${k === "bad" ? ` (${d.rows.filter((x) => x.bad).length})` : ""}</button>`).join("")}<button type="button" id="acRe">↻ Refresh</button></div>
+      <div class="pa-l">${L.slice(0, act.n).map((x) => `<div class="pa-i${x.bad ? " bad" : ""}"><div><b>${esc(x.text)}</b>${x.bad && !/failed$|^Error/.test(x.text) ? ` <span class="pa-b">Failed</span>` : ""}${x.n > 1 ? ` <span class="ik-note">×${x.n}</span>` : ""}</div>
+        ${x.who || x.open ? `<div>${x.who ? `👤 <b>${esc(x.who)}</b>` : ""}${x.open ? ` <a href="#${esc(x.open)}">Open file →</a>` : ""}</div>` : ""}
+        ${x.detail ? `<div>${esc(x.detail)}${x.tail ? " " + when(x.tail) : ""}</div>` : ""}<div class="ik-note">${when(x.at)}${x.dev ? " · " + esc(x.dev) : ""}${x.bad && x.code ? " · code " + x.code : ""}</div></div>`).join("") || `<span class="ik-note">${act.f === "bad" ? "No problems recorded." : "Nothing here yet."}</span>`}</div>
+      ${L.length > act.n ? `<div><button class="ik-btn g" type="button" id="acMore">Show more (${L.length - act.n})</button></div>` : ""}
+      <span class="ik-note">Errors and portal actions are recorded from Dec 23, 2026 and kept for 90 days; links, forms and payments go back to when the firm joined.</span>`;
+  }
+  // Who the clients are: hidden for a paying firm until emergency access (passcode + reason, 60 minutes) or the firm's permission.
+  function clientBar(d) {
+    if (d.names) return d.open ? `<div class="pa-c on"><span><b>Client details are open</b> until ${when(d.open.until)} (${d.open.kind === "emergency" ? "emergency access" : "the firm's permission"}). What you open is logged.</span><button class="ik-btn red" type="button" id="acEnd">Close access now</button></div>` : "";
+    if (!act.em) return `<div class="pa-c"><span>🔒 Client names and files are hidden: this firm pays.</span><button class="ik-btn g" type="button" id="acEm">See client details</button></div>`;
+    return `<form class="pa-c" id="acForm"><b>Emergency access to client details</b>
+      ${d.passcode ? `<span class="ik-note">For exceptional cases only. Opens this firm's client names and files for 60 minutes. Your reason and what you open are logged; the firm isn't told.</span>
+        ${lbl("Reason (logged)", `<input class="ik-in" id="acWhy" maxlength="300" placeholder="e.g. client can't open their form">`)}${lbl("Emergency passcode", `<input class="ik-in" id="acPc" type="password" autocomplete="off">`)}`
+      : `<span class="ik-note"><b>Set your emergency passcode first.</b> It's separate from your admin key and works for every paying firm. Keep it somewhere safe: it can't be recovered.</span>
+        ${lbl("New passcode (10+ characters)", `<input class="ik-in" id="acN1" type="password" autocomplete="new-password">`)}${lbl("Type it again", `<input class="ik-in" id="acN2" type="password" autocomplete="new-password">`)}`}
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ik-btn" type="submit">${d.passcode ? "Open for 60 minutes" : "Save passcode"}</button><button class="ik-btn g" type="button" id="acNo">Cancel</button><button class="ik-btn g" type="button" id="acAsk">Ask the firm instead</button></div>
+      <span class="ik-note" id="acMsg" role="alert" style="color:#b3412e">${esc(act.msg || "")}</span></form>`;
+  }
+  function activityWire(p) {
+    const box = body.querySelector("#ptAct"); if (!box) return;
+    const redraw = () => { const b = body.querySelector("#ptAct"); if (b) { b.outerHTML = activityHtml(p); activityWire(p); } };
+    const get = async () => { try { const d = await call("activity?id=" + encodeURIComponent(p.id)); if (act && act.id === p.id) { act.d = d; act.err = ""; } } catch (e) { if (act) act.err = e.message; } redraw(); };
+    box.querySelector("#acGo").onclick = () => { if (act && act.id === p.id) { act = null; return redraw(); } act = { id: p.id, f: "all", n: 25, d: null }; redraw(); get(); };
+    box.querySelectorAll("[data-af]").forEach((b) => b.onclick = () => { act.f = b.dataset.af; act.n = 25; redraw(); });
+    const $a = (s) => box.querySelector(s), say = (t) => { $a("#acMsg").textContent = t; };
+    if ($a("#acEm")) $a("#acEm").onclick = () => { act.em = true; act.msg = ""; redraw(); const i = body.querySelector("#acForm input"); if (i) i.focus(); };
+    if ($a("#acNo")) $a("#acNo").onclick = () => { act.em = false; redraw(); };
+    if ($a("#acAsk")) $a("#acAsk").onclick = () => { act.em = false; redraw(); const r = body.querySelector("#pvR"), b = body.querySelector("#ptPriv"); if (b) b.scrollIntoView({ block: "center" }); if (r) r.focus({ preventScroll: true }); };
+    if ($a("#acEnd")) $a("#acEnd").onclick = async (e) => { e.target.disabled = true; try { await post("access-end", { id: p.id }); act.em = false; await get(); privacyBox(p); } catch (x) { alert(x.message); e.target.disabled = false; } };
+    if ($a("#acForm")) $a("#acForm").onsubmit = async (e) => {
+      e.preventDefault(); const btn = $a("#acForm button[type=submit]");
+      try {
+        if (act.d.passcode) {
+          if ($a("#acWhy").value.trim().length < 5) return say("Write the reason first.");
+          if (!$a("#acPc").value) return say("Type the emergency passcode.");
+          btn.disabled = true; await post("emergency", { id: p.id, passcode: $a("#acPc").value, reason: $a("#acWhy").value }); act.em = false; act.f = "client";
+        } else {
+          if ($a("#acN1").value.length < 10) return say("Use at least 10 characters.");
+          if ($a("#acN1").value !== $a("#acN2").value) return say("The two passcodes don't match.");
+          btn.disabled = true; await post("passcode-set", { passcode: $a("#acN1").value }); act.msg = "Passcode saved ✓ Now write the reason and type it to open.";
+        }
+        await get(); privacyBox(p);
+      } catch (x) { btn.disabled = false; say(x.message); }
+    };
+    const re = box.querySelector("#acRe"), mo = box.querySelector("#acMore");
+    if (re) re.onclick = () => { re.textContent = "Loading…"; get(); };
+    if (mo) mo.onclick = () => { act.n += 50; redraw(); };
+  }
   function passcodeHtml() {
     return `<details style="border:1px solid var(--line);border-radius:12px;padding:12px"><summary style="cursor:pointer;font-weight:700;font-size:.9rem">Emergency passcode (paying firms' files)</summary>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:10px">
@@ -106,10 +170,15 @@
 .ik-note{font-size:.8rem;color:var(--muted)}.ik-row{cursor:pointer}.ik-row:hover td{background:var(--accent-soft)}
 .ik-row.new td{background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .ik-badge{display:inline-block;font-size:.68rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.pa-b{display:inline-block;font-size:.7rem;font-weight:700;padding:2px 8px;border-radius:999px;background:#f6e0da;color:#8a2d1d;white-space:nowrap}
+.pa-c{display:flex;flex-direction:column;align-items:flex-start;gap:8px;border-radius:12px;padding:10px 12px;background:var(--accent-soft);font-size:.88rem}.pa-c label{width:100%;max-width:340px}.pa-c.on{background:#f6ebdc;color:#5a3a12}
+.pa-ck{display:flex;flex-direction:column;gap:3px;font-size:.88rem;color:var(--muted)}.pa-ck .ok{color:var(--fg)}.pa-ck .no{color:#b3412e;font-weight:600}
+.pa-f{display:flex;gap:6px;flex-wrap:wrap}.pa-f button{font:inherit;font-size:.82rem;font-weight:600;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--fg);cursor:pointer}.pa-f button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}
+.pa-l{display:flex;flex-direction:column}.pa-i{padding:9px 2px 9px 10px;border-top:1px solid var(--line);border-left:3px solid transparent;font-size:.88rem;display:flex;flex-direction:column;gap:2px}.pa-i.bad{border-left-color:#b3412e}
 .ik-badge.sub{background:var(--accent-soft);color:var(--fg);border-color:transparent}.ik-badge.edit{background:#f6ebdc;color:#7a4a17;border-color:transparent}`;
   async function load(key, el) {
     KEY = key; body = el;
-    if (!document.getElementById("ikCss") && !document.getElementById("ptCss")) { const s = document.createElement("style"); s.id = "ptCss"; s.textContent = css; document.head.appendChild(s); }
+    if (!document.getElementById("ptCss")) { const s = document.createElement("style"); s.id = "ptCss"; s.textContent = css; document.head.appendChild(s); }
     // the dashboard refreshes every minute: don't wipe something the admin is typing in
     if (D && body.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
     try { D = await call("list"); if (open) detail = await call("ledger?id=" + encodeURIComponent(open)); }
@@ -137,7 +206,7 @@
         ${L.length ? `<div class="wpa-tbl"><table><thead><tr><th>Firm</th><th>Contact</th><th>Status</th><th>Price per form</th><th>Forms left</th><th>Links</th><th>Forms</th><th>Paid</th><th>Joined</th></tr></thead><tbody>
           ${L.map((p) => `<tr class="ik-row${open === p.id ? " new" : ""}" data-p="${p.id}" tabindex="0"><td><b>${esc(p.firm)}</b><br><span class="ik-note">${esc(p.kind_label)} · ${esc(p.licence)}</span></td>
             <td>${esc(p.contact)}<br><span class="ik-note">${esc(p.email)} · ${esc(p.phone)}</span></td>
-            <td>${p.status === "active" && notSetUp(p) ? `<span class="ik-badge edit" title="You signed them up; they haven't set their password yet">Invited · not set up</span>` : p.status === "active" ? `<span class="ik-badge sub">Active</span>` : p.status === "pending" ? `<span class="ik-badge new" style="background:var(--accent);color:var(--surface);border-color:var(--accent)">Needs approval</span>` : p.status === "declined" ? `<span class="ik-badge">Declined</span>` : `<span class="ik-badge edit">Paused</span>`}</td>
+            <td>${p.status === "active" && notSetUp(p) ? `<span class="ik-badge edit" title="You signed them up; they haven't set their password yet">Invited · not set up</span>` : p.status === "active" ? `<span class="ik-badge sub">Active</span>` : p.status === "pending" ? `<span class="ik-badge new" style="background:var(--accent);color:var(--surface);border-color:var(--accent)">Needs approval</span>` : p.status === "declined" ? `<span class="ik-badge">Declined</span>` : `<span class="ik-badge edit">Paused</span>`}${p.problems ? `<br><span class="pa-b">${p.problems} problem${p.problems === 1 ? "" : "s"} this week</span>` : ""}</td>
             <td>TR ${pm(priceOf(p, "tr"))} · PR ${pm(priceOf(p, "pr"))}${p.complimentary ? `<br><span class="ik-badge sub">Complimentary</span>` : custom(p) || (p.own && (Object.values(p.own.credit).some((v) => v !== null) || Object.values(p.own.monthly).some((v) => v !== null))) ? `<br><span class="ik-badge sub">Own prices</span>` : ""}</td>
             <td>${credText(p, "tr")} · ${credText(p, "pr")}</td><td>${p.links}</td><td>${p.submitted} submitted${p.filling ? ` · ${p.filling} filling` : ""}</td><td>${money(p.paid)}</td>
             <td>${when(p.created)}<br><span class="ik-note">Last sign-in ${when(p.last_login)}</span></td></tr>
@@ -157,6 +226,7 @@
       ${notSetUp(p) ? `<div style="background:#f6ebdc;color:#5a3a12;border-radius:12px;padding:10px 14px;font-size:.88rem;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
         <span><b>Not set up yet.</b> You signed this firm up ${when(p.invited_at || p.created)}; they haven't chosen a password. A set-up link works for 14 days.</span>
         <button class="ik-btn g" type="button" id="ptLink">New set-up link</button><button class="ik-btn g" type="button" id="ptLinkSend">Email a new set-up link</button></div>` : ""}
+      ${activityHtml(p)}
       ${firmToolsHtml(p)}
       ${privacyHtml(p)}
       <div style="border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px">
@@ -252,7 +322,7 @@
     if (!open) return;
     const p = D.rows.find((x) => x.id === open), msg = (t) => $("#ptMsg").textContent = t;
     const refresh = async () => { D = await call("list"); detail = await call("ledger?id=" + encodeURIComponent(open)); draw(); };
-    privacyBox(p);
+    privacyBox(p); activityWire(p);
     const tp = $("#ptTP"); if (tp) tp.onsubmit = async (e) => { e.preventDefault(); const credit = {}, monthly = {};
       body.querySelectorAll("[data-fc]").forEach((i) => credit[i.dataset.fc] = i.value); body.querySelectorAll("[data-fm]").forEach((i) => monthly[i.dataset.fm] = i.value);
       try { await post("tool-prices", { id: open, credit, monthly }); await refresh(); msg("Prices saved ✓"); } catch (x) { msg(x.message); } };

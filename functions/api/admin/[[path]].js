@@ -30,6 +30,14 @@ export async function onRequestGet({ request, env, params }) {
     const r = await env.DB.prepare(`SELECT *, CASE WHEN ${botSql()} THEN 1 ELSE 0 END AS is_bot FROM visits WHERE t >= ?1 ORDER BY t DESC LIMIT 20000`).bind(since).all();
     return json({ ok: true, rows: r.results });
   }
+  if (route === "visitor") {   // one visitor's page views, newest first, on workerpool.ca or a job board (a "visitor reading" alert opens it)
+    const vid = url.searchParams.get("vid") || "";
+    if (!/^[A-Za-z0-9_-]{6,64}$/.test(vid)) return json({ ok: false, error: "That visitor link isn't right." }, 400);
+    const get = async (sql) => { try { return (await env.DB.prepare(sql).bind(vid).all()).results; } catch { return []; } };
+    const rows = [...await get(`SELECT * FROM visits WHERE vid = ?1 ORDER BY t DESC LIMIT 500`),
+      ...(await get(`SELECT * FROM jn_visits WHERE vid = ?1 ORDER BY t DESC LIMIT 500`)).map((x) => ({ ...x, page: `${x.portal} ${x.path || x.page || ""}`.trim() }))];
+    return json({ ok: true, rows: rows.sort((a, b) => (a.t < b.t ? 1 : -1)) });
+  }
   if (route === "calc-emails") { // "Email me my results" requests from the calculators (functions/api/calc-email.js)
     await ensureCalcEmails(env);
     const r = await env.DB.prepare(`SELECT id, t, email, calc, name, page, total, max, verdict, alerts, country, region, city, sent, payload FROM calc_emails
