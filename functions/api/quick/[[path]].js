@@ -10,7 +10,7 @@
 import { scopeOf, own, charge, needCredit, asFirmOr, denySql } from "../../_scope.js";
 import { firmInbox, noticeFrom } from "../../_ptools.js";
 import { json, readJson, str, isEmail, sendEmail, randomToken, fileName, fileCheck, fileResponse, FILE_MAX } from "../../_lib.js";
-import { rcicTables, rcicList, asRcic, quotedFrom } from "../../_rcic.js";
+import { rcicTables, rcicList, asRcic, quotedFrom, rcicAlert, rcicEmail, resendPost } from "../../_rcic.js";
 async function sendR(env, rcicId, to, subject, text, replyTo, opts) { const x = await asRcic(env, rcicId, text, opts); return sendEmail(env, to, subject, x.text, replyTo, x.opts); }
 // The consent a client gives: to WorkerPool, or (a partner firm's form) to that firm.
 async function consentOf(env, r) {
@@ -235,15 +235,17 @@ ${r.partner_id ? `Open it in your partner portal: ${site(env)}/partners/ (Tempor
   const subject = `${resub ? "Updated" : "New"}${miss.length ? " (partial)" : ""} temporary form: ${r.name || "client"} – ${spec.title}`.slice(0, 200);
   const base = env.MAIL_FROM || "WorkerPool <noreply@workerpool.ca>";
   const from = nf.opts.fromName ? quotedFrom(nf.opts.fromName, (base.match(/<([^>]+)>/) || [, base])[1]) : base;   // the file's firm or RCIC
-  const body = { from, to: [to], subject, text, ...(r.email && isEmail(r.email) ? { reply_to: r.email } : {}), ...(attach.length ? { attachments: attach } : {}) };
+  const body = { from, to: [to], subject, text, ...(r.email && isEmail(r.email) ? { reply_to: [r.email, rcicEmail(nf.opts.rcAlert)].filter(Boolean) } : {}), ...(attach.length ? { attachments: attach } : {}) };
   try {
-    let res = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    let res = await resendPost( { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!res.ok && attach.length) {   // if the attachments were refused, still send the answers
       delete body.attachments; body.text = text.replace(/\n\d+ files? (is|are) attached to this email\./, "\nThe documents couldn't be attached. Download them in the admin.");
-      res = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      res = await resendPost( { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
     }
     return res.ok;
   } catch { return false; }
+  // the RCIC: who sent what and what's missing; the answers and documents themselves stay in the admin
+  finally { if (nf.opts.rcAlert) await rcicAlert(env, nf.opts.rcAlert, { client: r.email, subject, text: text.replace(/\nANSWERS\n[\s\S]*$/, "\n").replace(/\n\d+ files? (is|are) attached to this email\.[^\n]*/, "").replace(/Your note: [^\n]*\n/, "") + "\nAsk WorkerPool for the answers and documents." }); }
 }
 
 /* ======================= admin ======================= */

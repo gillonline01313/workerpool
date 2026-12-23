@@ -23,7 +23,7 @@
 import { scopeOf, own, charge, needCredit, denySql } from "../../_scope.js";
 import { firmizeMsg, rcicOfFirm, firmInbox, noticeFrom } from "../../_ptools.js";
 import { json, readJson, str, isEmail, randomToken, fileName, fileCheck, FILE_MAX, sendEmail } from "../../_lib.js";
-import { rcicFromName, quotedFrom, rcicReplyTo } from "../../_rcic.js";
+import { rcicFromName, quotedFrom, rcicReplyTo, rcicCopy, resendPost } from "../../_rcic.js";
 import { FROM, ensureMailTables, logSend } from "../../_mail.js";
 import { tgReview } from "../../_telegram.js";
 
@@ -549,7 +549,7 @@ ${message ? `<p style="margin:0 0 12px;white-space:pre-wrap;background:#f3f6f5;b
   const msg = { from: nf.opts.fromName ? quotedFrom(nf.opts.fromName, from) : `WorkerPool <${from}>`, to: [to], reply_to: r.partner_id && isEmail(rc.email) ? rc.email : nf.opts.fromName ? rcicReplyTo(env) : env.BULK_REPLY_TO || from, subject, text, html, ...(attachments.length ? { attachments } : {}) };
   let res;
   try {
-    const x = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(msg) });
+    const x = await resendPost( { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(msg) });
     const j = await x.json().catch(() => ({}));
     res = x.ok ? { ok: true } : { ok: false, error: "The email couldn't be sent: " + (j.message || String(x.status)).slice(0, 300) };
   } catch (e) { res = { ok: false, error: "The email couldn't be sent: " + String(e.message || e).slice(0, 300) }; }
@@ -599,13 +599,14 @@ export async function clientCopy(env, r, responseId) {
 <p style="margin:0 0 18px"><a href="${escH(link)}" style="display:inline-block;background:#24514b;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px">Open my certified file</a></p>
 <p style="margin:0;font-size:13px;color:#5a696b">Keep this link private. If the button doesn't work, copy this link: ${escH(link)}</p>
 ${c ? `<p style="margin:16px 0 0;font-size:13px;color:#5a696b">${escH(c.name)}, Regulated Canadian Immigration Consultant${c.licence ? ` (CICC licence ${escH(c.licence)})` : ""}${c.firm ? `<br>${escH(c.firm)}` : ""}<br>Powered by WorkerPool Canada</p>` : ""}</div></div></body></html>`;
-  const msg = { from: fromHdr, to: [r.client_email], reply_to: c ? rcicReplyTo(env) : env.BULK_REPLY_TO || from, subject, text, html };
+  const msg = { from: fromHdr, to: [r.client_email], reply_to: c ? rcicReplyTo(env, c) : env.BULK_REPLY_TO || from, subject, text, html };
   let res = { ok: false, error: "Email isn't set up (RESEND_API_KEY)." };
   if (env.RESEND_API_KEY) {
     try { await firmizeMsg(env, r.partner_id, msg, { name: r.client_name, ref_type: "review", ref_id: r.id });
-    const x = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(msg) });
+    const x = await resendPost( { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(msg) });
       const j = await x.json().catch(() => ({})); res = x.ok ? { ok: true } : { ok: false, error: (j.message || String(x.status)).slice(0, 300) }; } catch (e) { res = { ok: false, error: String(e.message || e).slice(0, 300) }; }
   }
+  if (res.ok && c && !r.partner_id) await rcicCopy(env, c, { to: r.client_email, subject, text });
   if (res.ok) await env.DB.prepare(`UPDATE fr_forwards SET emailed_at = ?1, emailed_to = ?2 WHERE id = ?3`).bind(now(), r.client_email, id).run();
   await event(env, r.id, "forward", res.ok ? `Certified file link emailed to the client (${r.client_email}), works until ${until}` : `Couldn't email the client their certified file link: ${res.error}`);
   try {
@@ -711,6 +712,7 @@ async function addOriginal(request, env, reviewId, docId) {
 // "<RCIC> has sent your file for final review", from info@workerpool.ca, logged in admin → Email with receipts.
 async function clientEmail(env, r, docs, { update, again }) {
   if (!env.RESEND_API_KEY) return { ok: false, error: "Email isn't set up (RESEND_API_KEY)." };
+  const contact = await rcicContact(env, r);   // the RCIC's email as saved now
   const rc = rcicOf(r) || {}, link = reviewLink(env, r.token), base = FROM(env), from = (base.match(/<([^>]+)>/) || [])[1] || base;
   const rcLine = [rc.name, "RCIC" + (rc.licence ? `, CICC licence ${rc.licence}` : ""), rc.firm].filter(Boolean).join(" · ");
   const subject = `${rc.name} has sent your ${r.title} for final review${update && !again ? " (updated file)" : ""}`;
@@ -740,11 +742,11 @@ ${extra.map((p) => `<p style="margin:0 0 12px;white-space:pre-wrap">${escH(p)}</
 <b style="color:#1b2628">Sent by ${escH(rc.name)}</b><br>Regulated Canadian Immigration Consultant${rc.licence ? ` · CICC licence ${escH(rc.licence)}` : ""}${rc.firm ? `<br>${escH(rc.firm)}` : ""}</div></div>
 <p style="font-size:12px;color:#5a696b;margin:16px 4px 0">Sent through WorkerPool (workerpool.ca) on behalf of ${escH(rc.name)}. If the button doesn't work, copy this link into your browser: ${escH(link)}<br>Reply to this email with any question.</p>
 <img src="${site(env)}/api/mail-open?k=${track}" width="1" height="1" alt="" data-wp-open style="display:block;width:1px;height:1px;border:0;opacity:0"></div></body></html>`;
-  const msg = { from: rc.name ? quotedFrom(rcicFromName(rc), from) : `WorkerPool <${from}>`, to: [r.client_email], reply_to: rc.name ? rcicReplyTo(env) : env.BULK_REPLY_TO || from, subject, text, html };
+  const msg = { from: rc.name ? quotedFrom(rcicFromName(rc), from) : `WorkerPool <${from}>`, to: [r.client_email], reply_to: rc.name ? rcicReplyTo(env, contact || rc) : env.BULK_REPLY_TO || from, subject, text, html };
   let res;
   try {
     await firmizeMsg(env, r.partner_id, msg, { name: r.client_name, ref_type: "review", ref_id: r.id });
-    const x = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(msg) });
+    const x = await resendPost( { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(msg) });
     const j = await x.json().catch(() => ({}));
     res = x.ok ? { ok: true, id: j.id || null } : { ok: false, error: (j.message || String(x.status)).slice(0, 300) };
   } catch (e) { res = { ok: false, error: String(e.message || e).slice(0, 300) }; }
@@ -755,5 +757,6 @@ ${extra.map((p) => `<p style="margin:0 0 12px;white-space:pre-wrap">${escH(p)}</
     await logSend(env, { id: "review-" + crypto.randomUUID(), subject, body: text, audience: "Final review: " + r.client_name, total: 1, sent: res.ok ? 1 : 0, failed: res.ok ? 0 : 1, skipped: 0,
       error: res.error || null, style: "review", sender: rc.name, from: msg.from }, [msg], [{ name: r.client_name }], [res]);
   } catch {}
+  if (res.ok && contact && !r.partner_id) await rcicCopy(env, contact, { to: r.client_email, subject, text });
   return res.ok ? { ok: true } : { ok: false, error: "The email couldn't be sent: " + res.error };
 }

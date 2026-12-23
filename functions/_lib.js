@@ -1,3 +1,4 @@
+import { rcicCopy, rcicAlert, rcicEmail, resendPost } from "./_rcic.js";
 export const json = (o, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 export const str = (v, n) => (typeof v === "string" ? v.trim().slice(0, n) : "");
@@ -72,19 +73,28 @@ export const publicUser = (u) => ({ name: u.name, email: u.email, phone: u.phone
 // opts.fromName shows another sender name (e.g. a job board) on the same verified sending address.
 // opts.attachments: [{ filename, content (base64) }], passed to Resend as is. opts.html: an HTML body sent with the text one.
 export async function sendEmail(env, to, subject, text, replyTo, opts = {}) {
-  if (!env.RESEND_API_KEY || !to) return false;
-  // opts.replyTo wins: emails sent as an RCIC always reply to info@ (functions/_rcic.js)
-  const reply = [opts.replyTo, replyTo, env.REPLY_TO, env.ADMIN_EMAIL].find((e) => e && isEmail(e) && e !== to) || env.REPLY_TO || env.ADMIN_EMAIL;
+  // a notice about a client: the file's RCIC gets it too, whatever happens to WorkerPool's own (functions/_rcic.js)
+  const alertRcic = async () => { if (opts.rcAlert) await rcicAlert(env, opts.rcAlert, { client: replyTo, subject, text }).catch(() => {}); };
+  if (!env.RESEND_API_KEY || !to) { await alertRcic(); return false; }
+  // opts.replyTo wins: replies to emails sent as an RCIC go to info@ and the RCIC (functions/_rcic.js)
+  let reply = [opts.replyTo, replyTo, env.REPLY_TO, env.ADMIN_EMAIL].map((e) => [].concat(e || []).filter((x) => isEmail(x) && x !== to)).find((l) => l.length) || [env.REPLY_TO || env.ADMIN_EMAIL].filter(Boolean);
+  // answering the client from a notice keeps the RCIC on it
+  if (opts.rcAlert && replyTo && rcicEmail(opts.rcAlert) && !reply.includes(rcicEmail(opts.rcAlert))) reply = [...reply, rcicEmail(opts.rcAlert)];
+  if (reply.length < 2) reply = reply[0];
   let from = env.MAIL_FROM || "WorkerPool <noreply@workerpool.ca>";
   if (opts.fromName) { const addr = (from.match(/<([^>]+)>/) || [, from])[1]; from = `"${String(opts.fromName).replace(/[<>"\\\r\n]/g, "").trim()}" <${addr}>`; }
+  let sent = false;
   try {
-    const r = await fetch("https://api.resend.com/emails", {
+    const r = await resendPost( {
       method: "POST",
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({ from, to: [to], ...(opts.attachments && opts.attachments.length ? { attachments: opts.attachments } : {}), subject, text, ...(opts.html ? { html: opts.html } : {}), ...(reply ? { reply_to: reply } : {}) }),
     });
-    return r.ok;
-  } catch { return false; }
+    sent = r.ok;
+  } catch {}
+  if (sent && opts.rcCopy) await rcicCopy(env, opts.rcCopy, { to, subject, text, attachments: opts.attachments }).catch(() => {});
+  await alertRcic();
+  return sent;
 }
 
 /* ---------- live chat hours (8:00 to 23:00 Edmonton time, daily) ---------- */

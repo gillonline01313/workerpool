@@ -21,7 +21,7 @@
 //
 // Tables are created automatically. Files go to the private RESUMES R2 bucket under esign/.
 import { PDFDocument, StandardFonts, rgb, degrees } from "./_vendor/pdf-lib.js";
-import { rcicGet, rcicFromName, rcicReplyTo } from "./_rcic.js";
+import { rcicGet, rcicFromName, rcicReplyTo, rcicCopy, resendPost } from "./_rcic.js";
 import { sha256hex, isEmail } from "./_lib.js";
 import { firmFromName, rcicOfFirm } from "./_ptools.js";
 
@@ -157,7 +157,7 @@ export async function senderOf(env, e) {
     if (p) { const r = rcicOfFirm(p); return { from: r.name || p.firm, fromName: firmFromName(p), rc: null, replyTo: p.notify_email || p.email }; }
   }
   const rc = e.owner === "admin" && e.rcic_id ? await rcicGet(env, e.rcic_id).catch(() => null) : null;
-  if (rc) return { from: rc.name, fromName: rcicFromName(rc), rc, replyTo: rcicReplyTo(env) };
+  if (rc) return { from: rc.name, fromName: rcicFromName(rc), rc, replyTo: rcicReplyTo(env, rc) };
   const from = e.owner_name || "WorkerPool";
   return { from, fromName: `${from} via ${BRAND}`, rc: null };
 }
@@ -166,9 +166,9 @@ export async function mail(env, { to, subject, text, html, fromName, replyTo, at
   const addr = ((env.MAIL_FROM || "WorkerPool <noreply@workerpool.ca>").match(/<([^>]+)>/) || [, "noreply@workerpool.ca"])[1];
   const name = String(fromName || BRAND).replace(/[^\p{L}\p{N} .,'&|·-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 140);
   // eSign replies never fall back to the admin's own inbox: info@workerpool.ca (RCIC_REPLY_TO) unless a sender's address is given
-  const reply = [replyTo, rcicReplyTo(env)].find((e) => e && isEmail(e) && e !== to);
+  const list = [replyTo, rcicReplyTo(env)].map((e) => [].concat(e || []).filter((x) => isEmail(x) && x !== to)).find((l) => l.length) || [], reply = list.length > 1 ? list : list[0];
   try {
-    const r = await fetch("https://api.resend.com/emails", {
+    const r = await resendPost( {
       method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({ from: `"${name}" <${addr}>`, to: [to], subject, text, ...(html ? { html } : {}), ...(reply ? { reply_to: reply } : {}),
         ...(attachments && attachments.length ? { attachments } : {}) }),
@@ -193,7 +193,7 @@ const DO_NOT_SHARE = "Do not share this email or forward the link: it gives acce
 
 export async function sendInvite(env, e, r, reminder = false) {
   const link = await signLink(env, r);
-  const { from, fromName, replyTo } = await senderOf(env, e);
+  const { from, fromName, replyTo, rc } = await senderOf(env, e);
   const subject = `${reminder ? "Reminder: " : ""}Please sign: ${e.title}`;
   const text = `${from} sent you a document to review and sign${reminder ? " (reminder)" : ""}.\n\nDocument: ${e.title}\n${e.message ? `\nMessage from ${from}:\n${e.message}\n` : ""}\nReview and sign:\n${link}\n\n` +
     `You'll confirm a one-time code sent to this email address before signing.\n${e.expires_at ? `This request expires on ${fmtDate(e.expires_at)}.\n` : ""}\n${DO_NOT_SHARE}\n\nEnvelope ID: ${e.id}\nSent with ${BRAND} · ${SITE(env)}/esign/verify/`;
@@ -201,7 +201,9 @@ export async function sendInvite(env, e, r, reminder = false) {
     lines: [`<b>${escH(e.title)}</b>`, ...(e.message ? [`<i>${escH(e.message).replace(/\n/g, "<br>")}</i>`] : []), `Hello ${escH(r.name)},`],
     button: "REVIEW DOCUMENT", link,
     foot: [DO_NOT_SHARE, ...(e.expires_at ? [`This request expires on ${fmtDate(e.expires_at)}.`] : []), `Envelope ID: ${e.id}`, `Questions about the document? Reply to this email to reach ${escH(from)}.`] });
-  return mail(env, { to: r.email, subject, text, html, fromName, replyTo: replyTo || e.owner_email });
+  const ok = await mail(env, { to: r.email, subject, text, html, fromName, replyTo: replyTo || e.owner_email });
+  if (ok && rc) await rcicCopy(env, rc, { to: r.email, subject, text: text.replace(DO_NOT_SHARE, "") });   // the signing link is left out
+  return ok;
 }
 
 /* ======================= PDF: merge uploads ======================= */
@@ -529,7 +531,7 @@ const toB64 = (bytes) => { let s = ""; const c = 0x8000; for (let i = 0; i < byt
 const safeName = (t) => (latin(t).replace(/[^\w .()-]/g, "_").replace(/\s+/g, " ").trim().slice(0, 80) || "document");
 export async function sendCompleted(env, e, recipients, finalBytes) {
   const attach = finalBytes && finalBytes.byteLength < 9 * 1024 * 1024 ? [{ filename: `${safeName(e.title)} (signed).pdf`, content: toB64(finalBytes) }] : [];
-  const { from, fromName, replyTo: rcReply } = await senderOf(env, e);
+  const { from, fromName, replyTo: rcReply, rc } = await senderOf(env, e);
   const people = [...recipients.filter((r) => r.role === "signer" || r.role === "cc").map((r) => ({ r })), ...(e.owner_email ? [{ owner: true, email: e.owner_email, name: e.owner_name }] : [])];
   const seen = new Set();
   for (const p of people) {
@@ -548,6 +550,9 @@ export async function sendCompleted(env, e, recipients, finalBytes) {
       html: emailHtml({ heading: "Your document has been completed", lines, button: "VIEW COMPLETED DOCUMENT", link, foot: [`Check that a copy is genuine and unchanged at ${SITE(env)}/esign/verify/`, ...(p.owner ? [] : [DO_NOT_SHARE])] }) });
     if (p.r && p.r.role === "cc") await env.DB.prepare(`UPDATE esign_recipients SET sent_at = ?1, status = 'completed' WHERE id = ?2`).bind(now(), p.r.id).run();
   }
+  // the RCIC on the envelope: one copy for everyone's, with the signed PDF (unless they signed or were copied themselves)
+  if (rc && !seen.has(String(rc.email || "").trim().toLowerCase())) await rcicCopy(env, rc, { to: recipients.filter((r) => r.role === "signer" || r.role === "cc").map((r) => r.email), subject: `Completed: ${e.title}`, attachments: attach,
+    text: `All parties have signed "${e.title}".\n\n${attach.length ? "The completed document with its Certificate of Completion is attached." : "The completed document is too large to attach. Ask WorkerPool for it."}\n\nEnvelope ID: ${e.id}\nCheck that a copy is genuine: ${SITE(env)}/esign/verify/` });
 }
 
 /* ======================= routing ======================= */
