@@ -1,0 +1,15 @@
+    versionName=124.0.6367.219
+    topResumedActivity=ActivityRecord{74ab2ea u0 com.android.chrome/org.chromium.chrome.browser.customtabs.TranslucentCustomTabActivity t10}
+    * Hist  #0: ActivityRecord{74ab2ea u0 com.android.chrome/org.chromium.chrome.browser.customtabs.TranslucentCustomTabActivity t10}
+      * Hist  #1: ActivityRecord{5cdfaf7 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t9}
+-- new1
+    topResumedActivity=ActivityRecord{bcfadb u0 com.android.chrome/org.chromium.chrome.browser.customtabs.TranslucentCustomTabActivity t11}
+    * Hist  #0: ActivityRecord{bcfadb u0 com.android.chrome/org.chromium.chrome.browser.customtabs.TranslucentCustomTabActivity t11}
+      * Hist  #1: ActivityRecord{5cdfaf7 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t9}
+-- new2
+    topResumedActivity=ActivityRecord{851ff61 u0 com.android.chrome/org.chromium.chrome.browser.customtabs.TranslucentCustomTabActivity t12}
+    * Hist  #0: ActivityRecord{851ff61 u0 com.android.chrome/org.chromium.chrome.browser.customtabs.TranslucentCustomTabActivity t12}
+      * Hist  #1: ActivityRecord{5cdfaf7 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t9}
+-- new3
+after back new:
+      topResumedActivity=ActivityRecord{5cdfaf7 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t9}
