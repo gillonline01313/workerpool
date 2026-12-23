@@ -55,7 +55,7 @@
   }
   function drawLog() {
     const b = host.querySelector("#prBody");
-    const rows = LOG.filter((r) => !q || [r.biz_name, r.emp_name, r.actor_email, r.reason, r.summary].join(" ").toLowerCase().includes(q.toLowerCase()));
+    const rows = LOG.filter((r) => WPFind(q, [r.biz_name, r.emp_name, r.actor_email, r.reason, r.summary]));
     const n = (a) => LOG.filter((r) => r.action === a).length;
     b.innerHTML = `<div class="pr-k"><div><b>${n("run_created")}</b><span>Pay runs saved</span></div><div><b>${n("stub_created")}</b><span>Pay stubs created</span></div><div><b>${n("stub_edited")}</b><span>Pay stubs edited</span></div><div><b>${n("stub_deleted")}</b><span>Pay stubs deleted</span></div><div><b>${BIZ.length}</b><span>Businesses</span></div></div>
       <div class="pr-bar">

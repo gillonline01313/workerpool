@@ -81,7 +81,7 @@
     timer = setInterval(async () => { try { const j = await api("list"); hear(j.ring); } catch (e) { if (e.message === "auth") stop(); } }, 5000);
   }
   function paintRows(q) {
-    const rows = (D.rows || []).filter((r) => !q || [r.name, r.phone, r.email, r.service].some((v) => String(v || "").toLowerCase().includes(q)));
+    const rows = (D.rows || []).filter((r) => WPFind(q, [r.name, r.phone, r.email, r.service]));
     $("#rows").innerHTML = rows.length ? rows.map((r) => `<tr class="hit" data-id="${esc(r.id)}"><td><b>${esc(r.name || "(no name)")}</b></td><td>${esc(r.phone || r.email || "–")}</td><td>${when(r.last_at)}</td><td>${esc((D.statuses && D.statuses[r.status]) || r.status || "")}</td></tr>`).join("") : `<tr><td colspan="4" class="muted">No contacts yet. Add someone, or share your consultation link.</td></tr>`;
     root.querySelectorAll("tr[data-id]").forEach((tr) => tr.onclick = () => openContact(tr.dataset.id));
   }

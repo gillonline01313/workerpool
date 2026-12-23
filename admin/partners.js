@@ -120,7 +120,7 @@
   function draw() {
     label();
     const R = D.rows, f = q.trim().toLowerCase();
-    const L = R.slice().sort((a, b) => (b.status === "pending") - (a.status === "pending")).filter((p) => !f || [p.firm, p.contact, p.email, p.licence, p.phone, p.city].some((x) => String(x || "").toLowerCase().includes(f)));
+    const L = R.slice().sort((a, b) => (b.status === "pending") - (a.status === "pending")).filter((p) => WPFind(f, [p.firm, p.contact, p.email, p.licence, p.phone, p.city]));
     const tot = { pending: R.filter((p) => p.status === "pending").length, firms: R.length, active: R.filter((p) => p.status === "active").length, paid: R.reduce((a, p) => a + (p.paid || 0), 0), submitted: R.reduce((a, p) => a + p.submitted, 0) };
     body.innerHTML = `<div style="display:flex;flex-direction:column;gap:16px">
       <div class="wpa-card wide"><h3>Partner firms</h3>

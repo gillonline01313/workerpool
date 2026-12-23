@@ -1,4 +1,5 @@
 // Admin API for Gill Online invoices.  Auth: x-admin-key header.
+import "../../../assets/find.js";   // WPFind: the same matching as the lists in the console
 import {
   json, isAdmin, ensureInvoiceTables, getSettings, saveSettings, profileOf, computeTotals, displayStatus,
   logEvent, now, uid, sendEmail, invoiceEmail, receiptEmail, recordPayment, splitCc, loadInvoice, DEFAULT_SETTINGS,
@@ -62,7 +63,7 @@ export async function onRequestGet({ request, env }) {
   const status = u.searchParams.get('status') || '';
   const q = (u.searchParams.get('q') || '').trim().toLowerCase();
   const profile = u.searchParams.get('profile') || '';
-  const r = await env.DB.prepare(`SELECT id,number,profile,status,client_name,client_email,issue_date,due_date,currency,total_cents,paid_cents,deposit_cents,tax_cents,sent_at,opened_at,viewed_at,pay_started_at,etransfer_claimed_at,paid_at,created_at,updated_at FROM invoices ORDER BY created_at DESC LIMIT 2000`).all();
+  const r = await env.DB.prepare(`SELECT id,number,profile,status,client_name,client_email,client_phone,issue_date,due_date,currency,total_cents,paid_cents,deposit_cents,tax_cents,sent_at,opened_at,viewed_at,pay_started_at,etransfer_claimed_at,paid_at,created_at,updated_at FROM invoices ORDER BY created_at DESC LIMIT 2000`).all();
   let rows = r.results.map((i) => ({ ...i, display_status: displayStatus(i) }));
   const t = today(), month = t.slice(0, 7);
   const stats = { outstanding: 0, overdue: 0, overdue_count: 0, paid_month: 0, drafts: 0, tax_month: 0, count: rows.length };
@@ -77,7 +78,7 @@ export async function onRequestGet({ request, env }) {
   stats.paid_month = pm.s;
   if (profile) rows = rows.filter((i) => i.profile === profile);
   if (status) rows = rows.filter((i) => (status === 'unpaid' ? !['paid', 'void', 'draft'].includes(i.display_status) : status === 'overdue' ? i.display_status.includes('overdue') : i.display_status === status));
-  if (q) rows = rows.filter((i) => `${i.number} ${i.client_name} ${i.client_email}`.toLowerCase().includes(q));
+  if (q) rows = rows.filter((i) => globalThis.WPFind(q, i.number, i.client_name, i.client_email, i.client_phone));
   return json({ invoices: rows, stats });
 }
 

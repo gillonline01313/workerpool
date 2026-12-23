@@ -476,28 +476,31 @@ async function admin({ request, env, waitUntil }, route, m, sc) {
 async function findPeople(env, raw, pid) {
   const q = String(raw).trim().toLowerCase().slice(0, 80);
   if (q.length < 2) return [];
-  const like = "%" + q.replace(/[%_\\]/g, (c) => "\\" + c) + "%";
-  const L = (c) => `LOWER(COALESCE(${c},'')) LIKE ?1 ESCAPE '\\'`;
-  // a partner firm searches only its own clients (and not the admin CRM): the WHERE gets "AND partner_id = ?2"
+  // every word, in any order and any of the columns; a phone number however it's typed
+  const words = [...new Set(q.split(/\s+/).filter(Boolean))].slice(0, 6), digits = q.replace(/\D/g, ""), n = words.length;
+  const likes = words.map((w) => "%" + w.slice(0, 40).replace(/[%_\\]/g, (c) => "\\" + c) + "%"), ph = digits.length >= 4 ? "%" + digits + "%" : "~";
+  const ANY = (phone, ...cols) => "((" + words.map((_, i) => "(" + cols.map((c) => `LOWER(COALESCE(${c},'')) LIKE ?${i + 1} ESCAPE '\\'`).join(" OR ") + ")").join(" AND ")
+    + `) OR REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(${phone},''),' ',''),'-',''),'(',''),')',''),'+','') LIKE ?${n + 1})`;
+  // a partner firm searches only its own clients (and not the admin CRM): every WHERE gets "AND partner_id = …"
   const run = async (sql, map) => { if (pid && /FROM crm_contacts/.test(sql)) return [];
-    if (pid) sql = sql.replace(/\s+ORDER BY/, (m0) => ` AND ${/FROM intakes i/.test(sql) ? "i." : ""}partner_id = ?2` + m0).replace(/WHERE (.+?) AND (i\.)?partner_id/s, "WHERE ($1) AND $2partner_id");
-    try { return (await env.DB.prepare(sql).bind(like, ...(pid ? [pid] : [])).all()).results.map(map); } catch (e) { return []; } };
+    if (pid) sql = sql.replace(/\s+ORDER BY/, (m0) => ` AND ${/FROM intakes i/.test(sql) ? "i." : ""}partner_id = ?${n + 2}` + m0);
+    try { return (await env.DB.prepare(sql).bind(...likes, ph, ...(pid ? [pid] : [])).all()).results.map(map); } catch (e) { if (!/no such (table|column)/i.test(e.message)) console.log("find:", e.message); return []; } };
   const sets = await Promise.all([
     run(`SELECT i.id, i.partner_id, i.form_key, i.status, i.rcic_id, u.email, u.phone, u.name AS uname,
            TRIM(COALESCE(json_extract(i.data,'$.personal.given_names'),'') || ' ' || COALESCE(json_extract(i.data,'$.personal.family_name'),'')) AS applicant,
            COALESCE(i.submitted, i.updated) AS at
          FROM intakes i JOIN users u ON u.id = i.user_id
-         WHERE ${L("u.name")} OR ${L("u.email")} OR LOWER(COALESCE(json_extract(i.data,'$.personal.given_names'),'') || ' ' || COALESCE(json_extract(i.data,'$.personal.family_name'),'')) LIKE ?1 ESCAPE '\\'
+         WHERE ${ANY("u.phone", "u.name", "u.email", "json_extract(i.data,'$.personal.given_names')", "json_extract(i.data,'$.personal.family_name')")}
          ORDER BY at DESC LIMIT 8`,
       (r) => ({ partner_id: r.partner_id, src_type: "intake", src_id: r.id, name: r.applicant || r.uname, email: r.email, phone: r.phone, rcic: r.rcic_id, title: r.form_key, sub: ["Intake form", r.form_key, r.status].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT id, partner_id, client_name, client_email, client_phone, title, status, rcic_id, COALESCE(updated, created) AS at FROM fr_reviews
-         WHERE ${L("client_name")} OR ${L("client_email")} ORDER BY at DESC LIMIT 8`,
+         WHERE ${ANY("client_phone", "client_name", "client_email")} ORDER BY at DESC LIMIT 8`,
       (r) => ({ partner_id: r.partner_id, src_type: "review", src_id: r.id, name: r.client_name, email: r.client_email, phone: r.client_phone, rcic: r.rcic_id, title: r.title, sub: ["Final review", r.title, r.status].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT id, partner_id, name, email, phone, rcic_id, json_extract(spec,'$.title') AS title, state, COALESCE(updated, created) AS at FROM quick_forms
-         WHERE ${L("name")} OR ${L("email")} ORDER BY at DESC LIMIT 6`,
+         WHERE ${ANY("phone", "name", "email")} ORDER BY at DESC LIMIT 6`,
       (r) => ({ partner_id: r.partner_id, src_type: "quick", src_id: r.id, name: r.name, email: r.email, phone: r.phone, rcic: r.rcic_id, title: r.title, sub: ["Temporary form", r.title, r.state].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT id, name, email, phone, service, status, COALESCE(updated, created) AS at FROM crm_contacts
-         WHERE ${L("name")} OR ${L("email")} ORDER BY at DESC LIMIT 8`,
+         WHERE COALESCE(partner_id,'') = '' AND ${ANY("phone", "name", "email")} ORDER BY at DESC LIMIT 8`,
       (r) => ({ src_type: "crm", src_id: r.id, name: r.name, email: r.email, phone: r.phone, rcic: null, title: r.service, sub: ["CRM", r.service, r.status].filter(Boolean).join(" · "), at: r.at })),
   ]);
   return sets.flat().filter((r) => r.name || r.email).map((r) => ({ ...r, at: r.at ? String(r.at).slice(0, 10) : "" })).slice(0, 30);

@@ -93,7 +93,7 @@ iframe.body{width:100%;border:0;min-height:60px;display:block}
  <div class="top">
   <button class="btn ic" id="menuBtn" aria-label="Menu">☰</button>
   <div class="logo">✉️ WorkerPool <span>Mail</span></div>
-  <input id="q" type="search" placeholder="Search mail">
+  <input id="q" type="search" placeholder="Search all mail">
   <button class="btn ic" id="refresh" title="Refresh">⟳</button>
   <a class="btn" href="/admin/#home" title="Admin home: all tools" style="white-space:nowrap;text-decoration:none">🏠 Home</a>
  </div>
@@ -135,7 +135,7 @@ function renderNav(){
  S.addresses.map(a=>{const n=unreadOf('inbox',a.address);return `<button data-m="${esc(a.address)}" class="mbx ${ST.mailbox===a.address?'on':''}" title="${esc(a.address)}"><span class="dot" style="background:${esc(a.color)}"></span>${esc(mbLabel(a.address))}${n?`<span class="n">${n}</span>`:''}</button>`}).join('')+
  (COUNTS&&COUNTS.rows.some(r=>r.mailbox&&!S.addresses.some(a=>a.address===r.mailbox))?`<button data-m="__other">📮 Other addresses</button>`:'')+
  `<h4>&nbsp;</h4><button data-v="settings" class="${ST.view==='settings'?'on':''}">⚙️ Mail settings</button><button data-v="notify">🔔 Phone/desktop alerts</button>`;
- $$('#nav [data-f]').forEach(b=>b.onclick=()=>{ST.folder=b.dataset.f;ST.view='';ST.page=0;ST.thread=null;go()});
+ $$('#nav [data-f]').forEach(b=>b.onclick=()=>{ST.folder=b.dataset.f;ST.q=$('#q').value='';ST.view='';ST.page=0;ST.thread=null;go()});
  $$('#nav [data-m]').forEach(b=>b.onclick=()=>{ST.mailbox=b.dataset.m==='__other'?'':b.dataset.m;if(b.dataset.m==='__other'){ST.folder='all'}ST.view='';ST.page=0;ST.thread=null;go()});
  $('#nav [data-v="settings"]').onclick=()=>{ST.view='settings';go()};
  $('#nav [data-v="notify"]').onclick=async()=>{if(!('Notification'in window))return toast('This browser does not support alerts');const p=await Notification.requestPermission();toast(p==='granted'?'Alerts on while this page is open':'Alerts blocked in browser settings')};
@@ -149,17 +149,19 @@ async function counts(){try{COUNTS=await api('?counts=1');renderNav();const u=un
 async function poll(){const before=lastUnread;const u=await counts();if(before!==null&&u>before){if(ST.view!=='settings')list();
  if('Notification'in window&&Notification.permission==='granted'&&document.hidden){new Notification('New email — WorkerPool Mail',{body:`${u} unread in Inbox`})}else toast('📬 New email')}lastUnread=u}
 /* ---------- list ---------- */
+// A search looks in every folder; without one, the open folder.
+const inF=()=>ST.q.trim()?'any':ST.folder;
 async function list(){
  $('#main').classList.remove('single');
  const box=$('#list');if(!ST.threads.length)box.innerHTML='<div class="empty">Loading…</div>';
- let d;try{d=await api(`?folder=${ST.folder}&mailbox=${encodeURIComponent(ST.mailbox)}&q=${encodeURIComponent(ST.q)}&page=${ST.page}`)}catch(e){box.innerHTML=`<div class="empty">${esc(e.message)}</div>`;return}
+ let d;try{d=await api(`?folder=${inF()}&mailbox=${encodeURIComponent(ST.mailbox)}&q=${encodeURIComponent(ST.q)}&page=${ST.page}`)}catch(e){box.innerHTML=`<div class="empty">${esc(e.message)}</div>`;return}
  ST.threads=d.threads;ST.sel.clear();lastUnread??=unreadOf('inbox','');
- const title=ST.q?`Search: ${esc(ST.q)}`:(FOLD.find(f=>f[0]===ST.folder)||[,,ST.folder])[2]+(ST.mailbox?` · ${esc(ST.mailbox)}`:'');
+ const title=ST.q?`Search all mail: ${esc(ST.q)}`:(FOLD.find(f=>f[0]===ST.folder)||[,,ST.folder])[2]+(ST.mailbox?` · ${esc(ST.mailbox)}`:'');
  box.innerHTML=`<div class="lbar"><input type="checkbox" id="all" title="Select all"><span class="t">${title}</span><span id="bulk" class="hide" style="display:flex;gap:4px;flex-wrap:wrap"></span>
-  ${['trash','spam'].includes(ST.folder)&&d.total?`<button class="btn d" id="empty">Empty ${ST.folder}</button>`:''}</div>`+
+  ${!ST.q&&['trash','spam'].includes(ST.folder)&&d.total?`<button class="btn d" id="empty">Empty ${ST.folder}</button>`:''}</div>`+
   (d.threads.length?d.threads.map(t=>{const who=t.direction==='out'&&t.count===1?'To: '+(t.to[0]?.email||''):t.people.slice(0,3).join(', ');
    return `<div class="row ${t.unread?'unread':''} ${ST.thread===t.thread_id?'on':''}" data-t="${t.thread_id}"><input type="checkbox" data-s="${t.thread_id}"><button class="star ${t.starred?'on':''}" data-st="${t.thread_id}" aria-label="Star">★</button>
-   <div style="min-width:0"><div class="who">${esc(who)}${t.count>1?` <span class="hint">${t.count}</span>`:''}</div><div class="sub">${ST.mailbox?'':mbTag(t.mailbox)}${esc(t.subject)}</div><div class="snip">${esc(t.snippet)}</div></div>
+   <div style="min-width:0"><div class="who">${esc(who)}${t.count>1?` <span class="hint">${t.count}</span>`:''}</div><div class="sub">${ST.q?`<span class="hint">${esc((FOLD.find(f=>f[0]===t.folder)||[,,t.folder])[2])} · </span>`:''}${ST.mailbox?'':mbTag(t.mailbox)}${esc(t.subject)}</div><div class="snip">${esc(t.snippet)}</div></div>
    <div class="dt">${fdt(t.date)}${t.has_att?'<div>📎</div>':''}</div></div>`}).join('')+
    (d.total>50?`<div style="display:flex;justify-content:space-between;padding:10px"><button class="btn" id="prev" ${ST.page?'':'disabled'}>‹ Newer</button><span class="hint">${ST.page*50+1}–${Math.min(d.total,ST.page*50+50)} of ${d.total}</span><button class="btn" id="next" ${(ST.page+1)*50<d.total?'':'disabled'}>Older ›</button></div>`:'')
   :`<div class="empty">${ST.folder==='inbox'&&!ST.q?'No email here yet.'+(S.last_inbound_at?'':'<br><br><span class="hint">Receiving isn\'t connected yet — see Mail settings → Setup.</span>'):'Nothing here.'}</div>`);
@@ -176,10 +178,10 @@ function actionsFor(folder){const a=[];
  if(folder!=='trash')a.push(['trash','🗑️ Delete']);if(folder!=='spam'&&folder!=='sent')a.push(['spam','⚠️ Spam']);
  if(folder==='trash')a.push(['forever','❌ Delete forever']);return a}
 function bulk(){const b=$('#bulk');if(!ST.sel.size){b.classList.add('hide');return}b.classList.remove('hide');
- b.innerHTML=actionsFor(ST.folder).map(([k,l])=>`<button class="btn ic" data-b="${k}" title="${l}">${l.split(' ')[0]}</button>`).join('')+`<button class="btn ic" data-b="read" title="Mark read">✉️</button><button class="btn ic" data-b="unread" title="Mark unread">●</button>`;
+ b.innerHTML=actionsFor(inF()).map(([k,l])=>`<button class="btn ic" data-b="${k}" title="${l}">${l.split(' ')[0]}</button>`).join('')+`<button class="btn ic" data-b="read" title="Mark read">✉️</button><button class="btn ic" data-b="unread" title="Mark unread">●</button>`;
  $$('[data-b]').forEach(x=>x.onclick=()=>doAct(x.dataset.b,[...ST.sel]))}
 async function doAct(k,threads){
- try{const fromFolder=['inbox','archive','spam','trash','sent'].includes(ST.folder)?ST.folder:undefined;
+ try{const fromFolder=['inbox','archive','spam','trash','sent'].includes(inF())?ST.folder:undefined;
   if(k==='read'||k==='unread')await api('',{action:'read',threads,value:k==='read'});
   else if(k==='forever'){if(!confirm('Delete permanently? This cannot be undone.'))return;await api('',{action:'delete_forever',threads})}
   else{const block=k==='spam'&&confirm('Also block this sender? Future emails from them go straight to Trash.');await api('',{action:'move',threads,folder:k,fromFolder,block})}
@@ -195,10 +197,10 @@ function linkify(t){return esc(t).replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" 
 function fit(f){try{const h=f.contentDocument.documentElement.scrollHeight;f.style.height=Math.min(Math.max(h+4,40),20000)+'px'}catch(e){f.style.height='600px'}}
 async function thread(id){
  $('#main').classList.add('reading');const R=$('#reader');R.innerHTML='<div class="empty">Loading…</div>';
- let d;try{d=await api(`?thread=${id}&folder=${ST.folder}`)}catch(e){R.innerHTML=`<div class="empty">${esc(e.message)}</div>`;return}
+ let d;try{d=await api(`?thread=${id}&folder=${inF()}`)}catch(e){R.innerHTML=`<div class="empty">${esc(e.message)}</div>`;return}
  const ms=d.messages;if(!ms.length){R.innerHTML='<div class="empty">This conversation is empty.</div>';return}
  const last=ms[ms.length-1],star=ms.some(m=>m.starred);
- R.innerHTML=`<div class="rbar"><button class="btn ic" id="back">‹ Back</button>${actionsFor(ST.folder).map(([k,l])=>`<button class="btn ic" data-ra="${k}" title="${l}">${l}</button>`).join('')}<button class="btn ic" data-ra="unread" title="Mark unread">● Unread</button><button class="btn ic star ${star?'on':''}" id="rstar" style="font-size:18px">★</button></div>
+ R.innerHTML=`<div class="rbar"><button class="btn ic" id="back">‹ Back</button>${actionsFor(inF()).map(([k,l])=>`<button class="btn ic" data-ra="${k}" title="${l}">${l}</button>`).join('')}<button class="btn ic" data-ra="unread" title="Mark unread">● Unread</button><button class="btn ic star ${star?'on':''}" id="rstar" style="font-size:18px">★</button></div>
  <div class="rwrap"><h1>${esc(last.subject)}</h1>${ms.map((m,i)=>`<div class="msg ${i<ms.length-1&&ms.length>2?'col':''}" data-i="${i}">
   <div class="mh"><div class="av" style="background:${m.direction==='out'?esc(color(m.from_addr)):'#64748b'}">${esc((m.from_name||m.from_addr||'?')[0].toUpperCase())}</div>
    <div class="meta"><div><b>${esc(m.from_name||m.from_addr)}</b> <span class="hint">&lt;${esc(m.from_addr)}&gt;</span></div>

@@ -273,7 +273,7 @@
     const el = $("#crListWrap"); if (!el) return;
     const L = S.list || [], q = S.q.toLowerCase();
     const n = (f) => L.filter((r) => { const k = S.filter; S.filter = f; const ok = inFilter(r); S.filter = k; return ok; }).length;
-    const rows = L.filter(inFilter).filter((r) => forClient(r.name, r.email)).filter((r) => !q || [r.name, r.holder, r.email, r.phone, r.purpose, r.last4].join(" ").toLowerCase().includes(q));
+    const rows = L.filter(inFilter).filter((r) => forClient(r.name, r.email)).filter((r) => WPFind(q, [r.name, r.holder, r.email, r.phone, r.purpose, r.last4]));
     el.innerHTML = `<div class="cr-card"><div class="cr-acts" style="justify-content:space-between"><h3>Card requests</h3>
       <input class="cr-in" id="crQ" placeholder="Search name, email, phone, last 4" value="${esc(S.q)}" style="max-width:280px"></div>
       <div class="cr-seg">${[["received", "Card received"], ["open", "Waiting"], ["done", "Done / closed"], ["all", "All"]].map(([k, l]) => `<button type="button" data-f="${k}" aria-pressed="${S.filter === k}">${l} (${n(k)})</button>`).join("")}</div>

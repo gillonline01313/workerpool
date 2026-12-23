@@ -138,7 +138,7 @@ textarea.fr-in{min-height:70px;resize:vertical}
     S.newForm = false;
     const q = S.q.toLowerCase(), F = S.filter;
     const rows = (S.list || []).filter((r) => forClient(r.client_name, r.client_email)).filter((r) => (F === "all" || (F === "wait" ? ["sent", "opened"].includes(r.status) : F === r.status))
-      && (!q || [r.client_name, r.title, r.client_email, r.client_phone, r.rcic && r.rcic.name].join(" ").toLowerCase().includes(q)));
+      && (WPFind(q, [r.client_name, r.title, r.client_email, r.client_phone, r.rcic && r.rcic.name])));
     const n = (f) => (S.list || []).filter((r) => (f === "wait" ? ["sent", "opened"].includes(r.status) : r.status === f)).length;
     body.innerHTML = `<div class="fr">
       <div class="fr-card"><h3>Final review</h3>

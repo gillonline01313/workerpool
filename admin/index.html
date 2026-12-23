@@ -341,7 +341,8 @@ body.at-home .adm-main>:not(.adm-top):not(#admHome):not(#npNudge){display:none!i
   .adm-search kbd{display:none}
 }
 </style>
-<link rel="stylesheet" href="/admin/mobile.css?v=1">
+<script src="/assets/find.js?v=1"></script>
+<link rel="stylesheet" href="/admin/mobile.css?v=2">
 </head>
 <body>
 <div class="wpa-ov">
@@ -660,7 +661,7 @@ function drRows(){
   const d=drState, q=d.q.trim().toLowerCase();
   let vs=d.visits.slice();
   if(d.sort==="dur") vs.sort((a,b)=>b.dur-a.dur); else vs.sort((a,b)=>b.ts-a.ts);
-  if(q) vs=vs.filter(v=>[fullWhen(v.ts),pg(v),loc(v),v.dev,v.src,v.lang,v.tz,v.vid,...v.sec,...v.clk.map(c=>c.l)].join(" ").toLowerCase().includes(q));
+  if(q) vs=vs.filter(v=>WPFind(q,[fullWhen(v.ts),pg(v),loc(v),v.dev,v.src,v.lang,v.tz,v.vid,...v.sec,...v.clk.map(c=>c.l)]));
   return vs;
 }
 function drawDrill(){
@@ -813,7 +814,7 @@ function qRows(){
 }
 function qFiltered(rows){
   const q=qQ.trim().toLowerCase();
-  return rows.filter(r=>(qF==="all"||(qF==="done"?r.done:!r.done))&&(!q||[r.name,r.email,r.phone,Q_LABEL[r.far],r.city,r.country].join(" ").toLowerCase().includes(q)));
+  return rows.filter(r=>(qF==="all"||(qF==="done"?r.done:!r.done))&&(WPFind(q,[r.name,r.email,r.phone,Q_LABEL[r.far],r.city,r.country])));
 }
 const qWhere=r=>[r.city,r.region,r.country].filter(Boolean).join(", ")||(r.p.city?r.p.city+(r.p.province?", "+r.p.province:r.p.country?", "+r.p.country:"")+" (from answers)":"Not recorded");
 const qStep=r=>r.done?"Submitted":`Step ${r.idx+1} of ${r.seq.length} · ${Q_LABEL[r.seq[r.idx]]||r.far}`;
@@ -897,14 +898,14 @@ function suRows(){
 }
 function suFiltered(rows){
   const q=suQ.trim().toLowerCase();
-  return rows.filter(r=>(suF==="all"||r.outcome===suF)&&(!q||[r.name,r.email,r.phone,r.username,r.city,r.region,r.country,r.reason,r.source,r.dev,r.browser,r.os].join(" ").toLowerCase().includes(q)));
+  return rows.filter(r=>(suF==="all"||r.outcome===suF)&&(WPFind(q,[r.name,r.email,r.phone,r.username,r.city,r.region,r.country,r.reason,r.source,r.dev,r.browser,r.os])));
 }
 const suLoc=r=>[r.city,r.region,r.country].filter(Boolean).join(", ")||(r.untracked?"Not recorded":"Unknown");
 const suWhen=ts=>new Date(ts).toLocaleString("en-CA",{timeZone:"America/Edmonton",weekday:"short",month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
 const suRef=r=>{ if(!r.ref) return "Direct"; try{ const u=new URL(r.ref); return u.hostname.replace(/^www\./,"")===location.hostname.replace(/^www\./,"")?"WorkerPool "+u.pathname:u.hostname.replace(/^www\./,""); }catch(e){ return r.ref; } };
 /* Analytics → Calculator emails: "Email me my results" requests from the calculators (functions/api/calc-email.js) */
 let cmQ="", cmOpen=null;
-function cmRows(){ const q=cmQ.trim().toLowerCase(); return (data.calcmail||[]).filter(r=>!q||[r.email,r.name,r.calc,r.city,r.region,r.country,r.verdict].join(" ").toLowerCase().includes(q)); }
+function cmRows(){ const q=cmQ.trim().toLowerCase(); return (data.calcmail||[]).filter(r=>WPFind(q,[r.email,r.name,r.calc,r.city,r.region,r.country,r.verdict])); }
 function cmCsv(){
   const cell=v=>`"${String(v??"").replace(/"/g,'""')}"`;
   const lines=[["When (UTC)","Email","Calculator","Score","Out of","Result","Draw alerts","Sent","City","Region","Country","Page"].map(cell).join(",")]
@@ -1048,7 +1049,7 @@ function renderStudents(body){
   const t=document.getElementById("stuTab"); if(t) t.textContent=open.length?`Student Pool (${open.length})`:"Student Pool";
   const q=stQ.trim().toLowerCase();
   const rows=R.filter(r=>stF==="all"||(stF==="open"?(r.status==="new"||r.status==="working"||r.status==="shortlisted"):r.status===stF))
-    .filter(r=>!q||[r.name,r.email,r.phone,r.ref,r.highest,r.english,r.plans].join(" ").toLowerCase().includes(q));
+    .filter(r=>WPFind(q,[r.name,r.email,r.phone,r.ref,r.highest,r.english,r.plans]));
   if(!R.length){ body.innerHTML=`<div class="wpa-empty">No Student Pool profiles yet. They appear here when students send their profile from workerpool.ca/student-pool/.</div>`; return; }
   const due=r=>{ let sl=null; try{ sl=JSON.parse(r.shortlist||"null"); }catch(e){} return sl&&sl.programs&&sl.programs.length?`<span class="pill" style="background:#e3f3ea;color:#1f7a4d">Shortlist · ${sl.programs.length}</span>`:""; };
   body.innerHTML=`<div class="wpa-card wide"><h3>${open.length} to do${late?` · <span style="color:#1f7a4d">${late} shortlist${late>1?"s":""} to finalize</span>`:""} · ${R.length} total</h3><p class="sub">Students see matching programs as soon as they send their profile, then send a shortlist. Get in touch with shortlisted students to finalize. Documents are kept only for students who gave permission; delete them if a student asks.</p>
@@ -1176,14 +1177,14 @@ function renderStudy(body){
     <p class="sub" style="margin:4px 0 12px">Tick the schools you can see in your ApplyBoard account; only those are suggested to students. Add programs from each college's official program page (tuition, intakes, entry requirements), then use “🎓 Find options” on any Student Pool profile.</p>`;
   let html="";
   if(soF==="schools"){
-    const R=S.filter(x=>(!soAb||x.applyboard)&&(!q||[x.name,x.city,x.province,x.dli].join(" ").toLowerCase().includes(q)));
+    const R=S.filter(x=>(!soAb||x.applyboard)&&(WPFind(q,[x.name,x.city,x.province,x.dli])));
     html=`<div class="wpa-tbl"><table><thead><tr><th>On ApplyBoard</th><th>School</th><th>City</th><th>Programs</th><th></th></tr></thead><tbody>${R.map(x=>`<tr>
       <td><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" data-ab="${esc(x.id)}"${x.applyboard?" checked":""}> ${x.applyboard?"Yes":"No"}</label>${x.ab_source?`<br><a class="sub" href="${esc(x.ab_source)}" target="_blank" rel="noopener" title="Public page showing this school on ApplyBoard">source</a>`:""}</td>
       <td><b>${esc(x.name)}</b><br><span class="sub">${esc(x.kind||"")}${x.dli?" · DLI "+esc(x.dli):""}${x.website?` · <a href="${esc(x.website)}" target="_blank" rel="noopener">website</a>`:""}</span></td>
       <td>${esc(x.city||"")}${x.province?", "+esc(x.province):""}</td><td>${cnt[x.id]||0}</td>
       <td style="white-space:nowrap"><button class="dl" type="button" data-se="${esc(x.id)}">Edit</button> <button class="dl" type="button" data-sp="${esc(x.id)}">+ Program</button></td></tr>`).join("")||`<tr><td colspan="5" class="sub">Nothing here.</td></tr>`}</tbody></table></div>`;
   } else if(soF==="programs"){
-    let R=P.filter(p=>(!soAb||ab.has(p.school_id))&&(!q||[p.name,(byS.get(p.school_id)||{}).name,(byS.get(p.school_id)||{}).city,p.campus].join(" ").toLowerCase().includes(q)));
+    let R=P.filter(p=>(!soAb||ab.has(p.school_id))&&(WPFind(q,[p.name,(byS.get(p.school_id)||{}).name,(byS.get(p.school_id)||{}).city,p.campus])));
     const RR=R; R.length>300&&(R=R.slice(0,300));
     html=R.length?`${RR.length>300?`<p class="sub">Showing 300 of ${RR.length}. Search to narrow the list.</p>`:""}<div class="wpa-tbl"><table><thead><tr><th>Program</th><th>School</th><th>Level · field</th><th>Intakes</th><th>Tuition/yr</th><th>Entry</th><th></th></tr></thead><tbody>${R.map(p=>{ const sc=byS.get(p.school_id)||{}; return `<tr${p.active?"":' style="opacity:.55"'}>
       <td><b>${esc(p.name)}</b>${p.link?`<br><a class="sub" href="${esc(p.link)}" target="_blank" rel="noopener">program page</a>`:""}${p.active?"":` <span class="pill">paused</span>`}</td>
@@ -1368,7 +1369,7 @@ function renderDraws(body){
     drWire(body); return;
   }
   const q=drQ.trim().toLowerCase();
-  const R=all.filter(d=>(drF==="all"?d.origin!=="hidden":d.origin===drF)&&(!q||(d.program+" "+d.stream+" "+(DR_JUR[d.jur]||"")).toLowerCase().includes(q))).slice(0,200);
+  const R=all.filter(d=>(drF==="all"?d.origin!=="hidden":d.origin===drF)&&(WPFind(q,d.program,d.stream,DR_JUR[d.jur]))).slice(0,200);
   const tagOf={edited:"edited",manual:"added by hand",hidden:"hidden"};
   body.innerHTML=`<div class="wpa-card wide">${head}<div class="nw-list">${R.length?R.map(d=>`<div class="nw-item${d.origin==="hidden"?" arch":""}"><div>
       <b>${d.pinned?"★ ":""}${esc(d.date)} · ${esc(d.program)}</b>${tagOf[d.origin]?` <span class="pill">${tagOf[d.origin]}</span>`:""}
@@ -1557,7 +1558,7 @@ function renderMail(body){
   [...ml.sel].forEach(e=>{ if(!can.some(p=>p.email===e)) ml.sel.delete(e); });
   const inG=k=>can.filter(p=>p.groups.includes(k));
   const q=ml.q.trim().toLowerCase();
-  const F=P.filter(p=>!q||(p.email+" "+p.name+" "+p.groups.map(g=>GL[g]).join(" ")).toLowerCase().includes(q)).sort((a,b)=>a.unsub-b.unsub||a.email.localeCompare(b.email));
+  const F=P.filter(p=>WPFind(q,p.email,p.name,p.groups.map(g=>GL[g]))).sort((a,b)=>a.unsub-b.unsub||a.email.localeCompare(b.email));
   const n=ml.sel.size, unsubN=P.length-can.length;
   const chips=D.groups.map(([k,l])=>{ const g=inG(k); if(!g.length) return ""; const all=g.every(p=>ml.sel.has(p.email)), some=!all&&g.some(p=>ml.sel.has(p.email));
     return `<button type="button" class="ml-chip" data-g="${k}" aria-pressed="${all}">${all?"✓ ":some?"– ":""}${esc(l)} <em>${g.length}</em></button>`; }).join("");
@@ -1666,7 +1667,7 @@ async function mlOpen(cid){
 function mlDraw(){
   const pn=$("#drPn"); if(!pn||!mlv) return; const {c,to}=mlv, q=mlv.q.trim().toLowerCase();
   const cnt=k=>to.filter(m=>rcpt(m)[0]===k).length;
-  const T=to.filter(m=>!q||(m.to_email+" "+(m.to_name||"")+" "+rcpt(m)[1]).toLowerCase().includes(q));
+  const T=to.filter(m=>WPFind(q,m.to_email,m.to_name,rcpt(m)[1]));
   pn.innerHTML=`<div class="dr-hd"><div><h3>${esc(c.subject)}</h3><p>${esc(fullWhen(Date.parse(c.created)))} · ${esc(c.audience)}${c.sender&&!/signed /.test(c.audience||"")?` · signed ${esc(c.sender)}`:""} · ${c.style==="personal"?"Personal":"Newsletter"} style</p></div><button class="dl" type="button" id="drX">Close ✕</button></div>
   ${to.length?`<div class="dr-chips"><span class="dr-chip"><b>${to.length}</b> sent</span><span class="dr-chip"><b>${to.filter(m=>m.delivered_at||m.opened_at).length}</b> delivered</span><span class="dr-chip"><b>${cnt("read")}</b> read</span>${cnt("bad")?`<span class="dr-chip"><b>${cnt("bad")}</b> bounced / not sent</span>`:""}${cnt("spam")?`<span class="dr-chip"><b>${cnt("spam")}</b> marked as spam</span>`:""}${c.skipped?`<span class="dr-chip"><b>${c.skipped}</b> unsubscribed, skipped</span>`:""}</div>`:""}
   <div class="dr-body"><div class="mv-grid${to.length>1?"":" one"}">
@@ -1961,21 +1962,21 @@ if(KEY) start();
 </script>
 <script src="/assets/pdf-libs.js?v=1"></script>
 <script src="/assets/cc-media.js?v=1"></script>
-<script src="/admin/console.js?v=8"></script>
-<script src="/admin/client-chat.js?v=4"></script>
-<script src="/admin/history.js?v=4"></script>
-<script src="/admin/review.js?v=8"></script>
-<script src="/admin/quick.js?v=8"></script>
-<script src="/admin/cards.js?v=4"></script>
+<script src="/admin/console.js?v=9"></script>
+<script src="/admin/client-chat.js?v=5"></script>
+<script src="/admin/history.js?v=5"></script>
+<script src="/admin/review.js?v=9"></script>
+<script src="/admin/quick.js?v=9"></script>
+<script src="/admin/cards.js?v=5"></script>
 <script src="/admin/file-status.js?v=3"></script>
-<script src="/admin/notices.js?v=2"></script>
+<script src="/admin/notices.js?v=3"></script>
 <script src="/admin/assemble.js?v=3"></script>
-<script src="/admin/intake.js?v=24"></script>
-<script src="/admin/crm.js?v=17"></script>
+<script src="/admin/intake.js?v=26"></script>
+<script src="/admin/crm.js?v=18"></script>
 <script src="/admin/phones.js?v=1"></script>
-<script src="/admin/partners.js?v=5"></script>
-<script src="/admin/jobs.js?v=10"></script>
-<script src="/admin/leads.js?v=4"></script>
+<script src="/admin/partners.js?v=6"></script>
+<script src="/admin/jobs.js?v=11"></script>
+<script src="/admin/leads.js?v=5"></script>
 <script src="/admin/profile-scan.js?v=2"></script>
 <script src="/admin/smart-tool.js?v=3"></script>
 <script src="/admin/summary-kit.js?v=2"></script>
@@ -1994,9 +1995,9 @@ if(KEY) start();
 <script src="/admin/markets.js?v=1"></script>
 <script src="/admin/futures-engine.js?v=1"></script>
 <script src="/admin/invest.js?v=3"></script>
-<script src="/assets/esign-ui.js?v=13"></script>
+<script src="/assets/esign-ui.js?v=14"></script>
 <script src="/admin/esign.js?v=2"></script>
-<script src="/admin/payroll.js?v=4"></script>
+<script src="/admin/payroll.js?v=5"></script>
 <script src="/admin/pay-attempts.js?v=1"></script>
 <script src="/admin/alerts.js?v=5"></script>
 <script src="/admin/push.js?v=3"></script>

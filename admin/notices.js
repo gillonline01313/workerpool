@@ -110,7 +110,7 @@
       <button type="button" class="nt-b p" id="ntNew" style="margin-left:auto">＋ New notice</button></div>
       <input class="nt-in" id="ntQ" type="search" placeholder="Search notices: subject, client, email or service…" aria-label="Search notices" value="${esc(S.q)}"><div class="nt" id="ntRows" style="gap:8px"></div></div>`;
     const rows = () => { const q = S.q.trim().toLowerCase();
-      const R = S.rows.filter(F[S.filter]).filter((r) => !q || [r.subject, r.category, ...r.sends.flatMap((s) => [s.name, s.email, s.service])].join(" ").toLowerCase().includes(q));
+      const R = S.rows.filter(F[S.filter]).filter((r) => WPFind(q, [r.subject, r.category, ...r.sends.flatMap((s) => [s.name, s.email, s.service])]));
       $("#ntRows").innerHTML = R.length ? R.map((r) => { const n = r.sends.length, c = (k) => r.sends.filter((s) => s[k]).length, u = unread(r);
         return `<button type="button" class="nt-item${u ? " ask" : ""}" data-id="${esc(r.id)}"><span><b>${esc(subj(r.subject, r.sends) || "(no subject)")}</b> <small>${esc(r.category || "")}</small></span>
           <small>${n ? `${esc(r.sends.slice(0, 3).map((s) => s.name).join(", "))}${n > 3 ? ` and ${n - 3} more` : ""} · sent ${when(r.sent_at)}` : `Draft · saved ${when(r.updated)}${r.recips ? ` · ${r.recips} client${r.recips > 1 ? "s" : ""} chosen` : ""}`}</small>

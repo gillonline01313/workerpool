@@ -56,6 +56,8 @@
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-cache
   Referrer-Policy: no-referrer
+/assets/find.js
+  Cache-Control: no-cache
 /assets/cc-media.js
   Cache-Control: no-cache
 /admin/client-chat.js
