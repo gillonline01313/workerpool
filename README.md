@@ -235,6 +235,7 @@ No webhook is needed: `functions/api/scanner/[[path]].js` confirms each payment 
 
 `android/admin/` is a second app (package `ca.workerpool.admin`, label **WP Admin**) that opens https://workerpool.ca/admin/ full screen, so every admin tool and every later change is in it straight away. Same workflow, same upload key, same GitHub release: `wp-admin-*.apk` installs directly on a phone, `wp-admin-*.aab` goes to Play Console. The admin key is not in the app. Push notifications are the console's own (see "Admin app on the phone and push notifications"), shown under the app's name; the app offers to turn them on after sign-in.
 
+- **Notifications must be registered with scope `/admin/`** (`reg()` in `admin/push.js`). Chrome matches the service worker's scope to the app's link filter; with scope `/` it shows them itself, marked as Chrome.
 - **Google Play:** use the **Internal testing** track (up to 100 people by email). A public listing would require giving Google's reviewers a working login to the console, which holds client files.
 - **After the first Play upload,** put Play Console → App integrity → App signing key certificate → SHA-256 in the Cloudflare variable `ANDROID_ADMIN_CERT_SHA256` and redeploy. Without it, the copy installed from Play shows an address bar and its notifications come from Chrome.
 - Listing images: `android/store/admin/`.
