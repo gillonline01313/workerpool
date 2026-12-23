@@ -123,15 +123,18 @@
     if (key) KEY = key;
     const t = document.getElementById("inTab"); if (!t || !KEY) return;
     try { const j = await call("count"); t.textContent = j.unseen ? `Intake forms (${j.unseen} new)` : "Intake forms"; t.style.fontWeight = j.unseen ? "700" : ""; } catch (e) {}
-    if (!bIv) bIv = setInterval(() => { if (!document.hidden) badge(); }, 60000);
+    if (!bIv) { bIv = setInterval(() => { if (!document.hidden) badge(); }, 60000); setTimeout(() => cfg().catch(() => {}), 1500); }   // and the form settings are ready before the tab is opened
   }
 
   /* ---------- main view ---------- */
   async function load(key, el) {
-    KEY = key; body = el; addCss(); await cfg();
+    KEY = key; body = el; addCss();
     if (S.busy) return;
+    const ask = S.open ? null : call("list"); if (ask) ask.catch(() => {});   // asked for while the form settings load
+    await cfg(); if (S.busy) return;
+    if (ask && S.list && !S.open && !body.querySelector("#ikLinkWrap")) draw();   // coming back: the last list at once, then the fresh one
     if (S.open) { if (!S.item) await openItem(S.open); else if (!body.querySelector("#ikBack")) drawItem(); return; }   // keep the open form steady during the minute refresh
-    try { S.list = await call("list"); } catch (e) { body.innerHTML = `<div class="wpa-empty">Couldn't load intake forms: ${esc(e.message)}</div>`; return; }
+    try { S.list = await (ask || call("list")); } catch (e) { body.innerHTML = `<div class="wpa-empty">Couldn't load intake forms: ${esc(e.message)}</div>`; return; }
     if (body.querySelector("#ikLinkWrap")) drawList(); else draw();
     badge();
   }

@@ -451,6 +451,7 @@ async function api(path){
   const j=await r.json(); if(!j.ok) throw new Error(j.error||"Request failed"); return j.rows;
 }
 async function load(){
+  delete $("#wpaBody").dataset.idle;
   // The tabs' scripts come after this one: a window opened straight onto a tool (/admin/#tab=…) waits for them.
   if(document.readyState==="loading") await new Promise(r=>addEventListener("DOMContentLoaded",r,{once:true}));
   const days = range===0?3650:Math.max(range,1);
@@ -534,7 +535,16 @@ function intakeHash(){ const th=location.hash.match(/^#tab=([a-z0-9]{2,20})$/); 
   else addEventListener("DOMContentLoaded",()=>{ if(!mod()||!mod().focus) return; mod().focus(id); $("#wpaBody").innerHTML=`<div class="wpa-empty">Opening…</div>`; load(); },{once:true}); // tab scripts load after this one
   return true; }
 addEventListener("hashchange",()=>{ if(KEY&&intakeHash()){ controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load(); } });
-function start(){ $("#gate").hidden=true; $("#app").hidden=false; intakeHash(); controls(); load(); clearInterval(iv); iv=setInterval(load,60000); chatStart(); vsStart(); if(window.WPIntake) window.WPIntake.badge(KEY); if(window.WPQuick) window.WPQuick.badge(KEY); if(window.WPCards) window.WPCards.badge(KEY); if(window.WPCrm) window.WPCrm.badge(KEY); if(window.WPPartners) window.WPPartners.badge(KEY); if(window.WPLeads) window.WPLeads.badge(KEY); if(window.WPClientChat) window.WPClientChat.badge(KEY); if(window.WPHistory) window.WPHistory.badge(KEY); if(window.WPReview) window.WPReview.badge(KEY); if(window.WPFileStatus) window.WPFileStatus.badge(KEY); if(window.WPNotices) window.WPNotices.badge(KEY); if(window.WPPush) window.WPPush.start(); }
+// Home is shown from the first moment (console.js fills it in); the tool behind it isn't loaded until it's opened.
+const atHome=()=>document.body.classList.contains("at-home");
+window.__admOpenTool=()=>{ if(KEY&&$("#wpaBody").dataset.idle){ controls(); load(); } };
+function start(){ const h=window.__admHash||"";
+  if((h==="#home"||(!h&&(matchMedia("(max-width: 900px)").matches||matchMedia("(display-mode: standalone)").matches)))&&(!window.WPConsole||atHome())){ document.body.classList.add("at-home"); $("#admHome").hidden=false; $("#admTitle").textContent="Home"; }
+  intakeHash();
+  if(!atHome()){ $("#admVs").hidden=tab!=="analytics"; const tb=document.querySelector(`#tabs button[data-t="${tab}"]`); if(tb&&!window.WPConsole) $("#admTitle").textContent=tb.textContent.trim(); }
+  $("#gate").hidden=true; $("#app").hidden=false;
+  if(atHome()) $("#wpaBody").dataset.idle="1"; else { controls(); load(); }
+  clearInterval(iv); iv=setInterval(()=>{ if(!atHome()) load(); },60000); chatStart(); vsStart(); if(window.WPIntake) window.WPIntake.badge(KEY); if(window.WPQuick) window.WPQuick.badge(KEY); if(window.WPCards) window.WPCards.badge(KEY); if(window.WPCrm) window.WPCrm.badge(KEY); if(window.WPPartners) window.WPPartners.badge(KEY); if(window.WPLeads) window.WPLeads.badge(KEY); if(window.WPClientChat) window.WPClientChat.badge(KEY); if(window.WPHistory) window.WPHistory.badge(KEY); if(window.WPReview) window.WPReview.badge(KEY); if(window.WPFileStatus) window.WPFileStatus.badge(KEY); if(window.WPNotices) window.WPNotices.badge(KEY); if(window.WPPush) window.WPPush.start(); }
 /* ---------- Live visitors (unique visitors, Edmonton time; refreshed every 30 seconds) ---------- */
 let vsIv=null; const vsShown={};
 function vsAnim(el,to){ const from=vsShown[el.dataset.k]??0; vsShown[el.dataset.k]=to; const f0=n=>Number(n||0).toLocaleString("en-CA");
@@ -1963,7 +1973,7 @@ if(KEY) start();
 </script>
 <script src="/assets/pdf-libs.js?v=1"></script>
 <script src="/assets/cc-media.js?v=1"></script>
-<script src="/admin/console.js?v=10"></script>
+<script src="/admin/console.js?v=11"></script>
 <script src="/admin/client-chat.js?v=5"></script>
 <script src="/admin/history.js?v=5"></script>
 <script src="/admin/review.js?v=9"></script>
@@ -1972,7 +1982,7 @@ if(KEY) start();
 <script src="/admin/file-status.js?v=3"></script>
 <script src="/admin/notices.js?v=3"></script>
 <script src="/admin/assemble.js?v=3"></script>
-<script src="/admin/intake.js?v=28"></script>
+<script src="/admin/intake.js?v=29"></script>
 <script src="/admin/crm.js?v=18"></script>
 <script src="/admin/phones.js?v=1"></script>
 <script src="/admin/partners.js?v=6"></script>
