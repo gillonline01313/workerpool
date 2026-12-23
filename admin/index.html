@@ -302,7 +302,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
 .adm-tt h2{font-size:1.45rem}
 .adm-home{font:inherit;font-size:.92rem;font-weight:600;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:10px;height:40px;padding:0 12px;cursor:pointer;white-space:nowrap;flex:none}.adm-home:hover{border-color:var(--accent)}
 body.at-home .adm-main>:not(.adm-top):not(#admHome):not(#npNudge){display:none!important}body.at-home #admHomeBtn,body.at-home #admPop{display:none}
-#admHome{display:flex;flex-direction:column;gap:18px}#admHome[hidden]{display:none}
+body.signed #gate{display:none}#admHome{display:flex;flex-direction:column;gap:18px}#admHome[hidden]{display:none}
 .hm-find{font:inherit;text-align:left;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:13px 16px;cursor:pointer}
 .hm-g h3{margin:0 0 8px;font-size:.74rem;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
 .hm-t{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
@@ -346,6 +346,14 @@ body.at-home .adm-main>:not(.adm-top):not(#admHome):not(#npNudge){display:none!i
 </head>
 <body>
 <div class="wpa-ov">
+<script src="/admin/key.js?v=1"></script>
+<script>
+// Decided once, before anything is drawn. The phone app can start before its screen size is known, so its own address
+// (?src=android-admin / homescreen) and what this device did last time count too.
+window.__admStart=(()=>{ const h=location.hash, mq=q=>matchMedia(q).matches; let was=""; try{ was=localStorage.getItem("wp_start_home")||""; }catch(e){}
+  return { key:!!WPKey.get(), home:h==="#home"||(!h&&(/[?&]src=(android-admin|homescreen)/.test(location.search)||was==="1"||mq("(max-width: 900px)")||mq("(display-mode: standalone)"))) }; })();
+if(window.__admStart.key) document.body.classList.add("signed");
+</script>
 <form class="gate" id="gate">
   <h1>WorkerPool admin</h1>
   <p style="margin:0;color:var(--muted)">Enter the admin key you set in Cloudflare.</p>
@@ -433,7 +441,14 @@ body.at-home .adm-main>:not(.adm-top):not(#admHome):not(#npNudge){display:none!i
   </main>
 </div>
 </div>
-<script src="/admin/key.js?v=1"></script>
+<script>
+// First paint: this device's own Home screen, before the rest of the page is read (console.js takes over with live counts).
+(()=>{ if(!window.__admStart.key||!window.__admStart.home) return; const g=i=>document.getElementById(i);
+  document.body.classList.add("at-home"); g("admTitle").textContent="Home"; g("admGroup").textContent="WorkerPool admin"; g("admHome").hidden=false;
+  try{ g("admHome").innerHTML=localStorage.getItem("wp_home_html")||""; }catch(e){}
+  g("admHome").addEventListener("click",e=>{ const b=e.target.closest("[data-home],#hmFind"); if(b&&!window.__admReady) window.__admTap=b.dataset.home||"find"; });   // tapped before the tools were ready
+  g("gate").hidden=true; g("app").hidden=false; })();
+</script>
 <script>
 (function(){
 const $=s=>document.querySelector(s);
@@ -520,7 +535,7 @@ async function load(){
     $("#wpaBody").innerHTML=`<div class="wpa-empty">Couldn't load data: ${esc(e.message)}</div>`;
   }
 }
-function lock(msg){ KEY=""; if(window.WPHistory) window.WPHistory.leave(); if(window.WPReview) window.WPReview.leave(); if(window.WPClientChat) window.WPClientChat.leave(); if(window.WPScan) window.WPScan.leave(); if(window.WPDocScan) window.WPDocScan.leave(); if(window.WPSmart) window.WPSmart.leave(); if(window.WPDocSum) window.WPDocSum.leave(); if(window.WPLinkSum) window.WPLinkSum.leave(); if(window.WPAiText) window.WPAiText.leave(); if(window.WPPdfTools) window.WPPdfTools.leave(); if(window.WPXfaEditor) window.WPXfaEditor.leave(); if(window.WPMarkets) window.WPMarkets.leave(); if(window.WPInvest) window.WPInvest.leave(); if(window.WPPayAttempts) window.WPPayAttempts.leave(); if(window.WPAlerts) window.WPAlerts.leave(); if(window.WPCrm) window.WPCrm.leave(); if(window.WPLeads) window.WPLeads.leave(); if(window.WPQuick) window.WPQuick.leave(); if(window.WPCards) window.WPCards.leave(); if(window.WPFileStatus) window.WPFileStatus.leave(); if(window.WPNotices) window.WPNotices.leave(); try{sessionStorage.removeItem("wp_admin");localStorage.removeItem("wp_admin_keep");}catch(e){} $("#app").hidden=true; $("#gate").hidden=false; $("#gErr").textContent=msg||""; }
+function lock(msg){ KEY=""; document.body.classList.remove("signed"); try{localStorage.removeItem("wp_home_html");}catch(e){} if(window.WPHistory) window.WPHistory.leave(); if(window.WPReview) window.WPReview.leave(); if(window.WPClientChat) window.WPClientChat.leave(); if(window.WPScan) window.WPScan.leave(); if(window.WPDocScan) window.WPDocScan.leave(); if(window.WPSmart) window.WPSmart.leave(); if(window.WPDocSum) window.WPDocSum.leave(); if(window.WPLinkSum) window.WPLinkSum.leave(); if(window.WPAiText) window.WPAiText.leave(); if(window.WPPdfTools) window.WPPdfTools.leave(); if(window.WPXfaEditor) window.WPXfaEditor.leave(); if(window.WPMarkets) window.WPMarkets.leave(); if(window.WPInvest) window.WPInvest.leave(); if(window.WPPayAttempts) window.WPPayAttempts.leave(); if(window.WPAlerts) window.WPAlerts.leave(); if(window.WPCrm) window.WPCrm.leave(); if(window.WPLeads) window.WPLeads.leave(); if(window.WPQuick) window.WPQuick.leave(); if(window.WPCards) window.WPCards.leave(); if(window.WPFileStatus) window.WPFileStatus.leave(); if(window.WPNotices) window.WPNotices.leave(); try{sessionStorage.removeItem("wp_admin");localStorage.removeItem("wp_admin_keep");}catch(e){} $("#app").hidden=true; $("#gate").hidden=false; $("#gErr").textContent=msg||""; }
 $("#gate").onsubmit=e=>{ e.preventDefault(); KEY=$("#key").value.trim(); if(!KEY) return; WPKey.save(KEY); try{localStorage.setItem("wp_me","1");}catch(x){} start(); };   // wp_me: no "visitor reading" alerts for the admin's own browsing
 $("#out").onclick=()=>lock("");
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=(e)=>{ if(window.WPConsole&&window.WPConsole.intercept(b.dataset.t,e)) return; tab=b.dataset.t; newsEdit=null; drEdit=null; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x===b)); controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load(); });
@@ -538,8 +553,8 @@ addEventListener("hashchange",()=>{ if(KEY&&intakeHash()){ controls(); $("#wpaBo
 // Home is shown from the first moment (console.js fills it in); the tool behind it isn't loaded until it's opened.
 const atHome=()=>document.body.classList.contains("at-home");
 window.__admOpenTool=()=>{ if(KEY&&$("#wpaBody").dataset.idle){ controls(); load(); } };
-function start(){ const h=window.__admHash||"";
-  if((h==="#home"||(!h&&(matchMedia("(max-width: 900px)").matches||matchMedia("(display-mode: standalone)").matches)))&&(!window.WPConsole||atHome())){ document.body.classList.add("at-home"); $("#admHome").hidden=false; $("#admTitle").textContent="Home"; }
+function start(){ document.body.classList.add("signed");
+  if(window.__admStart.home&&(!window.WPConsole||atHome())){ document.body.classList.add("at-home"); $("#admHome").hidden=false; $("#admTitle").textContent="Home"; }
   intakeHash();
   if(!atHome()){ $("#admVs").hidden=tab!=="analytics"; const tb=document.querySelector(`#tabs button[data-t="${tab}"]`); if(tb&&!window.WPConsole) $("#admTitle").textContent=tb.textContent.trim(); }
   $("#gate").hidden=true; $("#app").hidden=false;
@@ -1973,7 +1988,7 @@ if(KEY) start();
 </script>
 <script src="/assets/pdf-libs.js?v=1"></script>
 <script src="/assets/cc-media.js?v=1"></script>
-<script src="/admin/console.js?v=11"></script>
+<script src="/admin/console.js?v=12"></script>
 <script src="/admin/client-chat.js?v=5"></script>
 <script src="/admin/history.js?v=5"></script>
 <script src="/admin/review.js?v=9"></script>

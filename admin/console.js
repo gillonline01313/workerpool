@@ -41,7 +41,7 @@
     const tile = (x) => { const n = x.b.getAttribute("data-new"); return `<button type="button" data-home="${esc(x.id)}"><span>${esc(x.b.textContent.replace(/\s*↗$/, "").trim())}</span>${n ? `<i class="adm-n" style="font-style:normal">${esc(n)}</i>` : ""}</button>`; };
     const sec = (h, l) => l.length ? `<section class="hm-g"><h3>${esc(h)}</h3><div class="hm-t">${l.map(tile).join("")}</div></section>` : "";
     const html = `<button type="button" class="hm-find" id="hmFind">🔎 Find a tool or client…</button>` + sec("★ Pinned", P.map((t) => L.find((x) => x.id === t)).filter(Boolean)) + [...new Set(L.map((x) => x.group))].map((g) => sec(g, L.filter((x) => x.group === g))).join("");
-    if (box._h !== html) { box._h = html; box.innerHTML = html; }
+    if (box._h !== html) { box._h = html; box.innerHTML = html; try { localStorage.setItem("wp_home_html", html); } catch (e) {} }   // shown straight away next time (admin/index.html)
   }
   function goHome() {
     closeDrawer(); homeTab = current(); document.body.classList.add("at-home");
@@ -256,7 +256,10 @@
     shown();
     // Home link, or the phone app opened without a link to a tool
     const h0 = window.__admHash || "";
-    if (h0 === "#home" || (!h0 && narrow())) { if (location.hash === "#home") history.replaceState(null, "", location.pathname + location.search); goHome(); }
+    try { localStorage.setItem("wp_start_home", narrow() ? "1" : ""); } catch (e) {}
+    window.__admReady = true; const tap = window.__admTap;
+    if (h0 === "#home" || (!h0 && (narrow() || (window.__admStart || {}).home))) { if (location.hash === "#home") history.replaceState(null, "", location.pathname + location.search); goHome(); }
+    if (tap) { if (tap === "find") finder(); else goTool(tap); }
   }
 
   /* ---------- Cases | New switch at the top of a tool (Intake forms, Temporary forms, Card requests, CRM) ----------
