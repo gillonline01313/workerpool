@@ -1,7 +1,7 @@
 # Temporary: films the old and new WP Admin app opening on an emulated phone. Only on the smooth-open-test branch; never merged.
 name: Opening test
 on: { push: { branches: [smooth-open-test] } }
-permissions: { contents: read }
+permissions: { contents: write }
 jobs:
   film:
     runs-on: ubuntu-24.04
@@ -28,6 +28,8 @@ jobs:
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash .github/open-test.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: films, path: /tmp/films }
+      - if: always()
+        run: |
+          git checkout -q -f ${{ github.sha }} -B films-tmp; git clean -fdq; mkdir -p films; cp /tmp/films/* films/
+          git config user.name Claude; git config user.email noreply@anthropic.com
+          git add films; git commit -qm "Films of the opening test (temporary)"; git push -q origin HEAD:smooth-open-test
