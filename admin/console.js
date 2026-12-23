@@ -49,7 +49,7 @@
     $("#admTitle").textContent = "Home"; $("#admGroup").textContent = "WorkerPool admin"; drawHome(); scrollTop0();
   }
   const scrollTop0 = () => { const o = document.querySelector(".wpa-ov"); if (o) o.scrollTop = 0; scrollTo(0, 0); };
-  function leaveHome() { if (!atHome()) return; document.body.classList.remove("at-home"); const b = $("#admHome"); if (b) b.hidden = true; shown(); scrollTop0(); }
+  function leaveHome() { if (!atHome()) return; document.body.classList.remove("at-home"); const b = $("#admHome"); if (b) b.hidden = true; shown(); scrollTop0(); if (window.__admOpenTool) setTimeout(window.__admOpenTool, 0); }
   function goTool(t, newWin) {
     const b = btnOf(t); if (!b) return;
     closeDrawer();
@@ -121,7 +121,7 @@
   }
   function shown() {
     const t = current(); if (!t) return;
-    if (atHome()) { if (t === homeTab) return render(); return leaveHome(); }   // an alert or another tool switched the tab
+    if (atHome()) { if (!homeTab) homeTab = t; if (t === homeTab) return render(); return leaveHome(); }   // an alert or another tool switched the tab
     touchTool(t);
     if (curClient && curClient.tab !== t) curClient = null;
     const name = label(t);

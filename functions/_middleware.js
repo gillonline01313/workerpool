@@ -2,8 +2,10 @@ import { runDueAlerts } from "./_board-alerts.js";
 import { boardHome } from "./_board-home.js";
 // Host routing for the four job boards. Every other request, including the rest of workerpool.ca, continues as before.
 import { dispatchPortal } from "./_jobs.js";
+import { fastDb } from "./_dbfast.js";
 
 export async function onRequest(context) {
+  if (context.env && context.env.DB) context.env.DB = fastDb(context.env.DB);   // table and column checks answered from one query
   const response = await route(context);
   if (!response.headers.get("content-type")?.includes("text/html") || typeof HTMLRewriter === "undefined") return response;
   // Remove the retired ticker from every static and generated page, including old NOC pages.
