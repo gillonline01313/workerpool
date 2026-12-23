@@ -14,7 +14,7 @@
 //   so a forwarded notice never opens the client's other chats. Alerts and replies work as for every client chat.
 // Tables cn_notices, cn_docs, cn_sends, cn_hits are created automatically; documents: RESUMES R2 bucket under notices/.
 import { json, readJson, str, isEmail, randomToken, fileName, fileCheck, fileResponse, toBase64 } from "../../_lib.js";
-import { rcicTables, rcicList, rcicGet, rcicFromName, rcicReplyTo, quotedFrom } from "../../_rcic.js";
+import { rcicTables, rcicList, rcicGet, rcicFromName, rcicReplyTo, rcicCopy, resendPost, quotedFrom } from "../../_rcic.js";
 import { ccAddMsg } from "../../_chat_core.js";
 import { tgClientChat } from "../../_telegram.js";
 import { adminEvent } from "../../_admin_push.js";
@@ -31,7 +31,7 @@ const uid = () => crypto.randomUUID();
 const parse = (s, d) => { try { return JSON.parse(s) ?? d; } catch { return d; } };
 const first = (n) => String(n || "").trim().split(/\s+/)[0] || "there";
 // A client's email reply reaches both WorkerPool (info@) and the RCIC, when the RCIC's profile has an email.
-const replyTo = (env, rc) => { const w = rcicReplyTo(env), e = String((rc && rc.email) || "").trim(); return isEmail(e) && e.toLowerCase() !== w.toLowerCase() ? [w, e] : [w]; };
+const replyTo = (env, rc) => [].concat(rcicReplyTo(env, rc));
 const STAGES = { starting: "About to start", active: "In process", done: "Completed" };
 const MAX_ATTACH = 15 * 1024 * 1024;
 
@@ -281,7 +281,7 @@ async function admin({ request, env }, route, m) {
     const base = env.MAIL_FROM || "WorkerPool <noreply@workerpool.ca>", addr = (base.match(/<([^>]+)>/) || [, base])[1];
     let ok = false, rid = null, why = "unknown";
     try {
-      const x = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json", "Idempotency-Key": `cn-${s.id}` },
+      const x = await resendPost( { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json", "Idempotency-Key": `cn-${s.id}` },
         body: JSON.stringify({ from: rc ? quotedFrom(rcicFromName(rc), addr) : base, to: [r.email], subject: fill(n.subject, r).replace(/[\r\n]+/g, " "), html: mail.html, text: mail.text, reply_to: replyTo(env, rc), ...(attachments.length ? { attachments } : {}) }) });
       const j = await x.json().catch(() => ({})); ok = x.ok; rid = j.id || null; why = x.status === 429 ? "busy" : x.status >= 500 ? "unknown" : "refused";
     } catch {}
@@ -292,6 +292,9 @@ async function admin({ request, env }, route, m) {
       env.DB.prepare(`UPDATE cn_sends SET emailed = 1, resend_id = ?1, email_state = 'sent' WHERE id = ?2`).bind(rid, s.id),
       env.DB.prepare(`UPDATE cn_notices SET sent_at = ?1, updated = ?1, recips = ?2 WHERE id = ?3`).bind(at, JSON.stringify(left), n.id),
     ]);
+    // the RCIC's copy: the plain web addresses instead of the client's tracked ones, and no private page link
+    if (rc) { const c = noticeMail({ n, r, rc, links, docs, url: linkOf(env, s.token), goUrl: (i) => links[i].url, docUrl: () => linkOf(env, s.token), pixel: "" });
+      await rcicCopy(env, rc, { to: r.email, subject: fill(n.subject, r).replace(/[\r\n]+/g, " "), text: c.text, attachments, idem: `cn-${s.id}-rcic` }); }
     return json({ ok: true, link: linkOf(env, s.token) });
   }
   if (route === "withdraw" && m === "POST") {   // the client's page, documents and questions stop; the email in their inbox stays

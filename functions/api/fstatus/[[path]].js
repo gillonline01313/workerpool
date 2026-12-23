@@ -25,7 +25,7 @@
 import { scopeOf, own, charge, needCredit, denySql, visibleTo } from "../../_scope.js";
 import { firmDeliver, firmInbox, noticeFrom } from "../../_ptools.js";
 import { json, readJson, str, isEmail, sendEmail, randomToken, fileName, fileCheck, fileResponse } from "../../_lib.js";
-import { rcicTables, rcicList, rcicGet, asRcic } from "../../_rcic.js";
+import { rcicTables, rcicList, rcicGet, asRcic, rcicReplyTo, rcicCopy, resendPost } from "../../_rcic.js";
 import { alert } from "../../_telegram.js";
 
 export const STATUSES = {
@@ -77,7 +77,7 @@ export async function fsTables(env) {
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS fs_docs_file ON fs_docs (file_id)`),
   ]);
   try { await env.DB.prepare(`ALTER TABLE fs_files ADD COLUMN partner_id TEXT`).run(); } catch (e) {}
-  for (const c of ["resend_id TEXT", "send_at TEXT", "track TEXT", "opened_at TEXT", "opens INTEGER DEFAULT 0", "viewed_at TEXT", "recalled_at TEXT",
+  for (const c of ["copy_id TEXT", "resend_id TEXT", "send_at TEXT", "track TEXT", "opened_at TEXT", "opens INTEGER DEFAULT 0", "viewed_at TEXT", "recalled_at TEXT",
     "recall_note TEXT", "prev_status TEXT", "email_state TEXT", "state_at TEXT", "subject TEXT"]) { try { await env.DB.prepare(`ALTER TABLE fs_events ADD COLUMN ${c}`).run(); } catch (e) {} }
   for (const c of ["downloaded_at TEXT", "downloads INTEGER DEFAULT 0"]) { try { await env.DB.prepare(`ALTER TABLE fs_docs ADD COLUMN ${c}`).run(); } catch (e) {} }
   try { await env.DB.prepare(`CREATE INDEX IF NOT EXISTS fs_events_track ON fs_events (track)`).run(); } catch (e) {}
@@ -114,8 +114,8 @@ const label = (s) => STATUSES[s] || s || "";
 const ext = (n) => ((String(n).match(/\.([a-z0-9]+)$/i) || [])[1] || "").toLowerCase();
 // The client's download name: the name the admin typed, with the file's own extension.
 const dlName = (d) => { const e = ext(d.orig_name); const base = String(d.name || "document").replace(/[^\w .()\-]/g, "_").slice(0, 100); return e && !base.toLowerCase().endsWith("." + e) ? `${base}.${e}` : base; };
-// Every email to the client: from the file's RCIC ("Name | Firm · powered by WorkerPool Canada"), replies to info@ (FSTATUS_REPLY_TO).
-const replyTo = (env) => env.FSTATUS_REPLY_TO || "info@workerpool.ca";
+// Every email to the client: from the file's RCIC ("Name | Firm · powered by WorkerPool Canada"), replies to info@ (FSTATUS_REPLY_TO) and the RCIC, who also gets a copy.
+const replyTo = (env, rc) => rcicReplyTo({ RCIC_REPLY_TO: env.FSTATUS_REPLY_TO || "info@workerpool.ca" }, rc);
 // To a file's client, from its firm (partner) or its RCIC.
 const sendRf = async (env, f, subject, text) => (await deliver(env, { rcicId: f.rcic_id, partnerId: f.partner_id, name: f.name, to: f.email, subject, text })).ok;
 async function sendR(env, rcicId, to, subject, text, partnerId) { return (await deliver(env, { rcicId, to, subject, text, partnerId })).ok; }
@@ -137,10 +137,11 @@ async function deliver(env, { rcicId, to, subject, text, track, sendAt, partnerI
     + escH(x.text).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" style="color:#24514b">${u}</a>`).replace(/\n/g, "<br>")
     + (track ? `<img src="${site(env)}/api/fstatus/open?k=${track}" width="1" height="1" alt="" style="display:block;border:0">` : "") + `</body></html>`;
   try {
-    const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: [to], subject, text: x.text, html, reply_to: replyTo(env), ...(sendAt ? { scheduled_at: sendAt } : {}) }) });
+    const r = await resendPost( { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to: [to], subject, text: x.text, html, reply_to: replyTo(env, x.rc), ...(sendAt ? { scheduled_at: sendAt } : {}) }) });
     const j = await r.json().catch(() => ({}));
-    return { ok: r.ok, id: j.id || null };
+    const copy = r.ok && x.rc ? await rcicCopy(env, x.rc, { to, subject, text: x.text, sendAt }) : null;   // scheduled with the client's, cancelled with it
+    return { ok: r.ok, id: j.id || null, copy: (copy && copy.id) || null };
   } catch { return { ok: false }; }
 }
 async function resendGet(env, id) {
@@ -374,6 +375,7 @@ async function admin({ request, env, waitUntil }, route, m, sc) {
     ];
     if (docs.length) st.push(env.DB.prepare(`UPDATE fs_docs SET event_id = ?1 WHERE file_id = ?2 AND id IN (${docs.map((_, i) => "?" + (i + 3)).join(",")})`).bind(evId, f.id, ...docs.map((d) => d.id)));
     await env.DB.batch(st);
+    if (sent.copy) await env.DB.prepare(`UPDATE fs_events SET copy_id = ?1 WHERE id = ?2`).bind(sent.copy, evId).run();
     return json({ ok: true, emailed: sent.ok, scheduled: sent.ok ? sendAt : null, docs: docs.length, closed: closing, event: evId });
   }
   // Recall an update the client hasn't seen: { id, event, notify }.
@@ -391,6 +393,7 @@ async function admin({ request, env, waitUntil }, route, m, sc) {
     let result = "page", state = e.email_state || null, confirmed = null;
     if (e.resend_id) {
       if (e.send_at && Date.parse(e.send_at) > Date.now()) {
+        if (e.copy_id) try { await fetch(`https://api.resend.com/emails/${e.copy_id}/cancel`, { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}` } }); } catch (x) {}
         try { await fetch(`https://api.resend.com/emails/${e.resend_id}/cancel`, { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}` } }); } catch (x) {}
       }
       const g = await resendGet(env, e.resend_id);   // the confirmation: what Resend says happened to the email

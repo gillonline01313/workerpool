@@ -331,7 +331,7 @@
     ov.innerHTML = `<form class="adm-find" id="arcF" style="gap:10px;padding:16px"><b style="font-size:1.05rem">Add a new RCIC</b>
       <p class="adm-hint" style="margin:0">Saved to your RCIC list for every tab. Client emails for files with this RCIC come from “name | organization · powered by WorkerPool Canada”.</p>
       <div class="adm-fg">${f("name", "RCIC name *", "e.g. Gurdeep Singh Sidhu")}${f("firm", "Organization *", "e.g. Sidhu Immigration Services")}${f("licence", "CICC licence #", "R712345")}
-        ${f("email", "Email", "rcic@firm.ca", "email")}${f("phone", "Phone", "+1 306 …")}${f("address", "Address", "Street, city, province")}</div>
+        ${f("email", "Email (gets copies of client emails)", "rcic@firm.ca", "email")}${f("phone", "Phone", "+1 306 …")}${f("address", "Address", "Street, city, province")}</div>
       <div style="display:flex;gap:8px;align-items:center"><button class="adm-chip on" type="submit" id="arcSave" style="padding:8px 16px">Save and use</button><button class="adm-chip" type="button" id="arcX" style="padding:8px 16px">Cancel</button><span id="arcErr" style="color:#c0392b;font-size:.84rem"></span></div></form>`;
     document.body.appendChild(ov);
     const close = (rc) => { ov.remove(); done(rc || null); };

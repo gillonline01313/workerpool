@@ -14,7 +14,7 @@
 // Public
 //   GET plans · POST verify {sha} or GET verify?id= · POST tick (reminders and expiry; called by the cron Worker)
 import { historyDigest } from "../../_history.js";
-import { rcicTables, rcicList } from "../../_rcic.js";
+import { rcicTables, rcicList, rcicCopy, rcicAlert } from "../../_rcic.js";
 import { analyticsDigest } from "../../_tg_analytics.js";
 import { json, readJson, str, isEmail, getUser, fileName, sha256hex, randomToken } from "../../_lib.js";
 import { stripe } from "../../_scanpass.js";
@@ -327,6 +327,8 @@ async function ownerRoutes({ request, env }, owner, route, m) {
         text: `${snV.from} voided "${e.title}". You no longer need to sign it.\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}`,
         html: emailHtml({ heading: "This document was voided", lines: [`${esc(snV.from)} voided <b>${esc(e.title)}</b>. You no longer need to sign it.`, `Reason: ${esc(reason)}`], foot: [`Envelope ID: ${e.id}`] }) });
     }
+    if (snV.rc && seen.size) await rcicCopy(env, snV.rc, { to: [...seen], subject: `Voided: ${e.title}${wasDone ? " (signed document cancelled)" : ""}`,
+      text: `${snV.from} voided "${e.title}"${wasDone ? `, which was completed on ${fmtTime(e.completed_at)}. The signed copy should no longer be relied on` : ". It no longer needs to be signed"}.\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}` });
     return json({ ok: true, notified: seen.size });
   }
   if (route === "remind" && m === "POST") {
@@ -543,6 +545,7 @@ async function signerRoutes({ request, env }, route, m) {
     await logEvent(env, e, { rcpt: r.id, actor: who, action: "Declined to sign", detail: reason, request });
     if (!(await quiet(env, e))) await esignDeclined(env, e, r.name, reason);
     const snD = await senderOf(env, e);   // same sender as the envelope (e.g. the RCIC), replies to info@workerpool.ca
+    if (snD.rc) await rcicAlert(env, snD.rc, { client: r.email, subject: `Declined: ${e.title}`, text: `${r.name} (${r.email}) declined to sign "${e.title}".\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}` });
     if (e.owner_email) await mail(env, { to: e.owner_email, subject: `Declined: ${e.title}`, fromName: snD.fromName, replyTo: snD.replyTo,
       text: `${r.name} (${r.email}) declined to sign "${e.title}".\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}\n${SITE(env)}${e.owner === "admin" ? "/admin/" : "/esign/"}`,
       html: emailHtml({ heading: `${r.name} declined to sign`, lines: [`<b>${esc(e.title)}</b>`, `Reason: ${esc(reason)}`], button: "OPEN ESIGN", link: `${SITE(env)}${e.owner === "admin" ? "/admin/" : "/esign/"}`, foot: [`Envelope ID: ${e.id}`] }) });
@@ -577,6 +580,7 @@ async function signerRoutes({ request, env }, route, m) {
     const sigFields = fields.filter((f) => f.type === "signature").length, initFields = fields.filter((f) => f.type === "initials").length;
     await logEvent(env, e, { rcpt: r.id, actor: who, action: "Signed", detail: `${kind === "typed" ? "Typed" : "Drawn"} signature adopted; ${sigFields} signature${sigFields === 1 ? "" : "s"}${initFields ? `, ${initFields} initial${initFields === 1 ? "" : "s"}` : ""}, ${fields.length} field${fields.length === 1 ? "" : "s"} completed`, request });
     const snS = await senderOf(env, e);   // same sender as the envelope (e.g. the RCIC), replies to info@workerpool.ca
+    if (snS.rc && String(snS.rc.email || "").trim().toLowerCase() !== String(r.email || "").toLowerCase()) await rcicAlert(env, snS.rc, { client: r.email, subject: `${r.name} signed: ${e.title}`, text: `${r.name} (${r.email}) signed "${e.title}" on ${fmtTime(t2)}.\n\nEnvelope ID: ${e.id}` });
     if (e.owner_email) await mail(env, { to: e.owner_email, subject: `${r.name} signed: ${e.title}`, fromName: snS.fromName, replyTo: snS.replyTo,
       text: `${r.name} (${r.email}) signed "${e.title}" on ${fmtTime(t2)}.\n\nEnvelope ID: ${e.id}`, html: emailHtml({ heading: `${r.name} signed`, lines: [`<b>${esc(e.title)}</b>`, `Signed ${esc(fmtTime(t2))}`], foot: [`Envelope ID: ${e.id}`] }) });
     const next = await routeNext(env, e, request);
@@ -621,6 +625,7 @@ async function expire(env, e) {
   await env.DB.prepare(`UPDATE esign_envelopes SET status = 'expired', ended_at = ?1, end_reason = 'Expired before everyone signed' WHERE id = ?2 AND status = 'sent'`).bind(now(), e.id).run();
   await logEvent(env, e, { actor: BRAND, action: "Envelope expired", detail: "Not everyone signed before the expiry date" });
   const snX = await senderOf(env, e);
+  if (snX.rc) await rcicAlert(env, snX.rc, { subject: `Expired: ${e.title}`, text: `"${e.title}" expired before everyone signed.\n\nEnvelope ID: ${e.id}` });
   if (e.owner_email) await mail(env, { to: e.owner_email, subject: `Expired: ${e.title}`, fromName: snX.fromName, replyTo: snX.replyTo,
     text: `"${e.title}" expired before everyone signed. Open eSign to make a copy and send it again.\n\nEnvelope ID: ${e.id}` });
 }

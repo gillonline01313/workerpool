@@ -17,8 +17,9 @@ const prepare = (sql) => { const make = (args) => ({ bind: (...a) => make(a),
 const files = new Map();
 const env = { DB: { prepare, batch: async (l) => { const o = []; for (const s of l) o.push(await s.run()); return o; } }, RESEND_API_KEY: "test", ADMIN_EMAIL: "admin@x.ca", ADMIN_KEY: "k".repeat(20), MAIL_FROM: "WorkerPool <noreply@workerpool.ca>",
   RESUMES: { put: async (k, v) => files.set(k, v), get: async (k) => files.has(k) ? { body: files.get(k), arrayBuffer: async () => files.get(k) } : null, delete: async (k) => files.delete(k) } };
+const rcicGot = [];   // copies and alerts to the RCIC
 let sent = [], mode = 200;
-globalThis.fetch = async (u, o = {}) => { if (String(u) === "https://api.resend.com/emails") { if (mode === "throw") throw new Error("net"); if (mode !== 200) return new Response("{}", { status: mode }); sent.push({ ...JSON.parse(o.body), key: o.headers["Idempotency-Key"] }); } return new Response(JSON.stringify({ id: "re_1", last_event: "delivered" }), { status: 200 }); };
+globalThis.fetch = async (u, o = {}) => { if (String(u) === "https://api.resend.com/emails") { if (mode === "throw") throw new Error("net"); if (mode !== 200) return new Response("{}", { status: mode }); { const b = { ...JSON.parse(o.body), key: o.headers["Idempotency-Key"] }; (b.to[0] === "rcic@firm.test" ? rcicGot : sent).push(b); } } return new Response(JSON.stringify({ id: "re_1", last_event: "delivered" }), { status: 200 }); };
 const req = async (mod, path, method = "GET", body, headers = {}) => { const jobs = [];
   const r = await mod.onRequest({ env, params: { path: path.split("?")[0].split("/") }, waitUntil: (x) => jobs.push(x), request: new Request("https://workerpool.ca/api/x/" + path, { method, headers, ...(body ? { body: body instanceof Uint8Array ? body : JSON.stringify(body) } : {}) }) });
   await Promise.all(jobs); return r; };
@@ -60,6 +61,8 @@ mode = 200; r = await adm("send", { id, to }); assert.equal(r.status, 200, r.err
 assert.equal(m.key, "cn-" + keep.id); assert.equal(m.from, '"Test Rcic | Test Firm · powered by WorkerPool Canada" <noreply@workerpool.ca>'); assert.deepEqual(m.reply_to, ["info@workerpool.ca", "rcic@firm.test"]); assert.equal(m.subject, "Change for Work permit"); assert.equal(m.attachments.length, 1);
 assert(m.html.includes("Ann &lt;b&gt;Test") && !m.html.includes("https://www.canada.ca/x") && m.text.includes("https://ircc.ca/fees"));
 assert.equal((await adm("send", { id, to })).status, 409); assert.equal(sent.length, 1);
+assert.equal(rcicGot.length, 1); assert.equal(rcicGot[0].subject, "Copy: Change for Work permit"); assert.equal(rcicGot[0].attachments.length, 1);
+assert(rcicGot[0].text.includes("https://ircc.ca/fees") && !rcicGot[0].text.includes(keep.token) && !rcicGot[0].text.includes(keep.track) && !rcicGot[0].html);
 assert((await adm("save", { id, subject: "changed" })).locked); assert.equal(db.prepare("SELECT subject FROM cn_notices WHERE id=?").get(id).subject, "Change for {{service}}"); assert.equal((await adm("delete", { id })).status, 409);
 
 const { token: t, track: k } = keep;

@@ -7,13 +7,14 @@
 // x-admin-key. Tables are created automatically. Files and voice notes live privately in the RESUMES R2 bucket under cchat/.
 // Optional TURN relay for calls on strict networks: TURN_KEY_ID + TURN_KEY_API_TOKEN (Cloudflare Realtime → TURN).
 import { json, readJson, str, isEmail, sendEmail, randomToken, voiceCheck, fileResponse } from "../../_lib.js";
-import { rcicTables, asRcic } from "../../_rcic.js";
+import { rcicTables, asRcic, rcicAlert } from "../../_rcic.js";
 // A chat with an RCIC: its emails come from the RCIC and name them instead of "the WorkerPool team" (functions/_rcic.js).
 async function sendChat(env, rcicId, to, subject, text) { const x = await asRcic(env, rcicId, text); const n = x.rc && x.rc.name;
   return sendEmail(env, to, n ? subject.replace("WorkerPool", n) : subject, n ? x.text.replace(/the WorkerPool team/g, n) : x.text, undefined, x.opts); }
 import { ccAddMsg as addMsg, ccEmailClient as emailClient } from "../../_chat_core.js";
 import { tgClientChat } from "../../_telegram.js";
 import { noticeFrom } from "../../_ptools.js";
+
 import { ensureCrmBridge, logTouch } from "../../_crm_bridge.js";
 
 const FILE_MAX = 25 * 1024 * 1024, MAX_FILES = 500, RING_SECS = 45, PING_SECS = 30, ONLINE_SECS = 30;
@@ -232,10 +233,13 @@ export async function notifyAdmin(env, link, text) {
   if (link.notified && Date.now() - Date.parse(link.notified) < 6e5) return;
   const seen = await env.DB.prepare(`SELECT v FROM cc_meta WHERE k = ?1`).bind(seenKey(link)).first();
   await env.DB.prepare(`UPDATE cc_links SET notified = ?1 WHERE id = ?2`).bind(now(), link.id).run();
-  if (seen && seen.v > ago(ONLINE_SECS)) return; // the console is open, so it already rang
-  const owner = await staffAddress(env, link);
-  await sendEmail(env, owner.email, `New message from ${link.name}`,
-    `${link.name}${link.about ? " · " + link.about : ""} wrote in their chat:\n\n${text}\n\n${owner.back}`, link.email || undefined, owner.opts);
+  const owner = await staffAddress(env, link), subject = `New message from ${link.name}`;
+  const body = `${link.name}${link.about ? " · " + link.about : ""} wrote in their chat:\n\n${text}\n\n${owner.back}`;
+  if (seen && seen.v > ago(ONLINE_SECS)) {   // the console is open, so it already rang; the RCIC doesn't have it
+    if (owner.opts.rcAlert) await rcicAlert(env, owner.opts.rcAlert, { client: link.email, subject, text: body });
+    return;
+  }
+  await sendEmail(env, owner.email, subject, body, link.email || undefined, owner.opts);
 }
 // emailClient (tell an away client we replied) lives in functions/_chat_core.js.
 

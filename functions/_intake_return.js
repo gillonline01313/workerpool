@@ -62,7 +62,7 @@ export async function emailReturn(env, r, t, again) {
   const txt =
     `Hi ${first},\n\n${x ? x.name : by} reviewed your ${form.name} form${who && who !== acct.name ? ` (applicant: ${who})` : ""} and sent back ${secTitles(form, t.sections).length === 1 ? "this part" : "these parts"} for you to check, correct or complete:\n\n${secTitles(form, t.sections).map((x) => "  - " + x).join("\n")}\n${t.message ? `\nMessage:\n${t.message}\n` : ""}\nSign in and open your form here:\n${site(env)}/intake/?o=${r.id}\n\nOnly what's listed above can be changed. The rest of your form stays as it is. When you're done, press Send back.\n\n${acct.firm ? `WorkerPool (secure intake for ${acct.firm})` : "WorkerPool"}`.replace(/\n+WorkerPool\s*$/, x ? "" : "\n\nWorkerPool") + (x ? rcicSignoff(x) : "");
   const ok = await mailAsFirmOr(env, r.partner_id, { to: acct.email, name: acct.name, subject: subj, text: txt, ref_type: "intake", ref_id: r.id },
-    () => sendEmail(env, acct.email, subj, txt, acct.firm_email || undefined, x ? { fromName: rcicFromName(x), replyTo: rcicReplyTo(env) } : {}));
+    () => sendEmail(env, acct.email, subj, txt, acct.firm_email || undefined, x ? { fromName: rcicFromName(x), replyTo: rcicReplyTo(env, x), rcCopy: x } : {}));
   if (ok) await env.DB.prepare(`UPDATE intake_returns SET emailed = ?1 WHERE id = ?2`).bind(new Date().toISOString(), t.id).run();
   return ok;
 }

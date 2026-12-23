@@ -16,13 +16,14 @@ const prepare = (sql) => { const make = (args) => ({ bind: (...a) => make(a),
   run: async () => { const i = db.prepare(sql).run(...args); return { meta: { changes: Number(i.changes), last_row_id: Number(i.lastInsertRowid) } }; },
   first: async () => db.prepare(sql).get(...args) || null, all: async () => ({ results: db.prepare(sql).all(...args) }) }); return make([]); };
 const env = { DB: { prepare, batch: async (l) => { const o = []; for (const s of l) o.push(await s.run()); return o; } }, RESEND_API_KEY: "test", ADMIN_KEY: "k".repeat(20), MAIL_FROM: "WorkerPool <noreply@workerpool.ca>" };
+const rcicGot = [];   // the RCIC's copies
 let mails = [], failFor = "", tg = [], mid = 100, menu = null;
 globalThis.fetch = async (u, o = {}) => {
   u = String(u); const b = o.body ? JSON.parse(o.body) : {};
   if (u.includes("api.telegram.org")) { const m = u.split("/").pop(); if (m === "setMyCommands") menu = b.commands;
     for (const r of (b.reply_markup && b.reply_markup.inline_keyboard || []).flat()) { assert(!r.callback_data || Buffer.byteLength(r.callback_data) <= 64, r.callback_data); assert(r.text); }
     if (m === "sendMessage") b.message_id = ++mid; tg.push({ m, ...b }); return new Response(JSON.stringify({ ok: true, result: { message_id: b.message_id } })); }
-  if (u === "https://api.resend.com/emails") { if (failFor && b.to[0] === failFor) return new Response("{}", { status: 422 }); mails.push(b); }
+  if (u === "https://api.resend.com/emails") { if (failFor && b.to[0] === failFor) return new Response("{}", { status: 422 }); (b.to[0] === "rcic@firm.test" ? rcicGot : mails).push(b); }
   return new Response(JSON.stringify({ id: "re_1", last_event: "delivered" }));
 };
 const req = async (mod, path, method = "GET", body) => (await mod.onRequest({ env, params: { path: path.split("?")[0].split("/") }, request: new Request("https://workerpool.ca/api/x/" + path, { method, headers: { "x-admin-key": env.ADMIN_KEY }, ...(body ? { body: JSON.stringify(body) } : {}) }) })).json();

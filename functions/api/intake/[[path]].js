@@ -699,7 +699,8 @@ async function requestRoutes(env, request, url, route, m) {
     const who = applicantName(parse(a.data)) || "the client";
     const body = `${who} uploaded ${F.length} file${F.length === 1 ? "" : "s"} for your document request on their ${form.name} file.${left.length ? `\n\nStill not sent:\n${left.map((it) => "  - " + (it.l || ((form.docs.find((d) => d.k === it.k) || {}).l) || it.k)).join("\n")}` : "\n\nEverything requested was sent."}`;
     const nf = await noticeFrom(env, { partnerId: a.partner_id, rcicId: a.rcic_id });
-    await sendEmail(env, env.ADMIN_EMAIL, `Documents received: ${who} – ${form.name}`, `${body}\n\nOpen it in the admin dashboard: ${site(env)}/admin/ (Intake forms tab)${nf.line}`, undefined, nf.opts);
+    const cl = await env.DB.prepare(`SELECT email FROM users WHERE id = ?1`).bind(a.user_id).first();
+    await sendEmail(env, env.ADMIN_EMAIL, `Documents received: ${who} – ${form.name}`, `${body}\n\nOpen it in the admin dashboard: ${site(env)}/admin/ (Intake forms tab)${nf.line}`, (cl && cl.email) || undefined, nf.opts);
     return json({ ok: true, complete, left: left.length });
   }
   return json({ ok: false, error: "Not found." }, 404);

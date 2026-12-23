@@ -266,7 +266,7 @@ export const rcicOfFirm = (p) => ({ name: (p.rcic_name || p.contact || p.firm ||
 export const firmFromName = (p) => { const r = rcicOfFirm(p); return [r.name && r.name !== r.firm ? `${r.name} | ${r.firm}` : r.firm, "powered by WorkerPool Canada"].join(" · "); };
 // Notices that come BACK about a file (client submitted, certified, asked, paid...): they carry the same sender name as
 // the emails the client got, i.e. the file's firm or RCIC. rc = an RCIC already loaded (Final review keeps a copy).
-// { opts: for sendEmail (empty without an RCIC: goes out as WorkerPool), line: names the RCIC in the text }
+// { opts: for sendEmail (empty without an RCIC: goes out as WorkerPool; rcAlert: the RCIC gets the notice too), line: names the RCIC in the text }
 export async function noticeFrom(env, { partnerId, rcicId, rc } = {}) {
   try {
     if (partnerId) {
@@ -274,7 +274,7 @@ export async function noticeFrom(env, { partnerId, rcicId, rc } = {}) {
       return p ? { opts: { fromName: firmFromName(p) }, line: "" } : { opts: {}, line: "" };
     }
     const x = (rcicId && await rcicGet(env, rcicId)) || rc, n = rcicFromName(x);
-    if (n) return { opts: { fromName: n }, line: `\n\nRCIC on this file: ${x.name}${x.firm ? ` | ${x.firm}` : ""}` };
+    if (n) return { opts: { fromName: n, rcAlert: x }, line: `\n\nRCIC on this file: ${x.name}${x.firm ? ` | ${x.firm}` : ""}` };
   } catch (e) {}   // a notice must never be lost over its sender name
   return { opts: {}, line: "" };
 }
