@@ -51,4 +51,19 @@ test("names in error texts are removed; only portal requests with the firm's ses
   assert.equal(wantsLog(new Request("https://workerpool.ca/api/partners/me")), false); assert.equal(wantsLog(new Request("https://workerpool.ca/api/partners/me", { headers: { cookie: "wp_p=a", "x-admin-key": "k" } })), false);
   assert.equal((await partners(ctx("admin/activity?id=firm-0001"))).status, 401);
 });
+test("emergency access shows who the clients are, is logged, and hides them again when closed", async () => {
+  const post = async (path, b) => (await partners(ctx("admin/" + path, b, { "x-admin-key": "k" }))).json(), act = () => adm("activity?id=firm-0001");
+  let a = await act(); assert.deepEqual([a.names, a.open, a.passcode], [false, null, false]);
+  assert.equal((await post("passcode-set", { passcode: "long enough 1" })).ok, true);
+  assert.equal((await post("emergency", { id: "firm-0001", passcode: "wrong", reason: "client can't open form" })).ok, false); assert.equal((await act()).names, false);
+  assert.equal((await post("emergency", { id: "firm-0001", passcode: "long enough 1", reason: "client can't open form" })).ok, true);
+  a = await act(); assert.equal(a.open.kind, "emergency"); assert.equal(a.rows.find((x) => /^Client link created/.test(x.text)).who, "Asha Secret");
+  assert.ok((await adm("privacy?id=firm-0001")).log.some((x) => x.what === "Client names in Activity"));
+  await post("access-end", { id: "firm-0001" }); a = await act(); assert.equal(a.names, false); assert.doesNotMatch(JSON.stringify(a), /asha/i);
+});
+test("a visitor alert links to that visitor", async () => {
+  const { formatPortalDwell } = await import("../functions/_tg_analytics.js"), { fromText } = await import("../functions/_admin_push.js");
+  const t = formatPortalDwell({ name: "Youth", email: "e", host: "h" }, { page: "home", path: "/", dur: 70, vid: "abc123def4" }), n = fromText({}, t, "analytics");
+  assert.equal(n.url, "/admin/#visitor=abc123def4"); assert.match(n.body, /🌐 home/); assert.doesNotMatch(n.body, /https/);
+});
 test("a paused firm says so", async () => { db.exec(`UPDATE partners SET status = 'suspended'`); assert.equal((await adm("activity?id=firm-0001")).checks[0].text, "Account is paused"); });

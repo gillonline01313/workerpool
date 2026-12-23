@@ -76,19 +76,23 @@ const SAY = {
 export const sayRoute = (w) => SAY[w] || `${AREAS[w.split("/")[0]] || w.split("/")[0]}: ${w.split("/").slice(1).join(" ").replace(/-/g, " ") || "open"}`;
 const GROUP = (w) => (/^partners\/(me|login|login-bad|forgot|reset)$/.test(w) ? "sign" : /checkout|paid|plan-/.test(w) ? "money" : "work");
 
-export async function firmActivity(env, p) {
+// names: true only when the admin may see this firm's files (complimentary, the firm's permission, or emergency access):
+// client lines then carry who it was and a link to the file. The caller checks and logs that.
+export async function firmActivity(env, p, { names = false } = {}) {
   await firmLogTable(env);
   const pid = p.id, now = new Date().toISOString(), out = [];
   const q = async (sql, ...a) => { try { return (await env.DB.prepare(sql).bind(...a).all()).results; } catch (e) { return []; } };   // a tool nobody has used yet has no table
   const add = (at, group, text, more = {}) => { if (at) out.push({ at, group, text, ...more }); };
+  const file = (tab, id, who) => { const w = names ? { who: String(who || "").slice(0, 120), open: id ? `${tab}=${id}` : "" } : {};
+    return (at, text, more = {}) => add(at, "client", text, { ...more, ...w }); };   // one client's lines
   const [log, inv, forms, qf, fr, cc, fs, led, acc, plans, sess, drive, vault, prob] = await Promise.all([
     q(`SELECT * FROM partner_activity WHERE partner_id = ?1 ORDER BY last DESC LIMIT 400`, pid),
-    q(`SELECT form_key, created, opens, first_open, last_open, archived FROM intake_invites WHERE partner_id = ?1 ORDER BY created DESC LIMIT 100`, pid),
-    q(`SELECT form_key, status, progress, created, updated, submitted, resubmitted, partial, missing_n FROM intakes WHERE partner_id = ?1 ORDER BY updated DESC LIMIT 100`, pid),
-    q(`SELECT state, created, opens, first_open, submitted, resubmitted FROM quick_forms WHERE partner_id = ?1 ORDER BY created DESC LIMIT 100`, pid),
-    q(`SELECT status, created, sent_at, opened_at, responded_at FROM fr_reviews WHERE partner_id = ?1 ORDER BY created DESC LIMIT 100`, pid),
-    q(`SELECT state, created, opens, first_open, submitted, paid_at, wiped_at FROM card_requests WHERE partner_id = ?1 ORDER BY created DESC LIMIT 100`, pid),
-    q(`SELECT created, opens, last_open, req_at FROM fs_files WHERE partner_id = ?1 ORDER BY created DESC LIMIT 100`, pid),
+    q(`SELECT label, email, form_key, created, opens, first_open, last_open, archived FROM intake_invites WHERE partner_id = ?1 ORDER BY created DESC LIMIT 100`, pid),
+    q(`SELECT id, form_key, status, progress, created, updated, submitted, resubmitted, partial, missing_n, (SELECT COALESCE(NULLIF(v.label, ''), v.email) FROM intake_invites v WHERE v.code = intakes.invite_code) AS who FROM intakes WHERE partner_id = ?1 ORDER BY updated DESC LIMIT 100`, pid),
+    q(`SELECT id, name, state, created, opens, first_open, submitted, resubmitted FROM quick_forms WHERE partner_id = ?1 ORDER BY created DESC LIMIT 100`, pid),
+    q(`SELECT id, client_name, status, created, sent_at, opened_at, responded_at FROM fr_reviews WHERE partner_id = ?1 ORDER BY created DESC LIMIT 100`, pid),
+    q(`SELECT id, name, state, created, opens, first_open, submitted, paid_at, wiped_at FROM card_requests WHERE partner_id = ?1 ORDER BY created DESC LIMIT 100`, pid),
+    q(`SELECT id, name, created, opens, last_open, req_at FROM fs_files WHERE partner_id = ?1 ORDER BY created DESC LIMIT 100`, pid),
     q(`SELECT kind, delta, reason, amount, created, comp FROM partner_ledger WHERE partner_id = ?1 AND delta > 0 ORDER BY id DESC LIMIT 100`, pid),
     q(`SELECT status, created, answered FROM access_unlocks WHERE partner_id = ?1 AND kind = 'consent' ORDER BY created DESC LIMIT 20`, pid),
     q(`SELECT plan, status, source, created, period_end FROM partner_plans WHERE partner_id = ?1 ORDER BY created DESC LIMIT 20`, pid),
@@ -99,13 +103,13 @@ export async function firmActivity(env, p) {
   ]);
   const fn = (k) => (FORMS[k] && FORMS[k].name) || k, times = (n) => `${n} time${n === 1 ? "" : "s"}`;
   for (const x of log) add(x.last, GROUP(x.what), sayRoute(x.what), { bad: x.status >= 400 && x.status !== 401, detail: x.detail || "", dev: x.dev || "", n: x.n, since: x.n > 1 ? x.at : null, code: x.status >= 400 ? x.status : null });
-  for (const x of inv) { add(x.created, "client", `Client link created: ${fn(x.form_key)}`, { detail: x.opens ? `Opened ${times(x.opens)}` : x.archived ? "Turned off" : "Not opened yet" }); add(x.first_open, "client", `Client opened the link: ${fn(x.form_key)}`); }
-  for (const x of forms) { add(x.created, "client", `Client started: ${fn(x.form_key)}`, x.submitted ? {} : { detail: `Still filling: ${x.progress || 0}% done, last saved`, tail: x.updated });
-    add(x.submitted, "client", `Client submitted: ${fn(x.form_key)}`, x.partial ? { detail: `Partial${x.missing_n ? `: ${x.missing_n} items missing` : ""}` } : {}); add(x.resubmitted, "client", `Client sent again: ${fn(x.form_key)}`); }
-  for (const x of qf) { add(x.created, "client", "Temporary form created", { detail: x.opens ? `Opened ${times(x.opens)}` : "Not opened yet" }); add(x.first_open, "client", "Client opened a Temporary form"); add(x.submitted, "client", "Client submitted a Temporary form"); add(x.resubmitted, "client", "Client sent a Temporary form again"); }
-  for (const x of fr) { add(x.created, "client", "Final review created", x.sent_at ? {} : { detail: "Not sent yet" }); add(x.sent_at, "client", "Final review sent to the client"); add(x.opened_at, "client", "Client opened a Final review"); add(x.responded_at, "client", "Client answered a Final review"); }
-  for (const x of cc) { add(x.created, "client", "Card request created", { detail: x.opens ? `Opened ${times(x.opens)}` : "Not opened yet" }); add(x.first_open, "client", "Client opened a Card request"); add(x.submitted, "client", "Client submitted a Card request"); add(x.paid_at, "client", "Card request marked paid"); add(x.wiped_at, "client", "Card details deleted"); }
-  for (const x of fs) { add(x.created, "client", "File status page created"); add(x.last_open, "client", "Client last opened a File status page", { detail: `Opened ${times(x.opens)}` }); add(x.req_at, "client", "Client asked for a status update"); }
+  for (const x of inv) { const c = file("", "", x.label || x.email); c(x.created, `Client link created: ${fn(x.form_key)}`, { detail: x.opens ? `Opened ${times(x.opens)}` : x.archived ? "Turned off" : "Not opened yet" }); c(x.first_open, `Client opened the link: ${fn(x.form_key)}`); }
+  for (const x of forms) { const c = file("intake", x.id, x.who); c(x.created, `Client started: ${fn(x.form_key)}`, x.submitted ? {} : { detail: `Still filling: ${x.progress || 0}% done, last saved`, tail: x.updated });
+    c(x.submitted, `Client submitted: ${fn(x.form_key)}`, x.partial ? { detail: `Partial${x.missing_n ? `: ${x.missing_n} items missing` : ""}` } : {}); c(x.resubmitted, `Client sent again: ${fn(x.form_key)}`); }
+  for (const x of qf) { const c = file("quick", x.id, x.name); c(x.created, "Temporary form created", { detail: x.opens ? `Opened ${times(x.opens)}` : "Not opened yet" }); c(x.first_open, "Client opened a Temporary form"); c(x.submitted, "Client submitted a Temporary form"); c(x.resubmitted, "Client sent a Temporary form again"); }
+  for (const x of fr) { const c = file("review", x.id, x.client_name); c(x.created, "Final review created", x.sent_at ? {} : { detail: "Not sent yet" }); c(x.sent_at, "Final review sent to the client"); c(x.opened_at, "Client opened a Final review"); c(x.responded_at, "Client answered a Final review"); }
+  for (const x of cc) { const c = file("cards", x.id, x.name); c(x.created, "Card request created", { detail: x.opens ? `Opened ${times(x.opens)}` : "Not opened yet" }); c(x.first_open, "Client opened a Card request"); c(x.submitted, "Client submitted a Card request"); c(x.paid_at, "Card request marked paid"); c(x.wiped_at, "Card details deleted"); }
+  for (const x of fs) { const c = file("fstatus", x.id, x.name); c(x.created, "File status page created"); c(x.last_open, "Client last opened a File status page", { detail: `Opened ${times(x.opens)}` }); c(x.req_at, "Client asked for a status update"); }
   for (const x of led) add(x.created, "money", `+${x.delta} ${x.comp ? "complimentary " : ""}${(TOOLS[x.kind] || { label: x.kind }).label}`, { detail: /^(Purchase|Added|Complimentary)/.test(x.reason || "") ? (x.reason.startsWith("Purchase") ? `Bought${x.amount ? " for $" + (x.amount / 100).toFixed(2) : ""}` : "Added by WorkerPool") : "Credit returned or added" });
   for (const x of plans) add(x.created, "money", `Monthly plan: ${(PLANS[x.plan] || { label: x.plan }).label}`, { detail: `${x.source === "stripe" ? "Paid by card" : "Given by WorkerPool"} · ${x.status}` });
   for (const x of acc) { add(x.created, "sign", "You asked for permission to see their files"); add(x.answered, "sign", x.status === "declined" ? "The firm said no to your access request" : "The firm answered your access request"); }

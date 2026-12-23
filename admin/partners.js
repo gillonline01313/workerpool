@@ -96,11 +96,25 @@
     if (!act.d) return `<span class="ik-note">Loading…</span>`;
     const d = act.d, L = d.rows.filter((x) => act.f === "all" || (act.f === "bad" ? x.bad : x.group === act.f));
     return `<div class="pa-ck">${d.checks.map((c) => `<span class="${c.ok ? "ok" : c.soft ? "" : "no"}">${c.ok ? "✓" : c.soft ? "–" : "!"} ${esc(c.text)}</span>`).join("")}</div>
+      ${clientBar(d)}
       <div class="pa-f">${AF.map(([k, t]) => `<button type="button" data-af="${k}" aria-pressed="${act.f === k}">${t}${k === "bad" ? ` (${d.rows.filter((x) => x.bad).length})` : ""}</button>`).join("")}<button type="button" id="acRe">↻ Refresh</button></div>
       <div class="pa-l">${L.slice(0, act.n).map((x) => `<div class="pa-i${x.bad ? " bad" : ""}"><div><b>${esc(x.text)}</b>${x.bad && !/failed$|^Error/.test(x.text) ? ` <span class="pa-b">Failed</span>` : ""}${x.n > 1 ? ` <span class="ik-note">×${x.n}</span>` : ""}</div>
+        ${x.who || x.open ? `<div>${x.who ? `👤 <b>${esc(x.who)}</b>` : ""}${x.open ? ` <a href="#${esc(x.open)}">Open file →</a>` : ""}</div>` : ""}
         ${x.detail ? `<div>${esc(x.detail)}${x.tail ? " " + when(x.tail) : ""}</div>` : ""}<div class="ik-note">${when(x.at)}${x.dev ? " · " + esc(x.dev) : ""}${x.bad && x.code ? " · code " + x.code : ""}</div></div>`).join("") || `<span class="ik-note">${act.f === "bad" ? "No problems recorded." : "Nothing here yet."}</span>`}</div>
       ${L.length > act.n ? `<div><button class="ik-btn g" type="button" id="acMore">Show more (${L.length - act.n})</button></div>` : ""}
-      <span class="ik-note">Client names, messages and files aren't shown. To open a file, use Privacy & access below. Errors and portal actions are recorded from Dec 23, 2026 and kept for 90 days; links, forms and payments go back to when the firm joined.</span>`;
+      <span class="ik-note">Errors and portal actions are recorded from Dec 23, 2026 and kept for 90 days; links, forms and payments go back to when the firm joined.</span>`;
+  }
+  // Who the clients are: hidden for a paying firm until emergency access (passcode + reason, 60 minutes) or the firm's permission.
+  function clientBar(d) {
+    if (d.names) return d.open ? `<div class="pa-c on"><span><b>Client details are open</b> until ${when(d.open.until)} (${d.open.kind === "emergency" ? "emergency access" : "the firm's permission"}). What you open is logged.</span><button class="ik-btn red" type="button" id="acEnd">Close access now</button></div>` : "";
+    if (!act.em) return `<div class="pa-c"><span>🔒 Client names and files are hidden: this firm pays.</span><button class="ik-btn g" type="button" id="acEm">See client details</button></div>`;
+    return `<form class="pa-c" id="acForm"><b>Emergency access to client details</b>
+      ${d.passcode ? `<span class="ik-note">For exceptional cases only. Opens this firm's client names and files for 60 minutes. Your reason and what you open are logged; the firm isn't told.</span>
+        ${lbl("Reason (logged)", `<input class="ik-in" id="acWhy" maxlength="300" placeholder="e.g. client can't open their form">`)}${lbl("Emergency passcode", `<input class="ik-in" id="acPc" type="password" autocomplete="off">`)}`
+      : `<span class="ik-note"><b>Set your emergency passcode first.</b> It's separate from your admin key and works for every paying firm. Keep it somewhere safe: it can't be recovered.</span>
+        ${lbl("New passcode (10+ characters)", `<input class="ik-in" id="acN1" type="password" autocomplete="new-password">`)}${lbl("Type it again", `<input class="ik-in" id="acN2" type="password" autocomplete="new-password">`)}`}
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ik-btn" type="submit">${d.passcode ? "Open for 60 minutes" : "Save passcode"}</button><button class="ik-btn g" type="button" id="acNo">Cancel</button><button class="ik-btn g" type="button" id="acAsk">Ask the firm instead</button></div>
+      <span class="ik-note" id="acMsg" role="alert" style="color:#b3412e">${esc(act.msg || "")}</span></form>`;
   }
   function activityWire(p) {
     const box = body.querySelector("#ptAct"); if (!box) return;
@@ -108,6 +122,26 @@
     const get = async () => { try { const d = await call("activity?id=" + encodeURIComponent(p.id)); if (act && act.id === p.id) { act.d = d; act.err = ""; } } catch (e) { if (act) act.err = e.message; } redraw(); };
     box.querySelector("#acGo").onclick = () => { if (act && act.id === p.id) { act = null; return redraw(); } act = { id: p.id, f: "all", n: 25, d: null }; redraw(); get(); };
     box.querySelectorAll("[data-af]").forEach((b) => b.onclick = () => { act.f = b.dataset.af; act.n = 25; redraw(); });
+    const $a = (s) => box.querySelector(s), say = (t) => { $a("#acMsg").textContent = t; };
+    if ($a("#acEm")) $a("#acEm").onclick = () => { act.em = true; act.msg = ""; redraw(); const i = body.querySelector("#acForm input"); if (i) i.focus(); };
+    if ($a("#acNo")) $a("#acNo").onclick = () => { act.em = false; redraw(); };
+    if ($a("#acAsk")) $a("#acAsk").onclick = () => { act.em = false; redraw(); const r = body.querySelector("#pvR"), b = body.querySelector("#ptPriv"); if (b) b.scrollIntoView({ block: "center" }); if (r) r.focus({ preventScroll: true }); };
+    if ($a("#acEnd")) $a("#acEnd").onclick = async (e) => { e.target.disabled = true; try { await post("access-end", { id: p.id }); act.em = false; await get(); privacyBox(p); } catch (x) { alert(x.message); e.target.disabled = false; } };
+    if ($a("#acForm")) $a("#acForm").onsubmit = async (e) => {
+      e.preventDefault(); const btn = $a("#acForm button[type=submit]");
+      try {
+        if (act.d.passcode) {
+          if ($a("#acWhy").value.trim().length < 5) return say("Write the reason first.");
+          if (!$a("#acPc").value) return say("Type the emergency passcode.");
+          btn.disabled = true; await post("emergency", { id: p.id, passcode: $a("#acPc").value, reason: $a("#acWhy").value }); act.em = false; act.f = "client";
+        } else {
+          if ($a("#acN1").value.length < 10) return say("Use at least 10 characters.");
+          if ($a("#acN1").value !== $a("#acN2").value) return say("The two passcodes don't match.");
+          btn.disabled = true; await post("passcode-set", { passcode: $a("#acN1").value }); act.msg = "Passcode saved ✓ Now write the reason and type it to open.";
+        }
+        await get(); privacyBox(p);
+      } catch (x) { btn.disabled = false; say(x.message); }
+    };
     const re = box.querySelector("#acRe"), mo = box.querySelector("#acMore");
     if (re) re.onclick = () => { re.textContent = "Loading…"; get(); };
     if (mo) mo.onclick = () => { act.n += 50; redraw(); };
@@ -137,6 +171,7 @@
 .ik-row.new td{background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .ik-badge{display:inline-block;font-size:.68rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
 .pa-b{display:inline-block;font-size:.7rem;font-weight:700;padding:2px 8px;border-radius:999px;background:#f6e0da;color:#8a2d1d;white-space:nowrap}
+.pa-c{display:flex;flex-direction:column;align-items:flex-start;gap:8px;border-radius:12px;padding:10px 12px;background:var(--accent-soft);font-size:.88rem}.pa-c label{width:100%;max-width:340px}.pa-c.on{background:#f6ebdc;color:#5a3a12}
 .pa-ck{display:flex;flex-direction:column;gap:3px;font-size:.88rem;color:var(--muted)}.pa-ck .ok{color:var(--fg)}.pa-ck .no{color:#b3412e;font-weight:600}
 .pa-f{display:flex;gap:6px;flex-wrap:wrap}.pa-f button{font:inherit;font-size:.82rem;font-weight:600;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--fg);cursor:pointer}.pa-f button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}
 .pa-l{display:flex;flex-direction:column}.pa-i{padding:9px 2px 9px 10px;border-top:1px solid var(--line);border-left:3px solid transparent;font-size:.88rem;display:flex;flex-direction:column;gap:2px}.pa-i.bad{border-left-color:#b3412e}

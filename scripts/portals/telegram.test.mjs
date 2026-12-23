@@ -276,9 +276,10 @@ test("portal visits of 60 seconds alert like WorkerPool, labelled with the board
     assert.equal(tg.messages.length, 1);
     assert.match(tg.messages[0], /👀 Youth Jobs Pool · visitor reading for 1 min 15 s/);
     assert.match(tg.messages[0], /info@youthjobspool\.ca · youthjobspool\.ca/);
-    assert.match(tg.messages[0], /📄 home \(\/\)/);
+    assert.match(tg.messages[0], /🌐 home \(\/\)/);
     assert.match(tg.messages[0], /📍 Calgary, Alberta, CA · Mobile · from google\.com/);
     assert.match(tg.messages[0], /🆕 First visit/);
+    assert.match(tg.messages[0], /\/admin\/#visitor=visitor02/);
 
     const again = await post("youthjobspool.ca", { id: "visit02", vid: "visitor02", page: "home", path: "/", dur: 90, dev: "Mobile" });
     assert.equal((await again.json()).ok, true);

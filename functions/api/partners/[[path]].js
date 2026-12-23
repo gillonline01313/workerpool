@@ -24,7 +24,7 @@ import { adminEvent } from "../../_admin_push.js";
 import { ensureIntake, getPartner, createPartnerSession, partnerCookie, partnerToken, addCredits, spendCredit, creditView, prices, kindOf, money,
   KIND_LABEL, MAX_QTY, partnerCatalog, PARTNER_TERMS, PARTNER_TERMS_V } from "../../_partners.js";
 import { firmLog, firmActivity, firmProblems } from "../../_firm_log.js";
-import { privacyTables, adminPrivacy, EMERGENCY_MIN } from "../../_scope.js";
+import { privacyTables, adminPrivacy, logAccess, EMERGENCY_MIN } from "../../_scope.js";
 import { ptoolsTables, TOOLS, PLANS, LIVE, LIVE_PLANS, standardPrices, saveStandardPrices, firmPrices, saveFirmPrices, isComplimentary, addToolCredits, balances,
   plansOf, planActive, planCheckout, planPaid, planCancel, planGrant, useTool, rcicOfFirm, firmFromName, firmInbox, firmMail, firmSend, threadFor } from "../../_ptools.js";
 
@@ -542,7 +542,12 @@ async function admin({ request, env }, route, m) {
   }
   if (route === "activity" && m === "GET") {   // what the firm did and what went wrong, never whose file (functions/_firm_log.js)
     const f = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(str(url.searchParams.get("id"), 60)).first();
-    return f ? json({ ok: true, ...(await firmActivity(env, f)) }) : json({ ok: false, error: "Partner not found." }, 404);
+    if (!f) return json({ ok: false, error: "Partner not found." }, 404);
+    // who the clients are shows only while this firm's files are open to the admin (functions/_scope.js), and is logged
+    const pv = await adminPrivacy(env), names = !pv.deny.has(f.id), open = pv.open.get(f.id) || pv.open.get("*") || null;
+    if (names && open) await logAccess(env, { admin: true, open: pv.open }, "Client names in Activity", "", f.id);
+    const pc = await env.DB.prepare(`SELECT 1 AS y FROM access_passcode WHERE k = 'main' AND hash IS NOT NULL`).first();
+    return json({ ok: true, ...(await firmActivity(env, f, { names })), names, open: names && open ? { kind: open.kind, until: open.until } : null, passcode: !!pc });
   }
   if (route === "privacy" && m === "GET") {   // one firm: private or not, open access, requests and the access log
     await privacyTables(env);

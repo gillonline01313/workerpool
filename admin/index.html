@@ -543,6 +543,8 @@ document.querySelectorAll("#tabs button").forEach(b=>b.onclick=(e)=>{ if(window.
 let iv=null;
 // Direct links from phone alerts: /admin/#intake=<id> intake form, #crm=<id> CRM contact, #quick=<id> temporary form, #leads=<id> lead.
 function intakeHash(){ const th=location.hash.match(/^#tab=([a-z0-9]{2,20})$/); if(th&&document.querySelector(`#tabs button[data-t="${th[1]}"]`)){ tab=th[1]; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t===tab)); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){} if(window.WPPush) window.WPPush.seen(tab); return true; }
+  const vh=location.hash.match(/^#visitor=([\w-]{6,64})$/);   // "visitor reading" alert: that visitor's details over Analytics
+  if(vh){ tab="analytics"; anView="visits"; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t===tab)); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){} if(window.WPPush) window.WPPush.seen(tab); visitorNow(vh[1]); return true; }
   if(location.hash==="#jobs"){ tab="jobs"; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t==="jobs")); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){} return true; }
   const h=location.hash.match(/^#(intake|crm|quick|cards|leads|review|fstatus|notices|cchat|esign|partners)=([\w-]{6,64})$/); if(!h) return false;
   const t=h[1], id=h[2], mod=()=>({crm:window.WPCrm,quick:window.WPQuick,cards:window.WPCards,leads:window.WPLeads,intake:window.WPIntake,review:window.WPReview,fstatus:window.WPFileStatus,notices:window.WPNotices,cchat:window.WPClientChat,esign:window.WPEsignAdmin,partners:window.WPPartners})[t];
@@ -682,7 +684,18 @@ const nClk=(v,label)=>label?(v.clk.find(c=>c.l===label)||{n:0}).n:v.clk.reduce((
 let drState=null;
 function allVisits(){ return (data.visits||[]).map(v=>v.ts?v:({...v,ts:Date.parse(v.t),sec:J(v.sec),clk:J(v.clk),ev:J(v.ev)})); }
 function openDrill(id){ const d=DR.get(id); if(!d) return; drState={...d,q:"",shown:100,open:d.open?0:-1}; drawDrill(); }
-function openVisitor(vid){ const vs=allVisits().filter(v=>v.vid===vid).sort((a,b)=>b.ts-a.ts); drState={title:"One visitor's visits ("+vid.slice(0,6)+")",visits:vs,q:"",shown:100,open:-1,back:drState}; drawDrill(); }
+function openVisitor(vid){ if(drState&&drState.live===vid) return; const vs=allVisits().filter(v=>v.vid===vid).sort((a,b)=>b.ts-a.ts); drState={title:"One visitor's visits ("+vid.slice(0,6)+")",visits:vs,q:"",shown:100,open:-1,back:drState}; drawDrill(); }
+// Opened from an alert: every page view of this visitor, the latest one open, refreshed while they may still be reading.
+async function visitorNow(vid,again){
+  if(!again){ drState={title:"Visitor details",visits:[],q:"",shown:100,open:0,live:vid,wait:true}; drawDrill(); }
+  const mine=()=>drState&&drState.live===vid;
+  try{ const vs=(await api("visitor?vid="+encodeURIComponent(vid))).map(v=>({...v,ts:Date.parse(v.t),sec:J(v.sec),clk:J(v.clk),ev:J(v.ev)}));
+    if(!mine()) return; if(again&&document.getElementById("drQ")===document.activeElement) return;
+    const bd=()=>document.querySelector("#drPn .dr-body"), y=bd()?bd().scrollTop:0, had=drState.visits.length; if(again&&drState.open>=0&&!drState.q) drState.open+=Math.max(0,vs.length-had);
+    drState.visits=vs; drState.wait=false; drState.err=""; drawDrill(); if(bd()) bd().scrollTop=y;
+  }catch(e){ if(mine()&&!again){ drState.wait=false; drState.err="Couldn't load this visitor. Check your connection and tap the notification again."; drawDrill(); } }
+}
+setInterval(()=>{ if(drState&&drState.live&&!drState.wait&&!document.hidden&&KEY) visitorNow(drState.live,true); },20000);
 function closeDrill(){ drState=null; const o=document.getElementById("drOv"); if(o) o.remove(); const p=document.getElementById("drPn"); if(p) p.remove(); document.body.style.overflow=""; }
 function drRows(){
   const d=drState, q=d.q.trim().toLowerCase();
@@ -696,7 +709,7 @@ function drawDrill(){
   let ov=document.getElementById("drOv"), pn=document.getElementById("drPn");
   if(!ov){ ov=document.createElement("div"); ov.id="drOv"; ov.className="dr-ov"; ov.onclick=closeDrill; document.body.appendChild(ov);
     pn=document.createElement("aside"); pn.id="drPn"; pn.className="dr-pn"; pn.setAttribute("role","dialog"); pn.setAttribute("aria-modal","true"); document.body.appendChild(pn); document.body.style.overflow="hidden"; }
-  const per=new Map(); allVisits().forEach(v=>per.set(v.vid,(per.get(v.vid)||0)+1));
+  const per=new Map(); (d.live?d.visits:allVisits()).forEach(v=>per.set(v.vid,(per.get(v.vid)||0)+1));
   const vs=drRows(), uniq=new Set(d.visits.map(v=>v.vid)).size;
   const top=(fn,n)=>count(d.visits.map(fn)).slice(0,n).map(([k,c])=>`<span class="dr-chip">${esc(k)} <b>${c}</b></span>`).join("");
   const head=`<div class="dr-hd">${d.back?`<button class="dl" type="button" id="drBack" style="margin:0">← Back</button>`:""}<div><h3>${esc(d.title)}</h3><p>${d.visits.length} visit${d.visits.length===1?"":"s"} · ${uniq} visitor${uniq===1?"":"s"}${d.click?` · ${d.visits.reduce((s,v)=>s+nClk(v,d.click),0)} clicks`:""} · times in your local time</p></div><button class="dl" type="button" id="drX" aria-label="Close">Close ✕</button></div>
@@ -721,7 +734,7 @@ function drawDrill(){
           ${(v.ev||[]).length?`<div><small>Saved &amp; shared</small><ul>${v.ev.map(e=>`<li>${esc(e.l)}${e.n>1?` ×${e.n}`:""}${e.by?` (shared by <button class="dr-vid" type="button" data-vid="${esc(e.by)}">${esc(e.by.slice(0,6))}</button>)`:""}</li>`).join("")}</ul></div>`:""}
           <div><small>Clicks (${nClk(v)})</small>${v.clk.length?`<ul>${v.clk.map(c=>`<li>${esc(c.l)}${c.n>1?` ×${c.n}`:""}</li>`).join("")}</ul>`:"None"}</div>
           <div><small>Visitor</small>${esc(v.vid)}<br><button class="dr-vid" type="button" data-vid="${esc(v.vid)}">See all ${per.get(v.vid)||1} visit${(per.get(v.vid)||1)>1?"s":""} by this visitor</button></div>
-        </div></td></tr>`:""}`).join("")||`<tr><td colspan="9" style="color:var(--muted)">Nothing matches.</td></tr>`}</tbody></table>
+        </div></td></tr>`:""}`).join("")||`<tr><td colspan="9" style="color:var(--muted)">${d.wait?"Loading…":d.err?esc(d.err):"Nothing matches."}</td></tr>`}</tbody></table>
       ${vs.length>d.shown?`<button class="dl dr-more" type="button" id="drMore">Show more (${vs.length-d.shown} left)</button>`:""}
       <p class="wpa-note" style="margin-top:12px">Clicks are recorded per visit, so their time is the visit's time. A visitor is one browser on one device.</p>`;
   }

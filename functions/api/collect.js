@@ -60,12 +60,13 @@ async function dwellAlerts(env, v, cf, sec, dw) {
     const others = sec.filter((x) => x && x !== d.s).slice(0, 6);
     await alert(env, "dwell", [
       `👀 Visitor reading for ${mins(d.t)}`,
-      `📄 ${page}${path ? ` (${path})` : ""}`,
+      `🌐 ${page}${path ? ` (${path})` : ""}`,
       d.s ? `📌 Section: ${d.s}` : "📌 Whole page",
       `📍 ${where} · ${str(v.dev, 12) || "device?"} · from ${str(v.src, 60) || "Direct"}`,
       before && before.n ? `🔁 Returning visitor (${before.n} earlier page view${before.n === 1 ? "" : "s"})` : "🆕 First visit",
       others.length ? `Also looked at: ${others.join(", ")}` : "",
       `⏱ ${mins(Math.min(86400, Math.max(0, parseInt(v.dur) || 0)))} on the page so far`,
+      `🔎 This visitor: https://workerpool.ca/admin/#visitor=${v.vid}`,
     ].filter(Boolean).join("\n"));
   }
 }
