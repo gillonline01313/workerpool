@@ -104,9 +104,9 @@
   }
   const unread = (r) => r.sends.reduce((a, s) => a + (s.unread || 0), 0);
   function drawList() {
-    const F = { all: () => true, ask: (r) => unread(r), sent: (r) => r.sends.length, draft: (r) => !r.sends.length };
+    const F = { all: () => true, conf: (r) => r.ack && r.sends.some((s) => !s.acked_at && !s.withdrawn_at), ask: (r) => unread(r), sent: (r) => r.sends.length, draft: (r) => !r.sends.length };
     body.innerHTML = `<div class="nt"><p class="mut">Send important IRCC information to clients by email, from their RCIC. Each client gets a private page where they can read it, open the documents and ask you questions.</p>
-      <div class="nt-bar">${[["all", "All"], ["ask", "Questions"], ["sent", "Sent"], ["draft", "Drafts"]].map(([k, l]) => `<button type="button" class="nt-b" data-f="${k}" aria-pressed="${S.filter === k}">${l} ${S.rows.filter(F[k]).length}</button>`).join("")}
+      <div class="nt-bar">${[["all", "All"], ["ask", "Questions"], ["conf", "Not confirmed"], ["sent", "Sent"], ["draft", "Drafts"]].map(([k, l]) => `<button type="button" class="nt-b" data-f="${k}" aria-pressed="${S.filter === k}">${l} ${S.rows.filter(F[k]).length}</button>`).join("")}
       <button type="button" class="nt-b p" id="ntNew" style="margin-left:auto">＋ New notice</button></div>
       <input class="nt-in" id="ntQ" type="search" placeholder="Search notices: subject, client, email or service…" aria-label="Search notices" value="${esc(S.q)}"><div class="nt" id="ntRows" style="gap:8px"></div></div>`;
     const rows = () => { const q = S.q.trim().toLowerCase();
@@ -326,27 +326,49 @@
       !s.emailed ? p("bad", "Not confirmed as sent") : /bounced|failed|suppressed/.test(st) ? p("bad", "Email bounced: check the address") : st === "complained" ? p("bad", "Marked as spam") : /delivered|opened|clicked/.test(st) ? p("ok", "Delivered") : p("", "Sent"),
       s.opened_at ? p("ok", `Email opened ${when(s.opened_at)}${s.opens > 1 ? ` (${s.opens}×)` : ""}`) : p("wait", "Email not opened"),
       s.viewed_at ? p("ok", `Page viewed ${when(s.viewed_at)}${s.views > 1 ? ` (${s.views}×)` : ""}`) : p("wait", "Page not viewed"),
-      S.d.notice.ack ? (s.acked_at ? p("ok", `Confirmed read ${when(s.acked_at)}`) : p("wait", "Not confirmed as read")) : "", s.unread ? p("bad", `${s.unread} new question${s.unread > 1 ? "s" : ""}`) : ""].join(" ");
+      S.d.notice.ack ? (s.acked_at ? p("ok", `Confirmed read ${when(s.acked_at)}`) : p("wait", "Not confirmed as read")) : "", s.reminders ? p("", `Reminded ${when(s.reminded_at)}${s.reminders > 1 ? ` (${s.reminders}×)` : ""}`) : "", s.unread ? p("bad", `${s.unread} new question${s.unread > 1 ? "s" : ""}`) : ""].join(" ");
+  }
+  /* ---------- reminders to confirm ---------- */
+  const canRemind = (s) => S.d.notice.ack && s.emailed && !s.acked_at && !s.withdrawn_at && !/bounced|failed|suppressed|complained/.test(s.email_state || "");
+  const recent = (s) => s.reminded_at && Date.now() - Date.parse(s.reminded_at) < 864e5;
+  async function remind(L, again, btn) {   // → [sent, problems]
+    const label = btn.textContent, fails = []; let done = 0; btn.disabled = true; S.busy = true;
+    for (const s of L) { btn.textContent = L.length > 1 ? `Sending ${done + fails.length + 1} of ${L.length}…` : "Sending…";
+      for (let k = 0; ; k++) { try { await call("remind", { send: s.id, again }); done++; break; } catch (e) { if (e.busy && k < 2) { await new Promise((x) => setTimeout(x, 1500 * (k + 1))); continue; } fails.push(e.message); break; } } }
+    S.busy = false; btn.textContent = label; btn.disabled = false;
+    return [done, fails];
   }
   function drawOne() {
     const { notice: n, sends, docs } = S.d;
+    const wait = sends.filter(canRemind), due = wait.filter((s) => !recent(s));
     if (window.WPRecent && sends[0]) window.WPRecent.client("notices", n.id, sends[0].name + (sends.length > 1 ? ` +${sends.length - 1}` : ""), "Notice · " + subj(n.subject, sends));
     const link = (u) => (n.links.find((l) => l.url === u) || {}).label || u, hits = (s) => [
       ...n.links.map((l) => ({ i: "🔗", l: l.label, h: s.hits.find((h) => h.kind === "link" && h.ref === l.url), v: "opened" })), ...docs.map((d) => ({ i: "📄", l: d.name, h: s.hits.find((h) => h.kind === "doc" && h.ref === d.id), v: "downloaded" }))]
       .map((x) => `<span>${x.i} ${esc(x.l)}: ${x.h ? `<b>${x.v} ${when(x.h.first_at)}</b>${x.h.n > 1 ? ` (${x.h.n}×)` : ""}` : `<span class="mut">not ${x.v}</span>`}</span>`).join("");
     body.innerHTML = `<div class="nt"><div class="nt-bar"><button class="nt-b" type="button" id="ntBack">← All notices</button><span style="margin-left:auto"></span><button class="nt-b" type="button" id="ntCopy">Copy to a new notice</button><button class="nt-b p" type="button" id="ntMore">Send to more clients</button></div>
       <div class="nt-card"><h3>${esc(subj(n.subject, sends))}</h3><p class="mut">${esc(n.category || "")} · sent ${when(n.sent_at)} · ${sends.length} client${sends.length > 1 ? "s" : ""}</p><details id="ntShow"><summary>Show the email</summary><iframe class="nt-pv" title="The email" sandbox="allow-popups" style="margin-top:10px"></iframe></details>
-        <p class="mut">Some mail apps block or auto-load images and scan links, so “Email opened” and link times can be off. “Confirmed read” is the sure sign.</p></div>
+        <p class="mut">Some mail apps block or auto-load images and scan links, so “Email opened” and link times can be off. “Confirmed read” is the sure sign.</p>
+        ${wait.length ? `<div class="nt-bar"><button class="nt-b p" type="button" id="ntRemAll"${due.length ? "" : " disabled"}>🔔 ${due.length ? `Remind ${due.length === 1 ? esc(due[0].name) : `all ${due.length} who haven't confirmed`}` : "Everyone was reminded today"}</button></div><div class="nt-err" id="ntRemErr" role="alert"></div>` : ""}</div>
       ${sends.map((s) => `<div class="nt-card" data-s="${esc(s.id)}"><div class="nt-bar"><b>${esc(s.name)}</b><small>${esc(s.email)}${s.phone ? " · " + esc(s.phone) : ""}</small></div>
         <p class="mut">${esc(s.service)} · ${esc(S.stages[s.stage] || "")} · from ${esc(rcicName(s.rcic_id))} · ${when(s.at)}</p><div class="nt-bar" style="gap:6px">${receipts(s)}</div><div class="nt-hits">${hits(s)}</div>
         ${s.asked ? `<div class="nt-th" data-th="${esc(s.chat_id)}"><span class="mut">Loading questions…</span></div><div class="nt-row"><textarea class="nt-in" data-a="msg" rows="2" aria-label="Your answer" placeholder="Answer ${esc(s.name)}…"></textarea><button class="nt-b p" type="button" data-a="reply">Reply</button></div>` : `<p class="mut">No questions yet.</p>`}
-        <div class="nt-bar"><button class="nt-b" type="button" data-a="link">Copy client link</button>${s.chat_id ? `<button class="nt-b" type="button" data-a="chat">Open in Chats</button>` : ""}<button class="nt-b${s.withdrawn_at ? "" : " red"}" type="button" data-a="wd">${s.withdrawn_at ? "Restore" : "Withdraw"}</button></div><div class="nt-err" data-a="err" role="alert"></div></div>`).join("")}</div>`;
+        <div class="nt-bar">${canRemind(s) ? `<button class="nt-b p" type="button" data-a="rem">🔔 Send reminder</button>` : ""}<button class="nt-b" type="button" data-a="link">Copy client link</button>${s.chat_id ? `<button class="nt-b" type="button" data-a="chat">Open in Chats</button>` : ""}<button class="nt-b${s.withdrawn_at ? "" : " red"}" type="button" data-a="wd">${s.withdrawn_at ? "Restore" : "Withdraw"}</button></div><div class="nt-err" data-a="err" role="alert"></div></div>`).join("")}</div>`;
     $("#ntBack").onclick = list;
     $("#ntMore").onclick = () => make(S.d);
     $("#ntCopy").onclick = async (e) => { e.target.disabled = true; try { open((await call("copy", { id: n.id })).id); } catch (x) { toast(x.message); e.target.disabled = false; } };
+    if ($("#ntRemAll")) $("#ntRemAll").onclick = async (e) => {
+      const skip = wait.length - due.length;
+      if (!confirm(`Email a reminder to confirm this notice to ${due.length === 1 ? `${due[0].name} (${due[0].email})` : `${due.length} clients: ${due.map((s) => s.name).join(", ")}`}?${skip ? ` ${skip} reminded in the last day ${skip > 1 ? "are" : "is"} left out.` : ""}`)) return;
+      const [ok, bad] = await remind(due, false, e.target); if (ok) toast(ok === 1 ? "Reminder sent" : `Reminder sent to ${ok} clients`);
+      if (S.view !== "one" || !S.d || S.d.notice.id !== n.id) return;
+      await open(n.id, true); if (bad.length) { const E = $("#ntRemErr"); E ? (E.textContent = bad.join(" ")) : toast(bad[0]); } };
     $("#ntShow").ontoggle = async (e) => { const f = e.target.querySelector("iframe"); if (!e.target.open || f.srcdoc) return; const s = sends[0]; try { f.srcdoc = (await call("preview", { id: n.id, to: { ...s, rcic: s.rcic_id || "none" } })).html.replace("<head>", '<head><base target="_blank">'); } catch (x) { toast(x.message); } };
     $$("[data-s]").forEach((el) => { const s = sends.find((x) => x.id === el.dataset.s), a = (k) => el.querySelector(`[data-a="${k}"]`), err = (x) => (a("err").textContent = x.message);
       a("link").onclick = async () => { try { await navigator.clipboard.writeText(s.link); toast("Link copied"); } catch (x) { prompt("Client link", s.link); } };
+      if (a("rem")) a("rem").onclick = async () => {
+        if (!confirm(recent(s) ? `${s.name} was already reminded ${when(s.reminded_at)}. Send another reminder now?` : `Email ${s.name} (${s.email}) a reminder to confirm they've read this notice?`)) return;
+        const [ok, bad] = await remind([s], true, a("rem")); if (!ok) return err({ message: bad[0] });
+        toast("Reminder sent"); if (S.view === "one" && S.d && S.d.notice.id === n.id) open(n.id, true); };
       if (a("chat")) a("chat").onclick = () => { location.hash = "cchat=" + s.chat_id; };
       a("wd").onclick = async () => { if (!s.withdrawn_at && !confirm(`Withdraw this notice from ${s.name}? Their page and documents stop working. The email itself stays in their inbox.`)) return; try { await call("withdraw", { send: s.id, on: !s.withdrawn_at }); open(n.id, true); } catch (x) { err(x); } };
       if (!s.asked) return;

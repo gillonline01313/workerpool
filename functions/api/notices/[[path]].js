@@ -9,7 +9,8 @@
 // - The email comes from "RCIC | Firm · powered by WorkerPool Canada" (functions/_rcic.js), replies go to
 //   info@workerpool.ca and the RCIC's own email (from their profile).
 // - Receipts per client: delivery (Resend), email opened (image), page viewed, each link clicked, each document
-//   downloaded, and "I've read this" when the notice asks for it.
+//   downloaded, and "I've read this" when the notice asks for it. Clients who haven't confirmed can be sent a reminder
+//   (one by one or all at once, never by itself), from the same RCIC, with a copy to the RCIC.
 // - Questions: the client writes on their page. That starts a client chat (cc_links, admin → Chats) for this notice only,
 //   so a forwarded notice never opens the client's other chats. Alerts and replies work as for every client chat.
 // Tables cn_notices, cn_docs, cn_sends, cn_hits are created automatically; documents: RESUMES R2 bucket under notices/.
@@ -22,7 +23,7 @@ import { scopeOf } from "../../_scope.js";
 import { globalSearch } from "../admin/[[path]].js";
 import { ensure as chatTables, notifyAdmin } from "../cchat/[[path]].js";
 import { FORMS } from "../../../assets/intake-config.js";
-import { cleanHtml, linksIn, isWeb, noticeMail, fill } from "../../_notice_mail.js";
+import { cleanHtml, linksIn, isWeb, noticeMail, reminderMail, fill } from "../../_notice_mail.js";
 
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
 const linkOf = (env, token) => `${site(env)}/cn/${token}`;
@@ -52,6 +53,7 @@ export async function noticeTables(env) {
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS cn_sends_email ON cn_sends (email)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS cn_hits (send_id TEXT NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, first_at TEXT, last_at TEXT, n INTEGER DEFAULT 1, PRIMARY KEY (send_id, kind, ref))`),
   ]);
+  for (const c of ["reminders INTEGER DEFAULT 0", "reminded_at TEXT"]) { try { await env.DB.prepare(`ALTER TABLE cn_sends ADD COLUMN ${c}`).run(); } catch {} }   // already there
   await rcicTables(env);
   readyDbs.add(env.DB);
 }
@@ -296,6 +298,37 @@ async function admin({ request, env }, route, m) {
     if (rc) { const c = noticeMail({ n, r, rc, links, docs, url: linkOf(env, s.token), goUrl: (i) => links[i].url, docUrl: () => linkOf(env, s.token), pixel: "" });
       await rcicCopy(env, rc, { to: r.email, subject: fill(n.subject, r).replace(/[\r\n]+/g, " "), text: c.text, attachments, idem: `cn-${s.id}-rcic` }); }
     return json({ ok: true, link: linkOf(env, s.token) });
+  }
+  // Ask one client again to confirm they read it: { send, again? }. Nothing goes to someone who confirmed, was withdrawn or
+  // bounced; within a day of the last reminder only with again. The count is claimed first, so two presses send one email.
+  if (route === "remind" && m === "POST") {
+    const s = await env.DB.prepare(`SELECT * FROM cn_sends WHERE id = ?1`).bind(str(b.send, 64)).first(), n = s && await notice(s.notice_id);
+    const no = (error, status = 409, more = {}) => json({ ok: false, error, ...more }, status);
+    if (!n) return no("Not found.", 404);
+    if (!n.ack) return no("This notice doesn't ask clients to confirm.", 400);
+    if (s.acked_at) return no(`${s.name} already confirmed.`, 409, { already: true });
+    if (s.withdrawn_at) return no(`This notice was withdrawn from ${s.name}.`);
+    if (!s.emailed) return no(`The notice to ${s.name} isn't confirmed as sent. Send it first.`);
+    if (/bounced|failed|suppressed|complained/.test(s.email_state || "")) return no(`Emails to ${s.email} aren't being accepted. Check the address, or contact ${s.name} another way.`);
+    if (s.reminded_at && !b.again && Date.now() - Date.parse(s.reminded_at) < 864e5) return no(`${s.name} was reminded less than a day ago.`, 409, { recent: true });
+    if (!env.RESEND_API_KEY) return no("Email sending (Resend) isn't connected.", 503);
+    const at = now(), k = s.reminders || 0;
+    const claim = await env.DB.prepare(`UPDATE cn_sends SET reminders = ?1, reminded_at = ?2 WHERE id = ?3 AND COALESCE(reminders, 0) = ?4 AND acked_at IS NULL AND withdrawn_at IS NULL`).bind(k + 1, at, s.id, k).run();
+    if (!claim.meta.changes) return no(`${s.name} was just reminded or has just confirmed.`, 409, { recent: true });
+    const rc = s.rcic_id ? await rcicGet(env, s.rcic_id) : null, mail = reminderMail({ n, r: s, rc, url: linkOf(env, s.token), sentAt: s.at });
+    const base = env.MAIL_FROM || "WorkerPool <noreply@workerpool.ca>", addr = (base.match(/<([^>]+)>/) || [, base])[1];
+    let ok = false, busy = false;
+    try {
+      const x = await resendPost({ method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json", "Idempotency-Key": `cn-${s.id}-r${k + 1}` },
+        body: JSON.stringify({ from: rc ? quotedFrom(rcicFromName(rc), addr) : base, to: [s.email], subject: mail.subject, html: mail.html, text: mail.text, reply_to: replyTo(env, rc) }) });
+      ok = x.ok; busy = x.status === 429;
+    } catch {}
+    if (!ok) {   // not sent: give the count back
+      await env.DB.prepare(`UPDATE cn_sends SET reminders = ?1, reminded_at = ?2 WHERE id = ?3 AND reminders = ?4`).bind(k, s.reminded_at || null, s.id, k + 1).run();
+      return no(`The reminder to ${s.name} couldn't be sent. Try again.`, busy ? 429 : 502, { busy });
+    }
+    if (rc) await rcicCopy(env, rc, { to: s.email, subject: mail.subject, text: mail.text, idem: `cn-${s.id}-r${k + 1}-rcic` });
+    return json({ ok: true, reminded_at: at, reminders: k + 1 });
   }
   if (route === "withdraw" && m === "POST") {   // the client's page, documents and questions stop; the email in their inbox stays
     const r = await env.DB.prepare(`UPDATE cn_sends SET withdrawn_at = ?1 WHERE id = ?2`).bind(b.on === false ? null : now(), str(b.send, 64)).run();
