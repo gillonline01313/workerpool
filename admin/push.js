@@ -165,9 +165,8 @@
 
   /* ---------- start ---------- */
   function ui() {
-    const out = $("#out"); if (!out || $("#npBtn")) return;
-    const b = document.createElement("button"); b.type = "button"; b.id = "npBtn"; b.className = "wpa-close"; b.textContent = "🔔"; b.title = "Notifications and home screen app"; b.setAttribute("aria-label", "Notifications and home screen app");
-    b.onclick = openPanel; out.parentNode.insertBefore(b, out);
+    const b = $("#npBtn"); if (!b || b.onclick) return;   // the bell is part of the page (admin/index.html), so it doesn't pop in late
+    b.onclick = openPanel;
     items().forEach((t) => t.addEventListener("click", () => markSeen(tabOf(t))));
   }
   window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; draw(); });
