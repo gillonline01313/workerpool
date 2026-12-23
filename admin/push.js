@@ -27,10 +27,12 @@
   async function currentSub() { if (!supported()) return null; const r = await navigator.serviceWorker.getRegistration("/"); return r ? r.pushManager.getSubscription() : null; }
   const label = () => { const ua = navigator.userAgent, m = ua.match(/Pixel[^;)]*|SM-[A-Z0-9]+|iPhone|iPad|Windows|Macintosh|Android|Linux/); return (m ? m[0].trim() : "Device") + (standalone() ? " · app" : " · browser"); };
 
+  const BLOCKED = () => standalone() ? "Notifications are blocked for this app. Android Settings → Apps → WP Admin → Notifications → Allow, then reopen the app."
+    : "Notifications are blocked for workerpool.ca. Chrome: ⋮ → Settings → Site settings → Notifications → workerpool.ca → Allow, then come back.";
   async function turnOn() {
     if (!supported()) throw new Error("This browser can't receive push notifications. On a phone use Chrome.");
     const perm = await Notification.requestPermission();
-    if (perm !== "granted") throw new Error(perm === "denied" ? "Notifications are blocked for workerpool.ca. Allow them in Chrome: ⋮ → Settings → Site settings → Notifications." : "Notifications weren't allowed.");
+    if (perm !== "granted") throw new Error(perm === "denied" ? BLOCKED() : "Notifications weren't allowed.");
     const { key: pub, tabs: t } = await api("push-key"); tabs = t || tabs;
     const r = await reg();
     let sub = await r.pushManager.getSubscription();
@@ -97,7 +99,7 @@
       <section><h4>This device</h4>
         ${perm === "unsupported" ? `<p class="np-m">This browser can't receive push notifications. Use Chrome on Android, or Chrome / Edge on a computer.</p>`
           : sub ? `<p class="np-m">✅ Notifications are <b>on</b> for this device.</p><div class="np-acts"><button type="button" class="np-btn" data-np="test">Send a test</button><button type="button" class="wpa-close" data-np="off">Turn off on this device</button></div>`
-          : `<p class="np-m">${perm === "denied" ? "⛔ Notifications are blocked for workerpool.ca in this browser. Chrome: ⋮ → Settings → Site settings → Notifications → workerpool.ca → Allow, then come back." : "Get a notification on this device the moment something happens in any admin tab."}</p><button type="button" class="np-btn" data-np="on"${perm === "denied" ? " disabled" : ""}>🔔 Turn on notifications</button>`}
+          : `<p class="np-m">${perm === "denied" ? "⛔ " + BLOCKED() : "Get a notification on this device the moment something happens in any admin tab."}</p><button type="button" class="np-btn" data-np="on"${perm === "denied" ? " disabled" : ""}>🔔 Turn on notifications</button>`}
       </section>
       <section><h4>Tabs that notify${sub ? "" : " (choose now, applies when you turn them on)"}</h4>
         <div class="np-acts"><button type="button" class="wpa-close" data-np="all">All on</button><button type="button" class="wpa-close" data-np="none">All off</button></div>
@@ -130,6 +132,19 @@
     if (!quiet) draw(sub ? "Saved." : ""); else if (sub) { const m = $("#npPanel .np-msg"); if (m) m.textContent = "Saved."; }
   }
 
+  /* ---------- installed app: offer notifications until they're on (or "Not now", asked again after a week) ---------- */
+  async function nudge() {
+    if (!standalone() || !supported() || $("#npNudge") || Date.now() < ls.get("wp_push_later", 0)) return;
+    if (Notification.permission === "granted" && await currentSub().catch(() => null)) return;
+    const app = $("#app"); if (!app || app.hidden) return;
+    const n = document.createElement("div"); n.id = "npNudge"; n.className = "np-msg"; n.setAttribute("role", "region"); n.setAttribute("aria-label", "Turn on notifications");
+    n.innerHTML = `<b>🔔 Get alerts on this phone?</b><p class="np-m">New intake forms, client chats, emails, leads, payments and eSign, the moment they happen.</p><div class="np-acts"><button type="button" class="np-btn">Turn on notifications</button><button type="button" class="wpa-close">Not now</button></div>`;
+    const [on, later] = n.querySelectorAll("button");
+    on.onclick = async () => { on.disabled = true; let m = "✅ Notifications are on. Try <b>Send a test</b>."; try { await turnOn(); } catch (e) { m = "⚠️ " + esc(e.message); } n.remove(); await openPanel(); draw(m); };
+    later.onclick = () => { ls.set("wp_push_later", Date.now() + 7 * 864e5); n.remove(); };
+    app.prepend(n);
+  }
+
   /* ---------- start ---------- */
   function ui() {
     const out = $("#out"); if (!out || $("#npBtn")) return;
@@ -145,7 +160,7 @@
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
   window.WPPush = {
-    start() { ui(); const cur = document.querySelector('#tabs button[aria-pressed="true"]'); if (cur) markSeen(cur.dataset.t); poll(); clearInterval(pollIv); pollIv = setInterval(poll, 60000);
+    start() { ui(); nudge(); const cur = document.querySelector('#tabs button[aria-pressed="true"]'); if (cur) markSeen(cur.dataset.t); poll(); clearInterval(pollIv); pollIv = setInterval(poll, 60000);
       // keep the subscription's tab choices in step if this device is subscribed
       currentSub().then((s) => { if (s) api("push-subscribe", { sub: s.toJSON(), off: ls.get(OFF, []), label: label() }).catch(() => {}); }).catch(() => {}); },
     seen: markSeen, poll,
