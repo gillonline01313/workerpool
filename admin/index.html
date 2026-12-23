@@ -300,6 +300,14 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
 .adm-top{position:sticky;top:0;z-index:5;background:var(--bg);margin:-14px -22px 0;padding:12px 22px 10px;border-bottom:1px solid transparent}
 .adm-tt{display:flex;align-items:center;gap:10px}.adm-tt small{color:var(--muted);font-size:.74rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
 .adm-tt h2{font-size:1.45rem}
+.adm-home{font:inherit;font-size:.92rem;font-weight:600;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:10px;height:40px;padding:0 12px;cursor:pointer;white-space:nowrap;flex:none}.adm-home:hover{border-color:var(--accent)}
+body.at-home .adm-main>:not(.adm-top):not(#admHome):not(#npNudge){display:none!important}body.at-home #admHomeBtn,body.at-home #admPop{display:none}
+#admHome{display:flex;flex-direction:column;gap:18px}#admHome[hidden]{display:none}
+.hm-find{font:inherit;text-align:left;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:13px 16px;cursor:pointer}
+.hm-g h3{margin:0 0 8px;font-size:.74rem;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.hm-t{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.hm-t button{font:inherit;font-size:.92rem;font-weight:600;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:54px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--fg);cursor:pointer;min-width:0;overflow-wrap:anywhere}
+.hm-t button:hover,.hm-t button:focus-visible{border-color:var(--accent)}
 .adm-menu{display:none;font:inherit;font-size:1.2rem;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:10px;width:40px;height:40px;cursor:pointer}
 .adm-scrim{display:none}
 .adm-ov{position:fixed;inset:0;z-index:1000;background:#0007;display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px}
@@ -406,8 +414,9 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
   </aside>
   <div class="adm-scrim" id="admScrim"></div>
   <main class="adm-main">
-    <div class="wpa-top adm-top"><div class="adm-tt"><button type="button" class="adm-menu" id="admMenu" aria-label="Menu">☰</button><div><small id="admGroup"></small><h2 id="admTitle">Analytics</h2></div></div>
+    <div class="wpa-top adm-top"><div class="adm-tt"><button type="button" class="adm-menu" id="admMenu" aria-label="Menu">☰</button><button type="button" class="adm-home" id="admHomeBtn" title="Home: all tools">🏠<span> Home</span></button><div><small id="admGroup"></small><h2 id="admTitle">Analytics</h2></div></div>
       <div class="wpa-ctl"><button type="button" class="wpa-entry" id="admPop" title="Open this tool in another window">⧉ New window</button><button class="wpa-close" type="button" id="out">Lock</button></div></div>
+  <div id="admHome" hidden></div>
   <div id="admVs"><section class="vs-card" aria-label="Live visitors">
     <div class="vs-lab"><span class="vs-l"><span class="vs-dot" aria-hidden="true"></span>Live visitors</span><small id="vsAt"></small></div>
     <div class="vs-grid" id="vstats">
@@ -432,7 +441,7 @@ const when=t=>new Date(t).toLocaleString("en-CA",{month:"short",day:"numeric",ho
 let KEY=""; try{KEY=sessionStorage.getItem("wp_admin")||""; if(!KEY&&localStorage.getItem("wp_admin_keep")){ KEY=localStorage.getItem("wp_admin_keep"); sessionStorage.setItem("wp_admin",KEY); }}catch(e){}   // wp_admin_keep: "Keep me signed in on this device" (🔔 panel)
 // A tool opened in its own window from this console: take the sign-in from the window that opened it.
 try{ if(!KEY&&window.opener&&window.opener.location.pathname.startsWith("/admin")&&window.opener.__admKey){ KEY=window.opener.__admKey()||""; if(KEY) sessionStorage.setItem("wp_admin",KEY); } }catch(e){}
-window.__admKey=()=>KEY;
+window.__admKey=()=>KEY; window.__admHash=location.hash;   // the link this page was opened with (console.js: show Home or that tool)
 let soF="programs", soQ="", soAb=false, soEdit=null, smId=null, smData=null, smPick=new Set(), stF="open", stQ="", stOpen=null, anView="visits", anBots=false, qF="left", qQ="", qShown=100, suF="all", suQ="", suOpen=null, suShown=100, drF="all", drQ="", drEdit=null, fvTopic=null, forumF="reports", tab="analytics", range=7, pageF="all", data={}, newsF="live", newsEdit=null;
 async function api(path){
   const r=await fetch("/api/admin/"+path,{headers:{"x-admin-key":KEY}});
@@ -1952,7 +1961,7 @@ if(KEY) start();
 </script>
 <script src="/assets/pdf-libs.js?v=1"></script>
 <script src="/assets/cc-media.js?v=1"></script>
-<script src="/admin/console.js?v=7"></script>
+<script src="/admin/console.js?v=8"></script>
 <script src="/admin/client-chat.js?v=4"></script>
 <script src="/admin/history.js?v=4"></script>
 <script src="/admin/review.js?v=8"></script>

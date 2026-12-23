@@ -41,7 +41,7 @@ input{font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:
       ${msg ? `<div class="err">${esc(msg)}</div>` : ""}<input id="key" type="password" autocomplete="current-password" placeholder="Admin key" required><button class="btn" type="submit">Open</button></form>`;
     document.getElementById("g").onsubmit = (e) => { e.preventDefault(); KEY = document.getElementById("key").value.trim(); try { sessionStorage.setItem("wp_admin", KEY); } catch (x) {} load(); };
   }
-  function fail(msg) { app.innerHTML = `<h1>WorkerPool admin</h1><div class="err">${esc(msg)}</div><p><a class="btn g" href="/admin/">Open admin dashboard</a></p>`; }
+  function fail(msg) { app.innerHTML = `<h1>WorkerPool admin</h1><div class="err">${esc(msg)}</div><p><a class="btn g" href="/admin/#home">🏠 Admin home</a></p>`; }
 
   async function get(path, extra) {
     const base = /^[cmqfl]$/.test(p.get("k") || "") ? "/api/alerts/" : "/api/intake/admin/";   // chat, temporary-form and lead files vs intake documents
@@ -63,13 +63,13 @@ input{font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:
     try { const r = await get("link-files"); j = await r.json(); if (!j.ok) return fail(j.error || "Couldn't open this link."); }
     catch (e) { return e.gate ? gate(e.message) : fail("Couldn't reach WorkerPool. Check your connection and try again."); }
     const one = !/^[if]$/.test(p.get("k") || "");
-    app.innerHTML = `<div><h1>${esc(j.who || "Client")} – ${esc(j.form)}</h1><p class="muted" style="margin:2px 0 0">${one ? (/^[cm]$/.test(p.get("k")) ? "File from a chat alert" : "Document from a phone alert") : `${j.docs.length} document${j.docs.length === 1 ? "" : "s"} on this form`}. Nothing is saved on this device.</p></div>
+    app.innerHTML = `<div class="row"><a class="btn g" href="/admin/#home">🏠 Home</a></div><div><h1>${esc(j.who || "Client")} – ${esc(j.form)}</h1><p class="muted" style="margin:2px 0 0">${one ? (/^[cm]$/.test(p.get("k")) ? "File from a chat alert" : "Document from a phone alert") : `${j.docs.length} document${j.docs.length === 1 ? "" : "s"} on this form`}. Nothing is saved on this device.</p></div>
       ${j.destroyed && !j.docs.length ? `<div class="err">The documents on this form were destroyed.</div>` : ""}
       ${!j.docs.length && !j.destroyed ? `<div class="err">${one ? "This document was removed." : "No documents on this form yet."}</div>` : ""}
       <div class="card">${j.docs.map((d) => `<div class="doc"><b>${esc(d.label)}</b><span class="muted">${esc(d.name)} · ${kb(d.size)} · ${esc(when(d.uploaded))}</span>
         <div class="row" style="margin-top:6px"><button class="btn" data-view="${esc(d.id)}">View</button><button class="btn g" data-dl="${esc(d.id)}">Download</button></div>
         <div class="view" id="v_${esc(d.id)}"></div></div>`).join("")}</div>
-      <div class="row"><a class="btn g" href="/admin/">Admin dashboard</a><button class="btn g" id="lock">Lock</button></div>`;
+      <div class="row"><button class="btn g" id="lock">Lock</button></div>`;
     const doc = (id) => j.docs.find((d) => d.id === id);
     app.querySelectorAll("[data-view]").forEach((b) => (b.onclick = async () => {
       const d = doc(b.dataset.view), box = document.getElementById("v_" + d.id);

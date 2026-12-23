@@ -17,6 +17,9 @@
   .adm-top .adm-tt{min-width:0;flex:1}
   .adm-top .adm-tt>div{min-width:0}
   .adm-top h2{font-size:1.3rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .adm-home{padding:0;width:40px}.adm-home span{display:none}
+  body:not(.at-home) .adm-top #out{display:none}   /* Lock is on Home: leaves room for the tool's name */
+  .hm-t{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .adm-top .wpa-ctl{flex:none;flex-wrap:nowrap;gap:6px}
   /* charts shrink to the screen; their labels stay readable */
   .wpa-chart svg{min-width:0}

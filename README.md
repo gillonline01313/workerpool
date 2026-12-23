@@ -240,6 +240,10 @@ No webhook is needed: `functions/api/scanner/[[path]].js` confirms each payment 
 - **After the first Play upload,** put Play Console → App integrity → App signing key certificate → SHA-256 in the Cloudflare variable `ANDROID_ADMIN_CERT_SHA256` and redeploy. Without it, the copy installed from Play shows an address bar and its notifications come from Chrome.
 - Listing images: `android/store/admin/`.
 
+## Admin home
+
+🏠 in the top bar of every admin tool (and in Mail, Invoices and the document viewer) opens Home: every tool as a tile with its new-item count, pinned tools first. `/admin/#home` links to it. On a phone or in the app, the console opens on Home unless the link names a tool; on a computer it still opens on Analytics. Code: `goHome()` in `admin/console.js`.
+
 ## Admin on a phone
 
 `admin/mobile.css` + `admin/mobile.js` (also loaded by `/admin/invoices/`): up to 760px wide, every table with four or more columns becomes a list of cards labelled from its header row, button groups wrap and two-column forms stack. New tools need no extra work: use a normal `<table>` with a header row, or class `mt-skip` to opt out. The computer view is unchanged. Bump `?v=` when either file changes.
