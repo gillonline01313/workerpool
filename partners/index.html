@@ -203,6 +203,11 @@ async function api(path, opts = {}) {
   if (r.status === 401 && !/^(login|signup|forgot|reset|prices|paid)/.test(path)) { ME = null; header(); authView("login", "Your session ended. Sign in again."); throw new Error("auth"); }
   return { ok: r.ok && j.ok !== false, status: r.status, j };
 }
+// An error on this screen is reported so WorkerPool can fix it (the message and where in the code, nothing from the page)
+let oops = 0;
+const report = (msg, at) => { if (!ME || !msg || msg === "auth" || oops++ > 4) return; fetch("/api/partners/oops", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ msg: String(msg).slice(0, 160), at }) }).catch(() => {}); };
+addEventListener("error", (e) => { if (e.message) report(e.message, `${String(e.filename || "").split("/").pop().split("?")[0] || "page"}:${e.lineno || 0} · ${tab}`); });
+addEventListener("unhandledrejection", (e) => report(e.reason && e.reason.message || e.reason, tab));
 async function copy(text, btn) {
   try { await navigator.clipboard.writeText(text); } catch (e) { const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); }
   if (btn) { const o = btn.textContent; btn.textContent = "Copied ✓"; setTimeout(() => btn.textContent = o, 1600); }
@@ -611,7 +616,7 @@ function sendPane() {
 function privacyText(comp) {
   return comp
     ? `Everything your firm and your clients do in these tools (forms, documents, messages, card requests and file status) is between your firm and your clients. It's kept on WorkerPool's secure servers so the tools can work. Because your account is complimentary, WorkerPool's team can also see your files, to support you. Card details are encrypted with your firm's own vault key, so nobody at WorkerPool can ever read them.`
-    : `Everything your firm and your clients do in these tools (forms, documents, messages, card requests and file status) is between your firm and your clients. It's kept on WorkerPool's secure servers only so the tools can work, and only your firm can see it. WorkerPool's team can't view it unless you give written permission here, for the number of days you choose. You can withdraw permission at any time and see everything opened under it. Card details are also encrypted with your firm's own vault key, so nobody at WorkerPool can ever read them. In rare emergencies, such as a legal order or a security incident, WorkerPool can open files under a logged emergency procedure.`;
+    : `Everything your firm and your clients do in these tools (forms, documents, messages, card requests and file status) is between your firm and your clients. It's kept on WorkerPool's secure servers only so the tools can work, and only your firm can see it. WorkerPool's team can't view it unless you give written permission here, for the number of days you choose. You can withdraw permission at any time and see everything opened under it. Card details are also encrypted with your firm's own vault key, so nobody at WorkerPool can ever read them. So we can fix problems, WorkerPool can see a record of what was done in your account (for example a sign-in, a link created, or an error message) and when, but never your clients' names, answers, messages or files. In rare emergencies, such as a legal order or a security incident, WorkerPool can open files under a logged emergency procedure.`;
 }
 function privacyBanner() { const comp = ME.tools && ME.tools.complimentary;
   return `<details class="note" style="margin-bottom:14px"><summary style="cursor:pointer"><b>🔒 Your clients' data is private to your firm.</b> <span class="muted">Tap to read more</span></summary><p style="margin:8px 0 0">${esc(privacyText(comp))} <a href="#access" id="pvMore">Privacy & access →</a></p></details>`; }

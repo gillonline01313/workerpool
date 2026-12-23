@@ -3,10 +3,13 @@ import { boardHome } from "./_board-home.js";
 // Host routing for the four job boards. Every other request, including the rest of workerpool.ca, continues as before.
 import { dispatchPortal } from "./_jobs.js";
 import { fastDb } from "./_dbfast.js";
+import { wantsLog, logPortal } from "./_firm_log.js";
 
 export async function onRequest(context) {
   if (context.env && context.env.DB) context.env.DB = fastDb(context.env.DB);   // table and column checks answered from one query
   const response = await route(context);
+  // partner firms' portal: what they did and any error, for admin → Partners → Activity
+  if (context.env && context.env.DB && context.waitUntil && wantsLog(context.request)) context.waitUntil(logPortal(context.request, context.env, response.status >= 400 ? response.clone() : response).catch(() => {}));
   if (!response.headers.get("content-type")?.includes("text/html") || typeof HTMLRewriter === "undefined") return response;
   // Remove the retired ticker from every static and generated page, including old NOC pages.
   const headers = new Headers(response.headers);

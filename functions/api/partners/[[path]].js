@@ -23,6 +23,7 @@ import { stripe } from "../../_scanpass.js";
 import { adminEvent } from "../../_admin_push.js";
 import { ensureIntake, getPartner, createPartnerSession, partnerCookie, partnerToken, addCredits, spendCredit, creditView, prices, kindOf, money,
   KIND_LABEL, MAX_QTY, partnerCatalog, PARTNER_TERMS, PARTNER_TERMS_V } from "../../_partners.js";
+import { firmLog, firmActivity, firmProblems } from "../../_firm_log.js";
 import { privacyTables, adminPrivacy, EMERGENCY_MIN } from "../../_scope.js";
 import { ptoolsTables, TOOLS, PLANS, LIVE, LIVE_PLANS, standardPrices, saveStandardPrices, firmPrices, saveFirmPrices, isComplimentary, addToolCredits, balances,
   plansOf, planActive, planCheckout, planPaid, planCancel, planGrant, useTool, rcicOfFirm, firmFromName, firmInbox, firmMail, firmSend, threadFor } from "../../_ptools.js";
@@ -104,6 +105,7 @@ async function partner({ request, env }, route, m) {
       await env.DB.prepare(`INSERT INTO partner_resets (token_hash, partner_id, expires) VALUES (?1, ?2, ?3)`).bind(await sha256hex(token), p.id, new Date(Date.now() + 3600e3).toISOString()).run();
       await sendEmail(env, email, "Reset your WorkerPool partner password",
         `Hi ${String(p.contact || "").split(" ")[0] || "there"},\n\nUse this link to choose a new password for the WorkerPool partner portal. It works for 1 hour:\n${site(env)}/partners/?reset=${token}\n\nIf you didn't ask for this, you can ignore this email.\n\nWorkerPool`);
+      await firmLog(env, p.id, "partners/forgot", { request });
     }
     return json({ ok: true });   // same answer either way
   }
@@ -127,6 +129,7 @@ async function partner({ request, env }, route, m) {
       env.DB.prepare(`DELETE FROM partner_resets WHERE partner_id = ?1`).bind(r.partner_id),
       env.DB.prepare(`DELETE FROM partner_sessions WHERE partner_id = ?1`).bind(r.partner_id),
     ]);
+    await firmLog(env, r.partner_id, "partners/reset", { request });
     return json({ ok: true });
   }
   // Stripe return: confirms the payment and adds the credits to the firm named in the session (exactly once).
@@ -134,6 +137,11 @@ async function partner({ request, env }, route, m) {
 
   const p = await getPartner(request, env);
   if (!p) return json({ ok: false, error: "Sign in to continue." }, 401);
+  if (route === "oops" && m === "POST") {   // an error on the firm's screen (partners/index.html), for troubleshooting
+    const b = await readJson(request, 2000) || {};
+    await firmLog(env, p.id, "partners/screen", { status: 500, detail: `${str(b.msg, 160)}${b.at ? ` (${str(b.at, 60)})` : ""}`, request });
+    return json({ ok: true });
+  }
   if (p.status === "pending") { // waiting for WorkerPool to approve the firm: they can sign in and see that, nothing else
     if (route === "me" && m === "GET") return json({ ok: true, pending: true, partner: pub(p), prices: await prices(env, p), ready: readyKinds(), payments: !!env.STRIPE_SECRET_KEY, catalog: partnerCatalog(), forms: Object.keys(FORMS) });
     return json({ ok: false, pending: true, error: "Your partner account is waiting for approval. We'll email you as soon as it's approved." }, 403);
@@ -454,15 +462,19 @@ async function login(request, env) {
   const p = email ? await env.DB.prepare(`SELECT * FROM partners WHERE email = ?1`).bind(email).first() : null;
   if (!p) return bad();
   const now = new Date();
-  if (p.locked_until && p.locked_until > now.toISOString()) return json({ ok: false, error: `Too many attempts. Try again in ${LOCK_MIN} minutes, or reset your password.` }, 429);
+  const failed = (detail) => firmLog(env, p.id, "partners/login-bad", { status: 400, detail, request });   // admin → Partners → Activity
+  if (p.locked_until && p.locked_until > now.toISOString()) { await failed("Locked after too many wrong passwords"); return json({ ok: false, error: `Too many attempts. Try again in ${LOCK_MIN} minutes, or reset your password.` }, 429); }
   if (!(await checkPassword(pass, p.pass_hash))) {
     const fails = (p.fail_count || 0) + 1;
     await env.DB.prepare(`UPDATE partners SET fail_count = ?1, locked_until = ?2 WHERE id = ?3`)
       .bind(fails >= MAX_FAILS ? 0 : fails, fails >= MAX_FAILS ? new Date(now.getTime() + LOCK_MIN * 60000).toISOString() : "", p.id).run();
+    await failed(fails >= MAX_FAILS ? `Wrong password (${fails} times: locked for ${LOCK_MIN} minutes)` : "Wrong password");
     return bad();
   }
+  if (p.status !== "active" && p.status !== "pending") await failed(`The account is ${p.status === "declined" ? "declined" : "paused"}`);
   if (p.status !== "active" && p.status !== "pending") return json({ ok: false, error: p.status === "declined" ? "This partner application wasn't approved. Contact WorkerPool at info@workerpool.ca." : "This partner account is paused. Contact WorkerPool at info@workerpool.ca." }, 403);
   await env.DB.prepare(`UPDATE partners SET fail_count = 0, locked_until = '', last_login = ?1 WHERE id = ?2`).bind(now.toISOString(), p.id).run();
+  await firmLog(env, p.id, "partners/login", { request });
   return withCookie({ ok: true }, await createPartnerSession(env, p.id));
 }
 
@@ -510,9 +522,9 @@ async function admin({ request, env }, route, m) {
       FROM partners p ORDER BY p.created DESC LIMIT 1000`).all();
     const pay = await env.DB.prepare(`SELECT x.session_id, x.tr, x.pr, x.amount, x.currency, x.created, p.firm FROM partner_payments x LEFT JOIN partners p ON p.id = x.partner_id ORDER BY x.created DESC LIMIT 200`).all();
     const full = (await env.DB.prepare(`SELECT * FROM partners ORDER BY created DESC LIMIT 1000`).all()).results, byId = new Map(full.map((x) => [x.id, x]));
-    const std = await standardPrices(env), rows = [];
+    const std = await standardPrices(env), rows = [], bad = await firmProblems(env);
     for (const x of r.results) { const f = byId.get(x.id) || x, fp = await firmPrices(env, f, std);
-      rows.push({ ...x, kind_label: KINDS[x.kind] || x.kind, rcic_name: f.rcic_name || "", rcic_licence: f.rcic_licence || "", notify_email: f.notify_email || "", from_name: firmFromName(f),
+      rows.push({ ...x, problems: bad.get(x.id) || 0, kind_label: KINDS[x.kind] || x.kind, rcic_name: f.rcic_name || "", rcic_licence: f.rcic_licence || "", notify_email: f.notify_email || "", from_name: firmFromName(f),
         own: fp.own, eff: { credit: fp.credit, monthly: fp.monthly }, balances: balances(f), complimentary: await isComplimentary(env, f, fp) }); }
     const plans = (await env.DB.prepare(`SELECT * FROM partner_plans WHERE status IN ('active', 'past_due') ORDER BY created DESC LIMIT 2000`).all()).results;
     return json({ ok: true, rows, payments: pay.results, prices: await prices(env), std, tools: TOOLS, plans_catalog: PLANS, live: LIVE, live_plans: LIVE_PLANS, plans, stripe: !!env.STRIPE_SECRET_KEY, ready: readyKinds() });
@@ -521,12 +533,16 @@ async function admin({ request, env }, route, m) {
     const pid = url.searchParams.get("id") || "", hid = (await adminPrivacy(env)).deny.has(pid);
     const l = await env.DB.prepare(`SELECT kind, delta, reason, ref, amount, created, comp FROM partner_ledger WHERE partner_id = ?1 ORDER BY id DESC LIMIT 300`).bind(pid).all();
     if (hid) {   // a private firm: billing stays visible, client names don't
-      for (const x of l.results) x.reason = String(x.reason || "").replace(/^(Client link|Card request|Temporary form|Final review|File status):.*$/, "$1 (client private)");
+      for (const x of l.results) x.reason = String(x.reason || "").replace(/^(Client link|Card request|Temporary form|Final review|File status|eSign|Payroll|Refund):.*$/s, "$1 (client private)");
     }
     const links = await env.DB.prepare(`SELECT v.code, v.form_key, v.label, v.email, v.created, v.opens, v.archived, v.refunded, v.price_kind, v.price_cents, v.comp,
         (SELECT COUNT(*) FROM intakes i WHERE i.invite_code = v.code AND i.submitted IS NOT NULL) AS done FROM intake_invites v WHERE v.partner_id = ?1 ORDER BY v.created DESC LIMIT 500`).bind(pid).all();
     if (hid) for (const v of links.results) { v.label = "Client (private)"; v.email = null; }
     return json({ ok: true, ledger: l.results, links: links.results });
+  }
+  if (route === "activity" && m === "GET") {   // what the firm did and what went wrong, never whose file (functions/_firm_log.js)
+    const f = await env.DB.prepare(`SELECT * FROM partners WHERE id = ?1`).bind(str(url.searchParams.get("id"), 60)).first();
+    return f ? json({ ok: true, ...(await firmActivity(env, f)) }) : json({ ok: false, error: "Partner not found." }, 404);
   }
   if (route === "privacy" && m === "GET") {   // one firm: private or not, open access, requests and the access log
     await privacyTables(env);
