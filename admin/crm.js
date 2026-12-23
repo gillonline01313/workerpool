@@ -304,7 +304,7 @@
   function rowsFiltered() {
     const q = S.q.trim().toLowerCase(), qd = digits(q);
     const L = S.list.rows.filter((r) => (S.st === "all" || r.status === S.st) && (!S.svc || r.service === S.svc) &&
-      (!q || [r.name, r.email, r.service, r.rcic_name, r.rcic_firm, r.location, r.pinned, r.telegram, r.whatsapp, r.referred_by].some((x) => String(x || "").toLowerCase().includes(q)) || (qd.length >= 3 && (digits(r.phone).includes(qd) || digits(r.whatsapp).includes(qd)))) &&
+      (WPFind(q, [r.name, r.email, r.service, r.rcic_name, r.rcic_firm, r.location, r.pinned, r.telegram, r.whatsapp, r.referred_by]) || (qd.length >= 3 && (digits(r.phone).includes(qd) || digits(r.whatsapp).includes(qd)))) &&
       (!dateOn() || (S.dk === "first" ? inRange(localDay(firstAt(r))) : S.dk === "latest" ? inRange(localDay(latestAt(r))) : hitsOf(r).length > 0)));
     if (!dateOn()) return L;
     const key = (r) => S.dk === "first" ? firstAt(r) : S.dk === "latest" ? latestAt(r) : (hitsOf(r).pop() || {}).at;

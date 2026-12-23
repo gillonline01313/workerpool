@@ -193,7 +193,7 @@
       if (S.filter === "new" && !isNew) return false;
       if (S.filter === "submitted" && r.state !== "submitted") return false;
       if (S.filter === "waiting" && r.state === "submitted") return false;
-      return forClient(r.name, r.email) && (!q || [r.name, r.email, r.phone, r.title, r.note].join(" ").toLowerCase().includes(q));
+      return forClient(r.name, r.email) && (WPFind(q, [r.name, r.email, r.phone, r.title, r.note]));
     });
   }
   function listHtml() {

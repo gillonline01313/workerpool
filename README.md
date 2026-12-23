@@ -240,6 +240,12 @@ No webhook is needed: `functions/api/scanner/[[path]].js` confirms each payment 
 - **After the first Play upload,** put Play Console → App integrity → App signing key certificate → SHA-256 in the Cloudflare variable `ANDROID_ADMIN_CERT_SHA256` and redeploy. Without it, the copy installed from Play shows an address bar and its notifications come from Chrome.
 - Listing images: `android/store/admin/`.
 
+## Search
+
+- **Console search** (Home, Ctrl/⌘+K, Telegram `/search`, the client picker in Client notices): `globalSearch` in `functions/api/admin/[[path]].js`. A new tool that keeps names needs a `run(...)` line there. D1 refuses a query given more values than it uses; failures are logged as `search: …` in the Pages logs. Test: `node --test scripts/jobs/admin-search.test.mjs`.
+- **Every list's search box** uses `WPFind(q, …values)` from `assets/find.js`: all words, any order, phone numbers typed any way.
+- **Mail** searches every folder.
+
 ## Admin home
 
 🏠 in the top bar of every admin tool (and in Mail, Invoices and the document viewer) opens Home: every tool as a tile with its new-item count, pinned tools first. `/admin/#home` links to it. On a phone or in the app, the console opens on Home unless the link names a tool; on a computer it still opens on Analytics. Code: `goHome()` in `admin/console.js`.

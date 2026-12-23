@@ -4,7 +4,7 @@
    CRM contacts and leads open as their Telegram cards; everything else opens in admin (admin key needed).
    Buttons: gs:<offset>:<text> more results · nf:<text> start a client notice for this person (functions/_tg_notices.js) */
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
-const ICON = { crm: "👤", intake: "📝", "tool:intake": "📨", quick: "🗂", review: "🔎", cards: "💳", leads: "📇", cchat: "💬", esign: "✍️", fstatus: "📁", notices: "📣", partners: "🤝" };
+const ICON = { crm: "👤", intake: "📝", "tool:intake": "📨", quick: "🗂", review: "🔎", cards: "💳", leads: "📇", cchat: "💬", esign: "✍️", fstatus: "📁", notices: "📣", partners: "🤝", invoice: "🧾", email: "📧" };
 const PAGE = 8;
 const bytes = (s) => new TextEncoder().encode(s).length;
 
@@ -19,7 +19,7 @@ async function screen(env, q, from) {
     const text = `${from + i + 1}. ${ICON[r.type] || ""} ${r.name} · ${String(r.sub).split(" · ")[0]}`.slice(0, 60);
     if (r.type === "crm") return [{ text, callback_data: `c:${r.id}` }];
     if (r.type === "leads") return [{ text, callback_data: `lc:${r.id}` }];
-    return [{ text: text + " ↗", url: r.type.startsWith("tool:") ? `${site(env)}/admin/#tab=${r.type.slice(5)}` : `${site(env)}/admin/#${r.type}=${encodeURIComponent(r.id)}` }];
+    return [{ text: text + " ↗", url: r.href ? site(env) + r.href : r.type.startsWith("tool:") ? `${site(env)}/admin/#tab=${r.type.slice(5)}` : `${site(env)}/admin/#${r.type}=${encodeURIComponent(r.id)}` }];
   });
   const nav = [], to = (n, label) => { const d = `gs:${n}:${q}`; if (bytes(d) <= 64) nav.push({ text: label, callback_data: d }); };
   if (from > 0) to(Math.max(0, from - PAGE), "⬅️ Back");

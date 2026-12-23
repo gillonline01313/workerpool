@@ -35,14 +35,14 @@ export async function onRequestGet({ request, env }) {
   }
 
   if (q.has("contacts")) {
-    const t = "%" + (q.get("q") || "").toLowerCase() + "%";
-    const r = await env.DB.prepare(`SELECT email,name FROM wm_contacts WHERE lower(email) LIKE ? OR lower(name) LIKE ? ORDER BY count DESC, last_at DESC LIMIT 12`).bind(t, t).all();
+    const w = (q.get("q") || "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 5).map((x) => "%" + x.slice(0, 40) + "%");
+    const r = await env.DB.prepare(`SELECT email,name FROM wm_contacts WHERE ${w.map(() => "(lower(email) LIKE ? OR lower(COALESCE(name,'')) LIKE ?)").join(" AND ") || "1=1"} ORDER BY count DESC, last_at DESC LIMIT 12`).bind(...w.flatMap((x) => [x, x])).all();
     return json({ ok: true, contacts: r.results });
   }
 
   if (q.get("thread")) {
     const r = await env.DB.prepare(`SELECT * FROM wm_messages WHERE thread_id=? ORDER BY date`).bind(q.get("thread")).all();
-    const showTrash = q.get("folder") === "trash";
+    const showTrash = ["trash", "any"].includes(q.get("folder"));
     const msgs = r.results.filter((m) => showTrash || m.folder !== "trash");
     const out = [];
     for (const m of msgs) {
@@ -63,10 +63,11 @@ export async function onRequestGet({ request, env }) {
   const page = Math.max(0, parseInt(q.get("page") || "0"));
   let where = [], args = [];
   if (folder === "starred") where.push("starred=1 AND folder<>'trash'");
+  else if (folder === "any") where.push("1=1");   // search: every folder, Sent, Spam and Trash too
   else if (folder === "all") where.push("folder NOT IN ('trash','spam')");
   else { where.push("folder=?"); args.push(folder); }
   if (mailbox) { where.push("(mailbox=? OR to_address=? OR from_addr=? OR to_json LIKE ? OR cc_json LIKE ?)"); args.push(mailbox, mailbox, mailbox, `%${mailbox}%`, `%${mailbox}%`); }
-  if (term) { for (const w of term.split(/\s+/).slice(0, 5)) { where.push("search LIKE ?"); args.push("%" + w + "%"); } }
+  if (term) { for (const w of term.split(/\s+/).slice(0, 5)) { where.push("(search LIKE ? OR lower(COALESCE(to_json,'')) LIKE ? OR lower(COALESCE(cc_json,'')) LIKE ? OR lower(COALESCE(to_address,'')) LIKE ?)"); args.push(...Array(4).fill("%" + w.slice(0, 40) + "%")); } }
   const r = await env.DB.prepare(`SELECT id,folder,mailbox,to_address,direction,from_addr,from_name,to_json,subject,snippet,thread_id,date,read,starred,has_att FROM wm_messages WHERE ${where.join(" AND ")} ORDER BY date DESC LIMIT 1500`).bind(...args).all();
   const threads = new Map();
   for (const m of r.results) {

@@ -186,7 +186,7 @@
       if (S.filter === "progress" && r.status === "submitted") return false;
       if (S.filter === "partner" && !r.partner_id) return false;
       if (!q) return true;
-      return [r.name, r.acct_name, r.acct_email, r.acct_phone, r.email, r.phone, formName(r.form_key), r.invite_label, r.sent ? "link sent not started" : stLabel(r.admin_status), r.partner_firm, r.note].some((x) => String(x || "").toLowerCase().includes(q));
+      return WPFind(q, [r.name, r.acct_name, r.acct_email, r.acct_phone, r.email, r.phone, formName(r.form_key), r.invite_label, r.sent ? "link sent not started" : stLabel(r.admin_status), r.partner_firm, r.note]);
     });
   }
   function listHtml() {

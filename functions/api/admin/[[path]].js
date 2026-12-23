@@ -638,7 +638,8 @@ async function drawsAction(request, env, route, b) {
 
 /* ---------- console search (admin/console.js, Ctrl/⌘+K): a name, email or phone across every tab ----------
    Client, signer, RCIC or partner: CRM, Intake forms (and links not started yet), Temporary forms, Final review,
-   Card requests, Lead Desk, Chats, eSign, File status and Partners. Each hit opens through /admin/#<tab>=<id>. A table that
+   Card requests, Lead Desk, Chats, eSign, File status, Partners, Client notices, Invoices, Mail, Client history, Student Pool,
+   Candidates, Employer interest, B2B, Payroll, Job Network and Live chat. Each hit opens through /admin/#<tab>=<id>. A table that
    doesn't exist yet is skipped. */
 export async function globalSearch(env, raw) {
   const q = String(raw).trim().toLowerCase().slice(0, 80);
@@ -654,6 +655,7 @@ export async function globalSearch(env, raw) {
   const ph = digits.length >= 4 ? "%" + digits + "%" : "~";   // phone numbers match on their digits ("~" matches none)
   const PH = (c) => `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(${c},''),' ',''),'-',''),'(',''),')',''),'+','')`;
   const ANY = (...cols) => "(" + words.map((_, i) => "(" + cols.map((c) => `LOWER(COALESCE(${c},'')) LIKE ?${i + 1} ESCAPE '\\'`).join(" OR ") + ")").join(" AND ") + ")";
+  const PAYDENY = ids ? `(b.owner_id IS NULL OR b.owner_id NOT IN (${ids.replace(/'([^']+)'/g, "'p:$1'")}))` : "1=1";   // private firms' payroll (as hiddenBiz in functions/api/payroll)
   const day = (t) => (t ? String(t).slice(0, 10) : "");
   const run = async (sql, map) => { // D1 refuses a query given more values than it uses, so the phone value goes only to queries that look at a phone number.
     try { return (await env.DB.prepare(sql).bind(...likes, ...(sql.includes(PN) ? [ph] : [])).all()).results.map(map); } catch (e) { if (!/no such (table|column)/i.test(e.message)) console.log("search:", e.message); return []; } };
@@ -703,6 +705,41 @@ export async function globalSearch(env, raw) {
       (r) => ({ type: "notices", id: r.id, name: r.name || r.email, sub: ["Notice", r.subject, r.service].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT id, firm, contact, email, status, created AS at FROM partners WHERE ${ANY("firm", "contact", "email", "licence")} OR ${PH("phone")} LIKE ${PN} ORDER BY at DESC LIMIT 12`,
       (r) => ({ type: "partners", id: r.id, name: r.firm, sub: ["Partner", r.contact, r.status].filter(Boolean).join(" · "), at: r.at })),
+    // Tools whose records open by link (href), or by opening the tool with the name typed in its own search
+    // ("tool:<tab>"; view: the sub-tab to open first, fill: false when that search box is about something else)
+    run(`SELECT id, number, client_name, client_email, status, COALESCE(updated_at, created_at) AS at FROM invoices
+         WHERE ${ANY("client_name", "client_email", "number")} OR ${PH("client_phone")} LIKE ${PN} ORDER BY at DESC LIMIT 12`,
+      (r) => ({ type: "invoice", id: r.id, href: "/admin/invoices/#" + r.id, name: r.client_name || r.client_email || r.number, sub: ["Invoice " + r.number, r.status].join(" · "), at: r.at })),
+    run(`SELECT thread_id, direction, from_name, from_addr, to_json, subject, folder, date AS at FROM wm_messages
+         WHERE folder NOT IN ('trash','spam') AND ${ANY("from_name", "from_addr", "to_json", "cc_json", "subject")} ORDER BY date DESC LIMIT 30`,
+      (r) => { let to = {}; try { to = JSON.parse(r.to_json || "[]")[0] || {}; } catch (e) {}
+        const who = r.direction === "out" ? to.name || to.email : r.from_name || r.from_addr;
+        return { type: "email", id: r.thread_id, href: "/admin/mail/#all//" + encodeURIComponent(r.thread_id), name: who, sub: ["Email " + (r.direction === "out" ? "sent" : "received"), r.subject].filter(Boolean).join(" · "), at: r.at }; }),
+    run(`SELECT id, name, email, phone, uci, COALESCE(updated, created) AS at FROM fh_clients WHERE ${ANY("name", "email", "uci")} OR ${PH("phone")} LIKE ${PN} ORDER BY at DESC LIMIT 12`,
+      (r) => ({ type: "tool:history", id: r.id, name: r.name, sub: "Client history", at: r.at })),
+    run(`SELECT id, ref, name, email, phone, status, COALESCE(updated, created) AS at FROM student_profiles WHERE ${ANY("name", "email", "ref")} OR ${PH("phone")} LIKE ${PN} OR ${PH("whatsapp")} LIKE ${PN} ORDER BY at DESC LIMIT 12`,
+      (r) => ({ type: "tool:students", id: r.id, name: r.name || r.email, sub: ["Student Pool", r.ref, r.status].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT id, name, email, status, created AS at FROM submissions WHERE ${ANY("name", "email")} OR ${PH("phone")} LIKE ${PN} ORDER BY at DESC LIMIT 12`,
+      (r) => ({ type: "tool:submissions", id: r.id, name: r.name || r.email, sub: ["Candidate", r.status].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT id, business, email, type, created AS at FROM interest WHERE ${ANY("business", "email")} OR ${PH("phone")} LIKE ${PN} ORDER BY at DESC LIMIT 12`,
+      (r) => ({ type: "tool:interest", id: r.id, name: r.business || r.email, sub: ["Employer interest", r.type].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT a.id, u.name, u.email, a.app_name, a.status, COALESCE(a.updated, a.created) AS at FROM applications a JOIN users u ON u.id = a.user_id WHERE ${ANY("u.name", "u.email")} OR ${PH("u.phone")} LIKE ${PN} ORDER BY at DESC LIMIT 12`,
+      (r) => ({ type: "tool:b2b", id: r.id, name: r.name || r.email, sub: ["B2B application", r.app_name, r.status].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT p.biz_id || ':' || p.emp_id AS id, p.name, p.email, b.name AS biz, b.updated AS at FROM payroll_people p JOIN payroll_biz b ON b.id = p.biz_id
+         WHERE b.deleted IS NULL AND ${PAYDENY} AND ${ANY("p.name", "p.email")} ORDER BY at DESC LIMIT 12`,
+      (r) => ({ type: "tool:payroll", id: r.id, view: "Businesses", fill: false, name: r.name || r.email, sub: ["Payroll employee", r.biz].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT b.id, b.name, b.owner_email, b.updated AS at FROM payroll_biz b WHERE b.deleted IS NULL AND ${PAYDENY} AND ${ANY("b.name", "b.owner_email")} ORDER BY at DESC LIMIT 12`,
+      (r) => ({ type: "tool:payroll", id: r.id, view: "Businesses", fill: false, name: r.name || r.owner_email, sub: "Payroll business", at: r.at })),
+    run(`SELECT id, name, email, created AS at FROM jn_employers WHERE ${DENY("partner_id")} AND (${ANY("name", "email")} OR ${PH("phone")} LIKE ${PN}) ORDER BY at DESC LIMIT 12`,
+      (r) => ({ type: "tool:jobs", id: "e" + r.id, name: r.name || r.email, sub: "Job Network employer", at: r.at })),
+    run(`SELECT a.id, a.name, a.email, j.title, a.status, a.created AS at FROM jn_applications a LEFT JOIN jn_jobs j ON j.id = a.job_id LEFT JOIN jn_employers e ON e.id = j.employer_id WHERE ${DENY("e.partner_id")} AND (${ANY("a.name", "a.email")} OR ${PH("a.phone")} LIKE ${PN}) ORDER BY at DESC LIMIT 12`,
+      (r) => ({ type: "tool:jobs", id: "a" + r.id, view: "Applications", name: r.name || r.email, sub: ["Job application", r.title, r.status].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT id, name, email, created AS at FROM jn_seekers WHERE ${ANY("name", "email")} OR ${PH("phone")} LIKE ${PN} ORDER BY at DESC LIMIT 12`,
+      (r) => ({ type: "tool:jobs", id: "s" + r.id, fill: false, name: r.name || r.email, sub: "Job seeker account", at: r.at })),
+    run(`SELECT id, name, email, subject, created AS at FROM portal_inquiries WHERE ${ANY("name", "email", "subject")} OR ${PH("phone")} LIKE ${PN} ORDER BY at DESC LIMIT 12`,
+      (r) => ({ type: "tool:jobs", id: "i" + r.id, fill: false, name: r.name || r.email, sub: ["Job board message", r.subject].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT id, name, email, status, COALESCE(updated, created) AS at FROM chat_threads WHERE COALESCE(partner_id,'') = '' AND (${ANY("name", "email")} OR ${PH("phone")} LIKE ${PN}) ORDER BY at DESC LIMIT 12`,
+      (r) => ({ type: "tool:chat", id: r.id, name: r.name || r.email, sub: ["Live chat", r.status].filter(Boolean).join(" · "), at: r.at })),
   ]);
   // Closest first: a word of the name starts with what was typed (Manpreet before Ramanpreet), then the same counting the
   // details (title, service), then names that contain it, then other matches (email, file name); newest first within each.

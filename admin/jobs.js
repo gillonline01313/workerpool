@@ -151,7 +151,7 @@
   function drawOverview(main) {
     if (!D) { main.innerHTML = `<div class="wpa-empty">Loading…</div>`; return; }
     const f = q.trim().toLowerCase();
-    const posters = D.posters.filter((p) => !f || [p.email, p.name, p.plan, ...(p.companies || [])].join(" ").toLowerCase().includes(f));
+    const posters = D.posters.filter((p) => WPFind(f, [p.email, p.name, p.plan, ...(p.companies || [])]));
     const portals = Object.entries(D.byPortal || {}).map(([slug, n]) => `<span><b>${esc(NAMES[slug] || slug)}</b> ${n.active || 0} live · ${n.paused || 0} paused · ${n.draft || 0} draft · ${n.pending || 0} unpaid · ${n.expired || 0} ended · ${n.removed || 0} removed</span>`).join("");
     main.innerHTML = `<div style="display:flex;flex-direction:column;gap:16px">
       <div class="wpa-card wide"><h3>Job Network</h3>

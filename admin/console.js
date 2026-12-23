@@ -132,7 +132,24 @@
     const g = btnOf(t) && btnOf(t).closest(".adm-g"); const gs = $("#admGroup"); if (gs) gs.textContent = g ? g.dataset.g : "";
     const vs = $("#admVs"); if (vs) vs.hidden = t !== "analytics";
     if (g && g.classList.contains("shut")) { g.classList.remove("shut"); }
-    render();
+    prefill(); render();
+  }
+
+  // A search result in a tool without record links: the tool opens with the name typed in its own search box.
+  let pfT = 0;
+  function prefill() {
+    const p = ls.get("wp_prefill", null); if (!p || p.t !== current() || Date.now() - p.at > 15000) return;
+    try { localStorage.removeItem("wp_prefill"); } catch (e) {}
+    const end = Date.now() + 8000; let all = false; clearInterval(pfT);
+    pfT = setInterval(() => {
+      if (Date.now() > end || current() !== p.t) return clearInterval(pfT);
+      if (p.t === "students" && !all) { const b = document.querySelector('#ctl button[data-v="all"]'); if (!b) return; all = true; if (b.getAttribute("aria-pressed") !== "true") { b.click(); return; } }
+      if (p.v) { const b = [...document.querySelectorAll("#wpaBody button")].find((x) => x.textContent.trim() === p.v); if (!b) return; p.v = ""; if (b.getAttribute("aria-pressed") !== "true") { b.click(); return; } }
+      if (!p.f) return clearInterval(pfT);
+      const i = [...document.querySelectorAll("#ctl input,#wpaBody input")].find((x) => x.offsetParent && /^(search|email, name|name)/i.test(x.placeholder));
+      if (!i || /Loading/.test($("#wpaBody").textContent.slice(0, 40))) return;
+      clearInterval(pfT); i.value = p.q; i.dispatchEvent(new Event("input", { bubbles: true })); i.dispatchEvent(new Event("change", { bubbles: true }));
+    }, 200);
   }
 
   /* ---------- search (Ctrl/⌘+K) ---------- */
@@ -156,11 +173,11 @@
     };
     const draw = () => {
       const s = q.value.trim().toLowerCase(), r = R();
-      const C = Object.values(r.clients).sort((a, b) => b.at - a.at).filter((c) => !s || (c.name + " " + c.sub).toLowerCase().includes(s)).map((c) => ({ k: "c", c, t: c.name, sub: c.sub, g: "Recent" }));
+      const C = Object.values(r.clients).sort((a, b) => b.at - a.at).filter((c) => WPFind(s, c.name, c.sub)).map((c) => ({ k: "c", c, t: c.name, sub: c.sub, g: "Recent" }));
       const have = new Set(C.map((x) => x.c.type + ":" + x.c.id));
-      const F = found.q === s ? found.rows.filter((x) => !have.has(x.type + ":" + x.id)).map((x) => x.type.startsWith("tool:") ? { k: "t", id: x.type.slice(5), t: x.name, sub: x.sub, g: "Records" }
+      const F = found.q === s ? found.rows.filter((x) => !have.has(x.type + ":" + x.id)).map((x) => x.href ? { k: "h", href: x.href, id: x.type, t: x.name, sub: x.sub + (x.at ? " · " + x.at : ""), g: "Records" } : x.type.startsWith("tool:") ? { find: x.name, view: x.view, fill: x.fill, k: "t", id: x.type.slice(5), t: x.name, sub: x.sub, g: "Records" }
         : { k: "c", c: { type: x.type, id: x.id, name: x.name, sub: x.sub }, t: x.name, sub: x.sub + (x.at ? " · " + x.at : ""), g: "Records" }) : [];
-      const T = tools().filter((x) => !s || (x.name + " " + x.group).toLowerCase().includes(s)).map((x) => ({ k: "t", id: x.id, t: x.name, sub: x.group, at: r.tools[x.id] || 0, g: "Tools" }))
+      const T = tools().filter((x) => WPFind(s, x.name, x.group)).map((x) => ({ k: "t", id: x.id, t: x.name, sub: x.group, at: r.tools[x.id] || 0, g: "Tools" }))
         .sort((a, b) => (s ? 0 : b.at - a.at));
       list = [...C, ...T.slice(0, s ? 4 : 14), ...F].slice(0, 40);
       // tools that match come first only when nothing else does; with a name typed, records lead
@@ -174,7 +191,9 @@
       const on = res.querySelector(".adm-hit.on"); if (on) on.scrollIntoView({ block: "nearest" });
     };
     const pick = (x, other) => { if (!x) return; ov.hidden = true;
-      if (x.k === "c" && CLIENT_TABS[x.c.type]) { const r = R(); r.clients[x.c.type + ":" + x.c.id] = { type: x.c.type, id: x.c.id, name: String(x.c.name).slice(0, 80), sub: String(x.c.sub).slice(0, 90), at: Date.now() }; ls.set("wp_recent", r); } const nw = (mode() === "window") !== !!other; x.k === "c" ? goClient(x.c, nw) : goTool(x.id, nw && x.id !== current()); };
+      if (x.k === "c" && CLIENT_TABS[x.c.type]) { const r = R(); r.clients[x.c.type + ":" + x.c.id] = { type: x.c.type, id: x.c.id, name: String(x.c.name).slice(0, 80), sub: String(x.c.sub).slice(0, 90), at: Date.now() }; ls.set("wp_recent", r); } const nw = (mode() === "window") !== !!other; if (x.k === "h") { if (!(nw && openWin(x.href, "wpadm-" + x.id))) location.href = x.href; return; }
+      if (x.find) { ls.set("wp_prefill", { t: x.id, q: x.find, v: x.view || "", f: x.fill !== false, at: Date.now() }); if (x.id === current() && !nw) setTimeout(prefill, 50); }
+      x.k === "c" ? goClient(x.c, nw) : goTool(x.id, nw && x.id !== current()); };
     q.oninput = () => { sel = 0; ask(q.value.trim().toLowerCase()); draw(); };
     q.onkeydown = (e) => {
       if (e.key === "ArrowDown") { sel = Math.min(list.length - 1, sel + 1); draw(); e.preventDefault(); }

@@ -125,7 +125,7 @@
       return `<div class="fh-card ${lv}"><h3>${title} <span class="fh-muted">${xs.length || ""}</span></h3>${xs.length ? xs.slice(0, 40).map(alertHTML).join("") : `<div class="fh-muted">${empty}</div>`}</div>`;
     };
     const q = S.q.trim().toLowerCase();
-    const rows = S.data.clients.filter((c) => !q || [c.name, c.phone, c.email, c.uci, c.rcic, ...filesOf(c.id).map((f) => [f.title, f.app_no].join(" "))].join(" ").toLowerCase().includes(q))
+    const rows = S.data.clients.filter((c) => WPFind(q, [c.name, c.phone, c.email, c.uci, c.rcic, ...filesOf(c.id).map((f) => [f.title, f.app_no].join(" "))]))
       .filter((c) => S.filter === "all" || (S.filter === "pending" ? filesOf(c.id).some((f) => !R.FINAL.has(f.status)) : al.some((a) => a.client_id === c.id)));
     body.innerHTML = `<div class="fh">
       <div class="fh-al">${col("red", "Act now", "Nothing urgent.")}${col("amber", "Coming up", "No expiries in the next few months.")}${col("blue", "Check file status", "No status checks due.")}</div>

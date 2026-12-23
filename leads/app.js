@@ -132,7 +132,7 @@ async function list() {
 function table() {
   const f = search.trim().toLowerCase();
   const L = rows.filter((l) => filter === "all" || (filter === "act" ? l.action_needed : filter === "open" ? isOpen(l) : filter === "won" ? ["finalized", "completed"].includes(l.status) : l.status === "closed"))
-    .filter((l) => !f || [l.ref, l.client_name, l.phone, l.whatsapp, l.email, l.service, l.location].some((x) => String(x || "").toLowerCase().includes(f)));
+    .filter((l) => WPFind(f, [l.ref, l.client_name, l.phone, l.whatsapp, l.email, l.service, l.location]));
   $("#tbl").innerHTML = L.length ? `<div class="tbl"><table><thead><tr><th>Lead</th><th>Client</th><th>Service</th><th>Status</th><th>RCIC</th><th>Paid</th><th>Last update</th></tr></thead><tbody>
     ${L.map((l) => `<tr class="click${l.action_needed ? " act" : updated(l) ? " upd" : ""}" data-id="${esc(l.id)}" tabindex="0"><td><b>${esc(l.ref)}</b>${l.action_needed ? `<br><span class="pill act">Action needed</span>` : updated(l) ? `<br><span class="pill s-process">Updated</span>` : ""}</td>
       <td><b>${esc(l.client_name)}</b><br><span class="muted">${esc(l.phone || l.whatsapp || l.email || "")}</span></td><td>${esc(l.service)}</td><td>${pill(l)}</td>

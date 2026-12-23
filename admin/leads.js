@@ -72,7 +72,7 @@ textarea.ld-in{resize:vertical;min-height:64px}
     const q = f.q.trim().toLowerCase();
     const L = R.filter((l) => f.view === "all" ? true : f.view === "attention" ? (fresh(l) || reply(l)) : f.view === "wait" ? l.action_needed : f.view === "open" ? !["completed", "closed"].includes(l.status) : true)
       .filter((l) => (!f.status || l.status === f.status) && (!f.mgr || l.manager_id === f.mgr))
-      .filter((l) => !q || [l.ref, l.client_name, l.phone, l.whatsapp, l.email, l.service, l.location, l.manager_name, l.rcic_name].some((x) => String(x || "").toLowerCase().includes(q)));
+      .filter((l) => WPFind(q, [l.ref, l.client_name, l.phone, l.whatsapp, l.email, l.service, l.location, l.manager_name, l.rcic_name]));
     if (f.view === "attention" && !L.length && !q && !f.status && !f.mgr && R.length) f.view = "open", setTimeout(draw);
     body.innerHTML = `<div style="display:flex;flex-direction:column;gap:16px">
       <div class="wpa-card wide"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><h3>Lead Desk</h3>

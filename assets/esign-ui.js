@@ -189,7 +189,7 @@
       root.querySelector("#esF").innerHTML = F.map(([k, l]) => `<button type="button" data-f="${k}" aria-pressed="${S.filter === k}">${l} (${counts[k] || 0})</button>`).join("");
       root.querySelectorAll("#esF button").forEach((b) => b.onclick = () => { S.filter = b.dataset.f; drawList(); });
       const q = S.q.trim().toLowerCase();
-      const L = S.rows.filter((r) => (S.filter === "all" || (S.filter === "ended" ? ["voided", "declined", "expired"].includes(r.status) : r.status === S.filter)) && (!q || [r.title, r.names, r.owner_name, r.owner_email, r.id].some((x) => String(x || "").toLowerCase().includes(q))));
+      const L = S.rows.filter((r) => (S.filter === "all" || (S.filter === "ended" ? ["voided", "declined", "expired"].includes(r.status) : r.status === S.filter)) && (WPFind(q, [r.title, r.names, r.owner_name, r.owner_email, r.id])));
       box.innerHTML = L.length ? `<div class="es-tbl"><table><thead><tr><th>Document</th><th>Signers</th><th>Status</th><th>Last change</th><th></th></tr></thead><tbody>
         ${L.map((r) => { const st = STATUS[r.status] || [r.status, ""]; return `<tr class="click" data-id="${r.id}" tabindex="0"><td><b>${esc(r.title)}</b><br><span class="es-note">${r.pages || 0} page${r.pages === 1 ? "" : "s"}${opts.admin && r.owner !== "admin" ? ` · from ${esc(r.owner_name)} (${esc(r.owner_email)})` : ""}</span></td>
           <td>${esc(r.names || "–")}<br><span class="es-note">${r.signed}/${r.signers} signed</span></td><td><span class="es-badge ${st[1]}">${st[0]}</span>${r.status === "sent" && r.locked ? `<br><span class="es-badge bad" title="Too many code attempts">🔒 ${r.locked} locked</span>` : ""}${r.final_error ? `<br><span class="es-err">Final PDF failed</span>` : ""}</td>
@@ -377,7 +377,7 @@
     }
     function openSug(inp, r) {
       const q = inp.value.trim().toLowerCase(), u = used(r);
-      const list = (S.contacts || []).filter((c) => !u.has(c.email) && (!q || c.name.toLowerCase().includes(q) || c.email.includes(q))).slice(0, 8);
+      const list = (S.contacts || []).filter((c) => !u.has(c.email) && WPFind(q, c.name, c.email)).slice(0, 8);
       if (!list.length || (q && list.length === 1 && (list[0].email === q || list[0].name.toLowerCase() === q))) return closeSug();
       let box = document.getElementById("esSug");
       if (!box) { box = document.createElement("div"); box.id = "esSug"; box.setAttribute("role", "listbox"); document.body.appendChild(box); window.addEventListener("scroll", posSug, true); window.addEventListener("resize", posSug); }

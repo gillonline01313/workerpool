@@ -169,14 +169,15 @@ footer a{color:var(--muted)}
 </div></header>
 <main class="in" id="view"><div class="card"><p class="muted" style="margin:0">Loading…</p></div></main>
 <footer><div class="in">WorkerPool is an Alberta-based data processing company. We collect and organize application information and documents for licensed representatives. We are not immigration representatives and do not give immigration advice. · <a href="/privacy/">Privacy policy</a> · <a href="/terms/">Terms of use</a></div></footer>
+<script src="/assets/find.js?v=1"></script>
 <script src="/assets/cc-media.js?v=1"></script>
-<script src="/partners/crm.js?v=1"></script>
-<script src="/admin/quick.js?v=pt2"></script>
-<script src="/admin/review.js?v=pt2"></script>
-<script src="/admin/cards.js?v=pt1"></script>
+<script src="/partners/crm.js?v=2"></script>
+<script src="/admin/quick.js?v=pt3"></script>
+<script src="/admin/review.js?v=pt3"></script>
+<script src="/admin/cards.js?v=pt2"></script>
 <script src="/admin/file-status.js?v=pt1"></script>
 <script src="/assets/pdf-libs.js?v=1"></script>
-<script src="/assets/esign-ui.js?v=13"></script>
+<script src="/assets/esign-ui.js?v=14"></script>
 <script type="module">
 import { FORMS, formOf, sectionOn, fieldOn, when as cond, applicantName, returnLabels } from "/assets/intake-config.js?v=17";
 import { pickerHtml, pickerWire, pickerValue, questionsHtml, questionsWire, questionsValue } from "/assets/intake-sendback.js?v=6";
@@ -392,7 +393,7 @@ function formsPane() {
     if (S.filter === "new" && !isNew) return false;
     if (S.filter === "submitted" && !x.submitted) return false;
     if (S.filter === "progress" && x.submitted) return false;
-    return !q || [x.name, x.acct_name, x.acct_email, x.acct_phone, x.invite_label, (FORMS[x.form_key] || {}).name, stLabel(x.partner_status)].some((v) => String(v || "").toLowerCase().includes(q));
+    return WPFind(q, [x.name, x.acct_name, x.acct_email, x.acct_phone, x.invite_label, (FORMS[x.form_key] || {}).name, stLabel(x.partner_status)]);
   });
   if (!R.length) { pane.innerHTML = `<div class="card"><h2>No client forms yet</h2><p style="margin:0">Create a personal link for a client under <b>Send a form</b>. Forms your clients start and submit appear here, and you get an email for each submission.</p><div><button class="btn" id="goSend" type="button">Send a form</button></div></div>`; $("#goSend").onclick = () => { tab = "send"; dash(); }; return; }
   pane.innerHTML = `<div class="stack"><div class="row sp"><div class="seg">${[["new", `New (${n.new})`], ["submitted", `Submitted (${n.submitted})`], ["progress", `Still filling (${n.progress})`], ["all", `All (${n.all})`]].map(([v, l]) => `<button type="button" data-f="${v}" aria-pressed="${S.filter === v}">${l}</button>`).join("")}</div>
@@ -714,7 +715,7 @@ async function pickPane() {
   const pane = $("#pane");
   { const r = await api("clients"); S.clients = r.ok ? r.j.rows : S.clients || []; }
   const draw = () => {
-    const q = (S.pq || "").trim().toLowerCase(), L = S.clients.filter((x) => !q || [x.name, x.email, x.phone].join(" ").toLowerCase().includes(q)).slice(0, 60);
+    const q = (S.pq || "").trim().toLowerCase(), L = S.clients.filter((x) => WPFind(q, x.name, x.email, x.phone)).slice(0, 60);
     pane.innerHTML = `<div class="stack"><button type="button" class="card" id="toJobs" style="text-align:left;cursor:pointer;font:inherit;color:inherit;padding:12px 16px"><b>💼 Job ads on all 4 job boards</b> <span class="muted">Post an employer's ad to Newcomer, Youth, Aboriginal and Jobs For All Pool in one go →</span></button>${firmTool("es").on ? `<button type="button" class="card" data-go="esign" style="text-align:left;cursor:pointer;font:inherit;color:inherit;padding:12px 16px"><b>✍️ eSign documents</b> <span class="muted">Send a document for signature, with a full audit trail and Certificate of Completion →</span></button>` : ""}${firmTool("py").on ? `<button type="button" class="card" data-go="payroll" style="text-align:left;cursor:pointer;font:inherit;color:inherit;padding:12px 16px"><b>🧾 Payroll</b> <span class="muted">Pay stubs, CRA remittance and PD7A for the businesses you manage →</span></button>` : ""}<div class="card"><h2>Choose your client</h2>
         <input id="pkQ" type="search" placeholder="Search your clients: name, email, phone…" value="${esc(S.pq || "")}" autocomplete="off">
         ${L.length ? `<div class="tbl"><table style="min-width:0"><tbody>${L.map((x, i) => `<tr class="click" data-pk="${i}" tabindex="0"><td><b>${esc(x.name || x.email)}</b><br><span class="muted">${esc(x.email || "")}${x.phone ? " · " + esc(x.phone) : ""}</span></td>
@@ -777,7 +778,7 @@ async function clientsPane() {
   pane.innerHTML = `<div class="card"><p class="muted" style="margin:0">Loading your clients…</p></div>`;
   const r = await api("clients"); const R = r.ok ? r.j.rows : [];
   const draw = () => {
-    const q = (S.cq || "").trim().toLowerCase(), L = R.filter((x) => !q || [x.name, x.email, x.phone, ...x.items.map((i) => i.title)].join(" ").toLowerCase().includes(q));
+    const q = (S.cq || "").trim().toLowerCase(), L = R.filter((x) => WPFind(q, x.name, x.email, x.phone, x.items.map((i) => i.title)));
     pane.innerHTML = `<div class="stack"><div class="card"><div class="row sp"><h2>Clients</h2><input id="cq" type="search" placeholder="Find a client: name, email, phone…" value="${esc(S.cq || "")}" style="max-width:300px"></div>
       <p class="muted" style="margin:0">Everything your firm has for each person: intake forms, temporary forms, final reviews, card requests, file status and messages. Only your firm can see these.</p>
       ${L.length ? L.map((x) => `<details class="sec"${S.copen === x.key ? " open" : ""} data-k="${esc(x.key)}"><summary style="cursor:pointer;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><span><b>${esc(x.name || x.email)}</b> <span class="muted">${esc(x.email || "")}${x.phone ? " · " + esc(x.phone) : ""}</span></span><span class="muted">${x.items.length} item${x.items.length === 1 ? "" : "s"} · ${when(x.last)}</span></summary>

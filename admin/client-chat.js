@@ -249,7 +249,7 @@
   function shown() {
     const q = S.q.trim().toLowerCase();
     return S.rows.filter((r) => (S.filter === "all" || (S.filter === "revoked" ? r.state !== "active" : S.filter === "unread" ? r.unread > 0 : r.state === "active"))
-      && (!q || [r.name, r.phone, r.email, r.about].some((v) => String(v || "").toLowerCase().includes(q)) || digits(r.phone).includes(digits(q) || "x")));
+      && (WPFind(q, [r.name, r.phone, r.email, r.about]) || digits(r.phone).includes(digits(q) || "x")));
   }
   function drawList() {
     const L = $("#ccList"); if (!L) return;
