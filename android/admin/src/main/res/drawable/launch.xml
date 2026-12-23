@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launch screen's own background: colour and logo, so the logo is there from the first frame to the last. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/background" />
+    <item><bitmap android:src="@drawable/launch_icon" android:gravity="center" /></item>
+</layer-list>
