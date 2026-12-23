@@ -7,7 +7,9 @@ self.addEventListener("push", function (e) {
   try { d = e.data ? e.data.json() : {}; } catch (x) { d = { title: "WorkerPool", body: e.data ? e.data.text() : "" }; }
   var url = d.url || "/tools/flights/";
   var shown = self.registration.showNotification(d.title || "WorkerPool", {
-    body: d.body || "", icon: d.icon || "/assets/icon-192.png", data: { url: url, tab: d.tab || "" },
+    body: d.body || "", icon: d.icon || "/assets/icon-192.png",
+    badge: "/assets/badge-96.png",   // the small status-bar icon (white on transparent): without it Android shows Chrome's logo
+    data: { url: url, tab: d.tab || "" },
     tag: d.tag || url || "wp", renotify: true, timestamp: d.at ? Date.parse(d.at) : Date.now(),
   });
   // an open admin page updates its tab counts straight away
