@@ -6,9 +6,10 @@
 <meta name="robots" content="noindex,nofollow">
 <title>Admin · WorkerPool</title>
 <link rel="manifest" href="/admin/manifest.webmanifest">
-<meta name="theme-color" content="#3f7a72">
+<!-- same colour as the page, so the phone's top bar doesn't change while the app opens -->
+<meta name="theme-color" content="#f3f6f5" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121819" media="(prefers-color-scheme: dark)">
 <link rel="apple-touch-icon" href="/assets/icon-192.png">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Figtree:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Figtree:wght@400;500;600&display=optional">
 <style>
 :root{--bg:#f3f6f5;--surface:#fff;--fg:#1b2628;--muted:#5a696b;--line:#d3dcda;--accent:#3f7a72;--accent-soft:#dcebe7;
   --display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;--body:"Figtree","Segoe UI",system-ui,sans-serif;color-scheme:light}
@@ -424,7 +425,7 @@ if(window.__admStart.key) document.body.classList.add("signed");
   <div class="adm-scrim" id="admScrim"></div>
   <main class="adm-main">
     <div class="wpa-top adm-top"><div class="adm-tt"><button type="button" class="adm-menu" id="admMenu" aria-label="Menu">☰</button><button type="button" class="adm-home" id="admHomeBtn" title="Home: all tools">🏠<span> Home</span></button><div><small id="admGroup"></small><h2 id="admTitle">Analytics</h2></div></div>
-      <div class="wpa-ctl"><button type="button" class="wpa-entry" id="admPop" title="Open this tool in another window">⧉ New window</button><button class="wpa-close" type="button" id="out">Lock</button></div></div>
+      <div class="wpa-ctl"><button type="button" class="wpa-entry" id="admPop" title="Open this tool in another window">⧉ New window</button><button type="button" id="npBtn" class="wpa-close" title="Notifications and home screen app" aria-label="Notifications and home screen app">🔔</button><button class="wpa-close" type="button" id="out">Lock</button></div></div>
   <div id="admHome" hidden></div>
   <div id="admVs"><section class="vs-card" aria-label="Live visitors">
     <div class="vs-lab"><span class="vs-l"><span class="vs-dot" aria-hidden="true"></span>Live visitors</span><small id="vsAt"></small></div>
@@ -2026,7 +2027,7 @@ if(KEY) start();
 <script src="/admin/payroll.js?v=5"></script>
 <script src="/admin/pay-attempts.js?v=1"></script>
 <script src="/admin/alerts.js?v=5"></script>
-<script src="/admin/push.js?v=4"></script>
+<script src="/admin/push.js?v=5"></script>
 <script src="/admin/mobile.js?v=1"></script>
 </body>
 </html>
