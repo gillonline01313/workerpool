@@ -229,8 +229,8 @@ async function mapMsg(env, tgId, kind, ref) {
   if (!tgId || tgId === true) return;
   await env.DB.prepare(`INSERT OR REPLACE INTO tg_map (tg_id, kind, ref, created) VALUES (?1, ?2, ?3, ?4)`).bind(tgId, kind, ref, new Date().toISOString()).run();
 }
-async function chatOut(env, event, kind, ref, text) {
-  await adminEventText(env, event, text, { tag: `${kind}:${ref}` });
+async function chatOut(env, event, kind, ref, text, push = true) {
+  if (push) await adminEventText(env, event, text, { tag: `${kind}:${ref}` });
   try {
     const s = await tgSettings(env);
     if (!s.token || !s.chat || !s.events[event]) return false;
@@ -264,7 +264,7 @@ export async function tgClientChat(env, link, { text, fileMsg, fileName, voice, 
   const head = `💬 ${link.name || "Client"} · client chat${link.about ? `\n${link.about}` : ""}`;
   let bodyText = call ? "📞 Missed voice call. Call back from admin → Chats." : String(text || "").slice(0, 3000);
   if (fileMsg) bodyText = `${voice ? "🎤 Voice note" : `📎 ${fileName || "File"}`}${bodyText ? `\n${bodyText}` : ""}\n${voice ? "Listen" : "Open"} (24 h, admin key):\n${await docLink(env, "m", String(fileMsg))}`;
-  return chatOut(env, "chat_client", "cc", link.id, `${head}\n\n${bodyText}\n\n${REPLY_HINT}`);
+  return chatOut(env, "chat_client", "cc", link.id, `${head}\n\n${bodyText}\n\n${REPLY_HINT}`, !call);   // a missed call has its own notification (functions/api/cchat)
 }
 
 const HELP = `WorkerPool bot

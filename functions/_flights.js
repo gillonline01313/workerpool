@@ -290,7 +290,8 @@ async function hkdf(salt, ikm, info, bits) {
   const key = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
   return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, bits));
 }
-export async function sendPush(env, sub, payload) {
+// ttl: seconds the push service keeps trying a phone that is off or offline
+export async function sendPush(env, sub, payload, ttl = 86400) {
   const { jwk, pub } = await vapid(env);
   const endpoint = new URL(sub.endpoint);
   // VAPID token
@@ -313,7 +314,7 @@ export async function sendPush(env, sub, payload) {
   const rs = new Uint8Array([0, 0, 16, 0]);
   const body = cat(salt, rs, new Uint8Array([asPub.length]), asPub, ct);
   const r = await fetch(sub.endpoint, { method: "POST", body, headers: {
-    Authorization: `vapid t=${head}.${claims}.${sig}, k=${pub}`, "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400", Urgency: "high" } });
+    Authorization: `vapid t=${head}.${claims}.${sig}, k=${pub}`, "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: String(ttl), Urgency: "high" } });
   return r.status; // 201 sent; 404/410 subscription gone
 }
 

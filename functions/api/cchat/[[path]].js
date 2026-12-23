@@ -14,10 +14,11 @@ async function sendChat(env, rcicId, to, subject, text) { const x = await asRcic
 import { ccAddMsg as addMsg, ccEmailClient as emailClient } from "../../_chat_core.js";
 import { tgClientChat } from "../../_telegram.js";
 import { noticeFrom } from "../../_ptools.js";
+import { adminEvent } from "../../_admin_push.js";
 
 import { ensureCrmBridge, logTouch } from "../../_crm_bridge.js";
 
-const FILE_MAX = 25 * 1024 * 1024, MAX_FILES = 500, RING_SECS = 45, PING_SECS = 30, ONLINE_SECS = 30;
+const FILE_MAX = 25 * 1024 * 1024, MAX_FILES = 500, RING_SECS = 60, RING_AGAIN = 12, PING_SECS = 30, ONLINE_SECS = 30;
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
 const linkOf = (env, token) => `${site(env)}/c/${token}`;
 const now = () => new Date().toISOString();
@@ -48,6 +49,7 @@ export async function ensure(env) {
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS cc_calls_link ON cc_calls (link_id, created)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS cc_meta (k TEXT PRIMARY KEY, v TEXT)`),
   ]);
+  try { await env.DB.prepare(`ALTER TABLE cc_calls ADD COLUMN rang INTEGER DEFAULT 0`).run(); } catch {}   // already there
   await ensureCrmBridge(env);
   ready = true;
 }
@@ -132,7 +134,7 @@ async function getFile(env, link, id) {
 }
 
 /* ---------- voice calls (WebRTC; the offer and answer pass through here) ---------- */
-// The latest call on a link, with stale ones settled: unanswered after 45 s → missed; nobody connected for 30 s → ended.
+// The latest call on a link, with stale ones settled: unanswered after RING_SECS → missed; nobody connected for 30 s → ended.
 async function currentCall(env, link) {
   const c = await env.DB.prepare(`SELECT * FROM cc_calls WHERE link_id = ?1 ORDER BY created DESC LIMIT 1`).bind(link.id).first();
   if (!c) return null;
@@ -140,20 +142,41 @@ async function currentCall(env, link) {
   else if (c.state === "active" && (c.a_ping || c.answered) < ago(PING_SECS) && (c.c_ping || c.answered) < ago(PING_SECS)) await finishCall(env, link, c, "ended");
   return c;
 }
+/* A client's call on the admin's phone, also with the app closed: a notification the moment they press Call, again every
+   RING_AGAIN seconds while it rings, and "Missed call" in its place if nobody answers, however it ended (they hung up,
+   closed the page or it rang out). Partner firms' calls are theirs and don't come here. */
+const callTag = (link) => "call:" + link.id;
+const hhmm = (t) => new Date(t).toLocaleTimeString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" });
+const ringPhones = (env, link, id) => adminEvent(env, "cchat", { title: `📞 ${link.name || "A client"} is calling`, body: `Tap to answer.${link.about ? "\n" + link.about : ""}`.slice(0, 300),
+  url: `/admin/#cchat=${link.id}`, tag: callTag(link), count: false, ttl: 30, extra: { kind: "call", call: id } });
+async function ringAgain(env, link, c) {   // from the caller's own page, every 1.5 s; each round is claimed once
+  if (c.caller !== "client" || c.state !== "ringing" || link.partner_id) return;
+  const n = Math.floor((Date.now() - Date.parse(c.created)) / 1000 / RING_AGAIN);
+  if (n < 1 || n <= (c.rang || 0)) return;
+  const r = await env.DB.prepare(`UPDATE cc_calls SET rang = ?1 WHERE id = ?2 AND state = 'ringing' AND COALESCE(rang, 0) < ?1`).bind(n, c.id).run();
+  if (r.meta.changes) await ringPhones(env, link, c.id);
+}
 async function finishCall(env, link, c, state) {
   const t = now();
   const r = await env.DB.prepare(`UPDATE cc_calls SET state = ?1, ended = ?2, offer = NULL, answer = NULL WHERE id = ?3 AND state IN ('ringing', 'active')`).bind(state, t, c.id).run();
   if (!r.meta.changes) return;
   c.state = state; c.ended = t;
   const secs = c.answered ? Math.max(1, Math.round((Date.parse(t) - Date.parse(c.answered)) / 1000)) : 0;
-  const body = state === "missed" ? "Missed voice call" : state === "declined" ? "Voice call declined" : c.answered ? `Voice call · ${len(secs)}` : "Voice call cancelled";
+  const unanswered = c.caller === "client" && !c.answered && state !== "declined";   // rang out, or they hung up first
+  const body = state === "missed" || unanswered ? "Missed voice call" : state === "declined" ? "Voice call declined" : c.answered ? `Voice call · ${len(secs)}` : "Voice call cancelled";
   await addMsg(env, link, c.caller, { kind: "call", body, secs: secs || null });
   const who = c.caller === "client" ? "Client" : "Team";
-  const statusWord = state === "missed" ? "missed" : state === "declined" ? "declined" : c.answered ? "answered" : "cancelled";
+  const statusWord = state === "missed" || unanswered ? "missed" : state === "declined" ? "declined" : c.answered ? "answered" : "cancelled";
   await logTouch(env, { partner_id: link.partner_id || "", name: link.name, phone: link.phone, email: link.email, source: link.partner_id ? "Consultation" : "Client chat", type: "call", channel: "WebRTC", at: c.answered || c.created || t, ref: "cc_call:" + c.id, linkId: link.id,
     detail: `WebRTC voice call · ${statusWord}${secs ? " · " + len(secs) : ""} · ${who} called`, meta: { state, secs: secs || 0, caller: c.caller, provider: "webrtc" } });
-  if (state === "missed" && c.caller === "client" && !link.partner_id) await tgClientChat(env, link, { call: true });
-  if (state === "missed" && c.caller === "client") {
+  if (unanswered && !link.partner_id) {
+    const rang = Math.max(1, Math.min(RING_SECS, Math.round((Date.parse(t) - Date.parse(c.created)) / 1000)));
+    await adminEvent(env, "cchat", { title: `📞 Missed call from ${link.name || "a client"}`, body: `Called at ${hhmm(c.created)}, rang for ${rang} seconds. Tap to call back.${link.about ? "\n" + link.about : ""}`,
+      url: `/admin/#cchat=${link.id}`, tag: callTag(link), extra: { kind: "missed", call: c.id } });
+    await tgClientChat(env, link, { call: true });
+  }
+  // one email for several tries in a row
+  if (unanswered && !(await env.DB.prepare(`SELECT 1 AS x FROM cc_calls WHERE link_id = ?1 AND id != ?2 AND caller = 'client' AND answered IS NULL AND state IN ('missed', 'ended') AND ended > ?3 LIMIT 1`).bind(link.id, c.id, ago(600)).first())) {
     const owner = await staffAddress(env, link);
     await sendEmail(env, owner.email, `Missed call from ${link.name}`,
       `${link.name}${link.phone ? " (" + link.phone + ")" : ""} tried to call and nobody answered.\n\n${owner.back}`, link.email || undefined, owner.opts);
@@ -180,7 +203,7 @@ const callOut = (c, me) => c && {
   offer: c.state === "ringing" && c.caller !== me ? c.offer : undefined,
   answer: c.state === "active" && c.caller === me ? c.answer : undefined,
 };
-async function callAction(env, b, link, me) {
+async function callAction(env, b, link, me, later = (p) => p) {
   if (!b) return json({ ok: false, error: "Invalid request." }, 400);
   const sdp = typeof b.sdp === "string" && b.sdp.length < 30000 ? b.sdp : "";
   const c = await currentCall(env, link), t = now(), ping = me === "admin" ? "a_ping" : "c_ping";
@@ -194,6 +217,7 @@ async function callAction(env, b, link, me) {
     const id = crypto.randomUUID();
     await env.DB.prepare(`INSERT INTO cc_calls (id, link_id, caller, state, offer, created, partner_id, ${ping}) VALUES (?1, ?2, ?3, 'ringing', ?4, ?5, ?6, ?5)`).bind(id, link.id, me, sdp, t, link.partner_id || "").run();
     await env.DB.prepare(`UPDATE cc_links SET updated = ?1 WHERE id = ?2`).bind(t, link.id).run();
+    if (me === "client" && !link.partner_id) await later(ringPhones(env, link, id));
     return json({ ok: true, call: { id, caller: me, state: "ringing", created: t } });
   }
   if (!c || c.id !== b.id) return json({ ok: false, error: "That call has ended.", call: callOut(c, me) }, 409);
@@ -209,10 +233,11 @@ async function callAction(env, b, link, me) {
   return json({ ok: false, error: "Unknown action." }, 400);
 }
 // Heartbeat while a call rings or runs, so a closed page ends the call for the other side.
-async function callPing(env, link, me, id) {
+async function callPing(env, link, me, id, later = (p) => p) {
   const c = await currentCall(env, link);
   if (c && c.id === id && (c.state === "ringing" || c.state === "active"))
     await env.DB.prepare(`UPDATE cc_calls SET ${me === "admin" ? "a_ping" : "c_ping"} = ?1 WHERE id = ?2`).bind(now(), c.id).run();
+  if (c && c.id === id && me === "client") await later(ringAgain(env, link, c));
   return callOut(c, me);
 }
 async function iceServers(env) {
@@ -249,7 +274,8 @@ async function byToken(env, t) {
   if (t.length < 16 || t.length > 60 || !/^[A-Za-z0-9_-]+$/.test(t)) return null;
   return env.DB.prepare(`SELECT * FROM cc_links WHERE token = ?1`).bind(t).first();
 }
-async function client({ request, env }, route, m) {
+async function client({ request, env, waitUntil }, route, m) {
+  const later = (p) => { p = p.catch(() => {}); if (waitUntil) waitUntil(p); else return p; };
   const url = new URL(request.url);
   const link = await byToken(env, url.searchParams.get("t") || request.headers.get("x-cc-token"));
   if (!link) return json({ ok: false, error: "This chat link isn't valid. Check you copied all of it, or ask us for a new one." }, 404);
@@ -294,8 +320,8 @@ async function client({ request, env }, route, m) {
     return r;
   }
   if (route === "file" && m === "GET") return getFile(env, link, url.searchParams.get("id"));
-  if (route === "call" && m === "POST") return callAction(env, await readJson(request, 40000), link, "client");
-  if (route === "call" && m === "GET") return json({ ok: true, call: await callPing(env, link, "client", url.searchParams.get("id") || "") });
+  if (route === "call" && m === "POST") return callAction(env, await readJson(request, 40000), link, "client", later);
+  if (route === "call" && m === "GET") return json({ ok: true, call: await callPing(env, link, "client", url.searchParams.get("id") || "", later) });
   if (route === "ice" && m === "GET") return json({ ok: true, iceServers: await iceServers(env) });
   return json({ ok: false, error: "Not found." }, 404);
 }
