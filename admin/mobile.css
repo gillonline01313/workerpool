@@ -1,0 +1,46 @@
+/* Admin console on a phone: nothing runs off the side of the screen.
+   Tables become a list of cards (admin/mobile.js adds the classes and the label of each value from the table's header). */
+@media (max-width:760px){
+  /* button groups wrap instead of running off */
+  .adm-views{flex-wrap:wrap;overflow:visible;align-self:stretch}
+  .adm-views button{flex:1 1 auto;justify-content:center;padding:8px 10px}
+  .wpa-seg{flex-wrap:wrap;border-radius:18px;max-width:100%}
+  .adm-main input,.adm-main select,.adm-main textarea,.adm-main img,.adm-main video{max-width:100%}
+  .adm-main input[type="search"],.adm-main input[placeholder^="Search"]{flex:1 1 100%;width:100%;max-width:none;box-sizing:border-box}
+  .adm-main{overflow-wrap:break-word}
+  .adm-main label,.adm-main form,.adm-main fieldset,.adm-main .wpa-card>*{min-width:0;max-width:100%}
+  /* side-by-side form fields go one under the other */
+  .adm-main [style*="1fr 1fr"],.adm-main [style*="3fr 1fr"],.adm-main [style*="1.2fr 1.4fr"],.adm-main [style*="220px 1fr"],.adm-main [style*="200px 1fr"],
+  .np-ov [style*="1fr 1fr"]{grid-template-columns:minmax(0,1fr)!important}
+  /* page title and its buttons on one line */
+  .adm-top{flex-wrap:nowrap;gap:8px}
+  .adm-top .adm-tt{min-width:0;flex:1}
+  .adm-top .adm-tt>div{min-width:0}
+  .adm-top h2{font-size:1.3rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .adm-top .wpa-ctl{flex:none;flex-wrap:nowrap;gap:6px}
+  /* charts shrink to the screen; their labels stay readable */
+  .wpa-chart svg{min-width:0}
+
+  /* small tables stay tables */
+  table.mt-fit{min-width:0!important;width:100%;table-layout:auto}
+  table.mt-fit td,table.mt-fit th{white-space:normal!important;overflow-wrap:anywhere}
+  table.mt-fit input,table.mt-fit select{width:100%!important;min-width:0!important;box-sizing:border-box}
+  table.mt-fit input[type="checkbox"],table.mt-fit input[type="radio"]{width:auto!important}
+
+  /* wide tables: one card per row */
+  table.mt,table.mt>tbody,table.mt>tfoot{display:block;width:100%!important;min-width:0!important}
+  table.mt>thead,table.mt tr.mt-head{display:none}
+  table.mt>tbody>tr,table.mt>tfoot>tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 14px;padding:14px 2px;border-bottom:1px solid var(--line)}
+  table.mt>tbody>tr[hidden],table.mt>tfoot>tr[hidden]{display:none}
+  table.mt>tbody:last-child>tr:last-child{border-bottom:0}
+  table.mt>tbody>tr>td,table.mt>tfoot>tr>td{display:block;width:auto!important;min-width:0;padding:0!important;border:0!important;text-align:left!important;white-space:normal!important;overflow-wrap:anywhere;font-size:.88rem;line-height:1.4}
+  table.mt td[data-l]::before{content:attr(data-l);display:block;font-size:.68rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,var(--mut));line-height:1.5}
+  table.mt td.mt-wide{grid-column:1/-1}
+  table.mt td.mt-title{grid-column:1/-1;font-size:.96rem;order:-1}
+  table.mt td.mt-title.mt-name{font-weight:600}
+  table.mt td.mt-act>*{justify-content:flex-start!important}
+  table.mt td.mt-none{display:none}
+  table.mt td.mt-act button,table.mt td.mt-act a{margin:0 6px 6px 0}
+  /* card lists sit in boxes that no longer need to scroll sideways */
+  .pr-box table.mt>tbody>tr,.pa-box table.mt>tbody>tr{padding-left:12px;padding-right:12px}
+}
