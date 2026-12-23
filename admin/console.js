@@ -31,26 +31,47 @@
     if (w) { try { w.focus(); } catch (e) {} return true; }
     return false;   // pop-up blocked: open here instead
   }
+  /* ---------- Home: every tool as a tile (🏠 in the top bar, /admin/#home) ----------
+     Shown over the tool in front, which stays as it was: opening it again from Home brings back what was on screen. */
+  let homeTab = "";
+  const atHome = () => document.body.classList.contains("at-home");
+  function drawHome() {
+    const box = $("#admHome"); if (!box || !atHome()) return;
+    const P = ls.get("wp_pins", []).filter((t) => btnOf(t)), L = tools();
+    const tile = (x) => { const n = x.b.getAttribute("data-new"); return `<button type="button" data-home="${esc(x.id)}"><span>${esc(x.b.textContent.replace(/\s*↗$/, "").trim())}</span>${n ? `<i class="adm-n" style="font-style:normal">${esc(n)}</i>` : ""}</button>`; };
+    const sec = (h, l) => l.length ? `<section class="hm-g"><h3>${esc(h)}</h3><div class="hm-t">${l.map(tile).join("")}</div></section>` : "";
+    const html = `<button type="button" class="hm-find" id="hmFind">🔎 Find a tool or client…</button>` + sec("★ Pinned", P.map((t) => L.find((x) => x.id === t)).filter(Boolean)) + [...new Set(L.map((x) => x.group))].map((g) => sec(g, L.filter((x) => x.group === g))).join("");
+    if (box._h !== html) { box._h = html; box.innerHTML = html; }
+  }
+  function goHome() {
+    closeDrawer(); homeTab = current(); document.body.classList.add("at-home");
+    const b = $("#admHome"); if (b) b.hidden = false;
+    $("#admTitle").textContent = "Home"; $("#admGroup").textContent = "WorkerPool admin"; drawHome(); scrollTop0();
+  }
+  const scrollTop0 = () => { const o = document.querySelector(".wpa-ov"); if (o) o.scrollTop = 0; scrollTo(0, 0); };
+  function leaveHome() { if (!atHome()) return; document.body.classList.remove("at-home"); const b = $("#admHome"); if (b) b.hidden = true; shown(); scrollTop0(); }
   function goTool(t, newWin) {
     const b = btnOf(t); if (!b) return;
     closeDrawer();
     if (newWin && openWin(urlOf(t), "wpadm-" + t)) { touchTool(t); render(); return; }
     if (b.dataset.p) { location.href = b.getAttribute("href"); return; }
+    leaveHome();
     if (b.getAttribute("aria-pressed") !== "true") b.click();
   }
   function goClient(c, newWin) {
     closeDrawer();
     const url = `/admin/#${c.type}=${c.id}`;
     if (newWin && openWin(url, "wpadm-" + c.type)) return;
+    leaveHome();
     if (location.hash === `#${c.type}=${c.id}`) location.hash = "";
     location.hash = `${c.type}=${c.id}`;
   }
   // Called by the tab buttons' own click handler: true = handled here (opened elsewhere).
   function intercept(t, e) {
     if (!e || !e.isTrusted) return false;   // clicks made by code (one tab opening another) stay in this window
-    const b = btnOf(t); if (b && b.getAttribute("aria-pressed") === "true") return false;
+    const b = btnOf(t); if (b && b.getAttribute("aria-pressed") === "true") { leaveHome(); closeDrawer(); return false; }
     const wantNew = e.ctrlKey || e.metaKey || e.shiftKey || mode() === "window";
-    if (!wantNew) { closeDrawer(); return false; }
+    if (!wantNew) { leaveHome(); closeDrawer(); return false; }
     if (openWin(urlOf(t), "wpadm-" + t)) { touchTool(t); render(); return true; }
     return false;
   }
@@ -96,9 +117,11 @@
       : `<p class="adm-empty">Press ☆ next to a tool to keep it here.</p>`}`;
     document.querySelectorAll("#tabs .adm-pin").forEach((s) => { const on = P.includes(s.dataset.pin); s.textContent = on ? "★" : "☆"; s.classList.toggle("on", on); s.title = on ? "Unpin" : "Pin to the top"; });
     const m = $("#admMode"); if (m) m.value = mode();
+    drawHome();
   }
   function shown() {
     const t = current(); if (!t) return;
+    if (atHome()) { if (t === homeTab) return render(); return leaveHome(); }   // an alert or another tool switched the tab
     touchTool(t);
     if (curClient && curClient.tab !== t) curClient = null;
     const name = label(t);
@@ -191,6 +214,9 @@
     $("#admMode").onchange = (e) => { ls.set("wp_open_mode", e.target.value); render(); };
     $("#admMenu").onclick = () => document.body.classList.toggle("adm-open");
     $("#admScrim").onclick = closeDrawer;
+    $("#admHomeBtn").onclick = goHome;
+    $("#admHome").addEventListener("click", (e) => { if (e.target.closest("#hmFind")) return finder(); const b = e.target.closest("[data-home]"); if (b) goTool(b.dataset.home, e.ctrlKey || e.metaKey || e.shiftKey || mode() === "window"); });
+    addEventListener("hashchange", (e) => { const h = new URL(e.newURL).hash; if (h === "#home") { history.replaceState(null, "", location.pathname + location.search); goHome(); } else if (/^#\w+=/.test(h)) leaveHome(); });
     $("#admPop").onclick = () => { const t = current(); if (t) openWin(urlOf(t), "wpadm-" + t + "-" + Date.now()); };
     addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !$("#app").hidden) { e.preventDefault(); finder(); }
@@ -206,6 +232,9 @@
     addEventListener("storage", (e) => { if (e.key === "wp_recent" || e.key === "wp_pins" || e.key === "wp_open_mode") render(); });
     setInterval(render, 30000);
     shown();
+    // Home link, or the phone app opened without a link to a tool
+    const h0 = window.__admHash || "";
+    if (h0 === "#home" || (!h0 && narrow())) { if (location.hash === "#home") history.replaceState(null, "", location.pathname + location.search); goHome(); }
   }
 
   /* ---------- Cases | New switch at the top of a tool (Intake forms, Temporary forms, Card requests, CRM) ----------

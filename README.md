@@ -240,6 +240,14 @@ No webhook is needed: `functions/api/scanner/[[path]].js` confirms each payment 
 - **After the first Play upload,** put Play Console → App integrity → App signing key certificate → SHA-256 in the Cloudflare variable `ANDROID_ADMIN_CERT_SHA256` and redeploy. Without it, the copy installed from Play shows an address bar and its notifications come from Chrome.
 - Listing images: `android/store/admin/`.
 
+## Admin home
+
+🏠 in the top bar of every admin tool (and in Mail, Invoices and the document viewer) opens Home: every tool as a tile with its new-item count, pinned tools first. `/admin/#home` links to it. On a phone or in the app, the console opens on Home unless the link names a tool; on a computer it still opens on Analytics. Code: `goHome()` in `admin/console.js`.
+
+## Admin on a phone
+
+`admin/mobile.css` + `admin/mobile.js` (also loaded by `/admin/invoices/`): up to 760px wide, every table with four or more columns becomes a list of cards labelled from its header row, button groups wrap and two-column forms stack. New tools need no extra work: use a normal `<table>` with a header row, or class `mt-skip` to opt out. The computer view is unchanged. Bump `?v=` when either file changes.
+
 ## Hot & New updates
 
 Run `schema-news.sql` in the D1 console once. Manage items in the admin dashboard under **Hot & New**: add (headline, summary, label Hot/New/Trending/Update, link, optional pin and auto-hide date), edit, **Archive** to take an item off the site, **Restore** to bring it back, and delete archived items for good. Until the first item is saved, the site shows 8 starter items about the November 2026 Express Entry changes; the **Add starter items** button saves them so you can edit or archive them. Pinned items lead the news feed; the rest are ranked by clicks weighted toward newer posts, and the two most-clicked items (10+ clicks) get a Trending label automatically. Recent pinned Hot items can appear as a dismissible homepage notice for up to seven days.
