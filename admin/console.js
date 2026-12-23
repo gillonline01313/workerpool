@@ -185,6 +185,9 @@
     draw(); q.focus();
   }
 
+  // Height left above the phone's keyboard, for windows that must stay visible while typing (admin/mobile.css).
+  if (window.visualViewport) { const vv = () => document.documentElement.style.setProperty("--vvh", Math.round(visualViewport.height) + "px"); visualViewport.addEventListener("resize", vv); vv(); }
+
   /* ---------- drawer (phones) ---------- */
   function closeDrawer() { document.body.classList.remove("adm-open"); }
 

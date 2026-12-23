@@ -21,6 +21,14 @@
   body:not(.at-home) .adm-top #out{display:none}   /* Lock is on Home: leaves room for the tool's name */
   .hm-t{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .adm-top .wpa-ctl{flex:none;flex-wrap:nowrap;gap:6px}
+  /* the search window uses the space above the phone's keyboard (--vvh: console.js) */
+  .adm-ov{padding:10px;height:var(--vvh,100dvh);bottom:auto;box-sizing:border-box}
+  #admFindOv .adm-hint{display:none}
+  #admRes{max-height:calc(var(--vvh,100dvh) - 96px)}
+  /* search results: name on top, details under it, nothing cut off */
+  .adm-hit{flex-direction:column;align-items:flex-start;gap:2px;padding:10px;flex:none}
+  .adm-hit span{overflow-wrap:anywhere;font-weight:600}
+  .adm-hit small{white-space:normal;overflow-wrap:anywhere;font-size:.8rem;line-height:1.35}
   /* charts shrink to the screen; their labels stay readable */
   .wpa-chart svg{min-width:0}
 

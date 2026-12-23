@@ -648,62 +648,73 @@ export async function globalSearch(env, raw) {
   let deny = new Set(); try { deny = (await adminPrivacy(env)).deny; } catch (e) {}
   const ids = [...deny].filter((x) => /^[A-Za-z0-9-]{8,64}$/.test(x)).map((x) => `'${x}'`).join(",");
   const DENY = (c) => (ids ? `(${c} IS NULL OR ${c} NOT IN (${ids}))` : "1=1");
-  const like = "%" + q.replace(/[%_\\]/g, (c) => "\\" + c) + "%", digits = q.replace(/\D/g, "");
+  // Every word must match, in any order and any of the columns ("grewal manpreet", "manpreet retainer").
+  const words = [...new Set(q.split(/\s+/).filter(Boolean))].slice(0, 6), digits = q.replace(/\D/g, "");
+  const likes = words.map((w) => "%" + w.slice(0, 40).replace(/[%_\\]/g, (c) => "\\" + c) + "%"), PN = "?" + (words.length + 1);
   const ph = digits.length >= 4 ? "%" + digits + "%" : "~";   // phone numbers match on their digits ("~" matches none)
   const PH = (c) => `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(${c},''),' ',''),'-',''),'(',''),')',''),'+','')`;
-  const L = (c) => `LOWER(COALESCE(${c},'')) LIKE ?1 ESCAPE '\\'`;
+  const ANY = (...cols) => "(" + words.map((_, i) => "(" + cols.map((c) => `LOWER(COALESCE(${c},'')) LIKE ?${i + 1} ESCAPE '\\'`).join(" OR ") + ")").join(" AND ") + ")";
   const day = (t) => (t ? String(t).slice(0, 10) : "");
-  const run = async (sql, map) => { try { return (await env.DB.prepare(sql).bind(like, ph).all()).results.map(map); } catch (e) { if (env.SEARCH_DEBUG) console.log("search:", e.message); return []; } };
+  const run = async (sql, map) => { // D1 refuses a query given more values than it uses, so the phone value goes only to queries that look at a phone number.
+    try { return (await env.DB.prepare(sql).bind(...likes, ...(sql.includes(PN) ? [ph] : [])).all()).results.map(map); } catch (e) { if (!/no such (table|column)/i.test(e.message)) console.log("search:", e.message); return []; } };
   let all = [];
   try { all = (await env.DB.prepare(`SELECT id, name, firm FROM rcic_profiles`).all()).results; } catch (e) {}
-  const rcics = all.filter((r) => (String(r.name || "") + " " + String(r.firm || "")).toLowerCase().includes(q));
+  const rcics = all.map((r) => (String(r.name || "") + " " + String(r.firm || "")).toLowerCase()).map((t, i) => (words.every((w) => t.includes(w)) ? all[i] : null)).filter(Boolean);
   const rIds = rcics.map((r) => r.id), rIn = (al) => rIds.length ? `${al ? al + "." : ""}rcic_id IN (${rIds.map((x) => `'${String(x).replace(/'/g, "")}'`).join(",")})` : "0";
   const rName = (id) => (all.find((r) => r.id === id) || {}).name;
   const sets = await Promise.all([
     run(`SELECT id, name, email, phone, service, status, rcic_name, COALESCE(updated, created) AS at FROM crm_contacts
-         WHERE COALESCE(partner_id,'') = '' AND (${L("name")} OR ${L("email")} OR ${L("referred_by")} OR ${L("rcic_name")} OR ${L("rcic_firm")} OR ${PH("phone")} LIKE ?2 OR ${PH("whatsapp")} LIKE ?2) ORDER BY at DESC LIMIT 8`,
+         WHERE COALESCE(partner_id,'') = '' AND (${ANY("name", "email", "referred_by", "rcic_name", "rcic_firm")} OR ${PH("phone")} LIKE ${PN} OR ${PH("whatsapp")} LIKE ${PN}) ORDER BY at DESC LIMIT 12`,
       (r) => ({ type: "crm", id: r.id, name: r.name || r.email || r.phone, sub: ["CRM", r.service, r.status, r.rcic_name ? "RCIC " + r.rcic_name : ""].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT i.id, i.form_key, i.status, i.rcic_id, u.name AS uname, u.email,
            TRIM(COALESCE(json_extract(i.data,'$.personal.given_names'),'') || ' ' || COALESCE(json_extract(i.data,'$.personal.family_name'),'')) AS applicant,
            COALESCE(i.submitted, i.updated, i.created) AS at
          FROM intakes i JOIN users u ON u.id = i.user_id
-         WHERE ${DENY('i.partner_id')} AND (${L("u.name")} OR ${L("u.email")} OR ${PH("u.phone")} LIKE ?2
-           OR LOWER(COALESCE(json_extract(i.data,'$.personal.given_names'),'') || ' ' || COALESCE(json_extract(i.data,'$.personal.family_name'),'')) LIKE ?1 ESCAPE '\\'
-           OR ${rIn("i")}) ORDER BY at DESC LIMIT 8`,
+         WHERE ${DENY('i.partner_id')} AND (${ANY("u.name", "u.email")} OR ${PH("u.phone")} LIKE ${PN}
+           OR ${ANY("json_extract(i.data,'$.personal.given_names')", "json_extract(i.data,'$.personal.family_name')")}
+           OR ${rIn("i")}) ORDER BY at DESC LIMIT 12`,
       (r) => ({ type: "intake", id: r.id, name: r.applicant || r.uname, sub: ["Intake form", r.form_key, r.status, r.applicant && r.uname && r.applicant !== r.uname ? "account " + r.uname : "", rName(r.rcic_id) ? "RCIC " + rName(r.rcic_id) : ""].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT v.code, v.label, v.email, v.form_key, v.rcic_id, v.created AS at FROM intake_invites v
          WHERE v.archived = 0 AND v.partner_id IS NULL AND NOT EXISTS (SELECT 1 FROM intakes i WHERE i.invite_code = v.code)
-           AND (${L("v.label")} OR ${L("v.email")} OR ${rIn("v")}) ORDER BY at DESC LIMIT 5`,
+           AND (${ANY("v.label", "v.email")} OR ${rIn("v")}) ORDER BY at DESC LIMIT 12`,
       (r) => ({ type: "tool:intake", id: r.code, name: r.label || r.email, sub: ["Intake link sent, not started", r.form_key, rName(r.rcic_id) ? "RCIC " + rName(r.rcic_id) : ""].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT id, name, email, state, rcic_id, json_extract(spec,'$.title') AS title, COALESCE(updated, created) AS at FROM quick_forms
-         WHERE ${DENY('partner_id')} AND (${L("name")} OR ${L("email")} OR ${PH("phone")} LIKE ?2 OR ${rIn()}) ORDER BY at DESC LIMIT 8`,
+         WHERE ${DENY('partner_id')} AND (${ANY("name", "email")} OR ${PH("phone")} LIKE ${PN} OR ${rIn()}) ORDER BY at DESC LIMIT 12`,
       (r) => ({ type: "quick", id: r.id, name: r.name, sub: ["Temporary form", r.title, r.state, rName(r.rcic_id) ? "RCIC " + rName(r.rcic_id) : ""].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT id, client_name, client_email, title, status, json_extract(rcic,'$.name') AS rc, COALESCE(updated, created) AS at FROM fr_reviews
-         WHERE ${DENY('partner_id')} AND (${L("client_name")} OR ${L("client_email")} OR ${PH("client_phone")} LIKE ?2 OR ${L("json_extract(rcic,'$.name')")} OR ${L("json_extract(rcic,'$.firm')")}) ORDER BY at DESC LIMIT 8`,
+         WHERE ${DENY('partner_id')} AND (${ANY("client_name", "client_email")} OR ${PH("client_phone")} LIKE ${PN} OR ${ANY("json_extract(rcic,'$.name')", "json_extract(rcic,'$.firm')")}) ORDER BY at DESC LIMIT 12`,
       (r) => ({ type: "review", id: r.id, name: r.client_name, sub: ["Final review", r.title, r.status, r.rc ? "RCIC " + r.rc : ""].filter(Boolean).join(" · "), at: r.at })),
-    run(`SELECT id, name, email, purpose, created AS at FROM card_requests WHERE ${DENY('partner_id')} AND (${L("name")} OR ${L("email")} OR ${PH("phone")} LIKE ?2) ORDER BY at DESC LIMIT 5`,
+    run(`SELECT id, name, email, purpose, created AS at FROM card_requests WHERE ${DENY('partner_id')} AND (${ANY("name", "email")} OR ${PH("phone")} LIKE ${PN}) ORDER BY at DESC LIMIT 12`,
       (r) => ({ type: "cards", id: r.id, name: r.name || r.email, sub: ["Card request", r.purpose].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT id, num, client_name, email, service, status, rcic_name, COALESCE(updated, created) AS at FROM leads
-         WHERE ${L("client_name")} OR ${L("email")} OR ${L("rcic_name")} OR ${PH("phone")} LIKE ?2 OR ${PH("whatsapp")} LIKE ?2 ORDER BY at DESC LIMIT 8`,
+         WHERE ${ANY("client_name", "email", "rcic_name")} OR ${PH("phone")} LIKE ${PN} OR ${PH("whatsapp")} LIKE ${PN} ORDER BY at DESC LIMIT 12`,
       (r) => ({ type: "leads", id: r.id, name: r.client_name, sub: ["Lead #" + r.num, r.service, r.status, r.rcic_name ? "RCIC " + r.rcic_name : ""].filter(Boolean).join(" · "), at: r.at })),
-    run(`SELECT id, name, email, about, created AS at FROM cc_links WHERE COALESCE(partner_id,'') = '' AND (${L("name")} OR ${L("email")} OR ${PH("phone")} LIKE ?2) ORDER BY at DESC LIMIT 5`,
+    run(`SELECT id, name, email, about, created AS at FROM cc_links WHERE COALESCE(partner_id,'') = '' AND (${ANY("name", "email")} OR ${PH("phone")} LIKE ${PN}) ORDER BY at DESC LIMIT 12`,
       (r) => ({ type: "cchat", id: r.id, name: r.name || r.email, sub: ["Chat", r.about].filter(Boolean).join(" · "), at: r.at })),
-    run(`SELECT e.id, e.title, e.status, e.rcic_id, r.name, r.email, r.role, COALESCE(e.updated, e.created) AS at
-         FROM esign_recipients r JOIN esign_envelopes e ON e.id = r.env_id
-         WHERE e.owner = 'admin' AND (${L("r.name")} OR ${L("r.email")} OR ${rIn("e")}) ORDER BY at DESC LIMIT 8`,
-      (r) => ({ type: "esign", id: r.id, name: r.name || r.email, sub: [r.role === "cc" ? "eSign copy" : "eSign signer", r.title, r.status, rName(r.rcic_id) ? "RCIC " + rName(r.rcic_id) : ""].filter(Boolean).join(" · "), at: r.at })),
+    run(`SELECT e.id, e.title, e.status, e.rcic_id, e.orig_names, r.name, r.email, r.role, COALESCE(e.updated, e.created) AS at
+         FROM esign_envelopes e LEFT JOIN esign_recipients r ON r.env_id = e.id
+         WHERE e.owner = 'admin' AND (${ANY("r.name", "r.email", "e.title", "e.orig_names")} OR ${rIn("e")}) ORDER BY at DESC LIMIT 40`,
+      (r) => ({ type: "esign", id: r.id, name: r.name || r.email || r.title, by: `${r.name || ""} ${r.email || ""}`, sub: [!r.role ? "eSign draft" : r.role === "cc" ? "eSign copy" : "eSign signer", r.title, r.status, rName(r.rcic_id) ? "RCIC " + rName(r.rcic_id) : ""].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT id, name, email, title, app_no, status, req_open, COALESCE(last_update, created) AS at FROM fs_files
-         WHERE ${DENY('partner_id')} AND (${L("name")} OR ${L("email")} OR ${L("app_no")} OR ${L("title")} OR ${PH("phone")} LIKE ?2 OR ${rIn()}) ORDER BY at DESC LIMIT 8`,
+         WHERE ${DENY('partner_id')} AND (${ANY("name", "email", "app_no", "title")} OR ${PH("phone")} LIKE ${PN} OR ${rIn()}) ORDER BY at DESC LIMIT 12`,
       (r) => ({ type: "fstatus", id: r.id, name: r.name || r.email, sub: ["File status", r.title, r.app_no, r.status, r.req_open ? "update requested" : ""].filter(Boolean).join(" · "), at: r.at })),
     run(`SELECT s.notice_id AS id, s.name, s.email, s.service, n.subject, s.at FROM cn_sends s JOIN cn_notices n ON n.id = s.notice_id
-         WHERE ${L("s.name")} OR ${L("s.email")} OR ${L("n.subject")} OR ${PH("s.phone")} LIKE ?2 ORDER BY at DESC LIMIT 5`,
+         WHERE ${ANY("s.name", "s.email", "n.subject")} OR ${PH("s.phone")} LIKE ${PN} ORDER BY at DESC LIMIT 12`,
       (r) => ({ type: "notices", id: r.id, name: r.name || r.email, sub: ["Notice", r.subject, r.service].filter(Boolean).join(" · "), at: r.at })),
-    run(`SELECT id, firm, contact, email, status, created AS at FROM partners WHERE ${L("firm")} OR ${L("contact")} OR ${L("email")} OR ${L("licence")} OR ${PH("phone")} LIKE ?2 ORDER BY at DESC LIMIT 5`,
+    run(`SELECT id, firm, contact, email, status, created AS at FROM partners WHERE ${ANY("firm", "contact", "email", "licence")} OR ${PH("phone")} LIKE ${PN} ORDER BY at DESC LIMIT 12`,
       (r) => ({ type: "partners", id: r.id, name: r.firm, sub: ["Partner", r.contact, r.status].filter(Boolean).join(" · "), at: r.at })),
   ]);
-  // esign: one row per envelope
+  // Closest first: a word of the name starts with what was typed (Manpreet before Ramanpreet), then the same counting the
+  // details (title, service), then names that contain it, then other matches (email, file name); newest first within each.
+  const starts = (x) => { const t = x.toLowerCase().split(/[^\p{L}\p{N}]+/u); return words.every((w) => t.some((y) => y.startsWith(w))); };
+  const rank = (r) => (starts(String(r.name)) ? 0 : starts(`${r.name} ${r.sub}`) ? 1 : words.every((w) => String(r.name).toLowerCase().includes(w)) ? 2 : 3);
+  const found = sets.flat().filter((r) => r.name).map((r) => ({ ...r, at: day(r.at), rk: rank(r) })).sort((a, b) => a.rk - b.rk || (b.at || "").localeCompare(a.at || ""));
+  // one row per record (an envelope has several signers: the closest one). via "title": the person shown isn't who was searched.
   const seen = new Set(), rows = [];
-  for (const r of sets.flat()) { const k = r.type + ":" + r.id; if (seen.has(k) || !r.name) continue; seen.add(k); rows.push({ ...r, at: day(r.at) }); }
-  rows.sort((a, b) => (b.at || "").localeCompare(a.at || ""));
+  for (const { rk, by, ...r } of found) {
+    const k = r.type + ":" + r.id; if (seen.has(k)) continue; seen.add(k);
+    if (by !== undefined && !rIds.length && !words.every((w) => by.toLowerCase().includes(w))) r.via = "title";
+    rows.push(r);
+  }
   return { ok: true, rows: rows.slice(0, 40), rcics: rcics.map((r) => ({ name: r.name, firm: r.firm })) };
 }

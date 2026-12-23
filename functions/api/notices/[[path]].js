@@ -350,7 +350,7 @@ async function rowsOf(env, kind, where, args) {
 // The console's global search, turned into people with an email and phone (records of one email = one person).
 async function people(env, q) {
   if (q.trim().length < 2) return [];
-  const found = (await globalSearch(env, q)).rows.filter((r) => SRC[r.type]), by = {};
+  const found = (await globalSearch(env, q)).rows.filter((r) => SRC[r.type] && r.via !== "title"), by = {};
   for (const r of found) (by[r.type] = by[r.type] || []).push(String(r.id));
   const recs = (await Promise.all(Object.entries(by).map(([k, ids]) => rowsOf(env, k, `${IDCOL[k] || "id"} IN (${ids.map((_, i) => "?" + (i + 1)).join(",")})`, ids)))).flat();
   // an envelope has several signers: keep the ones the search was about
