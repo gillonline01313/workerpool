@@ -3,7 +3,7 @@
    API: /api/alerts/* (functions/api/alerts/[[path]].js), helpers in functions/_telegram.js. */
 (function () {
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  let KEY = "", body = null, S = null, msg = "", err = "", busy = false;
+  let KEY = "", body = null, S = null, msg = "", err = "", busy = false, tmBox = null;
   const css = `.al{display:flex;flex-direction:column;gap:14px;max-width:760px}
 .al-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
 .al-card h3{margin:0;font-family:var(--display);font-size:1.05rem}
@@ -55,7 +55,7 @@
       ${S.hookInfo && S.hookInfo.lastError && !S.hookInfo.repaired ? `<div class="al-note">Last delivery problem Telegram reported (${esc(new Date(S.hookInfo.lastErrorAt).toLocaleString("en-CA"))}): ${esc(S.hookInfo.lastError)}${S.hookInfo.pending ? ` · ${S.hookInfo.pending} message(s) waiting` : ""}</div>` : ""}
       <div class="al-row"><button class="al-btn" id="alTest" ${busy ? "disabled" : ""}>Send a test alert</button><button class="al-btn g" id="alFix" ${busy ? "disabled" : ""}>Bot not answering? Repair</button><button class="al-btn g" id="alOff" ${busy ? "disabled" : ""}>Disconnect</button></div></div>` : "";
     const evs = `<div class="al-card"><h3>Which alerts</h3>
-      ${Object.entries(S.labels).map(([k, l]) => `<label class="al-ev"><input type="checkbox" data-ev="${k}" ${S.events[k] ? "checked" : ""}><span>${esc(l)}</span></label>`).join("")}
+      ${Object.entries(S.labels).map(([k, l]) => `<label class="al-ev"><input type="checkbox" data-ev="${k}" ${S.events[k] ? "checked" : ""}><span>${esc(l)}</span></label>${k === "timers" ? `<div id="alTm"></div>` : ""}`).join("")}
       <div class="al-row"><button class="al-btn" id="alEv" ${busy ? "disabled" : ""}>Save alert choices</button></div>
       <div class="al-note" style="margin-top:6px"><b>Mailboxes for email alerts</b> (one per line). Spam and trash never alert. The four job-board addresses (info@newcomerjobspool.ca, info@youthjobspool.ca, info@aboriginaljobspool.ca and info@jobsforallpool.ca) are always included.</div>
       <textarea id="alMb" rows="4" style="font:inherit;font-size:.9rem;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg);width:100%;box-sizing:border-box">${esc((S.mailboxes || []).join("\n"))}</textarea>
@@ -63,6 +63,7 @@
       <div class="al-note">Intake and eSign alerts have only the client's name, the form or document title and links. The two chat alerts send the client's full message text to Telegram (stored on Telegram and your phone). Documents, files and voice notes are never sent: they open through secure 24-hour links that need your admin key. Intake alerts cover your own and partner firms' forms.</div></div>`;
     body.innerHTML = `<style>${css}</style><div class="al">${err ? `<div class="al-err">${esc(err)}</div>` : ""}${msg ? `<div class="al-ok">${esc(msg)}</div>` : ""}${linked}${S.connected ? "" : step1 + step2}${evs}</div>`;
     const $ = (id) => body.querySelector("#" + id);
+    if ($("alTm") && window.WPTimers) { if (!tmBox) { tmBox = document.createElement("div"); window.WPTimers.usualCard(KEY, tmBox); } $("alTm").replaceWith(tmBox); }   // one box, kept across redraws: unsaved changes stay
     if ($("alSave")) $("alSave").onclick = () => act("token", { token: $("alTok").value }, "Token saved. Now link your phone.");
     if ($("alLink")) $("alLink").onclick = () => act("link", {}, "Connected. Check Telegram for the confirmation message.");
     if ($("alFix")) $("alFix").onclick = () => act("repair", {}, "Repaired. Send /help to the bot to check it answers.");
@@ -75,11 +76,11 @@
   async function load(key, el) {
     // The dashboard calls load() again every minute: keep what's on screen (a half-typed token, unsaved ticks).
     if (S && el === body && el.querySelector(".al")) { KEY = key; return; }
-    KEY = key; body = el; msg = ""; err = "";
+    KEY = key; body = el; msg = ""; err = ""; tmBox = null;
     draw();
     try { S = await api("status"); } catch (e) { err = e.message; S = S || { labels: {}, events: {} }; }
     draw();
   }
-  function leave() { KEY = ""; S = null; body = null; }
+  function leave() { KEY = ""; S = null; body = null; tmBox = null; }
   window.WPAlerts = { load, leave };
 })();

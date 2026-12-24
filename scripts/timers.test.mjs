@@ -35,3 +35,7 @@ test("several overdue at once: one message; bad alerts refused; delete clears th
   await api("delete", { id }); assert.equal(db.prepare("SELECT COUNT(*) n FROM client_timer_alerts WHERE timer_id = ?").get(id).n, 0);
 });
 test("tick needs no key and gives nothing away", async () => assert.deepEqual(await api("tick", {}, ""), { s: 200, ok: true, sent: 0 }));
+test("usual alerts are kept for every device", async () => {
+  assert.equal((await api("list")).usual, null); assert.equal((await api("usual", { list: [{ n: 0, u: "days" }] })).s, 400);
+  await api("usual", { list: [{ n: 2, u: "weeks" }], time: "08:15" }); assert.deepEqual((await api("list")).usual, { list: [{ n: 2, u: "weeks" }], time: "08:15" });
+});

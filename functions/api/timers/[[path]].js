@@ -2,6 +2,7 @@
 //   GET  list             → { rows }: open timers, nearest deadline first (?done=1: finished ones, newest first)
 //   GET  badge            → { n }: open timers overdue or due within 7 days
 //   POST save {id?, client, kind, start, due, all_day, note, tz, alert_time, alerts: [{n, u, at}]}   start / due / at: ISO times
+//   POST usual {list: [{n, u}], time}   the alerts every new timer starts with
 //   POST done {id, done}  finished, or back to counting
 //   POST delete {id}
 //   POST tick    no key: sends the alerts that are due and nothing else (called every minute by cron/timers.js)
@@ -27,7 +28,8 @@ export async function onRequest({ request, env, params }) {
     const al = (await env.DB.prepare(`SELECT timer_id, n, u, at, sent FROM client_timer_alerts ORDER BY at`).all()).results, by = {};
     for (const { timer_id, ...a } of al) (by[timer_id] = by[timer_id] || []).push(a);
     const t = await env.DB.prepare(`SELECT v FROM client_timer_meta WHERE k = 'tick'`).first();
-    return json({ ok: true, rows: rows.map((r) => ({ ...r, alerts: by[r.id] || [] })), tick: t ? t.v : null, now });
+    const us = await env.DB.prepare(`SELECT v FROM client_timer_meta WHERE k = 'usual'`).first();
+    return json({ ok: true, usual: us ? JSON.parse(us.v) : null, rows: rows.map((r) => ({ ...r, alerts: by[r.id] || [] })), tick: t ? t.v : null, now });
   }
   if (m === "GET" && route === "badge") {
     const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM client_timers WHERE done_at IS NULL AND due <= ?1`).bind(new Date(Date.now() + 7 * 864e5).toISOString()).first();
@@ -35,6 +37,13 @@ export async function onRequest({ request, env, params }) {
   }
   if (m !== "POST") return json({ ok: false, error: "Not found." }, 404);
   const b = (await readJson(request, 20000)) || {}, id = str(b.id, 60);
+  if (route === "usual") {
+    const L = Array.isArray(b.list) ? b.list.slice(0, MAX_ALERTS).map((a) => ({ n: Math.floor(+(a && a.n)), u: a && a.u })) : null;
+    if (!L || L.some((a) => !(a.n >= 1 && a.n <= 999) || !Object.hasOwn(UNITS, a.u))) return json({ ok: false, error: "Check the alerts: each one needs a number from 1 to 999 and a unit." }, 400);
+    const usual = { list: L, time: /^([01]\d|2[0-3]):[0-5]\d$/.test(b.time || "") ? b.time : "09:00" };
+    await env.DB.prepare(`INSERT INTO client_timer_meta (k, v) VALUES ('usual', ?1) ON CONFLICT(k) DO UPDATE SET v = excluded.v`).bind(JSON.stringify(usual)).run();
+    return json({ ok: true, usual });
+  }
   if (route === "save") {
     const client = line(b.client, 120), kind = line(b.kind, 80), due = iso(b.due);
     let start = iso(b.start) || now;
