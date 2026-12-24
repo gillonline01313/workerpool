@@ -106,7 +106,8 @@
   }
   const post = (path, b) => call(path, { method: "POST", body: JSON.stringify(b) });
   let SB = null;
-  async function cfg() { if (!C) C = await import("/assets/intake-config.js?v=17"); if (!SB) SB = await import("/assets/intake-sendback.js?v=6"); return C; }
+  async function cfg() { if (!C) C = await import("/assets/intake-config.js?v=17"); if (!SB) SB = await import("/assets/intake-sendback.js?v=6");
+    if (window.WPIntakeCopy) window.WPIntakeCopy.init({ C, post, copy, openItem, rcics: async () => RC || (RC = (await call("rcics")).rows) }); return C; }
   const site = () => location.origin;
   // &r=<RCIC id>: forms started from the link send the client's emails in that RCIC's name (functions/_rcic.js)
   const genLink = (k) => { const r = lastRcic(); return `${site()}/intake/?f=${encodeURIComponent(k)}${r ? "&r=" + encodeURIComponent(r) : ""}`; };
@@ -181,7 +182,7 @@
           <label>Client email (optional)<input class="ik-in" id="ikEmail" type="email" placeholder="client@email.com"></label>
           <label>Private note (only you see it)<input class="ik-in" id="ikNote" placeholder="e.g. referred by …"></label>
           <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="ik-btn" type="button" id="ikMake">Create link</button><button class="ik-btn g" type="button" id="ikMakeSend" title="Creates the link and emails it to the client">Create &amp; email</button></div>
-        </div><div class="ik-note" id="ikInvErr"></div>
+        </div><div class="ik-note" id="ikInvErr"></div><div id="ikCopyFind"></div>
         ${made ? `<div class="ik-link" style="margin-top:10px"><strong>Personal link for ${esc(made.label || "client")}${made.emailed ? " · emailed ✓" : ""}</strong>
           <div class="ik-url"><input readonly id="ikMade" value="${esc(made.link)}"><button class="ik-btn" type="button" data-copy="ikMade">Copy link</button><a class="ik-btn g" href="${esc(wa(made.link))}" target="_blank" rel="noopener">WhatsApp</a></div></div>` : ""}
         ${invites.length ? `<div class="wpa-tbl" style="margin-top:12px"><table><thead><tr><th>Personal link</th><th>Created</th><th>Opened</th><th>Forms</th><th></th></tr></thead><tbody>
@@ -251,9 +252,20 @@
     body.querySelectorAll("[data-copy]").forEach((b) => b.onclick = () => copy(document.getElementById(b.dataset.copy).value, b));
     body.querySelectorAll("[data-cp]").forEach((b) => b.onclick = () => copy(b.dataset.cp, b));
     body.querySelectorAll("[data-arch]").forEach((b) => b.onclick = async () => { if (!confirm("Turn off this personal link? Forms already started stay.")) return; await post("invite-archive", { code: b.dataset.arch }); S.list = await call("list"); body.querySelector("#ikLinkWrap").innerHTML = linkHtml(); wire(); });
+    // a client with a recent file: ask whether to copy it before making a blank link (admin/intake-copy.js)
+    const findCopy = async () => {
+      const box = body.querySelector("#ikCopyFind"), email = body.querySelector("#ikEmail").value.trim().toLowerCase(), k = S.pick + " " + email;
+      if (!box || !window.WPIntakeCopy || S.copyNo === k) return false;
+      let rows = []; if (/^\S+@\S+\.\S+$/.test(email)) try { rows = (await call("copy-find?email=" + encodeURIComponent(email))).rows; } catch (e) {}
+      const rs = body.querySelector("#ikRcic");
+      window.WPIntakeCopy.offer(box, rows, { f: S.pick, rcic: rs && rs.value ? rs.value : undefined, no: async () => { S.copyNo = k; } });
+      return rows.length > 0;
+    };
+    const em = body.querySelector("#ikEmail"); if (em) em.onchange = findCopy;
     const mk = (send) => async () => {
       const label = body.querySelector("#ikName").value.trim(), email = body.querySelector("#ikEmail").value.trim(), note = body.querySelector("#ikNote").value.trim(), err = body.querySelector("#ikInvErr");
       if (send && !email) { err.textContent = "Add the client's email to send it."; return; }
+      if (email && await findCopy()) { err.textContent = "This client has a recent file. Choose below whether to copy it or start fresh, then create the link."; return; }
       const rcSel = body.querySelector("#ikRcic"), rcic = rcSel ? rcSel.value : "";
       try { const j = await post("invite", { f: S.pick, label, email, note, send, rcic }); S.made = { f: S.pick, label, link: `${site()}/intake/?i=${j.code}`, emailed: j.emailed }; S.list = await call("list");
         body.querySelector("#ikLinkWrap").innerHTML = linkHtml(); wire(); const m = document.getElementById("ikMade"); if (m) { m.select(); copy(m.value); }
@@ -449,21 +461,24 @@
     const docRows = form.docs.filter((x) => C.when(x.if, d) || docs.some((y) => y.doc_key === x.k)).map((x) => {
       const f = docs.filter((y) => y.doc_key === x.k);
       return `<div class="ik-doc"><div class="n"><b>${esc(x.l)}</b>${x.req ? ` <span class="ik-badge sub">Custom request</span>` : ""}${asked.has(x.k) ? ` <span class="ik-badge edit">Requested</span>` : ""}${!f.length ? ` <span class="ik-badge${x.r ? " edit" : ""}">${x.r ? "Missing" : "Not uploaded"}</span>` : ""}
-        ${f.map((y) => `<div class="ik-note">${esc(y.name)} · ${kb(y.size)} · ${when(y.uploaded)}${y.req_id ? " · sent through a request link" : ""}</div>`).join("")}</div>
+        ${f.map((y) => `<div class="ik-note">${esc(y.name)} · ${kb(y.size)} · ${when(y.uploaded)}${y.copied ? " · copied from an earlier file" : ""}${y.req_id ? " · sent through a request link" : ""}</div>`).join("")}</div>
         <div class="ik-acts">${f.map((y) => `<button class="dl" type="button" data-view="${y.id}" data-name="${esc(y.name)}">View</button><button class="dl" type="button" data-dl="${y.id}" data-name="${esc(y.name)}">Download</button>`).join("")}</div></div>`;
     }).join("");
+    const canReuse = !!window.WPIntakeCopy && !r.partner_id && Date.now() - Date.parse(r.updated || r.submitted || r.created) < 183 * 864e5;
     const openRet = (S.item.returns || []).find((t) => t.status === "open");
     const stat = r.status === "submitted" ? (r.resubmitted ? `Resubmitted ${when(r.resubmitted)} (first ${when(r.submitted)})` : `Submitted ${when(r.submitted)}`) + (r.partial ? ` · PARTIAL, ${r.progress || 0}% complete` : "") : openRet ? `Sections sent back to the client ${when(openRet.created)} (not returned yet)` : r.status === "editing" ? "Client is making changes (not resubmitted yet)" : `Still filling · ${r.progress || 0}% · last saved ${when(r.updated)}`;
     const phone = String(c.phone || r.acct_phone || "").replace(/[^\d+]/g, "");
     body.innerHTML = `<div class="ik-wrap">
       <div><button class="dl" type="button" id="ikBack">← All intake forms</button></div>
+      <div id="ikOffer"></div>
       ${topCard(r, form, docs, A, missing, sec, name)}
       <div class="wpa-card wide" id="ikForm"><div class="ik-top"><div><small class="ik-note">${esc(form.name)}</small><h3 style="font-size:1.3rem">${esc(name)}</h3>
+          ${S.item.copied ? `<div class="ik-note"><span class="ik-badge sub">Copied file</span> ${S.item.copied.answers} answers and ${S.item.copied.files} document${S.item.copied.files === 1 ? "" : "s"} came from their ${esc(S.item.copied.form)} form on ${when(S.item.copied.at)}. ${((L) => L.length ? `Client hasn't confirmed yet: ${esc(L.join(", "))}.` : "Client confirmed all of it.")(form.sections.filter((x) => S.item.copied.secs[x.id] && C.sectionOn(x, d) && !(d._checked || []).includes(x.id)).map((x) => x.title))}</div>` : ""}
           <div class="ik-note">${esc(stat)}${r.invite_label ? ` · personal link: ${esc(r.invite_label)}` : ""}</div>
           ${r.partner_id ? `<div style="margin-top:6px"><span class="ik-badge sub">Partner form</span> Sent by <b>${esc(r.partner_firm || "a partner firm")}</b>${r.partner_licence ? ` · ${esc(r.partner_licence)}` : ""}${r.partner_email ? ` · <a href="mailto:${esc(r.partner_email)}">${esc(r.partner_email)}</a>` : ""} · firm's status: ${esc(stLabel(r.partner_status || "new"))}${r.partner_downloads ? ` · firm downloaded the ZIP ${r.partner_downloads}×` : ""}</div>` : ""}
           <div style="margin-top:8px;font-size:.88rem">Account: <b>${esc(r.acct_name)}</b> · <a href="mailto:${esc(r.acct_email)}">${esc(r.acct_email)}</a> · ${phone ? `<a href="tel:${esc(phone)}">${esc(r.acct_phone)}</a> · <a href="https://wa.me/${esc(phone.replace(/^\+/, ""))}" target="_blank" rel="noopener">WhatsApp</a>` : esc(r.acct_phone)}
           ${c.email && c.email !== r.acct_email ? `<br>Applicant email: <a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ""}${c.phone && c.phone !== r.acct_phone ? ` · Applicant phone: ${esc(c.phone)}` : ""}</div></div>
-        <div class="ik-acts"><button class="ik-btn" type="button" id="ikZip">Download complete ZIP</button><button class="ik-btn g" type="button" id="ikAll">Download all files (${docs.length})</button><button class="ik-btn g" type="button" id="ikPrint">Print / save PDF</button><button class="ik-btn g" type="button" id="ikCopy">Copy answers</button></div></div>
+        <div class="ik-acts"><button class="ik-btn" type="button" id="ikZip">Download complete ZIP</button><button class="ik-btn g" type="button" id="ikAll">Download all files (${docs.length})</button><button class="ik-btn g" type="button" id="ikPrint">Print / save PDF</button><button class="ik-btn g" type="button" id="ikCopy">Copy answers</button>${canReuse ? `<button class="ik-btn g" type="button" id="ikReuse">Use for another application</button>` : ""}</div></div>
         <div class="ik-inv" style="grid-template-columns:220px 1fr auto">
           <label>Work status<select class="ik-in" id="ikSt">${STATUS.map(([v, l]) => `<option value="${v}"${r.admin_status === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
           <label>Private notes<textarea class="ik-in" id="ikNotes" rows="2" placeholder="Only you see this">${esc(r.admin_note || "")}</textarea></label>
@@ -491,6 +506,8 @@
     const $ = (s) => body.querySelector(s), msg = (t) => $("#ikMsg").textContent = t;
     $("#ikBack").onclick = back;
     wireTop();
+    if (canReuse) $("#ikReuse").onclick = () => window.WPIntakeCopy.open({ from: r.id, rcicOf: r.rcic_id || "" });
+    if (window.WPIntakeCopy) window.WPIntakeCopy.offer($("#ikOffer"), S.item.copy_from, { to: r.id, rcic: r.rcic_id || undefined, no: () => post("copy-no", { id: r.id }) });
     const asmCtx = { name, form, docs, missing, rep: null };
     driveCard($("#ikDrive"), r, name, form, docs, asmCtx);
     if (window.WPAssemble && !r.docs_destroyed_at) window.WPAssemble.card($("#ikAsm"), KEY, asmCtx); else $("#ikAsm").remove();

@@ -81,6 +81,9 @@ export async function ensureIntake(env) {
     status TEXT DEFAULT 'open', created TEXT, emailed TEXT, done_at TEXT)`).run();
   await env.DB.prepare(`CREATE INDEX IF NOT EXISTS intake_returns_intake ON intake_returns (intake_id)`).run();
   await add("intake_returns", ["questions TEXT"]);
+  // answers and documents copied from the client's earlier file (functions/_intake_copy.js)
+  await add("intakes", ["copied TEXT", "copy_no INTEGER"]);
+  await add("intake_docs", ["copied_from TEXT"]);
   await env.DB.prepare(`CREATE INDEX IF NOT EXISTS intakes_partner ON intakes (partner_id)`).run();
   await env.DB.prepare(`CREATE INDEX IF NOT EXISTS intake_invites_partner ON intake_invites (partner_id)`).run();
   await ensurePartners(env);

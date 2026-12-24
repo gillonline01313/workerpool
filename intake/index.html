@@ -79,6 +79,17 @@ input:focus,select:focus,textarea:focus,button:focus-visible,a:focus-visible{out
 .sec .intro{margin:0;color:var(--muted);font-size:.9rem}
 .pill.req{background:#f6ebdc;color:#7a4a17;border-color:transparent}
 .sec.back{border:2px solid var(--warn)}
+/* a form started from the client's earlier file: what was copied, and what is still needed */
+.cptag{display:inline-block;font-size:.68rem;font-weight:700;letter-spacing:.03em;padding:1px 7px;border-radius:999px;background:var(--accent-soft);color:var(--ok);margin-left:6px;vertical-align:1px;white-space:nowrap}
+.cp .f.todo{box-shadow:-3px 0 0 var(--warn);padding-left:9px}
+.cp .f.todo input,.cp .f.todo select,.cp .f.todo textarea,.cp .f.todo .yn label{border-color:var(--warn)}
+.cp .f.todo>label:not(.cb)::after,.cp .f.todo>.lab::after,.cp .f.todo>.cb>span::after{content:"Still needed";display:inline-block;font-size:.68rem;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--warn-soft);color:var(--warn);margin-left:6px;white-space:nowrap}
+.cp .doc.todo{border:2px solid var(--warn)}
+.cpask{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--accent-soft);border-radius:12px;padding:10px 14px;font-size:.9rem}
+.left{display:flex;flex-direction:column;gap:2px;margin:6px 0 0;padding:0;list-style:none}
+.left button{font:inherit;width:100%;display:flex;justify-content:space-between;gap:12px;text-align:left;background:none;border:0;border-top:1px solid var(--line);color:var(--fg);padding:10px 0;cursor:pointer}
+.left button span{color:var(--warn);font-weight:600;white-space:nowrap}
+.left button span.chk{color:var(--accent-2)}
 .f.fx{opacity:.55}
 .f.pick{box-shadow:-3px 0 0 var(--warn);padding-left:8px}
 .sec.lock>summary h2{color:var(--muted)}
@@ -147,6 +158,12 @@ $("#countries").innerHTML = COUNTRIES.map((c) => `<option value="${esc(c)}">`).j
 const qs = new URLSearchParams(location.search);
 let link = { code: qs.get("i") || "", form: qs.get("f") || "", rcic: (qs.get("r") || "").slice(0, 40) }, linkInfo = null, me = null;
 let cur = null, form = null, data = {}, docs = [], asked = new Set(), reqs = [], ret = null, scope = null, saveTimer = null, saving = false, dirty = false;
+/* copied from the client's earlier file by the team (functions/_intake_copy.js). data._checked: sections and questions they've confirmed or changed since */
+const cpSec = (id) => { const c = cur && cur.copied; return c ? c.secs[id] : null; };
+const cpChecked = (x) => Array.isArray(data._checked) && data._checked.includes(x);
+const cpMark = (x) => { if (!cpChecked(x)) (data._checked = Array.isArray(data._checked) ? data._checked : []).push(x); };
+const cpFld = (s, k) => Array.isArray(cpSec(s)) && cpSec(s).includes(k) && !cpChecked(s + "." + k);
+const cpToCheck = () => (cur.copied ? form.sections.filter((s) => cpSec(s.id) && sectionOn(s, data) && !cpChecked(s.id)) : []);
 const locked = (id) => !!scope && !scope.has(id);   // while sections are sent back, everything else is read-only
 
 async function api(url, opts = {}) {
@@ -367,14 +384,15 @@ function fieldHtml(s, f, i) {
   const id = `f_${s.id}_${i ?? "x"}_${f.k}`, v = get(s.id, f.k, i) ?? "";
   const part = !!scope && scope.has(s.id) && !scope.all(s.id), fx = part && !scope.field(s.id, f.k);   // only some questions sent back
   const at = `data-s="${s.id}" data-k="${f.k}"${i != null ? ` data-i="${i}"` : ""}${fx ? " disabled" : ""}`;
-  const lab = `<label for="${id}">${esc(f.l)}${f.r ? '<span class="req" aria-hidden="true">*</span>' : ""}</label>`;
+  const tag = i == null && cpFld(s.id, f.k) ? '<span class="cptag" data-cptag>Copied</span>' : "";
+  const lab = `<label for="${id}">${esc(f.l)}${f.r ? '<span class="req" aria-hidden="true">*</span>' : ""}${tag}</label>`;
   const help = f.h ? `<span class="help">${esc(f.h)}</span>` : "";
-  const cond = f.if ? ` data-if="${esc(f.if)}"` : "";
+  const cond = (f.if ? ` data-if="${esc(f.if)}"` : "") + (f.r ? " data-need" : "");
   const cls = `f${f.full || f.t === "ta" || f.t === "cb" ? " full" : ""}${fx ? " fx" : part ? " pick" : ""}`;
   if (f.t === "h") return `<div class="f hd"${cond}>${esc(f.l)}</div>`;
   let ctl;
   if (f.t === "s") ctl = `<select id="${id}" ${at}><option value="">Choose…</option>${f.o.map((o) => `<option${o === v ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
-  else if (f.t === "yn") return `<div class="${cls}"${cond} role="radiogroup" aria-labelledby="${id}_l"><span class="lab" id="${id}_l">${esc(f.l)}${f.r ? '<span class="req" aria-hidden="true">*</span>' : ""}</span>${help}
+  else if (f.t === "yn") return `<div class="${cls}"${cond} role="radiogroup" aria-labelledby="${id}_l"><span class="lab" id="${id}_l">${esc(f.l)}${f.r ? '<span class="req" aria-hidden="true">*</span>' : ""}${tag}</span>${help}
       <div class="yn">${["Yes", "No"].map((o) => `<label><input type="radio" name="${id}" value="${o}" ${at}${v === o ? " checked" : ""}>${o}</label>`).join("")}</div></div>`;
   else if (f.t === "cb") return `<div class="${cls}"${cond}><label class="cb"><input type="checkbox" id="${id}" ${at}${v === true ? " checked" : ""}><span>${esc(f.l)}${f.r ? '<span class="req" aria-hidden="true">*</span>' : ""}</span></label></div>`;
   else if (f.t === "ta") ctl = `<textarea id="${id}" ${at} maxlength="4000">${esc(v)}</textarea>`;
@@ -395,6 +413,7 @@ function secHtml(s) {
       + (!fixed && rows.length < (s.rep.max || 20) ? `<div><button class="btn ghost sm" type="button" data-add="${s.id}">+ ${esc(s.rep.add || "Add")}</button></div>` : "");
   } else inner = `<div class="grid">${s.fields.map((f) => fieldHtml(s, f)).join("")}</div>`;
   const lock = locked(s.id), back = !!scope && !lock;
+  if (cpSec(s.id) && !lock && !cpChecked(s.id)) inner = `<div class="cpask"><span><b>Copied from your ${esc(cur.copied.form)} form.</b> Is everything here still correct? Change anything that is different now.</span><button class="btn sm" type="button" data-cpok="${s.id}">Yes, still correct</button></div>` + inner;
   if (lock) inner = `<fieldset class="lockset" disabled>${inner}</fieldset>`;
   return `<details class="sec${lock ? " lock" : ""}${back ? " back" : ""}" data-sec="${s.id}"${s.if ? ` data-if="${esc(s.if)}"` : ""}${back ? " open" : ""}><summary><h2>${esc(s.title)}</h2><span class="st"></span></summary><div class="body">${intro}${inner}</div></details>`;
 }
@@ -402,10 +421,21 @@ function docHtml(d) {
   const mine = docs.filter((x) => x.doc_key === d.k), dl = locked(RETURN_DOCS) && !asked.has(d.k);
   return `<div class="doc" data-doc="${d.k}"${d.if ? ` data-if="${esc(d.if)}"` : ""}>
     <div class="doc-h"><div><b>${esc(d.l)}</b>${d.h ? `<div class="help" style="margin-top:3px">${esc(d.h)}</div>` : ""}</div>
-      <span class="tag ${mine.length ? "ok" : d.r || asked.has(d.k) ? "need" : ""}">${mine.length ? "✓ Uploaded" : asked.has(d.k) ? "Requested by our team" : d.r ? "Required" : "Optional"}</span></div>
+      <span class="tag ${mine.length ? "ok" : d.r || asked.has(d.k) ? "need" : ""}">${mine.length ? (mine.every((x) => x.copied) ? "✓ Copied" : "✓ Uploaded") : asked.has(d.k) ? "Requested by our team" : d.r ? "Required" : "Optional"}</span></div>
     ${mine.length ? `<div class="files">${mine.map((x) => `<div class="file"><span title="${esc(x.name)}">${esc(x.name)} · ${kb(x.size)}</span><div><a class="linkbtn" href="/api/intake/doc?id=${x.id}" target="_blank" rel="noopener">View</a>${dl ? "" : `<button class="linkbtn" type="button" data-rm="${x.id}">Remove</button>`}</div></div>`).join("")}</div>` : ""}
     ${dl ? "" : `<label class="btn ghost sm up">Upload file${mine.length ? "s" : ""}<input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" data-up="${d.k}"></label>`}
     <div class="err" data-uperr="${d.k}" style="min-height:0"></div></div>`;
+}
+// on a copied form, the documents still needed come first
+const cpFirst = (d) => (cur.copied && d.r && when(d.if, data) && !keys().has(d.k) ? 1 : 0);
+function leftCard(dm) {
+  const el = $("#cpTop"); if (!el) return;
+  const c = cur.copied, L = form.sections.map((s) => [s, secMissing(s).length]).filter(([, n]) => n), chk = cpToCheck().filter((s) => !L.some(([x]) => x.id === s.id)), n = L.reduce((a, [, x]) => a + x, 0);
+  el.innerHTML = `<h2>${n || dm ? "What we still need from you" : chk.length ? "Almost done: check what we copied" : "Everything is filled in"}</h2>
+    <p style="margin:0">We copied ${c.answers} answer${c.answers === 1 ? "" : "s"}${c.files ? ` and ${c.files} document${c.files === 1 ? "" : "s"}` : ""} from your <b>${esc(c.form)}</b> form, so you don't have to enter them again. ${n || dm ? `Still to do: <b>${[n ? `${n} question${n === 1 ? "" : "s"}` : "", dm ? `${dm} document${dm === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}</b>, marked in orange.` : ""}</p>
+    <ul class="left">${dm ? `<li><button type="button" data-go="__docs">Documents<span>${dm} to upload</span></button></li>` : ""}${L.map(([s, x]) => `<li><button type="button" data-go="${s.id}">${esc(s.title)}<span>${x} to answer</span></button></li>`).join("")}${chk.map((s) => `<li><button type="button" data-go="${s.id}">${esc(s.title)}<span class="chk">Copied, please check</span></button></li>`).join("")}</ul>
+    <p class="saved" style="margin:0">Don't want an earlier document used here? Press Remove next to it, or tell us.</p>`;
+  el.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => { const d = $(`#ff [data-sec="${b.dataset.go}"]`); d.open = true; (d.querySelector(".todo") || d).scrollIntoView({ behavior: "smooth", block: b.dataset.go === "__docs" ? "center" : "start" }); });
 }
 function draw() {
   view.innerHTML = `<div>
@@ -415,12 +445,13 @@ function draw() {
     ${reqs.length ? `<div class="note warn" id="reqNote"><b>${esc(cur.firm || "Our team")} asked you for ${[...asked].length} document${[...asked].length === 1 ? "" : "s"}.</b> They are at the top of the Documents section, marked "Requested by our team". ${reqs.filter((q) => q.message).map((q) => `<br>Message: ${esc(q.message)}`).join("")} <button class="linkbtn" type="button" id="toDocs">Go to the documents</button></div>` : ""}
     ${ret ? `<div class="note warn" id="retNote"><b>${esc(cur.firm || "Our team")} sent back these parts of your form for you to review:</b><ul class="miss" style="margin-top:4px">${returnLabels(form, ret.sections).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
       ${ret.message ? `<div style="margin:6px 0"><b>Message:</b> ${esc(ret.message)}</div>` : ""}These are outlined and open below (single questions are marked with a line on the left). Everything else is locked as it is. When you're done, press <b>Send back</b> at the bottom.</div>` : ""}
+    ${cur.copied ? `<div class="card" id="cpTop" style="margin:14px 0"></div>` : ""}
     <div class="bar"><div class="meter" aria-hidden="true"><i id="meter" style="width:0"></i></div><span class="pct" id="pct">0%</span><span class="saved" id="saved">All changes saved</span></div>
-    <form id="ff" novalidate>${form.sections.map(secHtml).join("")}
+    <form id="ff" novalidate${cur.copied ? ' class="cp"' : ""}>${form.sections.map(secHtml).join("")}
       <details class="sec${locked(RETURN_DOCS) ? " lock" : scope ? " back" : ""}" data-sec="__docs"${locked(RETURN_DOCS) && !reqs.length ? "" : " open"}><summary><h2>Documents</h2><span class="st"></span></summary><div class="body">
         <p class="intro">Upload a clear scan or photo of each document. You can add more than one file for any item. The list changes with your answers above.</p>
         <div class="docnote" id="docNote"><b>You can submit this form even if documents are missing.</b> Documents marked "Required" are needed for the application, but you can send your form now with some or none of them and upload the rest later. You'll see a warning listing what's missing before you submit.</div>
-        <div class="stack" id="docList">${[...form.docs.filter((d) => asked.has(d.k)), ...form.docs.filter((d) => !asked.has(d.k))].map(docHtml).join("")}</div></div></details>
+        <div class="stack" id="docList">${[...form.docs.filter((d) => asked.has(d.k)), ...form.docs.filter((d) => !asked.has(d.k)).sort((a, b) => cpFirst(b) - cpFirst(a))].map(docHtml).join("")}</div></div></details>
       <div class="card" id="finish"><h2>Review and submit</h2>
         <div id="missWrap"></div>
         ${cur.firm ? `<div class="consent" id="consentBox">
@@ -456,6 +487,7 @@ function draw() {
   const td = $("#toDocs"); if (td) td.onclick = () => { const d = ff.querySelector('[data-sec="__docs"]'); d.open = true; d.scrollIntoView({ behavior: "smooth" }); };
   $("#consentBox").addEventListener("change", gate);
   const firstOpen = !scope && form.sections.find((s) => sectionOn(s, data) && secMissing(s).length);
+  if (cur.copied && !scope) form.sections.forEach((s) => { if (secMissing(s).length) ff.querySelector(`[data-sec="${s.id}"]`).open = true; });
   const el = firstOpen && ff.querySelector(`[data-sec="${firstOpen.id}"]`); if (el) el.open = true;
   refresh();
 }
@@ -474,11 +506,17 @@ function refresh() {
   for (const s of form.sections) {
     const el = ff.querySelector(`[data-sec="${s.id}"] .st`); if (!el) continue;
     const m = secMissing(s), rows = s.rep ? (data[s.id] || []).length : 0;
-    el.className = "st" + (m.length ? "" : " ok");
-    el.textContent = (locked(s.id) ? "🔒 " : scope ? "Review · " : "") + (m.length ? `${m.length} to answer` : s.rep && !rows ? "Optional" : "✓ Done");
+    const chk = cpSec(s.id) && !cpChecked(s.id);
+    el.className = "st" + (m.length || chk ? "" : " ok");
+    el.textContent = (locked(s.id) ? "🔒 " : scope ? "Review · " : "") + (m.length ? `${m.length} to answer` : chk ? "Copied · please check" : s.rep && !rows ? "Optional" : "✓ Done");
   }
   const dm = form.docs.filter((d) => d.r && when(d.if, data) && !keys().has(d.k)).length;
   const ds = ff.querySelector(`[data-sec="__docs"] .st`); ds.className = "st" + (dm ? "" : " ok"); ds.textContent = (locked(RETURN_DOCS) ? "🔒 " : scope ? "Review · " : "") + (dm ? `${dm} required to upload` : "✓ Done");
+  if (cur.copied) {
+    ff.querySelectorAll("[data-need]").forEach((el) => { const c = el.querySelector("[data-s]"), v = c && get(c.dataset.s, c.dataset.k, c.dataset.i); el.classList.toggle("todo", c && c.type === "checkbox" ? v !== true : String(v ?? "").trim() === ""); });
+    const K = keys(); form.docs.forEach((d) => { const el = ff.querySelector(`[data-doc="${d.k}"]`); if (el) el.classList.toggle("todo", !!d.r && !K.has(d.k)); });
+    leftCard(dm);
+  }
   const pct = progress(form, data, keys());
   $("#meter").style.width = pct + "%"; $("#pct").textContent = pct + "%";
   const miss = missing(form, data, keys());
@@ -504,6 +542,7 @@ function onInput(e) {
   if (t.type === "radio" && !t.checked) return;
   if (i != null) { if (!Array.isArray(data[s])) data[s] = []; (data[s][+i] = data[s][+i] || {})[k] = v; }
   else (data[s] = data[s] || {})[k] = v;
+  if (i == null && cpFld(s, k)) { cpMark(s + "." + k); const g = t.closest(".f").querySelector("[data-cptag]"); if (g) g.remove(); }
   if (e.type === "change" || t.tagName === "SELECT" || t.type === "radio" || t.type === "checkbox") refresh();
   else clearTimeout(window.__rf), window.__rf = setTimeout(refresh, 400);
   queueSave();
@@ -513,6 +552,7 @@ function onClick(e) {
   if (add) { const s = form.sections.find((x) => x.id === add.dataset.add); (data[s.id] = Array.isArray(data[s.id]) ? data[s.id] : []).push({}); redrawSec(s, true); queueSave(); }
   if (del) { if (!confirm("Remove this entry?")) return; const s = form.sections.find((x) => x.id === del.dataset.del); data[s.id].splice(+del.dataset.i, 1); redrawSec(s); queueSave(); }
   if (rm) removeFile(rm);
+  const ok = e.target.closest("[data-cpok]"); if (ok) { const s = form.sections.find((x) => x.id === ok.dataset.cpok); cpMark(s.id); redrawSec(s); if (!secMissing(s).length) $(`#ff [data-sec="${s.id}"]`).open = false; queueSave(); }
 }
 function redrawSec(s, focusLast) {
   const old = $(`#ff [data-sec="${s.id}"]`), wrap = document.createElement("div");
@@ -527,7 +567,8 @@ async function flush() {
   if (!cur || !dirty || saving) return;
   saving = true; dirty = false;
   try {
-    const r = await api("/api/intake/item", { method: "PUT", body: JSON.stringify({ id: cur.id, data }) });
+    const r = await api("/api/intake/item", { method: "PUT", body: JSON.stringify({ id: cur.id, data, cv: cur.copied ? cur.copied.at : undefined }) });
+    if (r.j.reload) { saving = false; dirty = false; const id = cur.id; alert("Our team just added your earlier information to this form. It will reload now. Check the last thing you typed."); await open(id); return; }
     if (!r.ok) { dirty = true; setSaved(r.j.error || "Couldn't save. Check your connection."); }
     else setSaved("All changes saved · " + new Date().toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" }));
   } catch (e) { if (e.message !== "auth") { dirty = true; setSaved("Couldn't save. Check your connection."); } }
@@ -571,6 +612,7 @@ async function submit() {
   const b = $("#submit"), err = $("#subErr"); err.textContent = "";
   await flush(); if (dirty) { err.textContent = "Your latest answers aren't saved yet. Check your connection and try again."; return; }
   if (!$("#cConsent").checked || !keepPick()) { err.textContent = "Give your consent and choose whether we should save your complete file."; return; }
+  const chk = cpToCheck(); if (chk.length && !confirm(`These parts were copied from your ${cur.copied.form} form and you haven't confirmed them yet:\n\n${chk.map((s) => "• " + s.title).join("\n")}\n\nAre they all still correct?`)) return;
   const keep = keepPick(), label = b.textContent, part = !!window.__miss;
   const dmiss = form.docs.filter((d) => (d.r || asked.has(d.k)) && when(d.if, data) && !keys().has(d.k)), qmiss = window.__miss - dmiss.length;
   if (part && !confirm(`Warning: ${[dmiss.length ? `${dmiss.length} required document${dmiss.length > 1 ? "s are" : " is"} missing` : "", qmiss > 0 ? `${qmiss} required answer${qmiss > 1 ? "s are" : " is"} missing` : ""].filter(Boolean).join(" and ")}.${dmiss.length ? "\n\nMissing documents:\n" + dmiss.slice(0, 15).map((d) => "• " + d.l).join("\n") + (dmiss.length > 15 ? `\n…and ${dmiss.length - 15} more` : "") : ""}\n\nYou can still submit what you have now and upload the rest later (press Continue filling on your form). Submit anyway?`)) return;
