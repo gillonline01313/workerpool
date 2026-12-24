@@ -24,6 +24,7 @@ import { tgQuick } from "../../_telegram.js";
 import { sectionOn, fieldOn, missing, progress } from "../../../assets/intake-config.js";
 import { buildSpec, QUICK_CONSENT } from "../../../assets/quick-config.js";
 import { summaryPdf, zip } from "../../_intake_file.js";
+import { homeFor } from "../../_cdocs.js";
 import { makeFolder, upload as driveUpload, folderAlive, forAccount } from "../../_gdrive.js";
 
 const MAX_FILES = 80, MAX_PER_DOC = 15, ATTACH_MAX = 25 * 1024 * 1024, ZIP_MAX = 95 * 1024 * 1024;
@@ -305,6 +306,7 @@ async function admin({ request, env }, route, m, sc) {
           AND COALESCE(i.partner_id, '') = ?3 ORDER BY i.drive_at DESC LIMIT 6`)
         .bind(String(r.email || "").toLowerCase(), String(r.name || "").trim().toLowerCase(), PID || "").all()).results;
     } catch (e) { rows = []; }
+    if (!PID) { try { const h = await homeFor(denv, "quick", r.id); if (h && !rows.some((x) => x.drive_link.includes(h.id))) rows.unshift({ form_key: "Client folder", drive_link: h.webViewLink, drive_at: new Date().toISOString() }); } catch (e) {} }
     return json({ ok: true, rows });
   }
   if (m !== "POST") return json({ ok: false, error: "Not found." }, 404);

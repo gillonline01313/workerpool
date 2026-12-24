@@ -14,7 +14,7 @@
   const $ = (s) => document.querySelector(s);
   const narrow = () => matchMedia("(max-width: 900px)").matches || matchMedia("(display-mode: standalone)").matches;
   const mode = () => ls.get("wp_open_mode", narrow() ? "here" : "window");
-  const CLIENT_TABS = { crm: "CRM", intake: "Intake form", quick: "Temporary form", review: "Final review", fstatus: "File status", notices: "Notice", cards: "Card request", leads: "Lead", cchat: "Chat", esign: "eSign", partners: "Partner" };
+  const CLIENT_TABS = { crm: "CRM", intake: "Intake form", quick: "Temporary form", review: "Final review", fstatus: "File status", notices: "Notice", cards: "Card request", leads: "Lead", cchat: "Chat", esign: "eSign", partners: "Partner", cdocs: "Admin info & docs" };
   let lastAct = Date.now();
   ["pointerdown", "keydown", "wheel", "touchstart"].forEach((e) => addEventListener(e, () => (lastAct = Date.now()), { passive: true, capture: true }));
 
@@ -167,15 +167,15 @@
     ov.hidden = false;
     ov.innerHTML = `<div class="adm-find" role="dialog" aria-label="Go to a tool or client"><input id="admQ" placeholder="Type a tool, or any client, signer, RCIC or partner: name, email or phone…" autocomplete="off"><div id="admRes"></div>
       <p class="adm-hint">Enter opens · Shift+Enter opens in the other place (${mode() === "window" ? "this window" : "a new window"}) · Esc closes</p></div>`;
-    const q = $("#admQ"), res = $("#admRes"); let sel = 0, list = [], found = { q: "", rows: [], busy: false }, timer = 0;
+    const q = $("#admQ"), res = $("#admRes"); let sel = 0, list = [], found = { q: "", rows: [], docs: [], busy: false }, timer = 0;
     // Records from every tab (server search: admin API "search"), for 2+ letters or 4+ digits.
     const ask = (s) => {
       clearTimeout(timer);
-      if (s.length < 2) { found = { q: s, rows: [], busy: false }; return; }
+      if (s.length < 2) { found = { q: s, rows: [], docs: [], busy: false }; return; }
       found.busy = true;
       timer = setTimeout(async () => {
         try { const r = await fetch("/api/admin/search?q=" + encodeURIComponent(s), { headers: { "x-admin-key": (window.__admKey && window.__admKey()) || "" } });
-          const j = await r.json(); if (q.value.trim().toLowerCase() === s) { found = { q: s, rows: j.rows || [], busy: false }; draw(); } }
+          const j = await r.json(); if (q.value.trim().toLowerCase() === s) { found = { q: s, rows: j.rows || [], docs: j.docs || [], busy: false }; draw(); } }
         catch (e) { found.busy = false; draw(); }
       }, 220);
     };
@@ -183,8 +183,11 @@
       const s = q.value.trim().toLowerCase(), r = R();
       const C = Object.values(r.clients).sort((a, b) => b.at - a.at).filter((c) => WPFind(s, c.name, c.sub)).map((c) => ({ k: "c", c, t: c.name, sub: c.sub, g: "Recent" }));
       const have = new Set(C.map((x) => x.c.type + ":" + x.c.id));
-      const F = found.q === s ? found.rows.filter((x) => !have.has(x.type + ":" + x.id)).map((x) => x.href ? { k: "h", href: x.href, id: x.type, t: x.name, sub: x.sub + (x.at ? " · " + x.at : ""), g: "Records" } : x.type.startsWith("tool:") ? { find: x.name, view: x.view, fill: x.fill, k: "t", id: x.type.slice(5), t: x.name, sub: x.sub, g: "Records" }
+      const F = found.q === s ? found.rows.filter((x) => !have.has(x.type + ":" + x.id)).map((x) => x.href ? { rk: x.type + ":" + x.id, k: "h", href: x.href, id: x.type, t: x.name, sub: x.sub + (x.at ? " · " + x.at : ""), g: "Records" } : x.type.startsWith("tool:") ? { rk: x.type + ":" + x.id, find: x.name, view: x.view, fill: x.fill, k: "t", id: x.type.slice(5), t: x.name, sub: x.sub, g: "Records" }
         : { k: "c", c: { type: x.type, id: x.id, name: x.name, sub: x.sub }, t: x.name, sub: x.sub + (x.at ? " · " + x.at : ""), g: "Records" }) : [];
+      // Every client found also gets "Admin info & docs", right after their first record (or first, when that one is in Recent).
+      if (found.q === s) (found.docs || []).forEach((d) => { const it = { k: "c", c: { type: "cdocs", id: d.ref, name: d.name, sub: "Admin info & docs" }, icon: "📁 ", t: d.name, sub: "Admin info & docs" + (d.email ? " · " + d.email : ""), g: "Records" };
+        const at = F.findIndex((x) => (x.c ? x.c.type + ":" + x.c.id : x.rk) === d.after); F.splice(at + 1, 0, it); });
       const T = tools().filter((x) => WPFind(s, x.name, x.group)).map((x) => ({ k: "t", id: x.id, t: x.name, sub: x.group, at: r.tools[x.id] || 0, g: "Tools" }))
         .sort((a, b) => (s ? 0 : b.at - a.at));
       list = [...C, ...T.slice(0, s ? 4 : 14), ...F].slice(0, 40);
@@ -193,7 +196,7 @@
       sel = Math.min(sel, Math.max(0, list.length - 1));
       let g = "";
       res.innerHTML = (list.length ? list.map((x, i) => { const head = s && x.g !== g ? `<div class="adm-gh" style="padding:8px 10px 2px">${(g = x.g) === "Records" ? "In every tab" : g === "Recent" ? "Recent clients" : "Tools"}</div>` : "";
-        return head + `<button type="button" class="adm-hit${i === sel ? " on" : ""}" data-i="${i}"><span>${x.k === "c" ? "👤 " : ""}${esc(x.t)}</span><small>${esc(x.sub)}</small></button>`; }).join("") : found.busy ? "" : `<p class="adm-empty">Nothing matches.</p>`)
+        return head + `<button type="button" class="adm-hit${i === sel ? " on" : ""}" data-i="${i}"><span>${x.icon || (x.k === "c" ? "👤 " : "")}${esc(x.t)}</span><small>${esc(x.sub)}</small></button>`; }).join("") : found.busy ? "" : `<p class="adm-empty">Nothing matches.</p>`)
         + (found.busy && s.length >= 2 ? `<p class="adm-empty">Searching every tab…</p>` : "");
       res.querySelectorAll("[data-i]").forEach((b) => (b.onclick = (e) => pick(list[+b.dataset.i], e.shiftKey || e.ctrlKey || e.metaKey)));
       const on = res.querySelector(".adm-hit.on"); if (on) on.scrollIntoView({ block: "nearest" });

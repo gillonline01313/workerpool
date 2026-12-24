@@ -6,6 +6,8 @@ name: IndexNow
 on:
   push:
     branches: [main]
+    # Only pushes that can change a public page (same rules as urlsFor in scripts/indexnow/submit.mjs): saves Actions minutes.
+    paths: ["**.html", "!admin/**", "data/draws.json", "functions/_draws.js", "functions/_draws_pages.js", "functions/_drawstore.js", "functions/_seo.js", "functions/draws/**"]
   workflow_run:
     workflows: ["Latest draws", "Median wage data", "NOC Scanner outlooks"]
     types: [completed]
@@ -44,7 +46,16 @@ jobs:
           if [ -z "$from" ] || ! git cat-file -e "$from^{commit}" 2>/dev/null; then from="HEAD~1"; fi
           echo "from=$from" >> "$GITHUB_OUTPUT"
           echo "Looking at changes since $from"
+      - name: Anything to send?   (if not, stop here instead of waiting for Cloudflare)
+        id: any
+        env:
+          INDEXNOW_DRY: "1"
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "go=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          out=$(node scripts/indexnow/submit.mjs changed "${{ steps.range.outputs.from }}"); echo "$out"
+          case "$out" in "Dry run"*) echo "go=1" >> "$GITHUB_OUTPUT" ;; esac
       - name: Wait for Cloudflare to publish the new version
+        if: steps.any.outputs.go == '1'
         run: |
           key=$(ls | grep -E '^[0-9a-f]{32}\.txt$' | head -1)
           sleep 90
@@ -54,6 +65,7 @@ jobs:
           done
           echo "The key file is not live on workerpool.ca"; exit 1
       - name: Tell IndexNow
+        if: steps.any.outputs.go == '1'
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.mode || 'all' }}" = "all" ]; then
             node scripts/indexnow/submit.mjs all

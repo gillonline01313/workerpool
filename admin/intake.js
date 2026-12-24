@@ -486,7 +486,7 @@
           ${r.partner_id ? `<div style="margin-top:6px"><span class="ik-badge sub">Partner form</span> Sent by <b>${esc(r.partner_firm || "a partner firm")}</b>${r.partner_licence ? ` · ${esc(r.partner_licence)}` : ""}${r.partner_email ? ` · <a href="mailto:${esc(r.partner_email)}">${esc(r.partner_email)}</a>` : ""} · firm's status: ${esc(stLabel(r.partner_status || "new"))}${r.partner_downloads ? ` · firm downloaded the ZIP ${r.partner_downloads}×` : ""}</div>` : ""}
           <div style="margin-top:8px;font-size:.88rem">Account: <b>${esc(r.acct_name)}</b> · <a href="mailto:${esc(r.acct_email)}">${esc(r.acct_email)}</a> · ${phone ? `<a href="tel:${esc(phone)}">${esc(r.acct_phone)}</a> · <a href="https://wa.me/${esc(phone.replace(/^\+/, ""))}" target="_blank" rel="noopener">WhatsApp</a>` : esc(r.acct_phone)}
           ${c.email && c.email !== r.acct_email ? `<br>Applicant email: <a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ""}${c.phone && c.phone !== r.acct_phone ? ` · Applicant phone: ${esc(c.phone)}` : ""}</div></div>
-        <div class="ik-acts"><button class="ik-btn" type="button" id="ikZip">Download complete ZIP</button><button class="ik-btn g" type="button" id="ikAll">Download all files (${docs.length})</button><button class="ik-btn g" type="button" id="ikPrint">Print / save PDF</button><button class="ik-btn g" type="button" id="ikCopy">Copy answers</button>${canReuse ? `<button class="ik-btn g" type="button" id="ikReuse">Use for another application</button>` : ""}</div></div>
+        <div class="ik-acts"><button class="ik-btn g" type="button" id="ikCdocs">📁 Admin info &amp; docs</button><button class="ik-btn" type="button" id="ikZip">Download complete ZIP</button><button class="ik-btn g" type="button" id="ikAll">Download all files (${docs.length})</button><button class="ik-btn g" type="button" id="ikPrint">Print / save PDF</button><button class="ik-btn g" type="button" id="ikCopy">Copy answers</button>${canReuse ? `<button class="ik-btn g" type="button" id="ikReuse">Use for another application</button>` : ""}</div></div>
         <div class="ik-inv" style="grid-template-columns:220px 1fr auto">
           <label>Work status<select class="ik-in" id="ikSt">${STATUS.map(([v, l]) => `<option value="${v}"${r.admin_status === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
           <label>Private notes<textarea class="ik-in" id="ikNotes" rows="2" placeholder="Only you see this">${esc(r.admin_note || "")}</textarea></label>
@@ -514,6 +514,7 @@
     const $ = (s) => body.querySelector(s), msg = (t) => $("#ikMsg").textContent = t;
     $("#ikBack").onclick = back;
     wireTop();
+    $("#ikCdocs").onclick = () => { location.hash = "cdocs=intake_" + r.id; };
     if (canReuse) $("#ikReuse").onclick = () => window.WPIntakeCopy.open({ from: r.id, rcicOf: r.rcic_id || "" });
     if (window.WPIntakeCopy) window.WPIntakeCopy.offer($("#ikOffer"), S.item.copy_from, { to: r.id, rcic: r.rcic_id || undefined, no: () => post("copy-no", { id: r.id }) });
     const asmCtx = { name, form, docs, missing, rep: null };

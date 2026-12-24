@@ -133,6 +133,15 @@ export const makeFolder = (env, name, parent) => api(env, "POST", "files?fields=
 export async function folderAlive(env, id) {
   try { const f = await api(env, "GET", `files/${encodeURIComponent(id)}?fields=id,trashed,webViewLink`); return f.trashed ? null : f; } catch (e) { return null; }
 }
+// One file or folder, or null when it's gone (or was never WorkerPool's). Any other problem (sign-in expired, Google busy)
+// is an error, so nothing is made twice because of a hiccup.
+export async function driveFile(env, id) {
+  const r = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=id,name,size,trashed,webViewLink`, { headers: { Authorization: "Bearer " + (await access(env)) } });
+  if (r.status === 404) return null;
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error("Google Drive: " + ((j.error && j.error.message) || r.status));
+  return j;
+}
 // Resumable upload: works for any size, two requests per file.
 export async function upload(env, parent, name, type, bytes) {
   const start = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", { method: "POST",

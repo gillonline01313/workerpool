@@ -9,6 +9,7 @@ async function sendR(env, rcicId, to, subject, text, replyTo, opts) { const x = 
 import { FORMS, FORM_V, formOf, upgradeIntake, missing, progress, applicantName, CONSENT_V, CONSENT_TEXT, KEEP_TEXT, partnerConsent, returnScope, mergeReturned, RETURN_DOCS } from "../../../assets/intake-config.js";
 import { REQ_DAYS, loadRequests, requestByToken, intakeForm, pubRequest } from "../../_intake_req.js";
 import { buildCompleteFile, planCompleteFile, answersJson, flatName, otherName, KEEP_DAYS } from "../../_intake_file.js";
+import { homeFor } from "../../_cdocs.js";
 import { rootFolder, makeFolder, upload as driveUpload, folderAlive } from "../../_gdrive.js";
 import { openReturn, listReturns, pubReturn, secTitles, sendBack, returnAction, closeReturns } from "../../_intake_return.js";
 import { ensureIntake } from "../../_partners.js";
@@ -331,7 +332,8 @@ async function toDrive(env, r, route, b) {
       info.representative = rep ? { role: "RCIC (paid representative)", ...rep } : null;
       const stamp = new Date().toLocaleString("sv-SE", { timeZone: "America/Edmonton" }).slice(0, 16).replace(" ", " at ").replace(":", "h");
       const folderName = `${plan.name} - ${plan.form.name} - ${stamp}`.replace(/[\\/]/g, "-").slice(0, 200);
-      const folder = await makeFolder(env, folderName, await rootFolder(env));
+      const home = await homeFor(env, "intake", r.id);   // the client's own folder (Admin info & docs), when there is one
+      const folder = await makeFolder(env, folderName, home ? home.id : await rootFolder(env));
       const enc = new TextEncoder();
       await driveUpload(env, folder.id, plan.summary.name, "application/pdf", plan.summary.data);
       await driveUpload(env, folder.id, "00 Answers (for Claude).json", "application/json", enc.encode(JSON.stringify(info, null, 2)));
@@ -339,7 +341,7 @@ async function toDrive(env, r, route, b) {
       const planned = new Set(plan.files.map((f) => f.doc.id));
       const list = plan.files.map((f) => ({ doc: f.doc.id, name: flatName(f.name), size: f.doc.size }))
         .concat(docs.filter((d) => !planned.has(d.id)).map((d) => ({ doc: d.id, name: otherName(d.name), size: d.size })));
-      return json({ ok: true, folder: folder.id, folderName, link: folder.webViewLink, name: plan.name, form: plan.form.name, docs: list });
+      return json({ ok: true, folder: folder.id, folderName: home ? `${home.name}/${folderName}` : folderName, link: folder.webViewLink, name: plan.name, form: plan.form.name, docs: list });
     }
     if (route === "drive-doc") {
       const d = await env.DB.prepare(`SELECT * FROM intake_docs WHERE id = ?1 AND intake_id = ?2`).bind(str(b.doc, 60), r.id).first();
