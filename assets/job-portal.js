@@ -184,7 +184,7 @@ async function readPdf(file) {
   const pdfjs = await import("/assets/vendor/pdfjs/pdf.min.js");
   pdfjs.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdfjs/pdf.worker.min.js";
   const data = new Uint8Array(await file.arrayBuffer());
-  const doc = await pdfjs.getDocument({ data }).promise;
+  const doc = await pdfjs.getDocument({ data, wasmUrl: location.origin + "/assets/vendor/pdfjs/wasm/", cMapUrl: location.origin + "/assets/vendor/pdfjs/cmaps/", cMapPacked: true, standardFontDataUrl: location.origin + "/assets/vendor/pdfjs/standard_fonts/" }).promise;
   let text = "";
   for (let i = 1; i <= Math.min(doc.numPages, 12); i++) {
     const tc = await (await doc.getPage(i)).getTextContent();

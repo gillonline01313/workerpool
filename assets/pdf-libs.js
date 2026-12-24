@@ -19,11 +19,16 @@
     if (!got[key]) got[key] = make().catch(function (e) { got[key] = null; throw e; });
     return got[key];
   }
+  // Where pdf.js finds its picture decoders (JPEG 2000, JBIG2, colour profiles), character maps and standard fonts. Without
+  // these it leaves such scans out WITHOUT an error: a scanned passport came out of Compress PDF as blank pages (Dec 2026).
+  // They must come from the same pdfjs-dist version as pdf.min.js.
+  var A = location.origin + DIR + "pdfjs/";
+  var EXTRAS = { wasmUrl: A + "wasm/", cMapUrl: A + "cmaps/", cMapPacked: true, standardFontDataUrl: A + "standard_fonts/" };
   window.wpPdfjs = function () {
     return once("pdfjs", async function () {
       var r = await load("pdfjs/pdf.min.js");
       r.mod.GlobalWorkerOptions.workerSrc = DIR + "pdfjs/pdf.worker.min.js" + r.q;
-      return r.mod;
+      return Object.assign({}, r.mod, { getDocument: function (src) { return r.mod.getDocument(Object.assign({}, EXTRAS, src)); } });
     });
   };
   window.wpPdfLib = function () {

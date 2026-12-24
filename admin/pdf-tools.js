@@ -265,6 +265,16 @@ function printPages(r, title) {
 }
 function clearPrint() { const b = document.getElementById("ptPrint"); if (b) b.remove(); }
 
+// pdf.js skips a picture it can't read and carries on. This watches one page being drawn: call the result afterwards to
+// learn whether a picture was asked for and never came. (It must watch: pictures leave memory as soon as they're drawn.)
+function watchPictures(page) {
+  const got = new Map();
+  for (const store of [page.objs, page.commonObjs]) {
+    const get = store.get;
+    store.get = function (id, cb) { const r = get.call(this, id, cb); if (!cb && /img_/.test(id)) got.set(id, got.get(id) || !!r); return r; };
+  }
+  return () => { delete page.objs.get; delete page.commonObjs.get; return [...got.values()].includes(false); };
+}
 /* ================= pdf.js page rasteriser (image copies, strongest compression) ================= */
 async function rasterPdf(bytes, { dpi, q, forms = true, gray = false }, onp) {
   const P = await pdfjs(), L = await pdflib(), doc = await pjsOpen(bytes), out = await L.PDFDocument.create();
@@ -275,7 +285,9 @@ async function rasterPdf(bytes, { dpi, q, forms = true, gray = false }, onp) {
       const sc = Math.min(dpi / 72, 10000 / Math.max(v1.width, v1.height)), vp = page.getViewport({ scale: sc });
       const c = document.createElement("canvas"); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
       const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+      const lost = watchPictures(page);
       await page.render({ canvasContext: ctx, viewport: vp, intent: forms ? "print" : "display", annotationMode: forms ? P.AnnotationMode.ENABLE_STORAGE : P.AnnotationMode.ENABLE }).promise;
+      if (lost()) throw new Error(`a picture on page ${i} couldn't be read, so nothing was saved (the page would have come out blank). Your original file is unchanged`);
       if (gray) { const d = ctx.getImageData(0, 0, c.width, c.height), a = d.data; for (let j = 0; j < a.length; j += 4) a[j] = a[j + 1] = a[j + 2] = (a[j] * 77 + a[j + 1] * 150 + a[j + 2] * 29) >> 8; ctx.putImageData(d, 0, 0); }
       const jpg = await out.embedJpg(await canvasJpeg(c, q)); c.width = c.height = 0;
       out.addPage([v1.width, v1.height]).drawImage(jpg, { x: 0, y: 0, width: v1.width, height: v1.height });
