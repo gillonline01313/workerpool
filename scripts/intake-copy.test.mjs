@@ -80,8 +80,23 @@ test("never: old files, other people, other accounts, partner firms' files", asy
   const to = await intake({ form: "pgwp", status: "draft", pct: 1, days: 0, data: { personal: { family_name: "Singh", given_names: "Ravi", dob: "2015-01-01" } } });
   for (const b of [{ from: old, f: "trv-in" }, { from: firm, f: "trv-in" }, { from: other, to }, { from: wp, to }]) assert.equal((await api("admin/copy", b)).s, 409, JSON.stringify(b));
   assert.equal((await api("admin/item?id=" + to)).j.copy_from.length, 0);
-  const f = (await api("admin/copy-find?email=ASHA@example.com")).j.rows.map((x) => x.id); assert.ok(f.includes(wp) && !f.includes(old) && !f.includes(firm) && !f.includes(other));
+  const f = (await api("admin/copy-find", { email: "ASHA@example.com" })).j.rows.map((x) => x.id); assert.ok(f.includes(wp) && !f.includes(old) && !f.includes(firm) && !f.includes(other));
   assert.equal((await api("admin/copy", { from: wp, f: "trv-in" }, { cookie })).s, 401);
+});
+test("the client picker: by name or email, a spouse on the same account, and the name must match the file", async () => {
+  const find = async (q) => (await api("admin/client-find", { q })).j.rows, files = async (email, name) => (await api("admin/copy-find", { email, name })).j;
+  db.exec(`INSERT INTO users VALUES ('u3','Asha Kaur','asha.two@example.com','1'),('u4','Asha Firmclient','firm@example.com','1')`);
+  await intake({ form: "wp-ext", user: "u4", partner: "P1" });
+  const sp = await intake({ form: "sowp-in", data: { ...PERSON, personal: { given_names: "Ravi", family_name: "Singh", dob: "1990-01-01" } } });
+  await prepare(`INSERT INTO intake_invites (code, form_key, label, email, created) VALUES ('c1','trv-in','Ashaka Link','link@example.com',?1)`).bind(ago(1)).run();
+  const a = await find("asha"); assert.deepEqual([...new Set(a.map((x) => x.email))].sort(), ["asha.two@example.com", "asha@example.com", "link@example.com", "o@example.com"], "every Asha (one is an applicant on another account), the link, never the firm's client");
+  assert.ok(a.find((x) => x.email === "asha@example.com").recent); assert.equal(a.find((x) => x.email === "asha.two@example.com").recent, null);
+  assert.equal((await find("kaur asha")).length, 3); assert.equal((await find("asha.two@")).length, 1); assert.equal((await find("a")).length, 0); assert.equal((await find("%%")).length, 0);
+  const r = await find("ravi"); assert.equal(r[0].email, "asha@example.com"); assert.equal(r[0].acct, "Asha Kaur"); assert.ok(r[0].recent);
+  assert.deepEqual((await files("asha@example.com", "Ravi Singh")).rows.map((x) => x.id), [sp]);
+  const k = await files("asha@example.com", "asha kaur"); assert.ok(k.rows.some((x) => x.id === wp) && !k.rows.some((x) => x.id === sp)); assert.ok(k.others.includes("Ravi Singh"));
+  assert.equal((await files("asha@example.com", "Someone Else")).rows.length, 0); assert.equal((await files("firm@example.com", "")).account, null);
+  assert.equal((await api("admin/client-find", { q: "asha" }, { cookie })).s, 401);
 });
 test("every pair of forms copies cleanly: only questions that exist, with valid choices", () => {
   const val = (f) => f.t === "s" ? f.o[0] : f.t === "yn" ? "Yes" : f.t === "cb" ? true : f.t === "d" ? "2020-01-01" : f.t === "n" ? "5" : "x";

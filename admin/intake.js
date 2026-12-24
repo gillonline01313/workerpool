@@ -176,10 +176,11 @@
       <div class="ik-url"><input readonly id="ikGen" value="${esc(genLink(k))}" aria-label="Client link"><button class="ik-btn" type="button" data-copy="ikGen">Copy link</button>
         <a class="ik-btn g" href="${esc(wa(genLink(k)))}" target="_blank" rel="noopener">WhatsApp</a><a class="ik-btn g" href="${esc(genLink(k))}" target="_blank" rel="noopener">Preview ↗</a></div>
       <p class="ik-note" style="margin:0">Send this link to any client. They create an account (or sign in), then fill the form and upload documents. ${f.sections.length} sections and up to ${f.docs.length} document types; questions and the document list adapt to their answers.</p>
-      <details${made ? " open" : ""}><summary style="cursor:pointer;font-weight:600;font-size:.88rem">Make a personal link for one client (shows their name on the form and tells you who opened it)</summary>
+      <details open><summary style="cursor:pointer;font-weight:600;font-size:.88rem">Share with one client</summary>
+        <p class="ik-note" style="margin:6px 0 0">Type a name and pick the client's email. If they have a recent file, you can copy it into this form. The link shows their name and tells you who opened it.</p>
         <div class="ik-inv" style="margin-top:10px">
-          <label>Client name<input class="ik-in" id="ikName" placeholder="e.g. Jaspreet Kaur"></label>
-          <label>Client email (optional)<input class="ik-in" id="ikEmail" type="email" placeholder="client@email.com"></label>
+          <label>Client name<input class="ik-in" id="ikName" placeholder="Start typing a name" autocomplete="off"></label>
+          <label>Client email (optional)<input class="ik-in" id="ikEmail" type="email" placeholder="client@email.com" autocomplete="off"></label>
           <label>Private note (only you see it)<input class="ik-in" id="ikNote" placeholder="e.g. referred by …"></label>
           <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="ik-btn" type="button" id="ikMake">Create link</button><button class="ik-btn g" type="button" id="ikMakeSend" title="Creates the link and emails it to the client">Create &amp; email</button></div>
         </div><div class="ik-note" id="ikInvErr"></div><div id="ikCopyFind"></div>
@@ -254,14 +255,21 @@
     body.querySelectorAll("[data-arch]").forEach((b) => b.onclick = async () => { if (!confirm("Turn off this personal link? Forms already started stay.")) return; await post("invite-archive", { code: b.dataset.arch }); S.list = await call("list"); body.querySelector("#ikLinkWrap").innerHTML = linkHtml(); wire(); });
     // a client with a recent file: ask whether to copy it before making a blank link (admin/intake-copy.js)
     const findCopy = async () => {
-      const box = body.querySelector("#ikCopyFind"), email = body.querySelector("#ikEmail").value.trim().toLowerCase(), k = S.pick + " " + email;
+      const box = body.querySelector("#ikCopyFind"), email = body.querySelector("#ikEmail").value.trim().toLowerCase(), name = body.querySelector("#ikName").value.trim(), k = [S.pick, email, name.toLowerCase()].join("|");
       if (!box || !window.WPIntakeCopy || S.copyNo === k) return false;
-      let rows = []; if (/^\S+@\S+\.\S+$/.test(email)) try { rows = (await call("copy-find?email=" + encodeURIComponent(email))).rows; } catch (e) {}
+      let j = { rows: [], others: [], account: null }; if (/^\S+@\S+\.\S+$/.test(email)) try { j = await post("copy-find", { email, name }); } catch (e) {}
+      const now = body.querySelector("#ikEmail"); if (!now || now.value.trim().toLowerCase() !== email) return false;   // changed while looking
+      const rows = j.rows;
       const rs = body.querySelector("#ikRcic");
       window.WPIntakeCopy.offer(box, rows, { f: S.pick, rcic: rs && rs.value ? rs.value : undefined, no: async () => { S.copyNo = k; } });
+      if (!rows.length && j.account !== null) box.innerHTML = `<p class="ik-note" style="margin:8px 0 0">${j.others.length ? `This account's recent file is for ${esc(j.others.join(", "))}, not ${esc(name)}, so it isn't offered. Correct the name if it's the same person.` : "This client has an account, but no file from the last 6 months to copy. They'll get a blank form."}</p>`;
       return rows.length > 0;
     };
-    const em = body.querySelector("#ikEmail"); if (em) em.onchange = findCopy;
+    const em = body.querySelector("#ikEmail"), nm = body.querySelector("#ikName");
+    if (em) {
+      em.onchange = findCopy; nm.onchange = () => { if (em.value.trim()) findCopy(); };
+      if (window.WPIntakeCopy) for (const i of [nm, em]) window.WPIntakeCopy.picker(i, (c) => { if (c.name) nm.value = c.name; em.value = c.email; body.querySelector("#ikInvErr").textContent = ""; findCopy(); });
+    }
     const mk = (send) => async () => {
       const label = body.querySelector("#ikName").value.trim(), email = body.querySelector("#ikEmail").value.trim(), note = body.querySelector("#ikNote").value.trim(), err = body.querySelector("#ikInvErr");
       if (send && !email) { err.textContent = "Add the client's email to send it."; return; }
