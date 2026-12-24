@@ -12,6 +12,7 @@ import { buildCompleteFile, planCompleteFile, answersJson, flatName, otherName, 
 import { rootFolder, makeFolder, upload as driveUpload, folderAlive } from "../../_gdrive.js";
 import { openReturn, listReturns, pubReturn, secTitles, sendBack, returnAction, closeReturns } from "../../_intake_return.js";
 import { ensureIntake } from "../../_partners.js";
+import { copyRoutes, offerFor, recentFiles, copiesOf } from "../../_intake_copy.js";
 import { noticeFrom, mailAsFirmOr } from "../../_ptools.js";
 import { ensureLive, clientPing, clientRead, clientReply, adminLive, adminSeen, adminNudge } from "../../_intake_live.js";
 import { intakeStarted, intakeSubmitted, intakeUploaded, intakeReopened, checkLink } from "../../_telegram.js";
@@ -30,9 +31,10 @@ async function docKeys(env, intakeId) {
   return new Set(r.results.map((d) => d.doc_key));
 }
 const mine = (env, u, intakeId) => env.DB.prepare(`SELECT i.*, p.firm AS firm, p.email AS firm_email FROM intakes i LEFT JOIN partners p ON p.id = i.partner_id WHERE i.id = ?1 AND i.user_id = ?2`).bind(intakeId || "", u.id).first();
+const copiedOf = (r) => { try { const c = JSON.parse(r.copied || "null"); return c && { at: c.at, form: c.form, from_at: c.from_at, answers: c.answers, files: c.files, secs: c.secs || {} }; } catch { return null; } };
 const clientRow = (r) => ({ id: r.id, form_key: r.form_key, form_v: r.form_v || 1, status: r.status, progress: r.progress, created: r.created, updated: r.updated, submitted: r.submitted, name: applicantName(parse(r.data)),
   consent_at: r.consent_at, keep_file: r.keep_file, final_at: r.final_at, final_size: r.final_size, final_name: r.final_name, final_expires: r.final_expires, docs_destroyed_at: r.docs_destroyed_at,
-  final_ready: !!r.final_key, invite_code: r.invite_code, partial: !!r.partial, missing_n: r.missing_n || 0, firm: r.partner_id ? r.firm || "your representative" : "" });
+  final_ready: !!r.final_key, invite_code: r.invite_code, partial: !!r.partial, missing_n: r.missing_n || 0, firm: r.partner_id ? r.firm || "your representative" : "", copied: copiedOf(r) });
 // A complete file the client didn't ask us to keep is removed after KEEP_DAYS. Runs whenever the admin list or a client's forms load.
 async function sweep(env, where = "", bind = []) {
   const now = new Date().toISOString();
@@ -125,7 +127,7 @@ async function client({ request, env }, route, m) {
   if (route === "item" && m === "GET") {
     const a = await mine(env, u, url.searchParams.get("id"));
     if (!a) return json({ ok: false, error: "Form not found." }, 404);
-    const docs = await env.DB.prepare(`SELECT id, doc_key, name, size, uploaded FROM intake_docs WHERE intake_id = ?1 ORDER BY uploaded`).bind(a.id).all();
+    const docs = await env.DB.prepare(`SELECT id, doc_key, name, size, uploaded, copied_from IS NOT NULL AS copied FROM intake_docs WHERE intake_id = ?1 ORDER BY uploaded`).bind(a.id).all();
     const { reqs, extra, asked } = await intakeForm(env, a);
     const ret = a.status === "editing" ? await openReturn(env, a.id) : null;
     return json({ ok: true, row: { ...clientRow(a), data: parse(a.data) }, docs: docs.results, extra, asked: [...asked], requests: reqs.filter((q) => q.status === "open").map(pubRequest), ret: pubReturn(ret) });
@@ -136,6 +138,8 @@ async function client({ request, env }, route, m) {
     const a = await mine(env, u, b.id);
     if (!a) return json({ ok: false, error: "Form not found." }, 404);
     if (a.status === "submitted") return json({ ok: false, error: "This form was already submitted. Press Make changes to edit it." }, 409);
+    // a page opened before the team copied an earlier file in would save over the copied answers
+    const cp = copiedOf(a); if (cp && b.cv !== cp.at) return json({ ok: false, reload: true, error: "Our team added your earlier information to this form. Refresh the page to see it." }, 409);
     upgradeIntake(b.data);
     const { form } = await intakeForm(env, a);
     const ret = form && a.status === "editing" ? await openReturn(env, a.id) : null;
@@ -438,6 +442,10 @@ async function admin({ request, env }, route, m, sc) {
       FROM intake_invites v WHERE archived = 0 AND partner_id IS NULL ORDER BY created DESC LIMIT 500`).all();
     return json({ ok: true, rows: rows.results.map((r) => { const d = parse(r.data); delete r.data; return { ...r, name: applicantName(d), phone: (d.contact || {}).phone || "", email: (d.contact || {}).email || "" }; }), invites: invites.results });
   }
+  if (route === "copy-find" && m === "GET") { // a client typed into the new-link box: their recent files, by account email
+    const u = await env.DB.prepare(`SELECT id, name FROM users WHERE lower(email) = ?1`).bind((url.searchParams.get("email") || "").trim().toLowerCase().slice(0, 160)).first();
+    return json({ ok: true, rows: u ? visibleTo(sc, await recentFiles(env, u.id)) : [] });
+  }
   if (route === "rcics" && m === "GET") return json({ ok: true, rows: await rcicList(env) });
   if (["live", "item", "final", "zip"].includes(route) && m === "GET" && !(await byId(url.searchParams.get("id")))) return NF();
   if (route === "live" && m === "GET") { // live status and the message thread, polled while the admin has the form open
@@ -456,11 +464,11 @@ async function admin({ request, env }, route, m, sc) {
         p.firm AS partner_firm, p.kind AS partner_kind, p.licence AS partner_licence, p.email AS partner_email, p.phone AS partner_phone
       FROM intakes i JOIN users u ON u.id = i.user_id LEFT JOIN intake_invites v ON v.code = i.invite_code LEFT JOIN partners p ON p.id = i.partner_id WHERE i.id = ?1`).bind(id).first();
     if (!r) return json({ ok: false, error: "Not found." }, 404);
-    const docs = await env.DB.prepare(`SELECT id, doc_key, name, size, type, uploaded, req_id FROM intake_docs WHERE intake_id = ?1 ORDER BY uploaded`).bind(id).all();
+    const docs = await env.DB.prepare(`SELECT id, doc_key, name, size, type, uploaded, req_id, copied_from IS NOT NULL AS copied FROM intake_docs WHERE intake_id = ?1 ORDER BY uploaded`).bind(id).all();
     if ((r.status === "submitted" && !r.admin_seen) || r.req_new) await env.DB.prepare(`UPDATE intakes SET admin_seen = COALESCE(admin_seen, ?1), req_new = NULL WHERE id = ?2`).bind(new Date().toISOString(), id).run();
     const { form, reqs, extra, asked } = await intakeForm(env, r);
     const returns = await listReturns(env, id);
-    return json({ ok: true, row: { ...r, data: parse(r.data) }, docs: docs.results, extra, asked: [...asked], requests: reqs.map(pubRequest), returns,
+    return json({ ok: true, copied: copiedOf(r), copy_from: await offerFor(env, r), row: { ...r, data: parse(r.data) }, docs: docs.results, extra, asked: [...asked], requests: reqs.map(pubRequest), returns,
       missing: form ? missing(form, parse(r.data), r.docs_destroyed_at ? new Set(form.docs.map((d) => d.k)) : new Set(docs.results.map((d) => d.doc_key))) : [] });
   }
   if (route === "doc" && m === "GET") {
@@ -504,6 +512,7 @@ async function admin({ request, env }, route, m, sc) {
     await env.DB.prepare(`DELETE FROM rcic_profiles WHERE id = ?1`).bind(str(b.rcic, 40)).run();
     return json({ ok: true, rows: await rcicList(env) });
   }
+  if (route === "copy-plan" || route === "copy" || route === "copy-no") return await copyRoutes(env, route, b, { json, own: (x) => own(sc, x), site: site(env), send: (rc, to, subject, text) => sendR(env, rc, to, subject, text) });
   if (route === "invite") {
     const fk = str(b.f, 40);
     if (!FORMS[fk]) return json({ ok: false, error: "That form isn't ready yet." }, 400);
@@ -569,8 +578,9 @@ async function admin({ request, env }, route, m, sc) {
     await env.DB.prepare(`DELETE FROM intake_docs WHERE intake_id = ?1`).bind(r.id).run();
     await env.DB.prepare(`UPDATE intakes SET docs_destroyed_at = ?1, docs_destroyed_count = ?2 WHERE id = ?3`).bind(now, docs.length, r.id).run();
     const acct = await env.DB.prepare(`SELECT name, email FROM users WHERE id = ?1`).bind(r.user_id).first();
+    const kept = await copiesOf(env, r.id);
     if (acct && b.notify !== false && !r.partner_id) await sendR(env, r.rcic_id, acct.email, "Your uploaded documents were destroyed",
-      `Hi ${String(acct.name || "").split(" ")[0] || "there"},\n\nAs you agreed, we permanently destroyed the ${docs.length} document${docs.length === 1 ? "" : "s"} you uploaded for ${formOf(r) ? formOf(r).name : "your application"} on ${new Date(now).toLocaleDateString("en-CA", { dateStyle: "long" })}.\n\n${r.final_key ? (r.keep_file ? `Your complete file stays in your WorkerPool account for future reference: ${site(env)}/intake/` : `Your complete file is still available to download until ${new Date(r.final_expires).toLocaleDateString("en-CA", { dateStyle: "long" })}: ${site(env)}/intake/`) : ""}\n\nWorkerPool`);
+      `Hi ${String(acct.name || "").split(" ")[0] || "there"},\n\nAs you agreed, we permanently destroyed the ${docs.length} document${docs.length === 1 ? "" : "s"} you uploaded for ${formOf(r) ? formOf(r).name : "your application"} on ${new Date(now).toLocaleDateString("en-CA", { dateStyle: "long" })}.\n\n${kept.length ? `Separate copies you can see and remove are still in your ${[...new Set(kept)].join(" and ")} form. They are destroyed when that file is complete.\n\n` : ""}${r.final_key ? (r.keep_file ? `Your complete file stays in your WorkerPool account for future reference: ${site(env)}/intake/` : `Your complete file is still available to download until ${new Date(r.final_expires).toLocaleDateString("en-CA", { dateStyle: "long" })}: ${site(env)}/intake/`) : ""}\n\nWorkerPool`);
     return json({ ok: true, destroyed: docs.length });
   }
   if (route === "request") return await createRequest(env, r, b);
