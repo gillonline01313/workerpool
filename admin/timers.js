@@ -45,7 +45,7 @@
 .tm-f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tm-f label{display:flex;flex-direction:column;gap:4px;font-size:.8rem;font-weight:600;color:var(--muted);min-width:0}.tm-f .w{grid-column:1/-1}
 .tm-f input,.tm-f select,.tm-f textarea{font:inherit;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--fg);width:100%;min-width:0}
 .tm-n{color:var(--muted);font-size:.84rem;margin:0;overflow-wrap:anywhere;white-space:pre-wrap}.tm-e{color:var(--tm-red);font-size:.88rem;margin:0}.tm-a{display:flex;gap:8px;flex-wrap:wrap}
-.tm-al{display:grid;grid-template-columns:72px minmax(0,1fr) 44px;gap:8px;align-items:center}.tm-al+.tm-al{margin-top:10px}.tm-al .tm-n{grid-column:1/-1;margin-top:-3px}.tm-x{font:inherit;height:42px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg);cursor:pointer}
+.tm-al{display:grid;grid-template-columns:72px minmax(0,1fr) 44px;gap:8px;align-items:center}.tm-al+.tm-al{margin-top:10px}.tm-al .tm-n{grid-column:1/-1;margin-top:-3px}.tm-q{display:flex;gap:7px;flex-wrap:wrap}.tm-q button{font:inherit;font-size:.86rem;font-weight:600;padding:8px 13px;border-radius:999px;border:1px solid var(--accent);background:var(--accent-soft);color:var(--fg);cursor:pointer}.tm-x{font:inherit;height:42px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg);cursor:pointer}
 .tm-f .tm-ck{flex-direction:row;align-items:center;gap:8px}.tm-f .tm-ck input{width:auto}.tm-f fieldset{border:1px solid var(--line);border-radius:12px;padding:12px;margin:0;min-width:0}.tm-f legend{font-weight:700;font-size:.88rem;padding:0 4px}
 .tm-det{grid-column:1/-1}.tm-old{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--line);padding:9px 0}`;
   async function call(path, b) {
@@ -74,11 +74,15 @@
     <p class="tm-n">🔔 ${(r.alerts || []).length ? r.alerts.map((a) => `${say(a)} before: ${short(new Date(a.at))}${a.sent === "passed" ? " (had already passed)" : a.sent ? " (sent)" : ""}`).join("\n") : "No alerts set. Tap Edit to add some."}</p>
     <div class="tm-a"><button class="tm-b" type="button" data-done="${esc(r.id)}">✓ Done</button><button class="tm-b g" type="button" data-edit="${esc(r.id)}">Edit</button><button class="tm-b r" type="button" data-del="${esc(r.id)}">Delete</button></div></div>`;
 
+  const QUICK = [[1, "hours"], [1, "days"], [3, "days"], [1, "weeks"], [2, "weeks"], [1, "months"], [2, "months"]].map(([n, u]) => ({ n, u }));
   /* ---------- the list of alerts (number + unit rows), used by the timer form and by Phone alerts ---------- */
   function editor(box, addBtn, A, changed) {
     const each = (s, f) => box.querySelectorAll(s).forEach(f);
     const draw = () => {
-      box.innerHTML = A.map((a, i) => `<div class="tm-al"><input type="number" min="1" max="999" inputmode="numeric" value="${esc(a.n)}" data-n="${i}" aria-label="How many"><select data-u="${i}" aria-label="Unit">${Object.keys(UNITS).map((u) => `<option value="${u}"${u === a.u ? " selected" : ""}>${u} before</option>`).join("")}</select><button class="tm-x" type="button" data-rm="${i}" aria-label="Remove this alert">✕</button><p class="tm-n" data-h="${i}"></p></div>`).join("") || `<p class="tm-n">No alerts.</p>`;
+      box.innerHTML = A.map((a, i) => `<div class="tm-al"><input type="number" min="1" max="999" inputmode="numeric" value="${esc(a.n)}" data-n="${i}" aria-label="How many"><select data-u="${i}" aria-label="Unit">${Object.keys(UNITS).map((u) => `<option value="${u}"${u === a.u ? " selected" : ""}>${u} before</option>`).join("")}</select><button class="tm-x" type="button" data-rm="${i}" aria-label="Remove this alert">✕</button><p class="tm-n" data-h="${i}"></p></div>`).join("") || `<p class="tm-n">No alerts. Tap one below, or add your own.</p>`;
+      const Q = QUICK.filter((q) => !A.some((a) => Math.floor(+a.n) === q.n && a.u === q.u));
+      if (A.length < MAXA && Q.length) box.insertAdjacentHTML("beforeend", `<p class="tm-n" style="margin:12px 0 6px;font-weight:600">Tap to add</p><div class="tm-q">${Q.map((q) => `<button type="button" data-q="${q.n} ${q.u}">${say(q)}</button>`).join("")}</div>`);
+      each("[data-q]", (x) => (x.onclick = () => { const [n, u] = x.dataset.q.split(" "); A.push({ n: +n, u }); draw(); }));
       each("[data-n]", (x) => (x.oninput = () => { A[+x.dataset.n].n = x.value; changed(); }));
       each("[data-u]", (x) => (x.onchange = () => { A[+x.dataset.u].u = x.value; changed(); }));
       each("[data-rm]", (x) => (x.onclick = () => { A.splice(+x.dataset.rm, 1); draw(); }));
@@ -98,8 +102,8 @@
     const A = plain(usual().list), bare = list.filter((r) => !(r.alerts || []).length), $ = (s) => el.querySelector(s);
     el.innerHTML = `<style>${css}</style><div class="tm-wrap"><div class="tm-f"><fieldset class="w"><legend>🔔 When to alert me about a deadline</legend>
       <p class="tm-n" style="margin-bottom:10px">Every new timer starts with these. You can change them on any single timer.</p><div data-l></div>
-      <div class="tm-a" style="margin-top:10px"><button class="tm-b g" type="button" data-add>＋ Add an alert</button></div>
-      <label style="margin-top:10px">Send day, week and month alerts at<input type="time" data-t value="${esc(usual().time || "09:00")}"></label>
+      <div class="tm-a" style="margin-top:10px"><button class="tm-b g" type="button" data-add>＋ Add another (pick any number)</button></div>
+      <label style="margin-top:10px">Time of day for day, week and month alerts<input type="time" data-t value="${esc(usual().time || "09:00")}"></label>
       ${bare.length ? `<label class="tm-ck" style="margin-top:10px"><input type="checkbox" data-all> Also use them on ${bare.length === 1 ? `${esc(bare[0].client)}'s timer, which has` : `the ${bare.length} timers that have`} no alerts yet</label>` : ""}
       <div class="tm-a" style="margin-top:12px"><button class="tm-b" type="button" data-save>Save timeline alerts</button><button class="tm-b g" type="button" data-go>Open Important Timelines</button></div><p class="tm-n" data-msg role="status" style="margin-top:8px"></p></fieldset></div></div>`;
     editor($("[data-l]"), $("[data-add]"), A, () => {})();
@@ -127,8 +131,8 @@
       <label>Deadline date<input name="date" type="date" required value="${d ? ymd(d) : ""}"></label><label>Time (optional)<input name="time" type="time" value="${d && !f.all_day ? hm(d) : ""}"></label>
       <details class="w"><summary class="tm-n" style="cursor:pointer">Work the deadline out from another date</summary><div class="tm-f" style="margin-top:8px"><label>Counting from<input id="tmFrom" type="date"></label><label>Number of days<input id="tmDays" type="number" min="1" max="3650" inputmode="numeric" placeholder="e.g. 90"></label><p class="tm-n w" id="tmCalc">Pick a date and the days: the deadline above fills in.</p></div></details>
       <fieldset class="w"><legend>🔔 Phone alerts before the deadline</legend><div id="tmAl"></div>
-        <div class="tm-a" style="margin-top:10px"><button class="tm-b g" type="button" id="tmAlAdd">＋ Add an alert</button></div>
-        <label id="tmAtW" style="margin-top:10px">Send day, week and month alerts at<input name="atime" type="time" value="${esc(f.id ? f.alert_time || "09:00" : usual().time || "09:00")}"></label>
+        <div class="tm-a" style="margin-top:10px"><button class="tm-b g" type="button" id="tmAlAdd">＋ Add another (pick any number)</button></div>
+        <label id="tmAtW" style="margin-top:10px">Time of day for day, week and month alerts<input name="atime" type="time" value="${esc(f.id ? f.alert_time || "09:00" : usual().time || "09:00")}"></label>
         <label class="tm-ck" style="margin-top:10px"><input type="checkbox" id="tmUse"> Use these alerts for new timers too</label></fieldset>
       <label class="w">Note (optional)<textarea name="note" rows="2" maxlength="1000">${esc(f.note || "")}</textarea></label></div>
       <p class="tm-e" id="tmErr" role="alert"></p><div class="tm-a"><button class="tm-b" type="submit">${f.only ? "Save alerts" : f.id ? "Save changes" : "Start timer"}</button><button class="tm-b g" type="button" id="tmX">Cancel</button></div></form>`;
@@ -138,9 +142,10 @@
     F.pick.onchange = () => { const o = F.pick.value === "__o"; $("#tmOther").hidden = !o; if (o) F.kind.focus(); };
     const calc = () => { const a = $("#tmFrom").value, n = parseInt($("#tmDays").value); if (!a || !(n > 0)) return; const d = new Date(a + "T12:00:00"); d.setDate(d.getDate() + n); F.date.value = ymd(d); hints(); $("#tmCalc").textContent = `Deadline: ${d.toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" })}. Check it before you save.`; };
     $("#tmFrom").onchange = calc; $("#tmDays").oninput = calc;
-    const A = (f.id ? f.alerts || [] : usual().list).map((a) => ({ n: a.n, u: a.u }));
+    const A = (f.id && f.alert_time ? f.alerts || [] : usual().list)   /* a timer whose alerts were never set starts with the usual ones */
+      .map((a) => ({ n: a.n, u: a.u }));
     const dueNow = () => (F.date.value ? new Date(`${F.date.value}T${F.time.value || "23:59:59"}`) : null);
-    const hints = () => { const d = dueNow(); $("#tmAtW").hidden = !!F.time.value;
+    const hints = () => { const d = dueNow(); $("#tmAtW").hidden = !!F.time.value || !A.some((a) => /days|weeks|months/.test(a.u));
       body.querySelectorAll("#tmAl [data-h]").forEach((h) => { const t = d && alertAt(d, !F.time.value, A[+h.dataset.h], F.atime.value); h.textContent = !d ? "" : !t ? "Enter a number from 1 to 999." : t <= new Date() ? short(t) + ": already passed, so it won't be sent" : short(t); }); };
     const drawAl = editor($("#tmAl"), $("#tmAlAdd"), A, hints);
     drawAl(); F.date.onchange = F.date.oninput = F.time.onchange = F.time.oninput = F.atime.onchange = hints;
