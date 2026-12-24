@@ -16,3 +16,22 @@ test("nearest first, edit keeps the start, done and restart", async () => {
   await api("done", { id }); assert.equal((await api("list")).rows.length, 2); assert.equal((await api("list?done=1")).rows[0].id, id);
   await api("done", { id, done: false }); assert.equal((await api("list")).rows.length, 3); await api("delete", { id }); assert.equal((await api("list")).rows.length, 2);
 });
+const { timersTick } = await import("../functions/_timers.js");
+const posts = []; globalThis.fetch = async (u, o) => { posts.push({ u: String(u), b: o && o.body }); return new Response('{"ok":true,"result":{"message_id":1}}'); };
+const events = () => db.prepare("SELECT title, body, url FROM admin_events WHERE tab = 'timers' ORDER BY id").all();
+test("alerts: sent once when due, past ones skipped, done timers stay quiet", async () => {
+  const due = at(7), soon = new Date(Date.now() + 60000).toISOString(), a = (n, u, t) => ({ n, u, at: t });
+  const { id } = await api("save", { client: "Asha Sample", kind: "Restoration of status", due, tz: "America/Regina", alerts: [a(30, "days", at(-23)), a(1, "weeks", soon), a(20, "minutes", at(6.98))] });
+  let r = (await api("list")).rows.find((x) => x.id === id); assert.deepEqual(r.alerts.map((x) => x.sent), ["passed", null, null]);
+  assert.equal(await timersTick(env), 0); assert.equal(await timersTick(env, Date.now() + 61000), 1); assert.equal(await timersTick(env, Date.now() + 62000), 0);
+  assert.equal(events().length, 1); assert.match(events()[0].title, /1 week left: Asha Sample/); assert.match(events()[0].body, /Restoration of status\nDeadline: /); assert.equal(events()[0].url, "/admin/#tab=timers");
+  await api("done", { id }); assert.equal(await timersTick(env, Date.now() + 8 * 864e5), 0);
+  await api("done", { id, done: false }); assert.equal(await timersTick(env, Date.now() + 6.99 * 864e5), 1); assert.match(events()[1].title, /20 minutes left/);
+});
+test("several overdue at once: one message; bad alerts refused; delete clears them", async () => {
+  const x = (n, u, t) => ({ n, u, at: at(t) }), { id } = await api("save", { client: "Ravi Test", kind: "PNP deadline", due: at(3), alerts: [x(2, "days", 1), x(1, "days", 2)] }), before = events().length;
+  assert.equal(await timersTick(env, Date.now() + 2.5 * 864e5), 1); assert.equal(events().length, before + 1); assert.match(events().at(-1).title, /12 hours left/);
+  for (const b of [[{ n: 0, u: "days", at: at(1) }], [{ n: 1, u: "years", at: at(1) }], [{ n: 1, u: "days", at: at(9) }]]) assert.equal((await api("save", { client: "a", kind: "b", due: at(5), alerts: b })).s, 400);
+  await api("delete", { id }); assert.equal(db.prepare("SELECT COUNT(*) n FROM client_timer_alerts WHERE timer_id = ?").get(id).n, 0);
+});
+test("tick needs no key and gives nothing away", async () => assert.deepEqual(await api("tick", {}, ""), { s: 200, ok: true, sent: 0 }));

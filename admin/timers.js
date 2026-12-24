@@ -9,6 +9,21 @@
   const ymd = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`, hm = (d) => p2(d.getHours()) + ":" + p2(d.getMinutes());
   const dueText = (r) => { const d = new Date(r.due); return d.toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" }) + (r.all_day ? "" : ", " + d.toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" })); };
   const KINDS = ["Restoration of status", "Work permit expiry", "Study permit expiry", "Visitor record expiry", "Passport expiry", "IRCC document request", "Procedural fairness letter reply", "ITA: submit PR application", "PNP deadline", "Biometrics", "Medical exam", "LMIA expiry", "Appeal or judicial review"];
+  const UNITS = { minutes: "minute", hours: "hour", days: "day", weeks: "week", months: "month" }, STD = [{ n: 30, u: "days" }, { n: 7, u: "days" }, { n: 1, u: "days" }], MAXA = 10;
+  const say = (a) => a.n + " " + UNITS[a.u] + (+a.n === 1 ? "" : "s");
+  const usual = () => { try { const v = JSON.parse(localStorage.getItem("wp_tm_alerts")); if (v && Array.isArray(v.list)) return v; } catch (e) {} return { list: STD, time: "09:00" }; };
+  let late = false;
+  // When an alert goes out. Deadline without a time: day, week and month alerts go at the chosen time of that day, and
+  // hours and minutes count back from the end of the deadline day. Deadline with a time: everything counts from it.
+  function alertAt(due, allDay, a, time) {
+    const d = new Date(due), n = Math.floor(+a.n); if (!(n >= 1 && n <= 999) || isNaN(d)) return null;
+    if (a.u === "minutes" || a.u === "hours") return new Date(+d - n * (a.u === "hours" ? 3600000 : 60000));
+    if (a.u === "months") { const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() - n); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); }
+    else d.setDate(d.getDate() - n * (a.u === "weeks" ? 7 : 1));
+    if (allDay) { const [h, m] = (time || "09:00").split(":"); d.setHours(+h, +m, 0, 0); }
+    return d;
+  }
+  const short = (d) => d.toLocaleString("en-CA", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
   let KEY = "", body = null, rows = [], done = null, form = null, open = "", err = "", tick = 0, bIv = 0;
 
   const css = `.tm-wrap{display:flex;flex-direction:column;gap:12px}.tm-bar{display:flex;gap:8px;align-items:center;justify-content:space-between}
@@ -27,6 +42,8 @@
 .tm-f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tm-f label{display:flex;flex-direction:column;gap:4px;font-size:.8rem;font-weight:600;color:var(--muted);min-width:0}.tm-f .w{grid-column:1/-1}
 .tm-f input,.tm-f select,.tm-f textarea{font:inherit;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--fg);width:100%;min-width:0}
 .tm-n{color:var(--muted);font-size:.84rem;margin:0;overflow-wrap:anywhere;white-space:pre-wrap}.tm-e{color:var(--tm-red);font-size:.88rem;margin:0}.tm-a{display:flex;gap:8px;flex-wrap:wrap}
+.tm-al{display:grid;grid-template-columns:72px minmax(0,1fr) 44px;gap:8px;align-items:center}.tm-al+.tm-al{margin-top:10px}.tm-al .tm-n{grid-column:1/-1;margin-top:-3px}.tm-x{font:inherit;height:42px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg);cursor:pointer}
+.tm-f .tm-ck{flex-direction:row;align-items:center;gap:8px}.tm-f .tm-ck input{width:auto}.tm-f fieldset{border:1px solid var(--line);border-radius:12px;padding:12px;margin:0;min-width:0}.tm-f legend{font-weight:700;font-size:.88rem;padding:0 4px}
 .tm-det{grid-column:1/-1}.tm-old{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--line);padding:9px 0}`;
   async function call(path, b) {
     const r = await fetch("/api/timers/" + path, b ? { method: "POST", headers: { "x-admin-key": KEY, "content-type": "application/json" }, body: JSON.stringify(b) } : { headers: { "x-admin-key": KEY } });
@@ -51,6 +68,7 @@
   const tile = (r) => `<button type="button" class="tm-t${open === r.id ? " on" : ""}" data-tm="${esc(r.id)}" aria-expanded="${open === r.id}"><svg aria-hidden="true"><rect/><rect pathLength="100"/></svg><span class="tm-in">
     <span class="tm-k">${esc(r.kind)}</span><span class="tm-nm">${esc(r.client)}</span><span class="tm-d"><b></b><small></small></span><span class="tm-c"></span><span class="tm-u">${esc(dueText(r))}</span></span></button>`;
   const detail = (r) => `<div class="wpa-card tm-det"><h3>${esc(r.client)}</h3><p class="tm-n">${esc(r.kind)} · deadline ${esc(dueText(r))}${r.note ? "\n\n" + esc(r.note) : ""}</p>
+    <p class="tm-n">🔔 ${(r.alerts || []).length ? r.alerts.map((a) => `${say(a)} before: ${short(new Date(a.at))}${a.sent === "passed" ? " (had already passed)" : a.sent ? " (sent)" : ""}`).join("\n") : "No alerts set. Tap Edit to add some."}</p>
     <div class="tm-a"><button class="tm-b" type="button" data-done="${esc(r.id)}">✓ Done</button><button class="tm-b g" type="button" data-edit="${esc(r.id)}">Edit</button><button class="tm-b r" type="button" data-del="${esc(r.id)}">Delete</button></div></div>`;
 
   /* ---------- add / edit ---------- */
@@ -62,22 +80,42 @@
       <label class="w" id="tmOther"${other ? "" : " hidden"}>What is it?<input name="kind" maxlength="80" value="${esc(other ? f.kind : "")}" placeholder="e.g. Reply to employer"></label>
       <label>Deadline date<input name="date" type="date" required value="${d ? ymd(d) : ""}"></label><label>Time (optional)<input name="time" type="time" value="${d && !f.all_day ? hm(d) : ""}"></label>
       <details class="w"><summary class="tm-n" style="cursor:pointer">Work the deadline out from another date</summary><div class="tm-f" style="margin-top:8px"><label>Counting from<input id="tmFrom" type="date"></label><label>Number of days<input id="tmDays" type="number" min="1" max="3650" inputmode="numeric" placeholder="e.g. 90"></label><p class="tm-n w" id="tmCalc">Pick a date and the days: the deadline above fills in.</p></div></details>
+      <fieldset class="w"><legend>🔔 Phone alerts before the deadline</legend><div id="tmAl"></div>
+        <div class="tm-a" style="margin-top:10px"><button class="tm-b g" type="button" id="tmAlAdd">＋ Add an alert</button></div>
+        <label id="tmAtW" style="margin-top:10px">Send day, week and month alerts at<input name="atime" type="time" value="${esc(f.id ? f.alert_time || "09:00" : usual().time || "09:00")}"></label>
+        <label class="tm-ck" style="margin-top:10px"><input type="checkbox" id="tmUse"> Use these alerts for new timers too</label></fieldset>
       <label class="w">Note (optional)<textarea name="note" rows="2" maxlength="1000">${esc(f.note || "")}</textarea></label></div>
       <p class="tm-e" id="tmErr" role="alert"></p><div class="tm-a"><button class="tm-b" type="submit">${f.id ? "Save changes" : "Start timer"}</button><button class="tm-b g" type="button" id="tmX">Cancel</button></div></form>`;
   }
   function wireForm(f) {
     const F = body.querySelector("#tmForm"), $ = (s) => body.querySelector(s); if (!F) return;
     F.pick.onchange = () => { const o = F.pick.value === "__o"; $("#tmOther").hidden = !o; if (o) F.kind.focus(); };
-    const calc = () => { const a = $("#tmFrom").value, n = parseInt($("#tmDays").value); if (!a || !(n > 0)) return; const d = new Date(a + "T12:00:00"); d.setDate(d.getDate() + n); F.date.value = ymd(d); $("#tmCalc").textContent = `Deadline: ${d.toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" })}. Check it before you save.`; };
+    const calc = () => { const a = $("#tmFrom").value, n = parseInt($("#tmDays").value); if (!a || !(n > 0)) return; const d = new Date(a + "T12:00:00"); d.setDate(d.getDate() + n); F.date.value = ymd(d); hints(); $("#tmCalc").textContent = `Deadline: ${d.toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" })}. Check it before you save.`; };
     $("#tmFrom").onchange = calc; $("#tmDays").oninput = calc;
+    const A = (f.id ? f.alerts || [] : usual().list).map((a) => ({ n: a.n, u: a.u }));
+    const dueNow = () => (F.date.value ? new Date(`${F.date.value}T${F.time.value || "23:59:59"}`) : null);
+    const hints = () => { const d = dueNow(); $("#tmAtW").hidden = !!F.time.value; $("#tmAlAdd").hidden = A.length >= MAXA;
+      body.querySelectorAll("#tmAl [data-h]").forEach((h) => { const t = d && alertAt(d, !F.time.value, A[+h.dataset.h], F.atime.value); h.textContent = !d ? "" : !t ? "Enter a number from 1 to 999." : t <= new Date() ? short(t) + ": already passed, so it won't be sent" : short(t); }); };
+    const drawAl = () => {
+      $("#tmAl").innerHTML = A.map((a, i) => `<div class="tm-al"><input type="number" min="1" max="999" inputmode="numeric" value="${esc(a.n)}" data-n="${i}" aria-label="How many"><select data-u="${i}" aria-label="Unit">${Object.keys(UNITS).map((u) => `<option value="${u}"${u === a.u ? " selected" : ""}>${u} before</option>`).join("")}</select><button class="tm-x" type="button" data-rm="${i}" aria-label="Remove this alert">✕</button><p class="tm-n" data-h="${i}"></p></div>`).join("") || `<p class="tm-n">No alerts for this timer.</p>`;
+      body.querySelectorAll("#tmAl [data-n]").forEach((x) => (x.oninput = () => { A[+x.dataset.n].n = x.value; hints(); }));
+      body.querySelectorAll("#tmAl [data-u]").forEach((x) => (x.onchange = () => { A[+x.dataset.u].u = x.value; hints(); }));
+      body.querySelectorAll("#tmAl [data-rm]").forEach((x) => (x.onclick = () => { A.splice(+x.dataset.rm, 1); drawAl(); }));
+      hints();
+    };
+    $("#tmAlAdd").onclick = () => { A.push({ n: 1, u: "days" }); drawAl(); const l = body.querySelectorAll("#tmAl [data-n]"); l[l.length - 1].select(); };
+    F.date.onchange = F.date.oninput = F.time.onchange = F.time.oninput = F.atime.onchange = hints; drawAl();
     $("#tmX").onclick = () => { form = null; draw(); };
     F.onsubmit = async (e) => {
       e.preventDefault(); const t = F.time.value, due = new Date(`${F.date.value}T${t || "23:59:59"}`), kind = F.pick.value === "__o" ? F.kind.value.trim() : F.pick.value, b = F.querySelector("[type=submit]");
       if (!kind) { $("#tmErr").textContent = "Type what kind of timeline it is."; F.kind.focus(); return; }
       if (isNaN(due)) { $("#tmErr").textContent = "Enter the deadline date."; return; }
       if (due < new Date() && !confirm("That deadline has already passed. Save it anyway?")) return;
+      const alerts = A.map((a) => { const x = alertAt(due, !t, a, F.atime.value); return x && { n: Math.floor(+a.n), u: a.u, at: x.toISOString() }; });
+      if (alerts.some((a) => !a)) { $("#tmErr").textContent = "Each alert needs a number from 1 to 999."; return; }
+      if ($("#tmUse").checked) try { localStorage.setItem("wp_tm_alerts", JSON.stringify({ list: alerts.map(({ n, u }) => ({ n, u })), time: F.atime.value || "09:00" })); } catch (x) {}
       b.disabled = true;
-      try { await call("save", { id: f.id, client: F.client.value, kind, start: f.start, due: due.toISOString(), all_day: !t, note: F.note.value }); form = null; open = ""; await refresh(); }
+      try { await call("save", { alerts, alert_time: F.atime.value, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, id: f.id, client: F.client.value, kind, start: f.start, due: due.toISOString(), all_day: !t, note: F.note.value }); form = null; open = ""; await refresh(); }
       catch (x) { b.disabled = false; $("#tmErr").textContent = x.message; }
     };
   }
@@ -88,7 +126,7 @@
     rows.sort((a, b) => a.due.localeCompare(b.due) || a.client.localeCompare(b.client));
     const o = rows.find((r) => r.id === open);
     body.innerHTML = `<style>${css}</style><div class="tm-wrap">${form ? formHtml(form) : `<div class="tm-bar"><button class="tm-b" type="button" id="tmAdd">＋ Add a timer</button><span class="tm-n">${rows.length ? `${rows.length} running` : ""}</span></div>`}
-      ${err ? `<p class="tm-e" role="alert">${esc(err)}</p>` : ""}${o ? detail(o) : ""}
+      ${late && !form ? `<p class="tm-e">The alert sender hasn't checked in for a while, so phone alerts may come late.</p>` : ""}${err ? `<p class="tm-e" role="alert">${esc(err)}</p>` : ""}${o ? detail(o) : ""}
       ${rows.length ? `<div class="tm-grid">${rows.map(tile).join("")}</div>` : form ? "" : `<div class="wpa-empty">No timers yet. Add a client's deadline and its countdown shows here.</div>`}
       <div><button class="dl" type="button" id="tmOld">${done ? "Hide finished timers" : "Finished timers"}</button></div>
       ${done ? `<div class="wpa-card">${done.length ? done.map((r) => `<div class="tm-old"><div style="min-width:0"><b>${esc(r.client)}</b><p class="tm-n">${esc(r.kind)} · ${esc(dueText(r))}</p></div><button class="tm-b g" type="button" data-back="${esc(r.id)}">Restart</button></div>`).join("") : `<p class="tm-n">Nothing finished yet.</p>`}</div>` : ""}</div>`;
@@ -102,11 +140,12 @@
     all("[data-done]", (x) => act("done", { id: x.dataset.done })); all("[data-back]", (x) => act("done", { id: x.dataset.back, done: false }));
     all("[data-del]", (x) => { const r = rows.find((y) => y.id === x.dataset.del); if (confirm(`Delete the ${r.kind} timer for ${r.client}?`)) act("delete", { id: r.id }); });
   }
-  async function refresh() { rows = (await call("list")).rows; if (done) done = (await call("list?done=1")).rows; draw(); badge(); }
+  const take = (j) => { late = !j.tick || Date.parse(j.now) - Date.parse(j.tick) > 15 * 60000; return j.rows; };
+  async function refresh() { rows = take(await call("list")); if (done) done = (await call("list?done=1")).rows; draw(); badge(); }
   async function load(key, el) {
     KEY = key; body = el; clearInterval(tick); tick = setInterval(run, 1000);
     if (form && body.querySelector("#tmForm")) return;   // the console's timed refresh: nothing typed is lost
-    try { const l = (await call("list")).rows; if (form && body.querySelector("#tmForm")) return; rows = l; err = ""; } catch (e) { err = "Couldn't refresh the timers: " + e.message; }
+    try { const l = take(await call("list")); if (form && body.querySelector("#tmForm")) return; rows = l; err = ""; } catch (e) { err = "Couldn't refresh the timers: " + e.message; }
     draw();
   }
   // Count on the tool: overdue or due within 7 days.

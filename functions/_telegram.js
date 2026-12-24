@@ -32,6 +32,7 @@ export const EVENTS = {
   student: "Student Pool: a new student profile (name, contact, education, English, study plans), with the time we promised to get back to them (1 working hour)",
   cards: "Card requests: client opens the card link for the first time, or sends their card details (name and purpose only; card details are never sent)",
   fstatus: "File status: a client asks for a status update on their submitted file (name, file and their message)",
+  timers: "Important Timelines: a client's deadline is getting close (client's name, kind of timeline and date), at the times you set on each timer",
 };
 export const DEFAULT_MAILBOXES = ["info@workerpool.ca", "hello@workerpool.ca", "admin@workerpool.ca", "noreply@workerpool.ca"];
 // The four job-board inboxes are always monitored. A saved mailbox list can still add or drop WorkerPool addresses.

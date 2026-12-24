@@ -1,0 +1,47 @@
+// Important Timelines (admin/timers.js): tables, and the phone alerts before each deadline.
+// timersTick runs every minute (Cloudflare Worker workerpool-timers, cron/timers.js) and sends what is due: an admin push
+// notification and, when connected, a Telegram message. Each alert is claimed first, so two runs never send it twice.
+import { alert } from "./_telegram.js";
+
+export const UNITS = { minutes: "minute", hours: "hour", days: "day", weeks: "week", months: "month" };
+export const MAX_ALERTS = 10;
+let ready = null;
+export async function timersTables(env) {
+  if (ready === env.DB) return;
+  await env.DB.batch([
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS client_timers (id TEXT PRIMARY KEY, client TEXT NOT NULL, kind TEXT NOT NULL, start TEXT NOT NULL, due TEXT NOT NULL, all_day INTEGER DEFAULT 1, note TEXT, done_at TEXT, created TEXT, updated TEXT)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS client_timer_alerts (id TEXT PRIMARY KEY, timer_id TEXT NOT NULL, n INTEGER NOT NULL, u TEXT NOT NULL, at TEXT NOT NULL, sent TEXT)`),
+    env.DB.prepare(`CREATE INDEX IF NOT EXISTS client_timer_alerts_due ON client_timer_alerts (sent, at)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS client_timer_meta (k TEXT PRIMARY KEY, v TEXT)`),
+  ]);
+  for (const c of ["tz TEXT", "alert_time TEXT"]) { try { await env.DB.prepare(`ALTER TABLE client_timers ADD COLUMN ${c}`).run(); } catch (e) { if (!/duplicate column/i.test(e.message)) throw e; } }
+  ready = env.DB;
+}
+const plural = (n, u) => `${n} ${UNITS[u]}${n === 1 ? "" : "s"}`;
+export function leftText(a, due, now) {
+  if (now - Date.parse(a.at) < 3600e3) return plural(a.n, a.u);   // on time: in the words it was set with
+  const m = Math.max(1, Math.round((Date.parse(due) - now) / 60000));
+  return m < 120 ? plural(m, "minutes") : m < 2880 ? plural(Math.floor(m / 60), "hours") : plural(Math.floor(m / 1440), "days");
+}
+function dueText(t) {
+  const o = { month: "short", day: "numeric", year: "numeric", ...(t.all_day ? {} : { hour: "numeric", minute: "2-digit" }) };
+  try { return new Date(t.due).toLocaleString("en-CA", { ...o, timeZone: t.tz || "America/Regina" }); } catch (e) { return new Date(t.due).toLocaleString("en-CA", { ...o, timeZone: "America/Regina" }); }
+}
+export async function timersTick(env, now = Date.now()) {
+  await timersTables(env);
+  const iso = new Date(now).toISOString();
+  await env.DB.prepare(`INSERT INTO client_timer_meta (k, v) VALUES ('tick', ?1) ON CONFLICT(k) DO UPDATE SET v = excluded.v`).bind(iso).run();
+  const rows = (await env.DB.prepare(`SELECT a.id, a.timer_id, a.n, a.u, a.at, t.client, t.kind, t.due, t.all_day, t.tz FROM client_timer_alerts a JOIN client_timers t ON t.id = a.timer_id
+    WHERE a.sent IS NULL AND a.at <= ?1 AND t.done_at IS NULL ORDER BY a.at DESC LIMIT 100`).bind(iso).all()).results;
+  const told = new Set(); let n = 0;
+  for (const a of rows) {
+    const got = await env.DB.prepare(`UPDATE client_timer_alerts SET sent = ?1 WHERE id = ?2 AND sent IS NULL`).bind(iso, a.id).run();
+    if (!got.meta.changes || told.has(a.timer_id)) continue;   // several due at once for one timer: only the latest is sent
+    told.add(a.timer_id);
+    const over = Date.parse(a.due) <= now;
+    const text = `⏰ ${over ? "Deadline passed" : leftText(a, a.due, now) + " left"}: ${a.client}\n${a.kind}\nDeadline: ${dueText(a)}\n\n${env.SITE_URL || "https://workerpool.ca"}/admin/#tab=timers`;
+    await alert(env, "timers", text, { push: { tag: "timer-" + a.timer_id } });
+    n++;
+  }
+  return n;
+}

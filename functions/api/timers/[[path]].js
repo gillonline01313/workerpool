@@ -1,32 +1,33 @@
 // Admin → Important Timelines (admin/timers.js): countdowns to clients' deadlines. WorkerPool admin only (x-admin-key).
 //   GET  list             → { rows }: open timers, nearest deadline first (?done=1: finished ones, newest first)
 //   GET  badge            → { n }: open timers overdue or due within 7 days
-//   POST save {id?, client, kind, start, due, all_day, note}   start / due: ISO times
+//   POST save {id?, client, kind, start, due, all_day, note, tz, alert_time, alerts: [{n, u, at}]}   start / due / at: ISO times
 //   POST done {id, done}  finished, or back to counting
 //   POST delete {id}
-// Table client_timers is created automatically.
+//   POST tick    no key: sends the alerts that are due and nothing else (called every minute by cron/timers.js)
+// Tables and the alert sending: functions/_timers.js.
 import { json, readJson, str } from "../../_lib.js";
 import { scopeOf } from "../../_scope.js";
+import { timersTables as table, timersTick, UNITS, MAX_ALERTS } from "../../_timers.js";
 
-let ready = null;
-async function table(env) {
-  if (ready === env.DB) return;
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS client_timers (id TEXT PRIMARY KEY, client TEXT NOT NULL, kind TEXT NOT NULL, start TEXT NOT NULL, due TEXT NOT NULL, all_day INTEGER DEFAULT 1, note TEXT, done_at TEXT, created TEXT, updated TEXT)`).run();
-  ready = env.DB;
-}
 const iso = (v) => { const t = typeof v === "string" ? Date.parse(v) : NaN; return t > 0 && t < 4102444800000 ? new Date(t).toISOString() : ""; };   // up to 2100
 const line = (v, n) => str(v, n).replace(/\s+/g, " ").trim();
 
 export async function onRequest({ request, env, params }) {
   const route = (params.path || []).join("/"), m = request.method, url = new URL(request.url);
   if (!env.DB) return json({ ok: false, error: "Database not connected." }, 503);
+  if (route === "tick" && m === "POST") { const n = await timersTick(env); return json({ ok: true, sent: n }); }
   const sc = await scopeOf(request, env);
   if (!sc || !sc.admin) return json({ ok: false, error: "Wrong admin key." }, 401);
   await table(env);
   const now = new Date().toISOString();
   if (m === "GET" && route === "list") {
     const sql = url.searchParams.get("done") === "1" ? `done_at IS NOT NULL ORDER BY done_at DESC LIMIT 100` : `done_at IS NULL ORDER BY due, client LIMIT 500`;
-    return json({ ok: true, rows: (await env.DB.prepare(`SELECT id, client, kind, start, due, all_day, note, done_at FROM client_timers WHERE ${sql}`).all()).results });
+    const rows = (await env.DB.prepare(`SELECT id, client, kind, start, due, all_day, note, alert_time, done_at FROM client_timers WHERE ${sql}`).all()).results;
+    const al = (await env.DB.prepare(`SELECT timer_id, n, u, at, sent FROM client_timer_alerts ORDER BY at`).all()).results, by = {};
+    for (const { timer_id, ...a } of al) (by[timer_id] = by[timer_id] || []).push(a);
+    const t = await env.DB.prepare(`SELECT v FROM client_timer_meta WHERE k = 'tick'`).first();
+    return json({ ok: true, rows: rows.map((r) => ({ ...r, alerts: by[r.id] || [] })), tick: t ? t.v : null, now });
   }
   if (m === "GET" && route === "badge") {
     const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM client_timers WHERE done_at IS NULL AND due <= ?1`).bind(new Date(Date.now() + 7 * 864e5).toISOString()).first();
@@ -42,15 +43,31 @@ export async function onRequest({ request, env, params }) {
     if (!due) return json({ ok: false, error: "Enter the deadline date." }, 400);
     if (start > due) start = due;
     const note = str(b.note, 1000).trim(), day = b.all_day === false ? 0 : 1;
+    const alerts = [], seen = new Set();
+    for (const a of (Array.isArray(b.alerts) ? b.alerts : []).slice(0, MAX_ALERTS)) {
+      const n = Math.floor(+(a && a.n)), at = iso(a && a.at), k = n + (a && a.u);
+      if (!(n >= 1 && n <= 999) || !Object.hasOwn(UNITS, a.u) || !at || at > due) return json({ ok: false, error: "Check the alerts: each one needs a number from 1 to 999 and a unit." }, 400);
+      if (!seen.has(k)) { seen.add(k); alerts.push({ n, u: a.u, at }); }
+    }
+    const tz = line(b.tz, 60), atime = /^([01]\d|2[0-3]):[0-5]\d$/.test(b.alert_time || "") ? b.alert_time : "09:00";
+    // An alert whose time has already gone by is kept on the list but never sent.
+    const extras = (tid) => [env.DB.prepare(`UPDATE client_timers SET tz = ?1, alert_time = ?2 WHERE id = ?3`).bind(tz, atime, tid), env.DB.prepare(`DELETE FROM client_timer_alerts WHERE timer_id = ?1`).bind(tid),
+      ...alerts.map((a) => env.DB.prepare(`INSERT INTO client_timer_alerts (id, timer_id, n, u, at, sent) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`).bind(crypto.randomUUID(), tid, a.n, a.u, a.at, a.at <= now ? "passed" : null))];
     if (id) {
       const r = await env.DB.prepare(`UPDATE client_timers SET client = ?1, kind = ?2, start = ?3, due = ?4, all_day = ?5, note = ?6, updated = ?7 WHERE id = ?8`).bind(client, kind, start, due, day, note, now, id).run();
-      return r.meta.changes ? json({ ok: true, id }) : json({ ok: false, error: "That timer was deleted." }, 404);
+      if (!r.meta.changes) return json({ ok: false, error: "That timer was deleted." }, 404);
+      await env.DB.batch(extras(id));
+      return json({ ok: true, id });
     }
     const nid = crypto.randomUUID();
-    await env.DB.prepare(`INSERT INTO client_timers (id, client, kind, start, due, all_day, note, created, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)`).bind(nid, client, kind, start, due, day, note, now).run();
+    await env.DB.batch([env.DB.prepare(`INSERT INTO client_timers (id, client, kind, start, due, all_day, note, created, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)`).bind(nid, client, kind, start, due, day, note, now), ...extras(nid)]);
     return json({ ok: true, id: nid });
   }
-  if (route === "done") { await env.DB.prepare(`UPDATE client_timers SET done_at = ?1, updated = ?2 WHERE id = ?3`).bind(b.done === false ? null : now, now, id).run(); return json({ ok: true }); }
-  if (route === "delete") { await env.DB.prepare(`DELETE FROM client_timers WHERE id = ?1`).bind(id).run(); return json({ ok: true }); }
+  if (route === "done") {
+    if (b.done === false) await env.DB.prepare(`UPDATE client_timer_alerts SET sent = 'passed' WHERE timer_id = ?1 AND sent IS NULL AND at <= ?2`).bind(id, now).run();   // restarted: no burst of old alerts
+    await env.DB.prepare(`UPDATE client_timers SET done_at = ?1, updated = ?2 WHERE id = ?3`).bind(b.done === false ? null : now, now, id).run();
+    return json({ ok: true });
+  }
+  if (route === "delete") { await env.DB.batch([env.DB.prepare(`DELETE FROM client_timer_alerts WHERE timer_id = ?1`).bind(id), env.DB.prepare(`DELETE FROM client_timers WHERE id = ?1`).bind(id)]); return json({ ok: true }); }
   return json({ ok: false, error: "Not found." }, 404);
 }

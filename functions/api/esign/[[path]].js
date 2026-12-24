@@ -77,6 +77,7 @@ export async function onRequest(ctx) {
     if (area === "tick" && m === "POST") {
       await historyDigest(env).catch((e) => console.warn("history digest", e && e.message));
       await analyticsDigest(env).catch((e) => console.warn("analytics digest", e && e.message));
+      try { const { timersTick } = await import("../../_timers.js"); await timersTick(env); } catch (e) { console.log("timers tick:", e.message); }   // backup for the every-minute Worker (cron/timers.js)
       return await tick(env);
     }
     return bad("Not found.", 404);
