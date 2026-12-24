@@ -1,0 +1,120 @@
+/* Admin → Important Timelines: a live countdown square per client deadline (restoration, permit expiry, IRCC request…).
+   Two across on a phone, about six on the screen, more on a computer; overdue and nearest first. The square's outline
+   shrinks as time runs out and changes colour: green, amber (30 days or less), red (7 days or less, or overdue).
+   Name and kind are never cut off: a square grows to fit them. Tap one for its note, Edit, Done and Delete.
+   API: functions/api/timers/[[path]].js. */
+(function () {
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const DAY = 864e5, p2 = (n) => String(n).padStart(2, "0");
+  const ymd = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`, hm = (d) => p2(d.getHours()) + ":" + p2(d.getMinutes());
+  const dueText = (r) => { const d = new Date(r.due); return d.toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" }) + (r.all_day ? "" : ", " + d.toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" })); };
+  const KINDS = ["Restoration of status", "Work permit expiry", "Study permit expiry", "Visitor record expiry", "Passport expiry", "IRCC document request", "Procedural fairness letter reply", "ITA: submit PR application", "PNP deadline", "Biometrics", "Medical exam", "LMIA expiry", "Appeal or judicial review"];
+  let KEY = "", body = null, rows = [], done = null, form = null, open = "", err = "", tick = 0, bIv = 0;
+
+  const css = `.tm-wrap{display:flex;flex-direction:column;gap:12px}.tm-bar{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.tm-b{font:inherit;font-weight:600;font-size:.88rem;padding:9px 15px;border-radius:999px;border:1px solid var(--accent);background:var(--accent);color:var(--surface);cursor:pointer}
+.tm-b.g{background:var(--surface);color:var(--fg);border-color:var(--line)}.tm-b.r{background:var(--surface);color:var(--tm-red);border-color:var(--line)}.tm-b:disabled{opacity:.55}
+.tm-wrap{--tm-red:#c0362c;--tm-amber:#a86a00;--tm-green:#2f7a5c}@media (prefers-color-scheme:dark){.tm-wrap{--tm-red:#ff8b7e;--tm-amber:#f0b54a;--tm-green:#79cfa8}}
+.tm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tm-t{position:relative;min-width:0;font:inherit;color:var(--fg);background:var(--surface);border:0;border-radius:18px;padding:0;display:grid;grid-template-columns:minmax(0,1fr);text-align:center;cursor:pointer}
+.tm-t::before{content:"";padding-top:100%;grid-area:1/1}
+.tm-in{grid-area:1/1;min-width:0;padding:13px 10px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:3px}
+.tm-t svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.tm-t rect{x:3px;y:3px;width:calc(100% - 6px);height:calc(100% - 6px);rx:15px;fill:none;stroke-width:5px;stroke:var(--line)}
+.tm-t rect+rect{stroke:var(--c);stroke-linecap:butt}.tm-t.on{box-shadow:0 0 0 3px var(--accent)}
+.tm-k{font-size:.76rem;font-weight:700;line-height:1.2;color:var(--c);overflow-wrap:anywhere;max-width:100%}.tm-nm{font-size:.93rem;font-weight:700;line-height:1.2;overflow-wrap:anywhere;max-width:100%}
+.tm-d{font-family:var(--display);font-size:2.15rem;font-weight:700;line-height:1;color:var(--c);font-variant-numeric:tabular-nums}.tm-d small{font-family:var(--body);font-size:.8rem;font-weight:700;margin-left:4px}
+.tm-c{font-size:.92rem;font-weight:650;font-variant-numeric:tabular-nums;line-height:1.1}.tm-u{font-size:.74rem;color:var(--muted);line-height:1.2}
+.tm-f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tm-f label{display:flex;flex-direction:column;gap:4px;font-size:.8rem;font-weight:600;color:var(--muted);min-width:0}.tm-f .w{grid-column:1/-1}
+.tm-f input,.tm-f select,.tm-f textarea{font:inherit;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--fg);width:100%;min-width:0}
+.tm-n{color:var(--muted);font-size:.84rem;margin:0;overflow-wrap:anywhere;white-space:pre-wrap}.tm-e{color:var(--tm-red);font-size:.88rem;margin:0}.tm-a{display:flex;gap:8px;flex-wrap:wrap}
+.tm-det{grid-column:1/-1}.tm-old{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--line);padding:9px 0}`;
+  async function call(path, b) {
+    const r = await fetch("/api/timers/" + path, b ? { method: "POST", headers: { "x-admin-key": KEY, "content-type": "application/json" }, body: JSON.stringify(b) } : { headers: { "x-admin-key": KEY } });
+    const j = await r.json().catch(() => ({})); if (!r.ok || !j.ok) throw new Error(j.error || "That didn't work (" + r.status + "). Try again."); return j;
+  }
+
+  /* ---------- the countdown ---------- */
+  function left(r) {
+    const due = Date.parse(r.due), ms = due - Date.now(), a = Math.abs(ms), late = ms < 0, d = Math.floor(a / DAY), s = Math.floor(a / 1000) % 86400;
+    const span = Math.max(1, due - Date.parse(r.start));
+    return { late, d, clock: `${p2(Math.floor(s / 3600))}:${p2(Math.floor(s / 60) % 60)}:${p2(s % 60)}`, pct: late ? 100 : Math.max(2, Math.min(100, (ms / span) * 100)), c: late || ms <= 7 * DAY ? "red" : ms <= 30 * DAY ? "amber" : "green" };
+  }
+  function run() {
+    if (!body || !body.querySelector(".tm-wrap")) return;
+    body.querySelectorAll("[data-tm]").forEach((el) => {
+      const r = rows.find((x) => x.id === el.dataset.tm); if (!r) return; const L = left(r);
+      const set = (s, t) => { const n = el.querySelector(s); if (n.textContent !== t) n.textContent = t; };
+      set(".tm-d b", String(L.d)); set(".tm-d small", (L.d === 1 ? "day" : "days") + (L.late ? " late" : "")); set(".tm-c", L.clock);
+      el.style.setProperty("--c", `var(--tm-${L.c})`); el.querySelector("rect+rect").setAttribute("stroke-dasharray", `${L.pct.toFixed(2)} 100`);
+    });
+  }
+  const tile = (r) => `<button type="button" class="tm-t${open === r.id ? " on" : ""}" data-tm="${esc(r.id)}" aria-expanded="${open === r.id}"><svg aria-hidden="true"><rect/><rect pathLength="100"/></svg><span class="tm-in">
+    <span class="tm-k">${esc(r.kind)}</span><span class="tm-nm">${esc(r.client)}</span><span class="tm-d"><b></b><small></small></span><span class="tm-c"></span><span class="tm-u">${esc(dueText(r))}</span></span></button>`;
+  const detail = (r) => `<div class="wpa-card tm-det"><h3>${esc(r.client)}</h3><p class="tm-n">${esc(r.kind)} · deadline ${esc(dueText(r))}${r.note ? "\n\n" + esc(r.note) : ""}</p>
+    <div class="tm-a"><button class="tm-b" type="button" data-done="${esc(r.id)}">✓ Done</button><button class="tm-b g" type="button" data-edit="${esc(r.id)}">Edit</button><button class="tm-b r" type="button" data-del="${esc(r.id)}">Delete</button></div></div>`;
+
+  /* ---------- add / edit ---------- */
+  function formHtml(f) {
+    const other = f.kind && !KINDS.includes(f.kind), d = f.due ? new Date(f.due) : null;
+    return `<form class="wpa-card" id="tmForm"><h3>${f.id ? "Edit timer" : "Add a timer"}</h3><div class="tm-f">
+      <label class="w">Client's name<input name="client" maxlength="120" autocomplete="off" required value="${esc(f.client || "")}"></label>
+      <label class="w">Kind of timeline<select name="pick">${KINDS.map((k) => `<option${k === f.kind ? " selected" : ""}>${esc(k)}</option>`).join("")}<option value="__o"${other ? " selected" : ""}>Other (type it)</option></select></label>
+      <label class="w" id="tmOther"${other ? "" : " hidden"}>What is it?<input name="kind" maxlength="80" value="${esc(other ? f.kind : "")}" placeholder="e.g. Reply to employer"></label>
+      <label>Deadline date<input name="date" type="date" required value="${d ? ymd(d) : ""}"></label><label>Time (optional)<input name="time" type="time" value="${d && !f.all_day ? hm(d) : ""}"></label>
+      <details class="w"><summary class="tm-n" style="cursor:pointer">Work the deadline out from another date</summary><div class="tm-f" style="margin-top:8px"><label>Counting from<input id="tmFrom" type="date"></label><label>Number of days<input id="tmDays" type="number" min="1" max="3650" inputmode="numeric" placeholder="e.g. 90"></label><p class="tm-n w" id="tmCalc">Pick a date and the days: the deadline above fills in.</p></div></details>
+      <label class="w">Note (optional)<textarea name="note" rows="2" maxlength="1000">${esc(f.note || "")}</textarea></label></div>
+      <p class="tm-e" id="tmErr" role="alert"></p><div class="tm-a"><button class="tm-b" type="submit">${f.id ? "Save changes" : "Start timer"}</button><button class="tm-b g" type="button" id="tmX">Cancel</button></div></form>`;
+  }
+  function wireForm(f) {
+    const F = body.querySelector("#tmForm"), $ = (s) => body.querySelector(s); if (!F) return;
+    F.pick.onchange = () => { const o = F.pick.value === "__o"; $("#tmOther").hidden = !o; if (o) F.kind.focus(); };
+    const calc = () => { const a = $("#tmFrom").value, n = parseInt($("#tmDays").value); if (!a || !(n > 0)) return; const d = new Date(a + "T12:00:00"); d.setDate(d.getDate() + n); F.date.value = ymd(d); $("#tmCalc").textContent = `Deadline: ${d.toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" })}. Check it before you save.`; };
+    $("#tmFrom").onchange = calc; $("#tmDays").oninput = calc;
+    $("#tmX").onclick = () => { form = null; draw(); };
+    F.onsubmit = async (e) => {
+      e.preventDefault(); const t = F.time.value, due = new Date(`${F.date.value}T${t || "23:59:59"}`), kind = F.pick.value === "__o" ? F.kind.value.trim() : F.pick.value, b = F.querySelector("[type=submit]");
+      if (!kind) { $("#tmErr").textContent = "Type what kind of timeline it is."; F.kind.focus(); return; }
+      if (isNaN(due)) { $("#tmErr").textContent = "Enter the deadline date."; return; }
+      if (due < new Date() && !confirm("That deadline has already passed. Save it anyway?")) return;
+      b.disabled = true;
+      try { await call("save", { id: f.id, client: F.client.value, kind, start: f.start, due: due.toISOString(), all_day: !t, note: F.note.value }); form = null; open = ""; await refresh(); }
+      catch (x) { b.disabled = false; $("#tmErr").textContent = x.message; }
+    };
+  }
+
+  /* ---------- screen ---------- */
+  function draw() {
+    if (!body) return;
+    rows.sort((a, b) => a.due.localeCompare(b.due) || a.client.localeCompare(b.client));
+    const o = rows.find((r) => r.id === open);
+    body.innerHTML = `<style>${css}</style><div class="tm-wrap">${form ? formHtml(form) : `<div class="tm-bar"><button class="tm-b" type="button" id="tmAdd">＋ Add a timer</button><span class="tm-n">${rows.length ? `${rows.length} running` : ""}</span></div>`}
+      ${err ? `<p class="tm-e" role="alert">${esc(err)}</p>` : ""}${o ? detail(o) : ""}
+      ${rows.length ? `<div class="tm-grid">${rows.map(tile).join("")}</div>` : form ? "" : `<div class="wpa-empty">No timers yet. Add a client's deadline and its countdown shows here.</div>`}
+      <div><button class="dl" type="button" id="tmOld">${done ? "Hide finished timers" : "Finished timers"}</button></div>
+      ${done ? `<div class="wpa-card">${done.length ? done.map((r) => `<div class="tm-old"><div style="min-width:0"><b>${esc(r.client)}</b><p class="tm-n">${esc(r.kind)} · ${esc(dueText(r))}</p></div><button class="tm-b g" type="button" data-back="${esc(r.id)}">Restart</button></div>`).join("") : `<p class="tm-n">Nothing finished yet.</p>`}</div>` : ""}</div>`;
+    run(); if (form) wireForm(form);
+    const $ = (s) => body.querySelector(s), all = (s, f) => body.querySelectorAll(s).forEach((x) => (x.onclick = () => f(x)));
+    const act = async (path, b) => { err = ""; try { await call(path, b); open = ""; await refresh(); } catch (x) { err = x.message; draw(); } };
+    if ($("#tmAdd")) $("#tmAdd").onclick = () => { form = {}; open = ""; draw(); $("#tmForm").client.focus(); };
+    $("#tmOld").onclick = async () => { if (done) { done = null; return draw(); } try { done = (await call("list?done=1")).rows; } catch (x) { err = x.message; } draw(); };
+    all("[data-tm]", (x) => { if (form) return; open = open === x.dataset.tm ? "" : x.dataset.tm; draw(); const d = $(".tm-det"); if (d) d.scrollIntoView({ block: "nearest" }); });
+    all("[data-edit]", (x) => { form = { ...rows.find((r) => r.id === x.dataset.edit) }; open = ""; draw(); $("#tmForm").scrollIntoView({ block: "nearest" }); });
+    all("[data-done]", (x) => act("done", { id: x.dataset.done })); all("[data-back]", (x) => act("done", { id: x.dataset.back, done: false }));
+    all("[data-del]", (x) => { const r = rows.find((y) => y.id === x.dataset.del); if (confirm(`Delete the ${r.kind} timer for ${r.client}?`)) act("delete", { id: r.id }); });
+  }
+  async function refresh() { rows = (await call("list")).rows; if (done) done = (await call("list?done=1")).rows; draw(); badge(); }
+  async function load(key, el) {
+    KEY = key; body = el; clearInterval(tick); tick = setInterval(run, 1000);
+    if (form && body.querySelector("#tmForm")) return;   // the console's timed refresh: nothing typed is lost
+    try { const l = (await call("list")).rows; if (form && body.querySelector("#tmForm")) return; rows = l; err = ""; } catch (e) { err = "Couldn't refresh the timers: " + e.message; }
+    draw();
+  }
+  // Count on the tool: overdue or due within 7 days.
+  async function badge(key) {
+    if (key) KEY = key;
+    const go = async () => { const t = document.getElementById("tmTab"); if (!t || !KEY) return; try { const j = await call("badge"); t.textContent = "Important Timelines" + (j.n ? ` (${j.n})` : ""); } catch (e) {} };
+    clearInterval(bIv); bIv = setInterval(go, 300000); await go();
+  }
+  function leave() { KEY = ""; rows = []; done = null; form = null; open = ""; clearInterval(tick); clearInterval(bIv); }
+  window.WPTimers = { load, badge, leave };
+})();

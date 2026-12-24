@@ -370,6 +370,7 @@ if(window.__admStart.key) document.body.classList.add("signed");
     <div id="admRecent"></div>
     <nav class="tabs" id="tabs">
       <div class="adm-g" data-g="Clients & files"><div class="adm-gh" role="button" tabindex="0"><span>Clients &amp; files</span><i aria-hidden="true">▾</i></div>
+        <div class="adm-i"><button type="button" data-t="timers" aria-pressed="false" id="tmTab">Important Timelines</button><span class="adm-pin" role="button" tabindex="0" data-pin="timers" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="timers" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="crm" aria-pressed="false">CRM</button><span class="adm-pin" role="button" tabindex="0" data-pin="crm" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="crm" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="intake" aria-pressed="false" id="inTab">Intake forms</button><span class="adm-pin" role="button" tabindex="0" data-pin="intake" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="intake" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="quick" aria-pressed="false" id="qkTab">Temporary forms</button><span class="adm-pin" role="button" tabindex="0" data-pin="quick" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="quick" title="Open in a new window">⧉</span></div>
@@ -477,6 +478,7 @@ async function load(){
     if(tab==="review"){ if(window.WPReview) await window.WPReview.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Final review didn't load. Refresh the page.</div>`; return; }
     if(tab==="fstatus"){ if(window.WPFileStatus) await window.WPFileStatus.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">File status didn't load. Refresh the page.</div>`; return; }
     if(tab==="notices"){ if(window.WPNotices) await window.WPNotices.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Client notices didn't load. Refresh the page.</div>`; return; }
+    if(tab==="timers"){ if(window.WPTimers) await window.WPTimers.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Important Timelines didn't load. Refresh the page.</div>`; return; }
     if(tab==="cdocs"){ if(window.WPClientDocs) await window.WPClientDocs.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Admin info &amp; docs didn't load. Refresh the page.</div>`; return; }
     if(tab==="history"){ if(window.WPHistory) await window.WPHistory.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Client history didn't load. Refresh the page.</div>`; return; }
     if(tab==="cchat"){ if(window.WPClientChat) await window.WPClientChat.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Chats didn't load. Refresh the page.</div>`; return; }
@@ -538,7 +540,7 @@ async function load(){
     $("#wpaBody").innerHTML=`<div class="wpa-empty">Couldn't load data: ${esc(e.message)}</div>`;
   }
 }
-function lock(msg){ KEY=""; document.body.classList.remove("signed"); try{localStorage.removeItem("wp_home_html");}catch(e){} if(window.WPHistory) window.WPHistory.leave(); if(window.WPClientDocs) window.WPClientDocs.leave(); if(window.WPReview) window.WPReview.leave(); if(window.WPClientChat) window.WPClientChat.leave(); if(window.WPScan) window.WPScan.leave(); if(window.WPDocScan) window.WPDocScan.leave(); if(window.WPSmart) window.WPSmart.leave(); if(window.WPDocSum) window.WPDocSum.leave(); if(window.WPLinkSum) window.WPLinkSum.leave(); if(window.WPAiText) window.WPAiText.leave(); if(window.WPPdfTools) window.WPPdfTools.leave(); if(window.WPXfaEditor) window.WPXfaEditor.leave(); if(window.WPMarkets) window.WPMarkets.leave(); if(window.WPInvest) window.WPInvest.leave(); if(window.WPPayAttempts) window.WPPayAttempts.leave(); if(window.WPAlerts) window.WPAlerts.leave(); if(window.WPCrm) window.WPCrm.leave(); if(window.WPLeads) window.WPLeads.leave(); if(window.WPQuick) window.WPQuick.leave(); if(window.WPCards) window.WPCards.leave(); if(window.WPFileStatus) window.WPFileStatus.leave(); if(window.WPNotices) window.WPNotices.leave(); try{sessionStorage.removeItem("wp_admin");localStorage.removeItem("wp_admin_keep");}catch(e){} $("#app").hidden=true; $("#gate").hidden=false; $("#gErr").textContent=msg||""; }
+function lock(msg){ KEY=""; document.body.classList.remove("signed"); try{localStorage.removeItem("wp_home_html");}catch(e){} if(window.WPHistory) window.WPHistory.leave(); if(window.WPClientDocs) window.WPClientDocs.leave(); if(window.WPTimers) window.WPTimers.leave(); if(window.WPReview) window.WPReview.leave(); if(window.WPClientChat) window.WPClientChat.leave(); if(window.WPScan) window.WPScan.leave(); if(window.WPDocScan) window.WPDocScan.leave(); if(window.WPSmart) window.WPSmart.leave(); if(window.WPDocSum) window.WPDocSum.leave(); if(window.WPLinkSum) window.WPLinkSum.leave(); if(window.WPAiText) window.WPAiText.leave(); if(window.WPPdfTools) window.WPPdfTools.leave(); if(window.WPXfaEditor) window.WPXfaEditor.leave(); if(window.WPMarkets) window.WPMarkets.leave(); if(window.WPInvest) window.WPInvest.leave(); if(window.WPPayAttempts) window.WPPayAttempts.leave(); if(window.WPAlerts) window.WPAlerts.leave(); if(window.WPCrm) window.WPCrm.leave(); if(window.WPLeads) window.WPLeads.leave(); if(window.WPQuick) window.WPQuick.leave(); if(window.WPCards) window.WPCards.leave(); if(window.WPFileStatus) window.WPFileStatus.leave(); if(window.WPNotices) window.WPNotices.leave(); try{sessionStorage.removeItem("wp_admin");localStorage.removeItem("wp_admin_keep");}catch(e){} $("#app").hidden=true; $("#gate").hidden=false; $("#gErr").textContent=msg||""; }
 $("#gate").onsubmit=e=>{ e.preventDefault(); KEY=$("#key").value.trim(); if(!KEY) return; WPKey.save(KEY); try{localStorage.setItem("wp_me","1");}catch(x){} start(); };   // wp_me: no "visitor reading" alerts for the admin's own browsing
 $("#out").onclick=()=>lock("");
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=(e)=>{ if(window.WPConsole&&window.WPConsole.intercept(b.dataset.t,e)) return; tab=b.dataset.t; newsEdit=null; drEdit=null; document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-pressed",x===b)); controls(); $("#wpaBody").innerHTML=`<div class="wpa-empty">Loading…</div>`; load(); });
@@ -564,7 +566,7 @@ function start(){ document.body.classList.add("signed");
   if(!atHome()){ $("#admVs").hidden=tab!=="analytics"; const tb=document.querySelector(`#tabs button[data-t="${tab}"]`); if(tb&&!window.WPConsole) $("#admTitle").textContent=tb.textContent.trim(); }
   $("#gate").hidden=true; $("#app").hidden=false;
   if(atHome()) $("#wpaBody").dataset.idle="1"; else { controls(); load(); }
-  clearInterval(iv); iv=setInterval(()=>{ if(!atHome()) load(); },60000); chatStart(); vsStart(); if(window.WPIntake) window.WPIntake.badge(KEY); if(window.WPClientDocs) window.WPClientDocs.badge(KEY); if(window.WPQuick) window.WPQuick.badge(KEY); if(window.WPCards) window.WPCards.badge(KEY); if(window.WPCrm) window.WPCrm.badge(KEY); if(window.WPPartners) window.WPPartners.badge(KEY); if(window.WPLeads) window.WPLeads.badge(KEY); if(window.WPClientChat) window.WPClientChat.badge(KEY); if(window.WPHistory) window.WPHistory.badge(KEY); if(window.WPReview) window.WPReview.badge(KEY); if(window.WPFileStatus) window.WPFileStatus.badge(KEY); if(window.WPNotices) window.WPNotices.badge(KEY); if(window.WPPush) window.WPPush.start(); }
+  clearInterval(iv); iv=setInterval(()=>{ if(!atHome()) load(); },60000); chatStart(); vsStart(); if(window.WPIntake) window.WPIntake.badge(KEY); if(window.WPClientDocs) window.WPClientDocs.badge(KEY); if(window.WPTimers) window.WPTimers.badge(KEY); if(window.WPQuick) window.WPQuick.badge(KEY); if(window.WPCards) window.WPCards.badge(KEY); if(window.WPCrm) window.WPCrm.badge(KEY); if(window.WPPartners) window.WPPartners.badge(KEY); if(window.WPLeads) window.WPLeads.badge(KEY); if(window.WPClientChat) window.WPClientChat.badge(KEY); if(window.WPHistory) window.WPHistory.badge(KEY); if(window.WPReview) window.WPReview.badge(KEY); if(window.WPFileStatus) window.WPFileStatus.badge(KEY); if(window.WPNotices) window.WPNotices.badge(KEY); if(window.WPPush) window.WPPush.start(); }
 /* ---------- Live visitors (unique visitors, Edmonton time; refreshed every 30 seconds) ---------- */
 let vsIv=null; const vsShown={};
 function vsAnim(el,to){ const from=vsShown[el.dataset.k]??0; vsShown[el.dataset.k]=to; const f0=n=>Number(n||0).toLocaleString("en-CA");
@@ -634,7 +636,7 @@ function controls(){
   } else if(tab==="mail"){
     c.innerHTML=`<button class="dl" type="button" id="mlRefresh">Refresh list</button>`;
     $("#mlRefresh").onclick=()=>{ ml.reload=true; load(); };
-  } else if(tab==="history"||tab==="cdocs"||tab==="review"||tab==="fstatus"||tab==="notices"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="leads"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="jobs"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="selfsign"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="docscan"||tab==="xfa"||tab==="markets"||tab==="invest"||tab==="esign"||tab==="payroll"||tab==="payatt"||tab==="alerts"){
+  } else if(tab==="history"||tab==="timers"||tab==="cdocs"||tab==="review"||tab==="fstatus"||tab==="notices"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="leads"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="jobs"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="selfsign"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="docscan"||tab==="xfa"||tab==="markets"||tab==="invest"||tab==="esign"||tab==="payroll"||tab==="payatt"||tab==="alerts"){
     c.innerHTML="";
   } else if(tab==="chat"){
     c.innerHTML=`<span class="chat-live"><i id="chatDot"></i><span id="chatHrs"></span></span>`; chatStatus();
@@ -765,7 +767,7 @@ const place=v=>v.city?`${v.city}, ${v.country||"?"}`:(v.country||(v.tz&&v.tz.spl
 
 function render(){
   const body=$("#wpaBody");
-  if(tab==="history"||tab==="cdocs"||tab==="review"||tab==="fstatus"||tab==="notices"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="selfsign"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="docscan"||tab==="xfa"||tab==="markets"||tab==="invest"||tab==="esign"||tab==="payroll"||tab==="payatt"||tab==="alerts") return;
+  if(tab==="history"||tab==="timers"||tab==="cdocs"||tab==="review"||tab==="fstatus"||tab==="notices"||tab==="cchat"||tab==="crm"||tab==="phones"||tab==="quick"||tab==="cards"||tab==="intake"||tab==="partners"||tab==="pscan"||tab==="smart"||tab==="docsum"||tab==="selfsign"||tab==="linksum"||tab==="aitext"||tab==="pdftools"||tab==="docscan"||tab==="xfa"||tab==="markets"||tab==="invest"||tab==="esign"||tab==="payroll"||tab==="payatt"||tab==="alerts") return;
   if(tab==="interest") return renderInterest(body);
   if(tab==="submissions") return renderSubs(body);
   if(tab==="b2b") return renderB2B(body);
@@ -2006,6 +2008,7 @@ if(KEY) start();
 <script src="/assets/cc-media.js?v=2"></script>
 <script src="/admin/console.js?v=14"></script>
 <script src="/admin/client-docs.js?v=1"></script>
+<script src="/admin/timers.js?v=1"></script>
 <script src="/admin/client-chat.js?v=6"></script>
 <script src="/admin/history.js?v=5"></script>
 <script src="/admin/review.js?v=9"></script>
