@@ -24,6 +24,22 @@
     if (allDay) { const [h, m] = (time || "09:00").split(":"); d.setHours(+h, +m, 0, 0); }
     return d;
   }
+  // Repeats: every rep.n units after the first alert, rep.x more times (0 = until the deadline), never past the deadline.
+  const REPS = [[1, "hours", "every hour"], [1, "days", "every day"], [2, "days", "every 2 days"], [1, "weeks", "every week"], [2, "weeks", "every 2 weeks"], [1, "months", "every month"]], MAXR = 60;
+  const repSay = (r) => (REPS.find((x) => x[0] === r.n && x[1] === r.u) || [0, 0, `every ${r.n} ${r.u}`])[2];
+  function repeats(first, due, rep) {
+    const out = []; if (!rep || !first) return out;
+    for (let k = 1; k <= (rep.x || MAXR); k++) {
+      let d = new Date(first); const n = rep.n * k;
+      if (rep.u === "hours") d = new Date(+first + n * 3600000);
+      else if (rep.u === "months") { const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); }
+      else d.setDate(d.getDate() + n * (rep.u === "weeks" ? 7 : 1));
+      if (d > due) break; out.push(d);
+    }
+    return out;
+  }
+  // What the server keeps for one timer: every alert with its exact time, and the times of its repeats.
+  const build = (A, due, allDay, time) => plain(A).map((a) => { const at = alertAt(due, allDay, a, time); return { ...a, at: at.toISOString(), more: repeats(at, new Date(due), a.rep).map((d) => d.toISOString()) }; });
   const short = (d) => d.toLocaleString("en-CA", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
   let KEY = "", body = null, rows = [], done = null, form = null, open = "", err = "", tick = 0, bIv = 0;
 
@@ -45,7 +61,7 @@
 .tm-f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tm-f label{display:flex;flex-direction:column;gap:4px;font-size:.8rem;font-weight:600;color:var(--muted);min-width:0}.tm-f .w{grid-column:1/-1}
 .tm-f input,.tm-f select,.tm-f textarea{font:inherit;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--fg);width:100%;min-width:0}
 .tm-n{color:var(--muted);font-size:.84rem;margin:0;overflow-wrap:anywhere;white-space:pre-wrap}.tm-e{color:var(--tm-red);font-size:.88rem;margin:0}.tm-a{display:flex;gap:8px;flex-wrap:wrap}
-.tm-al{display:grid;grid-template-columns:72px minmax(0,1fr) 44px;gap:8px;align-items:center}.tm-al+.tm-al{margin-top:10px}.tm-al .tm-n{grid-column:1/-1;margin-top:-3px}.tm-q{display:flex;gap:7px;flex-wrap:wrap}.tm-q button{font:inherit;font-size:.86rem;font-weight:600;padding:8px 13px;border-radius:999px;border:1px solid var(--accent);background:var(--accent-soft);color:var(--fg);cursor:pointer}.tm-x{font:inherit;height:42px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg);cursor:pointer}
+.tm-al{display:grid;grid-template-columns:72px minmax(0,1fr) 44px;gap:8px;align-items:center}.tm-al+.tm-al{margin-top:10px}.tm-al .tm-n{grid-column:1/-1;margin-top:-3px}.tm-rp{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.tm-rp select{flex:1 1 150px;width:auto!important;font-size:15px!important;padding:8px!important}.tm-rp .tm-ck{flex:0 0 auto}.tm-f .tm-rp .tm-ck input{width:66px}.tm-rp .tm-n{flex:1 1 100%;margin:0}.tm-al+.tm-al{border-top:1px solid var(--line);padding-top:12px}.tm-q{display:flex;gap:7px;flex-wrap:wrap}.tm-q button{font:inherit;font-size:.86rem;font-weight:600;padding:8px 13px;border-radius:999px;border:1px solid var(--accent);background:var(--accent-soft);color:var(--fg);cursor:pointer}.tm-x{font:inherit;height:42px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg);cursor:pointer}
 .tm-f .tm-ck{flex-direction:row;align-items:center;gap:8px}.tm-f .tm-ck input{width:auto}.tm-f fieldset{border:1px solid var(--line);border-radius:12px;padding:12px;margin:0;min-width:0}.tm-f legend{font-weight:700;font-size:.88rem;padding:0 4px}
 .tm-det{grid-column:1/-1}.tm-old{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--line);padding:9px 0}`;
   async function call(path, b) {
@@ -71,7 +87,7 @@
   const tile = (r) => `<div class="tm-cell"><button type="button" class="tm-t${open === r.id ? " on" : ""}" data-tm="${esc(r.id)}" aria-expanded="${open === r.id}"><svg aria-hidden="true"><rect/><rect pathLength="100"/></svg><span class="tm-in">
     <span class="tm-k">${esc(r.kind)}</span><span class="tm-nm">${esc(r.client)}</span><span class="tm-d"><b></b><small></small></span><span class="tm-c"></span><span class="tm-u">${esc(dueText(r))}</span></span></button><button type="button" class="tm-bell${(r.alerts || []).length ? "" : " none"}" data-bell="${esc(r.id)}" aria-label="Alerts for ${esc(r.client)}">🔔 ${(r.alerts || []).length ? r.alerts.length + (r.alerts.length === 1 ? " alert" : " alerts") : "Set alerts"}</button></div>`;
   const detail = (r) => `<div class="wpa-card tm-det"><h3>${esc(r.client)}</h3><p class="tm-n">${esc(r.kind)} · deadline ${esc(dueText(r))}${r.note ? "\n\n" + esc(r.note) : ""}</p>
-    <p class="tm-n">🔔 ${(r.alerts || []).length ? r.alerts.map((a) => `${say(a)} before: ${short(new Date(a.at))}${a.sent === "passed" ? " (had already passed)" : a.sent ? " (sent)" : ""}`).join("\n") : "No alerts set. Tap Edit to add some."}</p>
+    <p class="tm-n">🔔 ${(r.alerts || []).length ? r.alerts.map((a) => `${say(a)} before: ${short(new Date(a.at))}${a.sent === "passed" ? " (had already passed)" : a.sent ? " (sent)" : ""}${a.rep ? ((m, nx) => `, then ${repSay(a.rep)} ${a.rep.x ? "for " + a.rep.x + " more" : "until the deadline"}${nx ? ` (${m.length} left, next ${short(new Date(nx.at))})` : ""}`)(a.more.filter((x) => !x.sent), a.more.find((x) => !x.sent)) : ""}`).join("\n") : "No alerts set. Tap Edit to add some."}</p>
     <div class="tm-a"><button class="tm-b" type="button" data-done="${esc(r.id)}">✓ Done</button><button class="tm-b g" type="button" data-edit="${esc(r.id)}">Edit</button><button class="tm-b r" type="button" data-del="${esc(r.id)}">Delete</button></div></div>`;
 
   const QUICK = [[1, "hours"], [1, "days"], [3, "days"], [1, "weeks"], [2, "weeks"], [1, "months"], [2, "months"]].map(([n, u]) => ({ n, u }));
@@ -79,20 +95,26 @@
   function editor(box, addBtn, A, changed) {
     const each = (s, f) => box.querySelectorAll(s).forEach(f);
     const draw = () => {
-      box.innerHTML = A.map((a, i) => `<div class="tm-al"><input type="number" min="1" max="999" inputmode="numeric" value="${esc(a.n)}" data-n="${i}" aria-label="How many"><select data-u="${i}" aria-label="Unit">${Object.keys(UNITS).map((u) => `<option value="${u}"${u === a.u ? " selected" : ""}>${u} before</option>`).join("")}</select><button class="tm-x" type="button" data-rm="${i}" aria-label="Remove this alert">✕</button><p class="tm-n" data-h="${i}"></p></div>`).join("") || `<p class="tm-n">No alerts. Tap one below, or add your own.</p>`;
+      box.innerHTML = A.map((a, i) => `<div class="tm-al"><input type="number" min="1" max="999" inputmode="numeric" value="${esc(a.n)}" data-n="${i}" aria-label="How many"><select data-u="${i}" aria-label="Unit">${Object.keys(UNITS).map((u) => `<option value="${u}"${u === a.u ? " selected" : ""}>${u} before</option>`).join("")}</select><button class="tm-x" type="button" data-rm="${i}" aria-label="Remove this alert">✕</button><p class="tm-n" data-h="${i}"></p>
+        <div class="tm-rp"><select data-r="${i}" aria-label="Repeat"><option value="">🔁 Don't repeat</option>${REPS.map(([n, u, l]) => `<option value="${n} ${u}"${a.rep && a.rep.n === n && a.rep.u === u ? " selected" : ""}>🔁 then ${l}</option>`).join("")}</select>
+        ${a.rep ? `<select data-e="${i}" aria-label="Repeat until"><option value="0">until the deadline</option><option value="1"${a.rep.x ? " selected" : ""}>only for</option></select>${a.rep.x ? `<label class="tm-ck"><input type="number" min="1" max="${MAXR}" inputmode="numeric" value="${esc(a.rep.x)}" data-x="${i}"> more times</label>` : ""}<p class="tm-n" data-hr="${i}"></p>` : ""}</div></div>`).join("") || `<p class="tm-n">No alerts. Tap one below, or add your own.</p>`;
       const Q = QUICK.filter((q) => !A.some((a) => Math.floor(+a.n) === q.n && a.u === q.u));
       if (A.length < MAXA && Q.length) box.insertAdjacentHTML("beforeend", `<p class="tm-n" style="margin:12px 0 6px;font-weight:600">Tap to add</p><div class="tm-q">${Q.map((q) => `<button type="button" data-q="${q.n} ${q.u}">${say(q)}</button>`).join("")}</div>`);
       each("[data-q]", (x) => (x.onclick = () => { const [n, u] = x.dataset.q.split(" "); A.push({ n: +n, u }); draw(); }));
       each("[data-n]", (x) => (x.oninput = () => { A[+x.dataset.n].n = x.value; changed(); }));
       each("[data-u]", (x) => (x.onchange = () => { A[+x.dataset.u].u = x.value; changed(); }));
+      each("[data-r]", (x) => (x.onchange = () => { const a = A[+x.dataset.r], [n, u] = x.value.split(" "); a.rep = x.value ? { n: +n, u, x: a.rep ? a.rep.x : 3 } : null; draw(); }));
+      each("[data-e]", (x) => (x.onchange = () => { A[+x.dataset.e].rep.x = x.value === "1" ? 3 : 0; draw(); }));
+      each("[data-x]", (x) => (x.oninput = () => { A[+x.dataset.x].rep.x = x.value; changed(); }));
       each("[data-rm]", (x) => (x.onclick = () => { A.splice(+x.dataset.rm, 1); draw(); }));
       addBtn.hidden = A.length >= MAXA; changed();
     };
     addBtn.onclick = () => { A.push({ n: 1, u: "days" }); draw(); const l = box.querySelectorAll("[data-n]"); l[l.length - 1].select(); };
     return draw;
   }
-  const okList = (A) => A.every((a) => { const n = Math.floor(+a.n); return n >= 1 && n <= 999; });
-  const plain = (A) => A.map((a) => ({ n: Math.floor(+a.n), u: a.u }));
+  const okList = (A) => A.every((a) => { const n = Math.floor(+a.n); const x = a.rep ? Math.floor(+a.rep.x) : 1; return n >= 1 && n <= 999 && (a.rep && a.rep.x === 0 || x >= 1 && x <= MAXR); });
+  const plain = (A) => A.map((a) => ({ n: Math.floor(+a.n), u: a.u, rep: a.rep ? { n: a.rep.n, u: a.rep.u, x: Math.floor(+a.rep.x) } : null }));
+  const NUM = `Each alert needs a number from 1 to 999, and repeats from 1 to ${MAXR} times.`;
   const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   // Admin → Phone alerts: your usual alerts, right under the Important Timelines tick box (admin/alerts.js).
@@ -109,11 +131,11 @@
     editor($("[data-l]"), $("[data-add]"), A, () => {})();
     $("[data-go]").onclick = () => { location.hash = "tab=timers"; };
     $("[data-save]").onclick = async (e) => {
-      const m = $("[data-msg]"), time = $("[data-t]").value || "09:00"; if (!okList(A)) { m.textContent = "Each alert needs a number from 1 to 999."; return; }
+      const m = $("[data-msg]"), time = $("[data-t]").value || "09:00"; if (!okList(A)) { m.textContent = NUM; return; }
       e.target.disabled = true; let n = 0;
       try {
         USUAL = (await call("usual", { list: plain(A), time })).usual;
-        if ($("[data-all]") && $("[data-all]").checked) for (const r of bare) { await call("save", { ...r, all_day: !!r.all_day, tz: zone(), alert_time: time, alerts: plain(A).map((a) => ({ ...a, at: alertAt(r.due, !!r.all_day, a, time).toISOString() })) }); n++; }
+        if ($("[data-all]") && $("[data-all]").checked) for (const r of bare) { await call("save", { ...r, all_day: !!r.all_day, tz: zone(), alert_time: time, alerts: build(A, r.due, !!r.all_day, time) }); n++; }
         if (n) { await usualCard(key, el); }
         el.querySelector("[data-msg]").textContent = "Saved ✓" + (n ? ` Also set on ${n} timer${n === 1 ? "" : "s"}.` : "");
       } catch (x) { m.textContent = x.message; }
@@ -142,11 +164,13 @@
     F.pick.onchange = () => { const o = F.pick.value === "__o"; $("#tmOther").hidden = !o; if (o) F.kind.focus(); };
     const calc = () => { const a = $("#tmFrom").value, n = parseInt($("#tmDays").value); if (!a || !(n > 0)) return; const d = new Date(a + "T12:00:00"); d.setDate(d.getDate() + n); F.date.value = ymd(d); hints(); $("#tmCalc").textContent = `Deadline: ${d.toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" })}. Check it before you save.`; };
     $("#tmFrom").onchange = calc; $("#tmDays").oninput = calc;
-    const A = (f.id && f.alert_time ? f.alerts || [] : usual().list)   /* a timer whose alerts were never set starts with the usual ones */
-      .map((a) => ({ n: a.n, u: a.u }));
+    const A = (f.id && f.alert_time ? f.alerts || [] : usual().list).map((a) => ({ n: a.n, u: a.u, rep: a.rep ? { ...a.rep } : null }));   /* a timer whose alerts were never set starts with the usual ones */
     const dueNow = () => (F.date.value ? new Date(`${F.date.value}T${F.time.value || "23:59:59"}`) : null);
     const hints = () => { const d = dueNow(); $("#tmAtW").hidden = !!F.time.value || !A.some((a) => /days|weeks|months/.test(a.u));
-      body.querySelectorAll("#tmAl [data-h]").forEach((h) => { const t = d && alertAt(d, !F.time.value, A[+h.dataset.h], F.atime.value); h.textContent = !d ? "" : !t ? "Enter a number from 1 to 999." : t <= new Date() ? short(t) + ": already passed, so it won't be sent" : short(t); }); };
+      body.querySelectorAll("#tmAl [data-h]").forEach((h) => { const t = d && alertAt(d, !F.time.value, A[+h.dataset.h], F.atime.value); h.textContent = !d ? "" : !t ? "Enter a number from 1 to 999." : t <= new Date() ? short(t) + ": already passed, so it won't be sent" : short(t); });
+      body.querySelectorAll("#tmAl [data-hr]").forEach((h) => { const a = plain(A)[+h.dataset.hr], t = d && alertAt(d, !F.time.value, a, F.atime.value); if (!t || !(a.rep.x >= 0)) { h.textContent = ""; return; }
+        const all = repeats(t, d, a.rep), m = all.filter((x) => x > new Date()), D = (x) => (a.rep.u === "hours" ? short(x) : x.toLocaleDateString("en-CA", { month: "short", day: "numeric" }));
+        h.textContent = !m.length ? "No repeats fit before the deadline." : (m.length <= 5 ? "Then " + m.map(D).join(", ") : `Then ${D(m[0])}, ${D(m[1])} … last on ${D(m[m.length - 1])} (${m.length} repeats)`) + (a.rep.x === 0 && all.length === MAXR ? `. The most is ${MAXR}, so it stops there.` : a.rep.x > all.length ? ". The deadline ends it there." : "."); }); };
     const drawAl = editor($("#tmAl"), $("#tmAlAdd"), A, hints);
     drawAl(); F.date.onchange = F.date.oninput = F.time.onchange = F.time.oninput = F.atime.onchange = hints;
     $("#tmX").onclick = () => { form = null; draw(); };
@@ -155,8 +179,8 @@
       if (!kind) { $("#tmErr").textContent = "Type what kind of timeline it is."; F.kind.focus(); return; }
       if (isNaN(due)) { $("#tmErr").textContent = "Enter the deadline date."; return; }
       if (!f.only && due < new Date() && !confirm("That deadline has already passed. Save it anyway?")) return;
-      if (!okList(A)) { $("#tmErr").textContent = "Each alert needs a number from 1 to 999."; return; }
-      const alerts = A.map((a) => { const x = alertAt(due, !t, a, F.atime.value); return { n: Math.floor(+a.n), u: a.u, at: x.toISOString() }; });
+      if (!okList(A)) { $("#tmErr").textContent = NUM; return; }
+      const alerts = build(A, due, !t, F.atime.value);
       b.disabled = true;
       try { if ($("#tmUse").checked) await call("usual", { list: plain(A), time: F.atime.value || "09:00" });
         await call("save", { alerts, alert_time: F.atime.value, tz: zone(), id: f.id, client: F.client.value, kind, start: f.start, due: due.toISOString(), all_day: !t, note: F.note.value }); form = null; open = ""; await refresh(); }

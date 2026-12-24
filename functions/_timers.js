@@ -4,7 +4,10 @@
 import { alert } from "./_telegram.js";
 
 export const UNITS = { minutes: "minute", hours: "hour", days: "day", weeks: "week", months: "month" };
-export const MAX_ALERTS = 10;
+export const MAX_ALERTS = 10, MAX_REPEATS = 60;
+// An alert may repeat: rep = { n, u, x }: every n units, x more times (0 = until the deadline). Each repeat is a row of its
+// own (parent = the alert it belongs to), worked out in the admin's own time zone by admin/timers.js.
+export const cleanRep = (r) => { if (!r) return null; const n = Math.floor(+r.n), x = Math.floor(+r.x); return n >= 1 && n <= 99 && Object.hasOwn(UNITS, r.u) && r.u !== "minutes" && x >= 0 && x <= MAX_REPEATS ? { n, u: r.u, x } : undefined; };
 let ready = null;
 export async function timersTables(env) {
   if (ready === env.DB) return;
@@ -14,13 +17,14 @@ export async function timersTables(env) {
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS client_timer_alerts_due ON client_timer_alerts (sent, at)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS client_timer_meta (k TEXT PRIMARY KEY, v TEXT)`),
   ]);
-  for (const c of ["tz TEXT", "alert_time TEXT"]) { try { await env.DB.prepare(`ALTER TABLE client_timers ADD COLUMN ${c}`).run(); } catch (e) { if (!/duplicate column/i.test(e.message)) throw e; } }
+  for (const c of ["client_timers ADD COLUMN tz TEXT", "client_timers ADD COLUMN alert_time TEXT", "client_timer_alerts ADD COLUMN rep TEXT", "client_timer_alerts ADD COLUMN parent TEXT"]) { try { await env.DB.prepare(`ALTER TABLE ${c}`).run(); } catch (e) { if (!/duplicate column/i.test(e.message)) throw e; } }
   ready = env.DB;
 }
 const plural = (n, u) => `${n} ${UNITS[u]}${n === 1 ? "" : "s"}`;
 export function leftText(a, due, now) {
-  if (now - Date.parse(a.at) < 3600e3) return plural(a.n, a.u);   // on time: in the words it was set with
-  const m = Math.max(1, Math.round((Date.parse(due) - now) / 60000));
+  const onTime = now - Date.parse(a.at) < 3600e3;
+  if (onTime && !a.parent) return plural(a.n, a.u);   // in the words it was set with
+  const m = Math.max(1, Math.round((Date.parse(due) - (onTime ? Date.parse(a.at) : now)) / 60000));
   return m < 120 ? plural(m, "minutes") : m < 2880 ? plural(Math.floor(m / 60), "hours") : plural(Math.floor(m / 1440), "days");
 }
 function dueText(t) {
@@ -31,7 +35,7 @@ export async function timersTick(env, now = Date.now()) {
   await timersTables(env);
   const iso = new Date(now).toISOString();
   await env.DB.prepare(`INSERT INTO client_timer_meta (k, v) VALUES ('tick', ?1) ON CONFLICT(k) DO UPDATE SET v = excluded.v`).bind(iso).run();
-  const rows = (await env.DB.prepare(`SELECT a.id, a.timer_id, a.n, a.u, a.at, t.client, t.kind, t.due, t.all_day, t.tz FROM client_timer_alerts a JOIN client_timers t ON t.id = a.timer_id
+  const rows = (await env.DB.prepare(`SELECT a.id, a.timer_id, a.n, a.u, a.at, a.parent, t.client, t.kind, t.due, t.all_day, t.tz FROM client_timer_alerts a JOIN client_timers t ON t.id = a.timer_id
     WHERE a.sent IS NULL AND a.at <= ?1 AND t.done_at IS NULL ORDER BY a.at DESC LIMIT 100`).bind(iso).all()).results;
   const told = new Set(); let n = 0;
   for (const a of rows) {

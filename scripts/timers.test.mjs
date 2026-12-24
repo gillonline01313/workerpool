@@ -37,5 +37,13 @@ test("several overdue at once: one message; bad alerts refused; delete clears th
 test("tick needs no key and gives nothing away", async () => assert.deepEqual(await api("tick", {}, ""), { s: 200, ok: true, sent: 0 }));
 test("usual alerts are kept for every device", async () => {
   assert.equal((await api("list")).usual, null); assert.equal((await api("usual", { list: [{ n: 0, u: "days" }] })).s, 400);
-  await api("usual", { list: [{ n: 2, u: "weeks" }], time: "08:15" }); assert.deepEqual((await api("list")).usual, { list: [{ n: 2, u: "weeks" }], time: "08:15" });
+  await api("usual", { list: [{ n: 2, u: "weeks" }], time: "08:15" }); assert.deepEqual((await api("list")).usual, { list: [{ n: 2, u: "weeks", rep: null }], time: "08:15" });
+});
+test("repeating alerts: each one is sent, with the time really left", async () => {
+  const due = at(10), D = Date.parse(due), t = (d) => new Date(D - d * 864e5).toISOString(), rep = { n: 1, u: "days", x: 3 };
+  const { id } = await api("save", { client: "Rep Sample", kind: "Restoration of status", due, alerts: [{ n: 7, u: "days", at: t(7), rep, more: [t(6), t(5), t(4)] }] }), before = events().length;
+  let a = (await api("list")).rows.find((x) => x.id === id).alerts; assert.equal(a.length, 1); assert.deepEqual(a[0].rep, rep); assert.equal(a[0].more.length, 3);
+  for (const d of [7, 6, 5, 4]) assert.equal(await timersTick(env, D - d * 864e5 + 50000), 1); assert.equal(await timersTick(env, D - 3 * 864e5), 0);
+  assert.deepEqual(events().slice(before).map((e) => e.title.match(/(\d+ days) left/)[1]), ["7 days", "6 days", "5 days", "4 days"]);
+  for (const bad of [{ rep: { n: 0, u: "days", x: 1 }, more: [t(6)] }, { rep, more: [t(-1)] }]) assert.equal((await api("save", { client: "a", kind: "b", due, alerts: [{ n: 7, u: "days", at: t(7), ...bad }] })).s, 400);
 });
