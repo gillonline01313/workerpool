@@ -86,6 +86,44 @@ export async function recentFiles(env, userId, row) {
   // only files with something real in them, and never another family member's
   return r.results.filter((x) => (x.submitted || (!x.copied && (x.progress || 0) >= 25)) && formOf(x) && (!mine || sameApplicant(parse(x.data), mine) !== false)).map(brief);
 }
+// Two names for one person: every word of the shorter one is in the longer one ("Asha Kaur" / "Asha Devi Kaur").
+export function nameMatches(a, b) {
+  const x = words(a).split(" ").filter(Boolean), y = words(b).split(" ").filter(Boolean), [s, l] = x.length <= y.length ? [x, y] : [y, x];
+  return s.length > 0 && s.every((w) => l.includes(w));
+}
+// New-link box: recent files of the account with this email that are for the named person. others: names on its other files.
+export async function filesFor(env, email, name) {
+  const u = await env.DB.prepare(`SELECT id, name FROM users WHERE lower(email) = ?1`).bind(String(email || "").trim().toLowerCase().slice(0, 160)).first();
+  if (!u) return { account: null, rows: [], others: [] };
+  const all = await recentFiles(env, u.id), hit = (r) => !words(name) || nameMatches(r.name || u.name, name), other = all.filter((r) => !hit(r));
+  // an account seen only through a partner firm is that firm's client: say nothing about it
+  const firm = await env.DB.prepare(`SELECT SUM(partner_id IS NOT NULL) AS f, SUM(partner_id IS NULL) AS o FROM intakes WHERE user_id = ?1`).bind(u.id).first();
+  return { account: firm && firm.f && !firm.o ? null : u.name || "", rows: all.filter(hit), others: [...new Set(other.map((r) => r.name || u.name))] };
+}
+// New-link box: clients whose name or email contains every typed word. Looks at accounts, applicants on forms (a spouse on
+// someone's account has that account's email) and earlier personal links. One row per person and email.
+export async function findClients(env, q) {
+  const t = String(q || "").toLowerCase().trim().split(/\s+/).filter(Boolean).slice(0, 5);
+  if (t.join("").length < 2) return [];
+  const has = (col) => t.map((_, i) => `lower(${col}) LIKE ?${i + 1} ESCAPE '\\'`).join(" AND "), args = t.map((w) => `%${w.slice(0, 60).replace(/[\\%_]/g, "\\$&")}%`);
+  const app = `CASE WHEN json_valid(i.data) THEN trim(COALESCE(json_extract(i.data, '$.personal.given_names'), '') || ' ' || COALESCE(json_extract(i.data, '$.personal.family_name'), '')) ELSE '' END`;
+  const all = async (sql) => (await env.DB.prepare(sql).bind(...args).all()).results;
+  const [forms, users, links] = await Promise.all([
+    all(`SELECT * FROM (SELECT ${app} AS name, u.email, u.name AS acct, i.updated AS at FROM intakes i JOIN users u ON u.id = i.user_id WHERE i.partner_id IS NULL) WHERE name != '' AND ${has("name || ' ' || email")} ORDER BY at DESC LIMIT 30`),
+    all(`SELECT u.name, u.email, u.name AS acct FROM users u WHERE ${has("COALESCE(u.name, '') || ' ' || u.email")}
+      AND NOT (EXISTS (SELECT 1 FROM intakes i WHERE i.user_id = u.id AND i.partner_id IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM intakes i WHERE i.user_id = u.id AND i.partner_id IS NULL)) ORDER BY u.name LIMIT 30`),
+    all(`SELECT label AS name, email, NULL AS acct FROM intake_invites WHERE partner_id IS NULL AND email IS NOT NULL AND ${has("COALESCE(label, '') || ' ' || email")} ORDER BY created DESC LIMIT 30`),
+  ]);
+  const out = [];
+  for (const r of [...forms, ...users, ...links]) {
+    const email = String(r.email || "").toLowerCase(); if (!email) continue;
+    if (!out.some((x) => x.email === email && (nameMatches(x.name, r.name) || !words(r.name)))) out.push({ name: r.name || "", email, acct: r.acct && !nameMatches(r.acct, r.name) ? r.acct : "" });
+  }
+  const starts = (x) => (words(x.name).startsWith(words(q)) ? 0 : 1);
+  const top = out.sort((a, b) => starts(a) - starts(b)).slice(0, 10);
+  await Promise.all(top.map(async (x) => { const f = (await filesFor(env, x.email, x.name)).rows[0]; x.recent = f ? { form: f.form, days: f.days } : null; }));
+  return top;
+}
 // Shown on an opened form the client hasn't submitted yet, until the admin copies or says no.
 export async function offerFor(env, r) {
   if (r.partner_id || r.copied || r.copy_no || r.submitted || r.status === "submitted") return [];

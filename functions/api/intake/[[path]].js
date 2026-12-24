@@ -12,7 +12,7 @@ import { buildCompleteFile, planCompleteFile, answersJson, flatName, otherName, 
 import { rootFolder, makeFolder, upload as driveUpload, folderAlive } from "../../_gdrive.js";
 import { openReturn, listReturns, pubReturn, secTitles, sendBack, returnAction, closeReturns } from "../../_intake_return.js";
 import { ensureIntake } from "../../_partners.js";
-import { copyRoutes, offerFor, recentFiles, copiesOf } from "../../_intake_copy.js";
+import { copyRoutes, offerFor, findClients, filesFor, copiesOf } from "../../_intake_copy.js";
 import { noticeFrom, mailAsFirmOr } from "../../_ptools.js";
 import { ensureLive, clientPing, clientRead, clientReply, adminLive, adminSeen, adminNudge } from "../../_intake_live.js";
 import { intakeStarted, intakeSubmitted, intakeUploaded, intakeReopened, checkLink } from "../../_telegram.js";
@@ -442,10 +442,6 @@ async function admin({ request, env }, route, m, sc) {
       FROM intake_invites v WHERE archived = 0 AND partner_id IS NULL ORDER BY created DESC LIMIT 500`).all();
     return json({ ok: true, rows: rows.results.map((r) => { const d = parse(r.data); delete r.data; return { ...r, name: applicantName(d), phone: (d.contact || {}).phone || "", email: (d.contact || {}).email || "" }; }), invites: invites.results });
   }
-  if (route === "copy-find" && m === "GET") { // a client typed into the new-link box: their recent files, by account email
-    const u = await env.DB.prepare(`SELECT id, name FROM users WHERE lower(email) = ?1`).bind((url.searchParams.get("email") || "").trim().toLowerCase().slice(0, 160)).first();
-    return json({ ok: true, rows: u ? visibleTo(sc, await recentFiles(env, u.id)) : [] });
-  }
   if (route === "rcics" && m === "GET") return json({ ok: true, rows: await rcicList(env) });
   if (["live", "item", "final", "zip"].includes(route) && m === "GET" && !(await byId(url.searchParams.get("id")))) return NF();
   if (route === "live" && m === "GET") { // live status and the message thread, polled while the admin has the form open
@@ -512,6 +508,8 @@ async function admin({ request, env }, route, m, sc) {
     await env.DB.prepare(`DELETE FROM rcic_profiles WHERE id = ?1`).bind(str(b.rcic, 40)).run();
     return json({ ok: true, rows: await rcicList(env) });
   }
+  if (route === "client-find") return json({ ok: true, rows: await findClients(env, str(b.q, 120)) });          // new-link box: pick a client by name or email
+  if (route === "copy-find") return json({ ok: true, ...(await filesFor(env, str(b.email, 160), str(b.name, 120))) }); // … and their recent files to copy
   if (route === "copy-plan" || route === "copy" || route === "copy-no") return await copyRoutes(env, route, b, { json, own: (x) => own(sc, x), site: site(env), send: (rc, to, subject, text) => sendR(env, rc, to, subject, text) });
   if (route === "invite") {
     const fk = str(b.f, 40);

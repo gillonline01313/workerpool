@@ -1,5 +1,6 @@
 /* Admin → Intake forms: use a client's recent file for another application (server: functions/_intake_copy.js).
    WPIntakeCopy.offer(el, rows, to)  the question on an opened form or in the new-link box: copy, or start fresh
+   WPIntakeCopy.picker(input, pick)  names and emails of known clients under a box in the new-link form, as the admin types
    WPIntakeCopy.open({ from, to, f }) the copy window: what goes across, what is left out and why, what the client still has to give */
 (function () {
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -11,6 +12,8 @@
 .ikc-r{display:grid;grid-template-columns:22px 1fr;gap:4px 10px;padding:9px 0;border-top:1px solid var(--line);align-items:start;cursor:pointer;font-size:.9rem}.ikc-r input{width:18px;height:18px;margin:1px 0 0}
 .ikc-r small{display:block;color:var(--muted);overflow-wrap:anywhere}.ikc-r small.w{color:#b45309}.ikc ul{margin:4px 0 0;padding-left:20px;font-size:.88rem}.ikc summary{cursor:pointer;font-weight:600;font-size:.88rem}
 .ikc-need{border:1px solid var(--line);border-left:4px solid #b45309;border-radius:10px;padding:12px 14px}.ikc-ft{position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--line);padding:12px 18px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ikc-pk{position:relative;display:block}.ikc-ls{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 4px);max-height:300px;overflow:auto;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);font-weight:400}
+.ikc-ls>div{padding:10px 12px;border-top:1px solid var(--line);cursor:pointer;font-size:.9rem;overflow-wrap:anywhere}.ikc-ls>div:first-child{border-top:0}.ikc-ls>div[aria-selected=true]{background:var(--accent-soft,rgba(63,122,112,.14))}.ikc-ls small{display:block;color:var(--muted)}.ikc-ls small.y{color:var(--accent);font-weight:600}.ikc-ls>p{margin:0;padding:10px 12px;font-size:.85rem;color:var(--muted)}
 .ikc-of{border-left:4px solid var(--accent)}.ikc-of p{margin:4px 0 10px}`;
   function addCss() { if (document.getElementById("ikcCss")) return; const s = document.createElement("style"); s.id = "ikcCss"; s.textContent = css; document.head.appendChild(s); }
 
@@ -84,5 +87,33 @@
     }
     draw(); if (q.f || q.to) plan();
   }
-  window.WPIntakeCopy = { init: (h) => { H = h; }, offer, open };
+  let pid = 0;
+  function picker(inp, pick) {
+    addCss();
+    const wrap = document.createElement("span"), ls = document.createElement("div"); wrap.className = "ikc-pk"; ls.className = "ikc-ls"; ls.id = "ikcLs" + ++pid; ls.hidden = true; ls.setAttribute("role", "listbox"); ls.setAttribute("aria-label", "Clients");
+    inp.replaceWith(wrap); wrap.append(inp, ls); for (const [k, v] of [["role", "combobox"], ["aria-expanded", "false"], ["aria-controls", ls.id], ["aria-autocomplete", "list"]]) inp.setAttribute(k, v);
+    let rows = [], at = -1, t = 0, seq = 0;
+    const show = (on) => { ls.hidden = !on; inp.setAttribute("aria-expanded", String(on)); if (!on) { at = -1; inp.removeAttribute("aria-activedescendant"); } };
+    const mark = () => { [...ls.querySelectorAll("[role=option]")].forEach((x, i) => { x.setAttribute("aria-selected", String(i === at)); if (i === at) { x.scrollIntoView({ block: "nearest" }); inp.setAttribute("aria-activedescendant", x.id); } }); };
+    const take = (i) => { const c = rows[i]; if (!c) return; seq++; clearTimeout(t); show(false); pick(c); };
+    const look = async () => {
+      const q = inp.value.trim(), my = ++seq; if (q.length < 2) return show(false);
+      let r; try { r = (await H.post("client-find", { q })).rows; } catch (e) { return show(false); }
+      if (my !== seq || document.activeElement !== inp) return;
+      rows = r; at = -1;
+      ls.innerHTML = r.map((c, i) => `<div role="option" id="${ls.id}_${i}" data-i="${i}" aria-selected="false"><b>${esc(c.name || "(no name)")}</b><small>${esc(c.email)}${c.acct ? ` · on ${esc(c.acct)}'s account` : ""}</small>${c.recent ? `<small class="y">Can copy: ${esc(c.recent.form)}, ${ago(c.recent.days)}</small>` : ""}</div>`).join("") || `<p>No known client matches. Type the email yourself.</p>`;
+      show(true);
+    };
+    inp.addEventListener("input", () => { seq++; clearTimeout(t); t = setTimeout(look, 250); });
+    inp.addEventListener("focus", () => { if (!ls.hidden || inp.value.trim().length < 2) return; clearTimeout(t); t = setTimeout(look, 150); });
+    inp.addEventListener("blur", () => { clearTimeout(t); setTimeout(() => show(false), 150); });
+    inp.addEventListener("keydown", (e) => {
+      if (ls.hidden) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (rows.length) at = (at + (e.key === "ArrowDown" ? 1 : -1) + rows.length + (at < 0 && e.key === "ArrowUp" ? 1 : 0)) % rows.length; mark(); }
+      else if (e.key === "Enter" && at >= 0) { e.preventDefault(); take(at); } else if (e.key === "Escape") show(false);
+    });
+    ls.addEventListener("mousedown", (e) => e.preventDefault());   // keep the box focused so the tap lands
+    ls.addEventListener("click", (e) => { e.preventDefault(); const o = e.target.closest("[data-i]"); if (o) take(+o.dataset.i); });
+  }
+  window.WPIntakeCopy = { init: (h) => { H = h; }, offer, open, picker };
 })();
