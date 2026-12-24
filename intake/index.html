@@ -243,7 +243,7 @@ window.addEventListener("beforeunload", (e) => { if (dirty) { flush(); e.prevent
 
 /* ---------- start ---------- */
 async function boot() {
-  if (qs.get("r")) return reqPage(qs.get("r"));
+  if (qs.get("r") && !link.form && !link.code) return reqPage(qs.get("r"));   // with ?f= or ?i=, r is the RCIC, not a document request
   if (link.code || link.form) {
     const r = await api(`/api/intake/link?${link.code ? "i=" + encodeURIComponent(link.code) : "f=" + encodeURIComponent(link.form)}`);
     if (!r.ok) { view.innerHTML = `<div class="card"><h2>Link not available</h2><p style="margin:0">${esc(r.j.error || "This link doesn't work.")}</p><p class="saved" style="margin:0">If someone sent you this link, ask them for a new one.</p></div>`; chat(null, ""); return; }
