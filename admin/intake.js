@@ -77,6 +77,8 @@
 .ik-mis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px 28px;font-size:.88rem}
 .ik-mis h4{margin:0 0 6px;font-size:.96rem}.ik-mis ul{margin:4px 0 10px;padding-left:20px}.ik-mis li{margin:3px 0;overflow-wrap:anywhere}.ik-mis summary{cursor:pointer;color:var(--muted);margin-top:6px}
 @media (prefers-color-scheme:dark){.ik-tn.warn{background:#33281b;color:#e3b27c}}
+.ik-dlg{border:1px solid var(--line);border-radius:16px;padding:20px;width:min(420px,calc(100vw - 32px));box-sizing:border-box;background:var(--surface);color:var(--fg);font-size:.92rem}.ik-dlg::backdrop{background:rgba(0,0,0,.45)}
+.ik-dlg form{display:flex;flex-direction:column;gap:12px}.ik-dlg h3,.ik-dlg p{margin:0;overflow-wrap:anywhere}.ik-dlg label{display:flex;flex-direction:column;gap:6px;font-weight:600}.ik-dlg input{font-size:16px}.ik-dlg button:disabled{opacity:.45;cursor:not-allowed}
 .ik-rm{color:#b42318!important}@media (prefers-color-scheme:dark){.ik-rm{color:#ff8b7e!important}}
 .ik-doc .n{min-width:0;overflow-wrap:anywhere}
 .ik-miss{background:#f6ebdc;color:#5a3a12;border-radius:12px;padding:12px 14px;font-size:.86rem}
@@ -294,14 +296,27 @@
     rm("[data-rmsent]", (b) => delSent(b.dataset.rmsent));
   }
   // Delete, from the list or from an open form. Answers true once it's deleted, false if the admin changed their mind.
+  // Nothing is deleted until "delete" is typed in the box (capitals or not).
+  function askDelete(title, text) {
+    return new Promise((done) => {
+      const d = document.createElement("dialog"); d.className = "ik-dlg"; d.setAttribute("aria-labelledby", "ikDlgT");
+      d.innerHTML = `<form method="dialog"><h3 id="ikDlgT">${esc(title)}</h3><p>${esc(text)}</p><label>Type delete to confirm<input class="ik-in" id="ikDlgI" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+        <div class="ik-acts"><button class="ik-btn red" type="submit" id="ikDlgGo" disabled>Delete</button><button class="ik-btn g" type="button" id="ikDlgX">Cancel</button></div></form>`;
+      const i = d.querySelector("#ikDlgI"), go = d.querySelector("#ikDlgGo"), ok = () => i.value.trim().toLowerCase() === "delete"; let yes = false;
+      i.oninput = () => { go.disabled = !ok(); };
+      d.querySelector("form").onsubmit = (e) => { e.preventDefault(); if (ok()) { yes = true; d.close(); } };
+      d.querySelector("#ikDlgX").onclick = () => d.close();
+      d.onclose = () => { d.remove(); done(yes); };
+      document.body.appendChild(d); d.showModal(); i.focus();
+    });
+  }
   async function delForm(r, name, files) {
-    if (!confirm(`Permanently delete ${name}'s form and all ${files} files?${r.invite_code && !r.partner_id ? " The personal link you sent stops working too." : ""} This can't be undone.`)) return false;
-    if (prompt("Type DELETE to confirm") !== "DELETE") return false;
+    if (!(await askDelete("Delete this form?", `Permanently delete ${name}'s form and all ${files} files?${r.invite_code && !r.partner_id ? " The personal link you sent stops working too." : ""} This can't be undone.`))) return false;
     await post("delete", { id: r.id }); return true;
   }
   async function delSent(code) {
     const v = invite(code); if (!v) return false;
-    if (!confirm(`Delete the ${formName(v.form_key)} form sent to ${v.label || v.email || "this client"}? The link stops working. This can't be undone.`)) return false;
+    if (!(await askDelete("Delete this form?", `Delete the ${formName(v.form_key)} form sent to ${v.label || v.email || "this client"}? The link stops working. This can't be undone.`))) return false;
     await post("invite-delete", { code }); return true;
   }
   /* ---------- a form that was sent but not started: who it went to, whether they opened it, and what it asks ---------- */
