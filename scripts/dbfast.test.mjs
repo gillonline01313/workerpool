@@ -42,3 +42,18 @@ test("Intake forms' setup on a ready database: a handful of trips, not dozens", 
   const { ensureIntake: again } = await import("../functions/_partners.js?fresh"); const raw2 = d1(raw.db); await again({ DB: fastDb(raw2) });
   console.log(`trips before ${slow}, now ${raw2.log.length}`); assert.ok(slow > 45 && raw2.log.length < 10, raw2.log.join("\n"));
 });
+test("the layout is kept between fresh copies; an old answer is safe", async () => {
+  const m = new Map(); globalThis.caches = { open: async () => ({ match: async (k) => m.get(k)?.clone(), put: async (k, r) => void m.set(k, r), delete: async (k) => m.delete(k) }) };
+  try {
+    const raw = d1(); raw.db.exec("CREATE TABLE a (id TEXT, b TEXT)"); const make = "CREATE TABLE IF NOT EXISTS a (id TEXT)", reads = (x) => x.log.filter((q) => /pragma_table_info/.test(q)).length;
+    await fastDb(raw).prepare(make).run(); assert.equal(reads(raw), 1); assert.equal(m.size, 1);
+    const two = d1(raw.db); await fastDb(two).prepare(make).run(); await assert.rejects(fastDb(two).prepare("ALTER TABLE a ADD COLUMN b TEXT").run(), /duplicate column name/); assert.equal(two.log.length, 0);
+    raw.db.exec("CREATE TABLE late (id TEXT); ALTER TABLE a ADD COLUMN c TEXT");   // added elsewhere since
+    const three = d1(raw.db), f = fastDb(three); await assert.rejects(f.prepare("ALTER TABLE a ADD COLUMN c TEXT").run(), /duplicate column name/);
+    await f.prepare("CREATE TABLE IF NOT EXISTS late (id TEXT)").run(); await f.prepare("CREATE TABLE IF NOT EXISTS late (id TEXT)").run(); assert.equal(reads(three), 1);
+    const four = d1(raw.db); await fastDb(four).prepare("CREATE TABLE IF NOT EXISTS late (id TEXT)").run(); assert.equal(four.log.length, 0, "the kept answer was refreshed");
+    await fastDb(four).prepare("DROP TABLE late").run(); await new Promise((r) => setTimeout(r, 5)); assert.equal(m.size, 0);
+    const five = d1(raw.db); await fastDb(five).prepare("CREATE TABLE IF NOT EXISTS late (id TEXT)").run(); assert.ok(raw.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'late'").get());
+    globalThis.caches = { open: async () => { throw new Error("no cache"); } }; const six = d1(raw.db); await fastDb(six).prepare(make).run(); assert.equal(reads(six), 1);
+  } finally { delete globalThis.caches; }
+});
