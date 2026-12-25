@@ -77,6 +77,7 @@
 .ik-mis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px 28px;font-size:.88rem}
 .ik-mis h4{margin:0 0 6px;font-size:.96rem}.ik-mis ul{margin:4px 0 10px;padding-left:20px}.ik-mis li{margin:3px 0;overflow-wrap:anywhere}.ik-mis summary{cursor:pointer;color:var(--muted);margin-top:6px}
 @media (prefers-color-scheme:dark){.ik-tn.warn{background:#33281b;color:#e3b27c}}
+.ik-rm{color:#b42318!important}@media (prefers-color-scheme:dark){.ik-rm{color:#ff8b7e!important}}
 .ik-doc .n{min-width:0;overflow-wrap:anywhere}
 .ik-miss{background:#f6ebdc;color:#5a3a12;border-radius:12px;padding:12px 14px;font-size:.86rem}
 .ik-miss ul{margin:6px 0 0;padding-left:18px;max-height:200px;overflow:auto}
@@ -131,12 +132,13 @@
   async function load(key, el) {
     KEY = key; body = el; addCss();
     if (S.busy) return;
+    if (S.sent && !S.open && body.querySelector("#ikSent")) return;   // reading a sent form: the minute refresh leaves it alone
     const ask = S.open ? null : call("list"); if (ask) ask.catch(() => {});   // asked for while the form settings load
     await cfg(); if (S.busy) return;
-    if (ask && S.list && !S.open && !body.querySelector("#ikLinkWrap")) draw();   // coming back: the last list at once, then the fresh one
+    if (ask && S.list && !S.open && !S.sent && !body.querySelector("#ikLinkWrap")) draw();   // coming back: the last list at once, then the fresh one
     if (S.open) { if (!S.item) await openItem(S.open); else if (!body.querySelector("#ikBack")) drawItem(); return; }   // keep the open form steady during the minute refresh
     try { S.list = await (ask || call("list")); } catch (e) { body.innerHTML = `<div class="wpa-empty">Couldn't load intake forms: ${esc(e.message)}</div>`; return; }
-    if (body.querySelector("#ikLinkWrap")) drawList(); else draw();
+    if (S.sent) openSent(S.sent); else if (body.querySelector("#ikLinkWrap")) drawList(); else draw();
     badge();
   }
   function catalogHtml() {
@@ -227,15 +229,15 @@
             + (r.partial && r.status === "submitted" ? ` <span class="ik-badge edit" title="${r.missing_n || 0} required items missing">Partial</span>` : "");
           return `<tr class="ik-row${isNew ? " new" : ""}" data-open="${r.id}" tabindex="0"><td>${badge}</td><td>${esc(r.name || "(name not entered)")}${r.partner_id ? `<br><span class="ik-badge sub" title="Sent by a partner firm">Partner: ${esc(r.partner_firm || "firm")}</span>` : ""}${r.invite_label ? `<br><span class="ik-note">Link: ${esc(r.invite_label)}</span>` : ""}</td>
             <td>${esc(formName(r.form_key))}</td><td>${esc(r.acct_name)}<br><span class="ik-note">${esc(r.acct_email)} · ${esc(r.acct_phone)}</span></td>
-            <td><span class="ik-meter"><i style="width:${r.progress || 0}%"></i></span>${r.progress || 0}%</td><td>${r.files}${r.reqs_open ? `<br><span class="ik-badge edit" title="Document request waiting for the client">Requested</span>` : ""}</td><td>${r.submitted ? when(r.resubmitted || r.submitted) : `<span class="ik-note">Last saved ${when(r.updated)}</span>`}</td></tr>`; }).join("")}
+            <td><span class="ik-meter"><i style="width:${r.progress || 0}%"></i></span>${r.progress || 0}%</td><td>${r.files}${r.reqs_open ? `<br><span class="ik-badge edit" title="Document request waiting for the client">Requested</span>` : ""}</td><td>${r.submitted ? when(r.resubmitted || r.submitted) : `<span class="ik-note">Last saved ${when(r.updated)}</span>`}<br><button class="dl ik-rm" type="button" data-rm="${r.id}">Delete</button></td></tr>`; }).join("")}
       </tbody></table></div>` : `<div class="wpa-empty">${S.filter === "new" ? "No new submissions. Forms clients submit appear here, highlighted, until you open them." : "Nothing here yet."}</div>`}</div>`;
   }
   function sentRowHtml(r) {
     const badge = r.opens ? `<span class="ik-badge away" title="Opened ${r.opens}× · last ${esc(when(r.last_open))}">Opened · not started</span>` : `<span class="ik-badge" title="The client hasn't opened the link yet">Link sent</span>`;
-    return `<tr class="ik-row"><td>${badge}</td><td>${esc(r.name || "(no name)")}${r.note ? `<br><span class="ik-note">${esc(r.note)}</span>` : ""}</td>
+    return `<tr class="ik-row" data-sent="${esc(r.code)}" tabindex="0"><td>${badge}</td><td>${esc(r.name || "(no name)")}${r.note ? `<br><span class="ik-note">${esc(r.note)}</span>` : ""}</td>
       <td>${esc(formName(r.form_key))}</td><td>${r.email ? `<span class="ik-note">${esc(r.email)}</span>` : `<span class="ik-note">No account yet</span>`}</td>
       <td><span class="ik-meter"><i style="width:0%"></i></span>0%</td><td>0</td>
-      <td><span class="ik-note">Sent ${when(r.created)}</span><br><button class="dl" type="button" data-cp="${esc(site() + "/intake/?i=" + r.code)}">Copy link</button></td></tr>`;
+      <td><span class="ik-note">Sent ${when(r.created)}</span><br><button class="dl" type="button" data-cp="${esc(site() + "/intake/?i=" + r.code)}">Copy link</button> <button class="dl ik-rm" type="button" data-rmsent="${esc(r.code)}">Delete</button></td></tr>`;
   }
   function draw() {
     body.innerHTML = `<div class="ik-wrap">${catalogHtml()}<div id="ikLinkWrap">${linkHtml()}</div><div id="ikList">${listHtml()}</div></div>`;
@@ -251,7 +253,7 @@
       body.querySelectorAll("[data-pick]").forEach((x) => x.setAttribute("aria-pressed", x === b)); body.querySelector("#ikLinkWrap").innerHTML = linkHtml(); wire();
       const l = body.querySelector("#ikLink"); if (l) l.scrollIntoView({ behavior: "smooth", block: "nearest" }); });
     body.querySelectorAll("[data-copy]").forEach((b) => b.onclick = () => copy(document.getElementById(b.dataset.copy).value, b));
-    body.querySelectorAll("[data-cp]").forEach((b) => b.onclick = () => copy(b.dataset.cp, b));
+    body.querySelectorAll("[data-cp]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); copy(b.dataset.cp, b); });
     body.querySelectorAll("[data-arch]").forEach((b) => b.onclick = async () => { if (!confirm("Turn off this personal link? Forms already started stay.")) return; await post("invite-archive", { code: b.dataset.arch }); S.list = await call("list"); body.querySelector("#ikLinkWrap").innerHTML = linkHtml(); wire(); });
     // a client with a recent file: ask whether to copy it before making a blank link (admin/intake-copy.js)
     const findCopy = async () => {
@@ -284,7 +286,44 @@
     fillRcic();
     body.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { S.filter = b.dataset.f; drawList(); });
     const q = body.querySelector("#ikQ"); if (q) q.oninput = (e) => { S.q = e.target.value; const pos = e.target.selectionStart; drawList(); const n = body.querySelector("#ikQ"); n.focus(); n.setSelectionRange(pos, pos); };
-    body.querySelectorAll("[data-open]").forEach((tr) => { tr.onclick = () => openItem(tr.dataset.open); tr.onkeydown = (e) => { if (e.key === "Enter") openItem(tr.dataset.open); }; });
+    const rowOpens = (tr, go) => { tr.onclick = go; tr.onkeydown = (e) => { if (e.key === "Enter" && e.target === tr) go(); }; };
+    body.querySelectorAll("[data-open]").forEach((tr) => rowOpens(tr, () => openItem(tr.dataset.open)));
+    body.querySelectorAll("[data-sent]").forEach((tr) => rowOpens(tr, () => openSent(tr.dataset.sent)));
+    const rm = (sel, f) => body.querySelectorAll(sel).forEach((b) => b.onclick = async (e) => { e.stopPropagation(); b.disabled = true; try { if (await f(b)) { S.list = await call("list"); draw(); badge(); return; } } catch (x) { alert("Couldn't delete it: " + x.message); } b.disabled = false; });
+    rm("[data-rm]", (b) => { const r = S.list.rows.find((x) => x.id === b.dataset.rm); return delForm(r, r.name || r.acct_name || "this client", r.files || 0); });
+    rm("[data-rmsent]", (b) => delSent(b.dataset.rmsent));
+  }
+  // Delete, from the list or from an open form. Answers true once it's deleted, false if the admin changed their mind.
+  async function delForm(r, name, files) {
+    if (!confirm(`Permanently delete ${name}'s form and all ${files} files?${r.invite_code && !r.partner_id ? " The personal link you sent stops working too." : ""} This can't be undone.`)) return false;
+    if (prompt("Type DELETE to confirm") !== "DELETE") return false;
+    await post("delete", { id: r.id }); return true;
+  }
+  async function delSent(code) {
+    const v = invite(code); if (!v) return false;
+    if (!confirm(`Delete the ${formName(v.form_key)} form sent to ${v.label || v.email || "this client"}? The link stops working. This can't be undone.`)) return false;
+    await post("invite-delete", { code }); return true;
+  }
+  /* ---------- a form that was sent but not started: who it went to, whether they opened it, and what it asks ---------- */
+  const invite = (code) => ((S.list && S.list.invites) || []).find((v) => v.code === code);
+  function openSent(code) {
+    const v = invite(code); S.sent = v ? code : null; if (!v) return draw();
+    const f = C.FORMS[v.form_key], link = site() + "/intake/?i=" + v.code, wa = `https://wa.me/?text=${encodeURIComponent(`Please fill your ${formName(v.form_key)} form here: ${link}`)}`;
+    const docs = f ? f.docs.filter((x) => x.r && !x.if) : [], some = f ? f.docs.length - docs.length : 0;
+    body.innerHTML = `<div class="ik-wrap"><div><button class="dl" type="button" id="ikBack">← All intake forms</button></div>
+      <div class="wpa-card wide" id="ikSent"><div><small class="ik-note">${esc(formName(v.form_key))}</small><h3 style="font-size:1.3rem">${esc(v.label || "(no name)")}</h3></div>
+        <div class="ik-miss">${v.opens ? "The client opened the link but hasn't started the form." : "The client hasn't opened the link yet."} Their answers and documents show here once they start.</div>
+        <dl class="ik-dl"><dt>Client's email</dt><dd>${v.email ? `<a href="mailto:${esc(v.email)}">${esc(v.email)}</a>` : "Not entered"}</dd><dt>Private note</dt><dd>${esc(v.note || "None")}</dd><dt>Link made</dt><dd>${when(v.created)}</dd>
+          <dt>Opened</dt><dd>${v.opens ? `${v.opens}× · last ${when(v.last_open)}` : "Not yet"}</dd></dl>
+        <div class="ik-url"><input readonly id="ikSentL" value="${esc(link)}" aria-label="Client's personal link"><button class="ik-btn" type="button" data-copy="ikSentL">Copy link</button><a class="ik-btn g" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a></div>
+        <div class="ik-acts">${f ? `<a class="ik-btn g" href="${esc(`${site()}/intake/?f=${encodeURIComponent(v.form_key)}`)}" target="_blank" rel="noopener">View the blank form ↗</a>` : ""}<button class="ik-btn g" type="button" id="ikCdocs">📁 Admin info &amp; docs</button></div></div>
+      ${f ? `<div class="wpa-card wide"><h3>What this form asks</h3><div class="ik-mis"><section><h4>Sections (${f.sections.length})</h4><ul>${f.sections.map((x) => `<li>${esc(x.title)}</li>`).join("")}</ul></section>
+        <section><h4>Documents always needed (${docs.length})</h4>${docs.length ? `<ul>${docs.map((x) => `<li>${esc(x.l)}</li>`).join("")}</ul>` : ""}${some ? `<span class="ik-note">${some} more ${some === 1 ? "is" : "are"} optional or depend on their answers.</span>` : ""}</section></div></div>` : ""}
+      <div class="wpa-card wide"><h3>Manage</h3><div class="ik-acts"><button class="ik-btn red" type="button" id="ikSentDel">Delete this form and its link</button></div></div></div>`;
+    const $ = (s) => body.querySelector(s); scrollTo(0, 0);
+    $("#ikBack").onclick = back; $("#ikCdocs").onclick = () => { location.hash = "cdocs=invite_" + v.code; };
+    $("[data-copy]").onclick = (e) => copy(link, e.target);
+    $("#ikSentDel").onclick = async (e) => { e.target.disabled = true; try { if (await delSent(code)) return back(); } catch (x) { alert("Couldn't delete it: " + x.message); } e.target.disabled = false; };
   }
   async function copy(text, btn) {
     try { await navigator.clipboard.writeText(text); } catch (e) { const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); }
@@ -413,9 +452,9 @@
     return out.join("\n");
   }
   async function openItem(id) {
-    if (S.last !== id) { topTab = "docs"; S.last = id; } S.open = id; S.item = null; S.busy = true; S.reqOpen = false; S.reqMade = null;
+    if (S.last !== id) { topTab = "docs"; S.last = id; } S.open = id; S.sent = null; S.item = null; S.busy = true; S.reqOpen = false; S.reqMade = null;
     body.innerHTML = `<div class="wpa-empty">Opening…</div>`;
-    try { S.item = await call("item?id=" + encodeURIComponent(id)); } catch (e) { S.busy = false; S.open = null; body.innerHTML = `<div class="wpa-empty">Couldn't open it: ${esc(e.message)}</div>`; return; }
+    try { S.item = await call("item?id=" + encodeURIComponent(id)); } catch (e) { S.busy = false; S.open = null; body.innerHTML = `<div class="ik-wrap"><div><button class="dl" type="button" id="ikBack">← All intake forms</button></div><div class="wpa-empty">Couldn't open it: ${esc(e.message)}</div></div>`; body.querySelector("#ikBack").onclick = back; return; }
     S.busy = false; drawItem(); badge();
     const r = S.list && S.list.rows.find((x) => x.id === id); if (r && !r.admin_seen && r.status === "submitted") r.admin_seen = new Date().toISOString();
   }
@@ -461,7 +500,10 @@
   }
   function drawItem() {
     const { row: r, docs, missing } = S.item, asked = new Set(S.item.asked || []), form = C.formOf(r, S.item.extra, asked);
-    if (!form) { body.innerHTML = `<div class="wpa-empty">Unknown form ${esc(r.form_key)}.</div>`; return; }
+    if (!form) {   // a kind of form the site no longer has: it can still be left or deleted
+      body.innerHTML = `<div class="ik-wrap"><div><button class="dl" type="button" id="ikBack">← All intake forms</button></div><div class="wpa-empty">This form's type (${esc(r.form_key)}) is no longer on the site, so its answers can't be shown.</div><div><button class="ik-btn red" type="button" id="ikDel">Delete form and all files permanently</button></div></div>`;
+      body.querySelector("#ikBack").onclick = back; body.querySelector("#ikDel").onclick = async () => { try { if (await delForm(r, C.applicantName(r.data) || r.acct_name, docs.length)) back(); } catch (e) { alert(e.message); } }; return;
+    }
     const A = answers(form, r.data), d = r.data, c = d.contact || {}, name = C.applicantName(d) || "(name not entered)";
     if (window.WPRecent) window.WPRecent.client("intake", r.id, name, formName(r.form_key));
     const sec = (s) => `<div class="ik-sec"><h4>${esc(s.title)}</h4>${s.reps ? (s.reps.length ? s.reps.map((p, i) => `<div class="ik-rep"><div class="ik-note" style="font-weight:700;margin-bottom:4px">${i + 1}</div><dl class="ik-dl">${p.map(([l, v]) => `<dt>${esc(l)}</dt><dd>${esc(v)}</dd>`).join("")}</dl></div>`).join("") : `<span class="ik-note">None</span>`)
@@ -549,7 +591,7 @@
     $("#ikUnread").onclick = async () => { await post("unseen", { id: r.id }); back(); };
     wireReq(r, form);
     wireRet(r);
-    $("#ikDel").onclick = async () => { if (!confirm(`Permanently delete ${name}'s form and all ${docs.length} files? This can't be undone.`)) return; if (prompt('Type DELETE to confirm') !== "DELETE") return; await post("delete", { id: r.id }); back(); };
+    $("#ikDel").onclick = async () => { try { if (await delForm(r, name, docs.length)) back(); } catch (e) { alert("Couldn't delete it: " + e.message); } };
   }
   /* ---------- live status and messages (functions/_intake_live.js) ---------- */
   // Editing → the message pops up as a chat on the client's form page. Away / Filling → it's emailed (and pops up the next
@@ -756,10 +798,10 @@
       <p class="m">Confidential client information. WorkerPool.</p><script>onload=()=>print()<\/script></body></html>`);
     w.document.close();
   }
-  async function back() { stopLive(); S.open = null; S.item = null; body.innerHTML = `<div class="wpa-empty">Loading…</div>`; try { S.list = await call("list"); } catch (e) {} draw(); badge(); }
-  function leave() { stopLive(); S.open = null; S.item = null; }
+  async function back() { stopLive(); S.open = null; S.sent = null; S.item = null; body.innerHTML = `<div class="wpa-empty">Loading…</div>`; try { S.list = await call("list"); } catch (e) {} draw(); badge(); }
+  function leave() { stopLive(); S.open = null; S.sent = null; S.item = null; }
 
-  function focus(id) { S.open = id; S.item = null; }   // CRM → open this form when the tab loads
+  function focus(id) { S.sent = null; S.open = id; S.item = null; }   // CRM → open this form when the tab loads
   window.WPIntake = { load, badge, leave, focus };
 })();
 try { const k = sessionStorage.getItem("wp_admin"); if (k) window.WPIntake.badge(k); } catch (e) {}

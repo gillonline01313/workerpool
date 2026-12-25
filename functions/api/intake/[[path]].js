@@ -535,6 +535,12 @@ async function admin({ request, env }, route, m, sc) {
     await env.DB.prepare(`UPDATE intake_invites SET archived = 1 WHERE code = ?1`).bind(str(b.code, 40)).run();
     return json({ ok: true });
   }
+  if (route === "invite-delete") { // a form sent but not started: the link and its record go. Partner firms' links are paid for, so not theirs.
+    const code = str(b.code, 40), x = await env.DB.prepare(`DELETE FROM intake_invites WHERE code = ?1 AND partner_id IS NULL AND NOT EXISTS (SELECT 1 FROM intakes WHERE invite_code = ?1)`).bind(code).run();
+    if (x.meta.changes) return json({ ok: true });
+    const started = await env.DB.prepare(`SELECT 1 AS y FROM intakes WHERE invite_code = ?1`).bind(code).first();
+    return started ? json({ ok: false, error: "The client has just started this form. Refresh the list, then delete the form itself." }, 409) : json({ ok: false, error: "This link was already deleted." }, 404);
+  }
   const r = await env.DB.prepare(`SELECT * FROM intakes WHERE id = ?1`).bind(str(b.id, 60)).first();
   if (!r || !own(sc, r)) return json({ ok: false, error: "Not found." }, 404);
   if (route.startsWith("drive-")) return await toDrive(env, r, route, b);
@@ -610,7 +616,10 @@ async function admin({ request, env }, route, m, sc) {
     const docs = await env.DB.prepare(`SELECT r2_key FROM intake_docs WHERE intake_id = ?1`).bind(r.id).all();
     if (env.RESUMES) for (const d of docs.results) await env.RESUMES.delete(d.r2_key).catch(() => {});
     if (env.RESUMES && r.final_key) await env.RESUMES.delete(r.final_key).catch(() => {});
-    await env.DB.batch([env.DB.prepare(`DELETE FROM intake_docs WHERE intake_id = ?1`).bind(r.id), env.DB.prepare(`DELETE FROM intakes WHERE id = ?1`).bind(r.id)]);
+    await env.DB.batch([env.DB.prepare(`DELETE FROM intake_docs WHERE intake_id = ?1`).bind(r.id), ...["intake_msgs", "intake_requests", "intake_returns"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE intake_id = ?1`).bind(r.id)),
+      env.DB.prepare(`DELETE FROM intakes WHERE id = ?1`).bind(r.id),
+      // its personal link too, or the form would come back on the list as "Opened · not started"
+      env.DB.prepare(`DELETE FROM intake_invites WHERE code = ?1 AND partner_id IS NULL AND NOT EXISTS (SELECT 1 FROM intakes WHERE invite_code = ?1)`).bind(r.invite_code || "")]);
     return json({ ok: true });
   }
   return json({ ok: false, error: "Not found." }, 404);
