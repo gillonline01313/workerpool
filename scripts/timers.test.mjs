@@ -47,3 +47,16 @@ test("repeating alerts: each one is sent, with the time really left", async () =
   assert.deepEqual(events().slice(before).map((e) => e.title.match(/(\d+ days) left/)[1]), ["7 days", "6 days", "5 days", "4 days"]);
   for (const bad of [{ rep: { n: 0, u: "days", x: 1 }, more: [t(6)] }, { rep, more: [t(-1)] }]) assert.equal((await api("save", { client: "a", kind: "b", due, alerts: [{ n: 7, u: "days", at: t(7), ...bad }] })).s, 400);
 });
+test("personal events: same tool, kept apart from clients' deadlines", async () => {
+  const P = { board: "personal" }, n0 = (await api("list")).rows.length, b0 = (await api("badge")).n, soon = new Date(Date.now() + 60000).toISOString();
+  const { id } = await api("save", { ...P, client: "Mom's birthday", kind: "Birthday", due: at(2), alerts: [{ n: 1, u: "days", at: soon }] });
+  assert.equal((await api("list")).rows.length, n0); assert.equal((await api("badge")).n, b0); assert.equal((await api("badge?board=personal")).n, 1);
+  assert.deepEqual((await api("list?board=personal")).rows.map((x) => x.client), ["Mom's birthday"]);
+  assert.equal((await api("list?board=personal")).usual, null); await api("usual", { ...P, list: [{ n: 3, u: "days" }] });
+  assert.equal((await api("list")).usual.list[0].n, 2); assert.equal((await api("list?board=personal")).usual.list[0].n, 3);
+  const before = events().length; assert.equal(await timersTick(env, Date.now() + 61000), 1); assert.equal(events().length, before);
+  const e = db.prepare("SELECT title, body, url FROM admin_events WHERE tab = 'personal'").all(); assert.equal(e.length, 1); assert.match(e[0].title, /1 day left: Mom's birthday/); assert.match(e[0].body, /Birthday\nDate: /); assert.equal(e[0].url, "/admin/#tab=personal");
+  await api("save", { ...P, id, client: "Mom's 60th", kind: "Birthday", due: at(3) }); assert.equal((await api("list?board=personal")).rows[0].client, "Mom's 60th");
+  await api("done", { ...P, id }); assert.equal((await api("list?done=1&board=personal")).rows.length, 1); assert.ok(!(await api("list?done=1")).rows.some((x) => x.id === id));
+  assert.equal((await api("save", { ...P, kind: "a", due: at(1) })).error, "Enter the event.");
+});
