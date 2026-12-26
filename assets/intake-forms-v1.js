@@ -647,7 +647,7 @@ const SP_EXT = {
     { k: "pal", l: "Provincial or territorial attestation letter (PAL/TAL)", r: 1, if: "study.pal=Yes" },
     { k: "enrolment", l: "Current enrolment letter showing expected completion date", r: 1 },
     { k: "transcripts", l: "Transcripts for every term studied in Canada", r: 1 },
-    { k: "language", l: "Language test result (IELTS, TEF, TCF, PTE, CELPIP, TOEFL or Duolingo)", h: "If you have one. Upload the full score report showing every band, not only the overall score." },
+    { k: "language", l: "Language test result (IELTS, TEF, TCF, PTE, CELPIP, TOEFL or Duolingo)", r: 1, h: "Upload the full score report showing every band, not only the overall score. If you don't have a result, you can still submit the form without it." },
     { k: "tuition_receipt", l: "Tuition fee receipts", r: 1 },
     { k: "caq", l: "Quebec acceptance certificate (CAQ)", r: 1, if: "study.quebec=Yes" },
     { k: "gap_letter", l: "Letter from your school confirming any leave, part-time term or schedule change", if: "history.fulltime=No" },
