@@ -35,7 +35,7 @@ test("dropping or renaming a table is noticed", async () => {
 });
 test("if the layout can't be read, everything runs as before", async () => {
   const raw = d1(), p = raw.prepare; raw.prepare = (s) => { if (/pragma_table_info/.test(s)) return { all: async () => { throw new Error("no"); } }; return p(s); };
-  const f = fastDb(raw); await f.prepare("CREATE TABLE IF NOT EXISTS a (id TEXT)").run(); await f.prepare("CREATE TABLE IF NOT EXISTS a (id TEXT)").run(); assert.equal(raw.log.length, 2);
+  const f = fastDb(raw); await f.prepare("CREATE TABLE IF NOT EXISTS a (id TEXT)").run(); await f.prepare("CREATE TABLE IF NOT EXISTS a (id TEXT)").run(); assert.equal(raw.log.filter((q) => /^CREATE/.test(q)).length, 2);
 });
 test("Intake forms' setup on a ready database: a handful of trips, not dozens", async () => {
   const raw = d1(); await ensureIntake({ DB: raw }); const slow = raw.log.length;
@@ -52,8 +52,20 @@ test("the layout is kept between fresh copies; an old answer is safe", async () 
     const three = d1(raw.db), f = fastDb(three); await assert.rejects(f.prepare("ALTER TABLE a ADD COLUMN c TEXT").run(), /duplicate column name/);
     await f.prepare("CREATE TABLE IF NOT EXISTS late (id TEXT)").run(); await f.prepare("CREATE TABLE IF NOT EXISTS late (id TEXT)").run(); assert.equal(reads(three), 1);
     const four = d1(raw.db); await fastDb(four).prepare("CREATE TABLE IF NOT EXISTS late (id TEXT)").run(); assert.equal(four.log.length, 0, "the kept answer was refreshed");
-    await fastDb(four).prepare("DROP TABLE late").run(); await new Promise((r) => setTimeout(r, 5)); assert.equal(m.size, 0);
+    await fastDb(four).prepare("DROP TABLE late").run(); await new Promise((r) => setTimeout(r, 5)); assert.equal(m.size, 0); assert.equal(raw.db.prepare("SELECT COUNT(*) n FROM wp_layout").get().n, 0);
     const five = d1(raw.db); await fastDb(five).prepare("CREATE TABLE IF NOT EXISTS late (id TEXT)").run(); assert.ok(raw.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'late'").get());
-    globalThis.caches = { open: async () => { throw new Error("no cache"); } }; const six = d1(raw.db); await fastDb(six).prepare(make).run(); assert.equal(reads(six), 1);
+    globalThis.caches = { open: async () => { throw new Error("no cache"); } }; const six = d1(raw.db); await fastDb(six).prepare(make).run(); assert.equal(reads(six), 0, "the database row still answers"); assert.equal(six.log.length, 1);
+  } finally { delete globalThis.caches; }
+});
+test("another Cloudflare location (its own empty cache) reads one row, not the layout", async () => {
+  const place = () => { const m = new Map(); globalThis.caches = { open: async () => ({ match: async (k) => m.get(k)?.clone(), put: async (k, r) => void m.set(k, r), delete: async (k) => m.delete(k) }) }; return m; };
+  const full = (x) => x.log.filter((q) => /pragma_table_info/.test(q)).length, make = "CREATE TABLE IF NOT EXISTS a (id TEXT)";
+  try {
+    const raw = d1(); raw.db.exec("CREATE TABLE a (id TEXT)"); place(); await fastDb(raw).prepare(make).run(); assert.equal(full(raw), 1);
+    const m = place(), two = d1(raw.db); await fastDb(two).prepare(make).run(); assert.deepEqual(two.log, ["SELECT v, at FROM wp_layout WHERE k = 1"]); assert.equal(m.size, 1);
+    raw.db.exec("ALTER TABLE a ADD COLUMN z TEXT"); place(); const three = d1(raw.db); await assert.rejects(fastDb(three).prepare("ALTER TABLE a ADD COLUMN z TEXT").run(), /duplicate column/);
+    place(); const four = d1(raw.db); await assert.rejects(fastDb(four).prepare("ALTER TABLE a ADD COLUMN z TEXT").run(), /duplicate column/); assert.equal(four.log.length, 1, "corrected for everyone");
+    raw.db.exec("UPDATE wp_layout SET at = at - 90000000"); place(); const five = d1(raw.db); await fastDb(five).prepare(make).run(); assert.equal(full(five), 1, "read again after a day");
+    raw.db.exec("UPDATE wp_layout SET v = 'broken'"); place(); const six = d1(raw.db); await fastDb(six).prepare(make).run(); assert.equal(full(six), 1);
   } finally { delete globalThis.caches; }
 });

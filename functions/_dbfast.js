@@ -6,9 +6,11 @@
      CREATE TABLE / INDEX IF NOT EXISTS   there already: done, no trip
      ALTER TABLE … ADD COLUMN             there already: the same "duplicate column name" error D1 gives (callers rely on it)
    Reading the layout costs about 2,900 "rows read" (the free D1 plan has 5 million a day), and Cloudflare starts fresh copies
-   of the code hundreds of times a day, so the answer is also kept for an hour in Cloudflare's cache (names only, no client
-   data). An old answer is safe: something added since just looks missing, so its CREATE / ALTER runs, D1 says it's there, and
-   the layout is read again. A statement that changes the layout always skips the kept answer.
+   of the code hundreds of times a day, in many places. So the answer (names only, no client data) is kept twice:
+     1. in Cloudflare's cache for an hour, separately in each Cloudflare location: free;
+     2. in one database row, wp_layout, for a day, shared by every location: 1 row read.
+   An old answer is safe: something added since just looks missing, so its CREATE / ALTER runs, D1 says it's there, and the
+   kept answer is corrected. A DROP or RENAME deletes it. After dropping a table by hand, also: DELETE FROM wp_layout.
    If the layout can't be read, everything runs as before. Tests: node --test scripts/dbfast.test.mjs */
 const N = "[\"`\\[]?(\\w+)[\"`\\]]?";
 const TABLE = new RegExp(`^\\s*CREATE\\s+TABLE\\s+IF\\s+NOT\\s+EXISTS\\s+${N}`, "i");
@@ -18,14 +20,25 @@ const OTHER = /^\s*(?:DROP|ALTER|CREATE)\s/i;   // changes the layout in another
 const LAYOUT = `SELECT m.type AS k, m.name AS n, NULL AS c FROM sqlite_master m WHERE m.type IN ('table', 'index')
   UNION ALL SELECT 'col', m.name, p.name FROM sqlite_master m JOIN pragma_table_info(m.name) p
   WHERE m.type = 'table' AND m.name NOT LIKE '\\_cf%' ESCAPE '\\' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\'`;
-const KEEP = 3600, KEY = "https://workerpool.ca/__db-layout-v1";
-async function kept() {   // → the kept layout, or null (also where there is no cache: tests, *.pages.dev)
-  try { const r = await (await caches.open("wp-db-layout")).match(KEY); const a = r && (await r.json()); return Array.isArray(a) && a.length ? new Set(a) : null; } catch (e) { return null; }
+const KEEP = 3600, KEEP_ROW = 86400e3, KEY = "https://workerpool.ca/__db-layout-v1";
+const box = () => caches.open("wp-db-layout");
+const names = (a) => (Array.isArray(a) && a.length ? new Set(a) : null);
+async function toCache(set) { try { await (await box()).put(KEY, new Response(JSON.stringify([...set]), { headers: { "content-type": "application/json", "cache-control": `max-age=${KEEP}` } })); } catch (e) {} }
+async function kept(raw) {   // → the kept layout, or null
+  try { const r = await (await box()).match(KEY), a = r && names(await r.json()); if (a) return a; } catch (e) {}   // no cache in tests and on *.pages.dev
+  try {
+    const row = await raw.prepare("SELECT v, at FROM wp_layout WHERE k = 1").first(), age = row ? Date.now() - row.at : -1;
+    const a = age >= 0 && age < KEEP_ROW ? names(JSON.parse(row.v)) : null; if (a) await toCache(a); return a;
+  } catch (e) { return null; }   // no such table yet
 }
-async function keep(set) {
-  try { await (await caches.open("wp-db-layout")).put(KEY, new Response(JSON.stringify([...set]), { headers: { "content-type": "application/json", "cache-control": `max-age=${KEEP}` } })); } catch (e) {}
+async function keep(raw, set, at) {
+  await toCache(set);
+  try { await raw.batch([raw.prepare("CREATE TABLE IF NOT EXISTS wp_layout (k INTEGER PRIMARY KEY, v TEXT, at INTEGER)"), raw.prepare("INSERT INTO wp_layout (k, v, at) VALUES (1, ?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v, at = excluded.at").bind(JSON.stringify([...set]), at)]); } catch (e) {}
 }
-const forget = () => { try { caches.open("wp-db-layout").then((c) => c.delete(KEY)).catch(() => {}); } catch (e) {} };   // after a DROP or RENAME
+async function forget(raw) {   // after a DROP or RENAME
+  try { await (await box()).delete(KEY); } catch (e) {}
+  try { await raw.prepare("DELETE FROM wp_layout").run(); } catch (e) {}
+}
 const DONE = () => ({ success: true, results: [], meta: { duration: 0, changes: 0, last_row_id: 0, rows_read: 0, rows_written: 0, changed_db: false } });
 const low = (s) => String(s).toLowerCase();
 
@@ -40,25 +53,32 @@ const wrapped = new WeakMap();
 export function fastDb(raw) {
   if (!raw || typeof raw.prepare !== "function" || raw.__fast) return raw;
   if (wrapped.has(raw)) return wrapped.get(raw);
-  let have = null, changed = false;   // changed: this copy altered the layout, so the kept answer is out of date
+  let have = null, readAt = 0, changed = false;   // changed: this copy altered the layout, so the kept answer is out of date
   // Set of what exists. Only the finished answer is shared: a request can't wait on another request's query.
   const layout = async () => {
     if (have) return have;
     try {
-      if (!changed) { const k = await kept(); if (k) return (have = k); }
-      const s = new Set();
+      if (!changed) { const k = await kept(raw); if (k) return (have = k); }
+      const s = new Set(); readAt = Date.now();
       for (const r of (await raw.prepare(LAYOUT).all()).results) s.add(r.k === "table" ? "t:" + low(r.n) : r.k === "index" ? "i:" + low(r.n) : `c:${low(r.n)}.${low(r.c)}`);
       have = s; changed = false;
-      if (s.size) await keep(s);
+      if (s.size) await keep(raw, s, readAt);
     } catch (e) { return new Set(); }
     return have;
   };
-  const ran = (d) => { if (d.kind === "table" || d.kind === "other") { have = null; changed = true; if (d.kind === "other") forget(); } else if (have) have.add(d.key); };   // a new table brings columns with it
+  // After a setup statement really ran. A new table brings columns with it, so the layout is read again when next needed.
+  const ran = async (d) => {
+    if (d.kind === "table" || d.kind === "other") { have = null; changed = true; if (d.kind === "other") await forget(raw); }
+    else if (have && !have.has(d.key)) { have.add(d.key); await keep(raw, have, readAt || Date.now()); }
+  };
   const dup = (d) => new Error(`D1_ERROR: duplicate column name: ${d.name}: SQLITE_ERROR`);
   function setup(sql, d) {
     const go = (how) => async (...a) => {
       if (d.kind !== "other" && (await layout()).has(d.key)) { if (d.kind === "col") throw dup(d); return how === "first" ? null : how === "raw" ? [] : DONE(); }
-      const r = await raw.prepare(sql)[how](...a); ran(d); return r;
+      let r;
+      try { r = await raw.prepare(sql)[how](...a); }
+      catch (e) { if (d.kind === "col" && /duplicate column/i.test(e.message || "")) await ran(d); throw e; }   // it was there: the kept answer was old
+      await ran(d); return r;
     };
     const st = { __d: d, __sql: sql, bind: () => st, run: go("run"), all: go("all"), first: go("first"), raw: go("raw") };
     return st;
@@ -74,10 +94,10 @@ export function fastDb(raw) {
         if (d && d.kind !== "other" && L.has(d.key)) { if (d.kind === "col") throw dup(d); out[i] = DONE(); return; }
         send.push(d ? raw.prepare(s.__sql) : s); at.push(i);
       });
-      if (send.length) { const r = await raw.batch(send); at.forEach((i, j) => { out[i] = r[j]; if (list[i].__d) ran(list[i].__d); }); }
+      if (send.length) { const r = await raw.batch(send); for (const [j, i] of at.entries()) { out[i] = r[j]; if (list[i].__d) await ran(list[i].__d); } }
       return out;
     },
-    exec: (q) => { have = null; changed = true; forget(); return raw.exec(q); },
+    exec: async (q) => { const r = await raw.exec(q); have = null; changed = true; await forget(raw); return r; },
     dump: () => raw.dump(),
     withSession: (...a) => raw.withSession(...a),
   };
