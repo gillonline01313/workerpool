@@ -84,9 +84,16 @@
 .qk-rep:first-of-type{border-top:0;margin-top:0;padding-top:0}
 .qk-doc{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:.86rem;flex-wrap:wrap}
 .qk-doc:last-child{border-bottom:0}
-.qk-miss{background:#f6ebdc;color:#5a3a12;border-radius:12px;padding:12px 14px;font-size:.86rem}
-.qk-miss ul{margin:6px 0 0;padding-left:18px;max-height:200px;overflow:auto}
-@media (prefers-color-scheme:dark){.qk-miss{background:#33281b;color:#f0d8b8}.qk-bd.warn{background:#33281b;color:#e3b27c}}
+#qkForm{scroll-margin-top:80px}
+.qk-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:6px 0 12px}
+.qk-tabs button{font:inherit;font-size:.92rem;font-weight:600;background:none;border:0;border-bottom:3px solid transparent;color:var(--muted);padding:10px 12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center;margin-bottom:-1px}
+.qk-tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
+.qk-tn{font-size:.74rem;font-weight:700;border-radius:999px;padding:1px 8px;background:var(--accent-soft);color:var(--fg)}.qk-tn.warn{background:#f6ebdc;color:#7a4a17}
+@media (max-width:620px){.qk-tabs{gap:0}.qk-tabs button{flex:1 1 auto;justify-content:center;padding:10px 2px;font-size:.84rem;gap:4px;white-space:nowrap}.qk-tn{padding:1px 6px;font-size:.7rem}}
+.qk-inf{display:flex;flex-direction:column;gap:10px}
+.qk-mis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px 28px;font-size:.88rem}
+.qk-mis h4{margin:0 0 6px;font-size:.96rem}.qk-mis ul{margin:4px 0 10px;padding-left:20px}.qk-mis li{margin:3px 0;overflow-wrap:anywhere}
+@media (prefers-color-scheme:dark){.qk-bd.warn,.qk-tn.warn{background:#33281b;color:#e3b27c}}
 `;
   function addCss() { if (document.getElementById("qkCss")) return; const s = document.createElement("style"); s.id = "qkCss"; s.textContent = css; document.head.appendChild(s); }
   async function cfg() { if (!Q) { const [qc, ic] = await Promise.all([import("/assets/quick-config.js?v=2"), import("/assets/intake-config.js?v=17")]); Q = { ...qc, ...ic, list: qc.blockList() }; } return Q; }
@@ -286,6 +293,7 @@
 
   /* ---------- one form ---------- */
   async function openItem(id) {
+    if (S.last !== id) { topTab = "docs"; S.last = id; }
     S.open = id; S.item = null; body.innerHTML = `<div class="wpa-empty">Loading…</div>`;
     try { S.item = await call("item?id=" + encodeURIComponent(id)); } catch (e) { S.open = null; body.innerHTML = `<div class="wpa-empty">${esc(e.message)} <button class="dl" type="button" id="qkBack">Back</button></div>`; $("#qkBack").onclick = back; return; }
     drawItem(); badge();
@@ -297,14 +305,52 @@
       return s.rep ? { title: s.title, reps: (Array.isArray(d[s.id]) ? d[s.id] : []).map(one) } : { title: s.title, pairs: one(d[s.id] || {}) };
     });
   }
+  // Top of an opened form, same as Intake forms (admin/intake.js topCard): Documents = files the client uploaded, by name;
+  // Info filled = every answer given; Missing = required documents and answers still to come. Keep the two screens in step.
+  let topTab = "docs";
+  const missText = (r, miss) => `Hi ${String(r.name || "").split(/\s+/)[0] || ""}, we still need the following from you:\n${miss.map((x) => "• " + x.replace(/^Document: /, "")).join("\n")}\n\nPlease add it using your secure link (no sign-up needed): ${r.link}`;
+  function topCard(r, spec, docs, A, miss, sec) {
+    const known = new Set(spec.docs.map((x) => x.k));
+    const groups = spec.docs.map((x) => [x.l, docs.filter((y) => y.doc_key === x.k)]).concat([["Other files", docs.filter((y) => !known.has(y.doc_key))]]).filter(([, f]) => f.length);
+    const docsHtml = groups.length ? groups.map(([l, f]) => `<div class="qk-doc"><div style="min-width:0;overflow-wrap:anywhere"><b>${esc(l)}</b>${f.map((y) => `<div style="margin-top:4px">${esc(y.name)} <span class="qk-sum">· ${kb(y.size)} · ${when(y.uploaded)}</span> <button class="dl" type="button" data-view="${y.id}" data-name="${esc(y.name)}" aria-label="View ${esc(y.name)}">View</button> <button class="dl" type="button" data-get="${y.id}" data-name="${esc(y.name)}" aria-label="Download ${esc(y.name)}">Download</button></div>`).join("")}</div></div>`).join("")
+      : `<span class="qk-sum">${/uploaded document\(s\) destroyed/.test(r.admin_note || "") ? "Uploaded documents were permanently deleted (see the private notes below)." : spec.docs.length ? "Nothing uploaded yet." : "This form doesn't ask for documents."}</span>`;
+    const F = A.map((x) => (x.reps ? { ...x, reps: x.reps.filter((q) => q.length) } : x)).filter((x) => (x.reps || x.pairs).length);
+    const filled = F.reduce((n, x) => n + (x.reps ? x.reps.reduce((m, q) => m + q.length, 0) : x.pairs.length), 0);
+    const infoHtml = F.length ? `<div class="qk-inf">${F.map(sec).join("")}</div>` : `<span class="qk-sum">Nothing filled in yet.</span>`;
+    // "Document: name", "Section: question" or "Section #2: question"
+    const mDocs = miss.filter((x) => x.startsWith("Document: ")).map((x) => x.slice(10)), by = new Map();
+    miss.filter((x) => !x.startsWith("Document: ")).forEach((x) => {
+      const t = spec.sections.map((q) => q.title).filter((q) => x.startsWith(q)).sort((a, b) => b.length - a.length)[0] || "";
+      const m = x.slice(t.length).match(/^( #\d+)?: ([\s\S]*)$/), k = t + ((m && m[1]) || "");
+      by.set(k, (by.get(k) || []).concat(m ? m[2] : x));
+    });
+    const mInfo = miss.length - mDocs.length;
+    const missHtml = `<div class="qk-mis"><section><h4>Missing documents (${mDocs.length})</h4>${mDocs.length ? `<ul>${mDocs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<span class="qk-sum">${spec.docs.length ? "Every required document is in." : "This form doesn't ask for documents."}</span>`}</section>
+      <section><h4>Missing info (${mInfo})</h4>${mInfo ? [...by].map(([t, L]) => `${t ? `<b>${esc(t)}</b>` : ""}<ul>${L.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`).join("") : `<span class="qk-sum">Every required answer is filled in.</span>`}</section></div>
+      ${!miss.length ? "" : r.state === "open" ? `<div class="qk-acts" style="margin-top:12px"><a class="qk-btn" href="https://wa.me/${waNum(r.phone)}?text=${encodeURIComponent(missText(r, miss))}" target="_blank" rel="noopener">WhatsApp this list</a><button class="qk-btn g" type="button" data-cp="${esc(missText(r, miss))}">Copy as message</button></div>`
+        : `<p class="qk-sum" style="margin:12px 0 0">The client can't add these until you press “Let client edit / add more” below.</p>`}`;
+    const T = [["docs", "Documents", docs.length, docsHtml], ["info", "Info filled", filled, infoHtml], ["miss", "Missing", miss.length, missHtml]];
+    return `<div class="wpa-card" id="qkTop"><div class="qk-top"><h3 style="margin:0">${esc(r.name)}</h3><button class="dl" type="button" id="qkToForm">Go to the form ↓</button></div>
+      <div class="qk-tabs" role="tablist" aria-label="What the client sent">${T.map(([k, l, n]) => `<button type="button" role="tab" id="qkT_${k}" data-top="${k}" aria-controls="qkP_${k}" aria-selected="${topTab === k}"${topTab === k ? "" : ' tabindex="-1"'}>${l} <span class="qk-tn${k === "miss" && n ? " warn" : ""}">${n}</span></button>`).join("")}</div>
+      ${T.map(([k, , , h]) => `<div role="tabpanel" id="qkP_${k}" aria-labelledby="qkT_${k}"${topTab === k ? "" : " hidden"}>${h}</div>`).join("")}</div>`;
+  }
+  function wireTop() {
+    const B = [...body.querySelectorAll("[data-top]")], show = (k) => { topTab = k;
+      B.forEach((b) => { const on = b.dataset.top === k; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; $("#qkP_" + b.dataset.top).hidden = !on; }); };
+    B.forEach((b, i) => { b.onclick = () => show(b.dataset.top);
+      b.onkeydown = (e) => { const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (d) { const n = B[(i + d + B.length) % B.length]; show(n.dataset.top); n.focus(); } }; });
+    $("#qkToForm").onclick = () => $("#qkForm").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
   function drawItem() {
     const { row: r, spec, data: d, docs, missing: miss } = S.item, A = answers(spec, d);
     if (window.WPRecent) window.WPRecent.client("quick", r.id, r.name, r.title || "Temporary form");
     const dl = (p) => p.length ? `<dl class="qk-dl">${p.map(([l, v]) => `<dt>${esc(l)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : `<p class="qk-sum" style="margin:0">Not answered yet</p>`;
+    const sec = (s) => `<div class="qk-sec"><h4>${esc(s.title)}</h4>${s.reps ? (s.reps.length ? s.reps.map((p, i) => `<div class="qk-rep"><b>${i + 1}.</b>${dl(p)}</div>`).join("") : `<p class="qk-sum" style="margin:0">None added</p>`) : dl(s.pairs)}</div>`;
     const stTxt = r.state === "submitted" ? `Submitted ${when(r.resubmitted || r.submitted)}${r.resubmitted ? " (updated)" : ""}` : r.state === "expired" ? `Expired ${when(r.expires)}` : r.state === "closed" ? "Link turned off" : `${r.submitted ? "Client is making changes" : "Not submitted yet"} · link works until ${dayOf(r.expires)}`;
     body.innerHTML = `<div class="qk-wrap">
       <div><button class="dl" type="button" id="qkBack">← All temporary forms</button></div>
-      <div class="wpa-card"><div class="qk-top"><div><h3 style="margin:0">${esc(r.name)}</h3>
+      ${topCard(r, spec, docs, A, miss, sec)}
+      <div class="wpa-card" id="qkForm"><div class="qk-top"><div><h3 style="margin:0">${esc(r.name)}</h3>
           <div class="qk-sum">${esc(spec.title)}</div>
           <div class="qk-sum" style="margin-top:4px">${[r.phone && `📞 ${esc(r.phone)}`, r.email && `<a href="mailto:${esc(r.email)}">${esc(r.email)}</a>`].filter(Boolean).join(" · ")}${r.note ? `<br>Note: ${esc(r.note)}` : ""}</div>
           <div style="margin-top:6px"><span class="qk-bd ${r.state === "submitted" ? "sub" : r.state === "open" ? "" : "warn"}">${esc(stTxt)}</span> <span class="qk-sum">· ${r.progress || 0}% complete · ${docs.length} file${docs.length === 1 ? "" : "s"} · opened ${r.opens || 0}×${r.notified ? " · emailed to info@ ✓" : ""}</span></div></div>
@@ -313,7 +359,6 @@
           <a class="qk-btn g" href="${esc(waUrl(r, r.link, spec.title))}" target="_blank" rel="noopener">WhatsApp</a><button class="qk-btn g" type="button" id="qkMail">${r.emailed ? "Email again" : "Email link"}</button></div>
         ${r.message ? `<p class="qk-sum" style="margin:8px 0 0">Message to client: ${esc(r.message)}</p>` : ""}
       </div>
-      ${miss.length ? `<div class="qk-miss"><b>${miss.length} item${miss.length === 1 ? "" : "s"} still missing</b><ul>${miss.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
       <div class="wpa-card"><h3>Status and notes</h3>
         <div class="qk-grid" style="grid-template-columns:200px 1fr auto;align-items:end">
           <label class="qk-l">Status<select class="qk-in" id="qkSt">${STATUS.map(([v, l]) => `<option value="${v}"${(r.admin_status || "new") === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
@@ -331,13 +376,13 @@
       ${spec.docs.length ? `<div class="qk-sec"><h4>Documents</h4>${spec.docs.map((x) => { const f = docs.filter((y) => y.doc_key === x.k);
           return `<div class="qk-doc"><div style="min-width:0;overflow-wrap:anywhere"><b>${esc(x.l)}</b>${!f.length ? ` <span class="qk-bd${Q.when(x.if, d) ? " warn" : ""}">${Q.when(x.if, d) ? "Missing" : "Not needed (per answers)"}</span>` : ""}
             ${f.map((y) => `<div style="margin-top:4px">${esc(y.name)} <span class="qk-sum">· ${kb(y.size)} · ${when(y.uploaded)}</span> <button class="dl" type="button" data-view="${y.id}" data-name="${esc(y.name)}">View</button> <button class="dl" type="button" data-get="${y.id}" data-name="${esc(y.name)}">Download</button></div>`).join("")}</div></div>`; }).join("")}</div>` : ""}
-      ${A.map((s) => `<div class="qk-sec"><h4>${esc(s.title)}</h4>${s.reps ? (s.reps.length ? s.reps.map((p, i) => `<div class="qk-rep"><b>${i + 1}.</b>${dl(p)}</div>`).join("") : `<p class="qk-sum" style="margin:0">None added</p>`) : dl(s.pairs)}</div>`).join("")}
+      ${A.map(sec).join("")}
       ${r.consent_at ? `<p class="qk-sum">Consent given ${when(r.consent_at)}: ${esc(r.consent_text || "")}</p>` : ""}
     </div>`;
     const err = (m) => { $("#qkIErr").textContent = m; };
     const again = async () => { try { S.item = await call("item?id=" + encodeURIComponent(r.id)); drawItem(); } catch (e) { err(e.message); } };
     const act = (id, fn) => { const b = $(id); if (b) b.onclick = async () => { b.disabled = true; try { await fn(); } catch (e) { err(e.message); } b.disabled = false; }; };
-    $("#qkBack").onclick = back;
+    $("#qkBack").onclick = back; wireTop();
     body.querySelectorAll("[data-cp]").forEach((b) => b.onclick = () => copy(b.dataset.cp, b));
     body.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => getFile(b.dataset.view, b.dataset.name, true).catch((e) => err(e.message)));
     body.querySelectorAll("[data-get]").forEach((b) => b.onclick = () => getFile(b.dataset.get, b.dataset.name, false).catch((e) => err(e.message)));
