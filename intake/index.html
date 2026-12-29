@@ -79,6 +79,15 @@ input:focus,select:focus,textarea:focus,button:focus-visible,a:focus-visible{out
 .sec .intro{margin:0;color:var(--muted);font-size:.9rem}
 .pill.req{background:#f6ebdc;color:#7a4a17;border-color:transparent}
 .sec.back{border:2px solid var(--warn)}
+.ppl{margin:0 0 16px;border:2px solid var(--accent-2);gap:10px;scroll-margin-top:64px}
+.ppl-l{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:14px 20px}
+.ppl-p h3{margin:0 0 6px;font-size:.98rem}
+.ppl-b{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ppl-b button{font:inherit;text-align:left;background:var(--field);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px;cursor:pointer;display:flex;flex-direction:column;gap:1px}
+.ppl-b button:hover{border-color:var(--accent-2)}
+.ppl-b b{font-weight:600;font-size:.92rem}.ppl-b span{font-size:.78rem;font-weight:600;color:var(--warn)}.ppl-b span.ok{color:var(--ok)}
+.pgrp{scroll-margin-top:64px}.pgrp .sec{scroll-margin-top:64px}
+.pgrp-h{margin:26px 0 10px;font-size:1.2rem}
 /* a form started from the client's earlier file: what was copied, and what is still needed */
 .cptag{display:inline-block;font-size:.68rem;font-weight:700;letter-spacing:.03em;padding:1px 7px;border-radius:999px;background:var(--accent-soft);color:var(--ok);margin-left:6px;vertical-align:1px;white-space:nowrap}
 .cp .f.todo{box-shadow:-3px 0 0 var(--warn);padding-left:9px}
@@ -146,7 +155,7 @@ footer a{color:var(--muted)}
 <script src="/assets/chat.js?v=8" defer></script>
 <script src="/assets/intake-live.js?v=1" defer></script>
 <script type="module">
-import { FORMS, formOf, COUNTRIES, when, sectionOn, fieldOn, missing, progress, applicantName, CONSENT_TEXT, KEEP_TEXT, KEEP_DAYS, partnerConsent, returnScope, returnLabels, RETURN_DOCS } from "/assets/intake-config.js?v=19";
+import { FORMS, formOf, COUNTRIES, when, sectionOn, fieldOn, missing, progress, applicantName, CONSENT_TEXT, KEEP_TEXT, KEEP_DAYS, partnerConsent, returnScope, returnLabels, RETURN_DOCS } from "/assets/intake-config.js?v=20";
 
 const $ = (s, r = document) => r.querySelector(s);
 const view = $("#view");
@@ -437,21 +446,51 @@ function leftCard(dm) {
     <p class="saved" style="margin:0">Don't want an earlier document used here? Press Remove next to it, or tell us.</p>`;
   el.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => { const d = $(`#ff [data-sec="${b.dataset.go}"]`); d.open = true; (d.querySelector(".todo") || d).scrollIntoView({ behavior: "smooth", block: b.dataset.go === "__docs" ? "center" : "start" }); });
 }
+/* Forms with form.people (e.g. the basic profile assessment) are grouped by person: a panel under the first question
+   shows everyone included, with what is left in their information and documents, and jumps to them. */
+const docSort = (L) => [...L.filter((d) => asked.has(d.k)), ...L.filter((d) => !asked.has(d.k)).sort((a, b) => cpFirst(b) - cpFirst(a))];
+const whoOf = (x) => (x.who == null || (x.who && !form.people.some((p) => p.k === x.who)) ? form.people[0].k : x.who);
+function docsSec(list, title, who) {
+  return `<details class="sec${locked(RETURN_DOCS) ? " lock" : scope ? " back" : ""}" data-sec="__docs"${who ? ` data-docs="${who}"` : ""}${(locked(RETURN_DOCS) && !reqs.length) || (who && !scope && !reqs.length) ? "" : " open"}><summary><h2>${esc(title)}</h2><span class="st"></span></summary><div class="body">
+        <p class="intro">Upload a clear scan or photo of each document. You can add more than one file for any item. The list changes with your answers above.</p>
+        ${!who || who === form.people[0].k ? `<div class="docnote" id="docNote"><b>You can submit this form even if documents are missing.</b> Documents marked "Required" are needed for the application, but you can send your form now with some or none of them and upload the rest later. You'll see a warning listing what's missing before you submit.</div>` : ""}
+        <div class="stack"${who ? "" : ' id="docList"'}>${docSort(list).map(docHtml).join("")}</div></div></details>`;
+}
+function formBody() {
+  if (!form.people) return form.sections.map(secHtml).join("") + docsSec(form.docs, "Documents");
+  return form.sections.filter((s) => whoOf(s) === "").map(secHtml).join("")
+    + `<nav class="card ppl" id="ppl" aria-label="Sections for each person"></nav>`
+    + form.people.map((p) => `<div class="pgrp" data-grp="${p.k}"${p.if ? ` data-if="${esc(p.if)}"` : ""}><h2 class="pgrp-h">${esc(p.l)}</h2>
+      ${form.sections.filter((s) => whoOf(s) === p.k).map(secHtml).join("")}${docsSec(form.docs.filter((d) => whoOf(d) === p.k), p.k === "end" ? "Other documents" : p.l + ": documents", p.k)}</div>`).join("");
+}
+const docsLeft = (who) => form.docs.filter((d) => (!who || whoOf(d) === who) && d.r && when(d.if, data) && !keys().has(d.k)).length;
+function drawPeople() {
+  const el = $("#ppl"); if (!el) return;
+  const on = form.people.filter((p) => when(p.if, data));
+  const btn = (p, kind, name, n, todo) => `<button type="button" data-who="${p.k}" data-kind="${kind}"><b>${name}</b><span class="${n ? "" : "ok"}">${n ? `${n} ${todo}` : "✓ Done"}</span></button>`;
+  const html = `<h2>Sections in this form</h2><p class="saved" style="margin:0">Fill them in any order. Tap one to go to it.</p>
+    <div class="ppl-l">${on.map((p) => { const q = form.sections.filter((s) => whoOf(s) === p.k).reduce((a, s) => a + secMissing(s).length, 0);
+      return `<div class="ppl-p"><h3>${esc(p.l)}</h3><div class="ppl-b">${btn(p, "info", p.k === "end" ? "Questions" : "Information", q, "to answer")}${btn(p, "docs", "Documents", docsLeft(p.k), "to upload")}</div></div>`; }).join("")}</div>`;
+  if (el.__h !== html) { el.innerHTML = el.__h = html; }
+}
+function goPerson(who, kind) {
+  const g = $(`#ff [data-grp="${who}"]`); if (!g) return;
+  const secs = form.sections.filter((s) => whoOf(s) === who && sectionOn(s, data)), s = secs.find((x) => secMissing(x).length) || secs[0];
+  const d = kind === "docs" ? g.querySelector('[data-sec="__docs"]') : s && g.querySelector(`[data-sec="${s.id}"]`); if (!d) return;
+  d.open = true; (kind === "info" && s === secs[0] ? g : d).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  d.querySelector("summary").focus({ preventScroll: true });
+}
 function draw() {
   view.innerHTML = `<div>
     <span class="eyebrow">${cur.status === "editing" ? "Making changes to a submitted form" : "Intake form"}</span>
     <h1>${esc(form.name)}</h1>
     <p class="lede">${esc(form.intro)}</p>${chatNote(cur.firm, true)}</div>
-    ${reqs.length ? `<div class="note warn" id="reqNote"><b>${esc(cur.firm || "Our team")} asked you for ${[...asked].length} document${[...asked].length === 1 ? "" : "s"}.</b> They are at the top of the Documents section, marked "Requested by our team". ${reqs.filter((q) => q.message).map((q) => `<br>Message: ${esc(q.message)}`).join("")} <button class="linkbtn" type="button" id="toDocs">Go to the documents</button></div>` : ""}
+    ${reqs.length ? `<div class="note warn" id="reqNote"><b>${esc(cur.firm || "Our team")} asked you for ${[...asked].length} document${[...asked].length === 1 ? "" : "s"}.</b> They are ${form.people ? "in the Documents sections" : "at the top of the Documents section"}, marked "Requested by our team". ${reqs.filter((q) => q.message).map((q) => `<br>Message: ${esc(q.message)}`).join("")} <button class="linkbtn" type="button" id="toDocs">Go to the documents</button></div>` : ""}
     ${ret ? `<div class="note warn" id="retNote"><b>${esc(cur.firm || "Our team")} sent back these parts of your form for you to review:</b><ul class="miss" style="margin-top:4px">${returnLabels(form, ret.sections).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
       ${ret.message ? `<div style="margin:6px 0"><b>Message:</b> ${esc(ret.message)}</div>` : ""}These are outlined and open below (single questions are marked with a line on the left). Everything else is locked as it is. When you're done, press <b>Send back</b> at the bottom.</div>` : ""}
     ${cur.copied ? `<div class="card" id="cpTop" style="margin:14px 0"></div>` : ""}
-    <div class="bar"><div class="meter" aria-hidden="true"><i id="meter" style="width:0"></i></div><span class="pct" id="pct">0%</span><span class="saved" id="saved">All changes saved</span></div>
-    <form id="ff" novalidate${cur.copied ? ' class="cp"' : ""}>${form.sections.map(secHtml).join("")}
-      <details class="sec${locked(RETURN_DOCS) ? " lock" : scope ? " back" : ""}" data-sec="__docs"${locked(RETURN_DOCS) && !reqs.length ? "" : " open"}><summary><h2>Documents</h2><span class="st"></span></summary><div class="body">
-        <p class="intro">Upload a clear scan or photo of each document. You can add more than one file for any item. The list changes with your answers above.</p>
-        <div class="docnote" id="docNote"><b>You can submit this form even if documents are missing.</b> Documents marked "Required" are needed for the application, but you can send your form now with some or none of them and upload the rest later. You'll see a warning listing what's missing before you submit.</div>
-        <div class="stack" id="docList">${[...form.docs.filter((d) => asked.has(d.k)), ...form.docs.filter((d) => !asked.has(d.k)).sort((a, b) => cpFirst(b) - cpFirst(a))].map(docHtml).join("")}</div></div></details>
+    <div class="bar"><div class="meter" aria-hidden="true"><i id="meter" style="width:0"></i></div><span class="pct" id="pct">0%</span><span class="saved" id="saved">All changes saved</span>${form.people ? `<button class="linkbtn" type="button" id="toPpl" style="font-size:.86rem">All sections</button>` : ""}</div>
+    <form id="ff" novalidate${cur.copied ? ' class="cp"' : ""}>${formBody()}
       <div class="card" id="finish"><h2>Review and submit</h2>
         <div id="missWrap"></div>
         ${cur.firm ? `<div class="consent" id="consentBox">
@@ -484,7 +523,8 @@ function draw() {
   ff.addEventListener("click", onClick);
   ff.addEventListener("change", onFile);
   $("#submit").onclick = submit;
-  const td = $("#toDocs"); if (td) td.onclick = () => { const d = ff.querySelector('[data-sec="__docs"]'); d.open = true; d.scrollIntoView({ behavior: "smooth" }); };
+  const tp = $("#toPpl"); if (tp) tp.onclick = () => $("#ppl").scrollIntoView({ block: "start" });
+  const td = $("#toDocs"); if (td) td.onclick = () => { const x = form.people && ff.querySelector([...asked].map((k) => `[data-doc="${k}"]`).join(",")), d = x ? x.closest("details") : ff.querySelector('[data-sec="__docs"]'); d.open = true; (x || d).scrollIntoView({ behavior: "smooth", block: x ? "center" : "start" }); };
   $("#consentBox").addEventListener("change", gate);
   const firstOpen = !scope && form.sections.find((s) => sectionOn(s, data) && secMissing(s).length);
   if (cur.copied && !scope) form.sections.forEach((s) => { if (secMissing(s).length) ff.querySelector(`[data-sec="${s.id}"]`).open = true; });
@@ -510,8 +550,10 @@ function refresh() {
     el.className = "st" + (m.length || chk ? "" : " ok");
     el.textContent = (locked(s.id) ? "🔒 " : scope ? "Review · " : "") + (m.length ? `${m.length} to answer` : chk ? "Copied · please check" : s.rep && !rows ? "Optional" : "✓ Done");
   }
-  const dm = form.docs.filter((d) => d.r && when(d.if, data) && !keys().has(d.k)).length;
-  const ds = ff.querySelector(`[data-sec="__docs"] .st`); ds.className = "st" + (dm ? "" : " ok"); ds.textContent = (locked(RETURN_DOCS) ? "🔒 " : scope ? "Review · " : "") + (dm ? `${dm} required to upload` : "✓ Done");
+  const dm = docsLeft();
+  ff.querySelectorAll('[data-sec="__docs"]').forEach((sec) => { const ds = sec.querySelector(".st"), n = sec.dataset.docs ? docsLeft(sec.dataset.docs) : dm;
+    ds.className = "st" + (n ? "" : " ok"); ds.textContent = (locked(RETURN_DOCS) ? "🔒 " : scope ? "Review · " : "") + (n ? `${n} required to upload` : "✓ Done"); });
+  drawPeople();
   if (cur.copied) {
     ff.querySelectorAll("[data-need]").forEach((el) => { const c = el.querySelector("[data-s]"), v = c && get(c.dataset.s, c.dataset.k, c.dataset.i); el.classList.toggle("todo", c && c.type === "checkbox" ? v !== true : String(v ?? "").trim() === ""); });
     const K = keys(); form.docs.forEach((d) => { const el = ff.querySelector(`[data-doc="${d.k}"]`); if (el) el.classList.toggle("todo", !!d.r && !K.has(d.k)); });
@@ -552,6 +594,7 @@ function onClick(e) {
   if (add) { const s = form.sections.find((x) => x.id === add.dataset.add); (data[s.id] = Array.isArray(data[s.id]) ? data[s.id] : []).push({}); redrawSec(s, true); queueSave(); }
   if (del) { if (!confirm("Remove this entry?")) return; const s = form.sections.find((x) => x.id === del.dataset.del); data[s.id].splice(+del.dataset.i, 1); redrawSec(s); queueSave(); }
   if (rm) removeFile(rm);
+  const pw = e.target.closest("[data-who]"); if (pw) return goPerson(pw.dataset.who, pw.dataset.kind);
   const ok = e.target.closest("[data-cpok]"); if (ok) { const s = form.sections.find((x) => x.id === ok.dataset.cpok); cpMark(s.id); redrawSec(s); if (!secMissing(s).length) $(`#ff [data-sec="${s.id}"]`).open = false; queueSave(); }
 }
 function redrawSec(s, focusLast) {

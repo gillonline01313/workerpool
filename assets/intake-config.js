@@ -9,6 +9,9 @@
    repeatable section), "$minor" (applicant under 18 from date of birth). Join with "&" for AND and ";" for OR
    (";" binds tighter: "a=1;b=1&c=1" means (a or b) and c). A tick box (cb) reads as "true" when ticked.
 
+   Optional: form.people [{ k, l, if }] groups the client page by person; each section and document then has who: k
+   (who "" = before the groups).
+
    To add a form: add it to FORMS below and set ready: 1 on its catalog entry. Never change a form key that has intakes.
 
    Versions: every intake stores the form version it was started on (form_v). Intakes from before versions existed
@@ -3742,6 +3745,22 @@ const PROFILE_BASIC = {
     ...D_OTHER.map((d) => (d.k === "translations" ? { ...d, l: "Certified English or French translations, if you already have them", h: undefined } : d)),
   ],
 };
+/* The client page groups this form by person: a panel under the first question lists each included person with their
+   information and documents, and each person's sections and documents sit together (form.people, section.who, doc.who). */
+PROFILE_BASIC.people = [
+  { k: "me", l: "Main applicant" },
+  { k: "spouse", l: "Spouse or partner", if: PA_SPOUSE },
+  { k: "kids", l: "Children", if: EP_KIDS },
+  { k: "others", l: "Other applicants", if: PA_OTHERS },
+  { k: "end", l: "Final questions and declaration" },
+];
+{
+  const SEC = { famsize: "", spouse: "spouse", spouse_jobs: "spouse", deps: "kids", others: "others", fam_bg: "end", health: "end", extra: "end", declare: "end" };
+  const DOC = { partner_permit: "spouse", refusals: "end", court: "end", translations: "end", other: "end" };
+  const at = (x) => PROFILE_BASIC.people.findIndex((p) => p.k === x.who);
+  PROFILE_BASIC.sections = PROFILE_BASIC.sections.map((s) => ({ ...s, who: SEC[s.id] ?? "me" })).sort((a, c) => at(a) - at(c));
+  PROFILE_BASIC.docs = PROFILE_BASIC.docs.map((d) => ({ ...d, who: DOC[d.k] || (/^(spouse|kids|others)_/.exec(d.k) || [])[1] || "me" })).sort((a, c) => at(a) - at(c));
+}
 
 export const FORMS = Object.fromEntries([PROFILE_BASIC, TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, C11_OUT, C16_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, C11_IN, C16_IN, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR, BCPNP_SKILLS, AAIP_WORKER, EE_PROFILE, EE, PNP, RCIP, FCIP, AIP, SPOUSAL, PGP, DEPENDENT, HC].map(withWpTax).map((f) => [f.key, f]));
 
