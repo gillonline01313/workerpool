@@ -16,6 +16,11 @@
 //                            accounts trade), crypto only, grouped by coin. Public market data, no key.
 // GET cbcandles?p=BTC-USD&g=1D|4H → { ok, k: [[t, o, h, l, c, v]…] }   Coinbase candles (up to 350), oldest first.
 //
+// GET nse?s=SBIN           → { ok, s, name, k: [[t, h, l, c, v₹]…], prev: { t, h, l, c }, ch, val, open, mt }   One NSE stock (Yahoo Finance):
+//                            the latest session's last 75 one-minute candles, and the trading day before that session
+//                            (so weekends and NSE holidays are skipped). `val` ≈ rupees traded that session.
+// GET nsesearch?q=irctc    → { ok, list: [{ s, name }] }   NSE-listed shares and ETFs matching a name or symbol.
+//
 // No API keys needed. CoinGecko's free tier allows a few calls a minute, so gainers are cached for 60 s.
 import { json } from "../../_lib.js";
 
@@ -121,6 +126,37 @@ async function cbCandles(product, g) {
   return { ok: true, k };
 }
 
+/* ---------- Indian stocks (Investments → Closing in: India) ---------- */
+async function yahoo(path) {
+  let last;
+  for (const host of ["query1", "query2"]) { try { return await getJson(`https://${host}.finance.yahoo.com/${path}`, 8000); } catch (e) { last = e; } }
+  throw last;
+}
+async function yahooBars(s, interval, range) {
+  const j = await yahoo(`v8/finance/chart/${encodeURIComponent(s + ".NS")}?interval=${interval}&range=${range}&includePrePost=false`);
+  const r = j && j.chart && j.chart.result && j.chart.result[0]; if (!r) throw new Error("No NSE prices for " + s + ".");
+  const q = (r.indicators && r.indicators.quote && r.indicators.quote[0]) || {};
+  const k = (r.timestamp || []).map((t, i) => [t * 1000, q.high?.[i], q.low?.[i], q.close?.[i], q.volume?.[i] || 0]).filter((c) => c[1] > 0 && c[2] > 0 && c[3] > 0).sort((a, b) => a[0] - b[0]);
+  return { meta: r.meta || {}, k };
+}
+const istDay = (t) => Math.floor((t + 198e5) / 864e5); // calendar day in India (UTC+5:30)
+async function nse(request, s) {
+  const [m, d] = await Promise.all([yahooBars(s, "1m", "1d"), cached(request, "nd/" + encodeURIComponent(s), 900, async () => ({ ok: true, k: (await yahooBars(s, "1d", "1mo")).k }))]);
+  if (!m.k.length) throw new Error("No NSE prices for " + s + ".");
+  const day = istDay(m.k[m.k.length - 1][0]), M = m.k.filter((c) => istDay(c[0]) === day), p = d.k.filter((c) => istDay(c[0]) < day).pop();
+  if (!p) throw new Error("No previous trading day for " + s + ".");
+  const now = Date.now(), reg = (m.meta.currentTradingPeriod || {}).regular || {}, c = M[M.length - 1][3], live = now >= reg.start * 1000 && now < reg.end * 1000;
+  return { ok: true, s, name: String(m.meta.longName || m.meta.shortName || s), k: M.slice(-75).map((x) => [x[0], r6(x[1]), r6(x[2]), r6(x[3]), Math.round(x[4] * x[3])]),
+    prev: { t: p[0], h: p[1], l: p[2], c: p[3] }, ch: (c / p[3] - 1) * 100, val: (+m.meta.regularMarketVolume || 0) * c,
+    open: istDay(now) === day && live, due: live && istDay(now) !== day, // due: trading hours, but no prices for today yet
+    mt: (+m.meta.regularMarketTime || 0) * 1000 };
+}
+async function nseSearch(q) {
+  const j = await yahoo(`v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=20&newsCount=0&listsCount=0`);
+  const list = (j.quotes || []).filter((x) => /^[A-Z0-9&-]{1,20}\.NS$/.test(String(x.symbol)) && /^(EQUITY|ETF)$/i.test(String(x.quoteType))).map((x) => ({ s: x.symbol.slice(0, -3), name: String(x.longname || x.shortname || x.symbol) }));
+  return { ok: true, list };
+}
+
 export async function onRequest({ request, env, params }) {
   if (!isAdmin(request, env)) return json({ ok: false, error: "Wrong admin key." }, 401);
   if (request.method !== "GET") return json({ ok: false, error: "Use GET." }, 405);
@@ -138,6 +174,16 @@ export async function onRequest({ request, env, params }) {
       const p = (u.searchParams.get("p") || "").toUpperCase(), g = u.searchParams.get("g") === "4H" ? "4H" : "1D";
       if (!/^[A-Z0-9]{1,20}-[A-Z0-9]{2,20}(-[A-Z0-9]{2,10})?$/.test(p)) return json({ ok: false, error: "Bad product." }, 400);
       return json(await cached(request, "cbc/" + p + "/" + g, g === "1D" ? 900 : 300, () => cbCandles(p, g)));
+    }
+    if (path === "nse") {
+      const s = (u.searchParams.get("s") || "").toUpperCase();
+      if (!/^[A-Z0-9&-]{1,20}$/.test(s)) return json({ ok: false, error: "Bad NSE symbol." }, 400);
+      return json(await cached(request, "n/" + encodeURIComponent(s), 15, () => nse(request, s)));
+    }
+    if (path === "nsesearch") {
+      const q = (u.searchParams.get("q") || "").trim().slice(0, 40);
+      if (!q) return json({ ok: false, error: "Type a stock name or NSE symbol." }, 400);
+      return json(await cached(request, "ns/" + encodeURIComponent(q.toLowerCase()), 3600, () => nseSearch(q)));
     }
     if (path === "mf") {
       const q = (u.searchParams.get("q") || "").slice(0, 200), code = (u.searchParams.get("code") || "").replace(/\D/g, "").slice(0, 8);
