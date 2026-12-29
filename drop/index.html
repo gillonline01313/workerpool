@@ -8,8 +8,8 @@
 <title>One-time secure link</title>
 <link rel="icon" href="data:,">
 <style>
-:root{--bg:#f1f4f5;--surface:#fff;--fg:#1a2629;--muted:#59686c;--line:#d2dbdd;--accent:#24514b;--accent-fg:#fff;--soft:#dbe9e5;--warn:#8f4a12;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#111718;--surface:#1b2426;--fg:#e3eaeb;--muted:#97a6a8;--line:#2c3a3d;--accent:#8cc4ba;--accent-fg:#0f2220;--soft:#203230;--warn:#e3b27c;color-scheme:dark}}
+:root{--bg:#f3f4f8;--surface:#fff;--fg:#1c2030;--muted:#5b6175;--line:#d5d8e3;--accent:#3d3f9e;--accent-fg:#fff;--soft:#e6e7f6;--warn:#8f4a12;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#12131a;--surface:#1c1e29;--fg:#e6e7ef;--muted:#9da1b5;--line:#303344;--accent:#aab0f5;--accent-fg:#15172e;--soft:#282b45;--warn:#e3b27c;color-scheme:dark}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:600px;margin:0 auto;padding:max(28px,env(safe-area-inset-top,0px)) 16px 64px}
@@ -74,12 +74,16 @@ function opened(d) {
     out.push(el("div", d.message, "msg"), c);
   }
   unsaved = d.files.length;
-  if (d.files.length) out.push(el("h2", d.files.length === 1 ? "1 file" : d.files.length + " files"));
+  if (d.files.length) out.push(el("h2", d.files.length === 1 ? "1 file" : d.files.length + " files"), el("p", "Each file can be saved only once.", "m"));
   for (const f of d.files) {
-    const row = el("div", "", "f"), b = el("button", "Save"); let done = false;
+    const row = el("div", "", "f"), b = el("button", "Save"), size = kb(f.data.length);
     b.setAttribute("aria-label", "Save " + f.name);
-    b.onclick = () => { const a = el("a"); a.href = URL.createObjectURL(new Blob([f.data], { type: "application/octet-stream" })); a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); if (!done) { done = true; unsaved--; } b.textContent = "Save again"; };
-    row.append(el("span", `${f.name} · ${kb(f.data.length)}`), b); out.push(row);
+    b.onclick = () => {   // each file can be saved once: the page lets go of its copy straight away
+      if (!f.data) return;
+      const a = el("a"); a.href = URL.createObjectURL(new Blob([f.data], { type: "application/octet-stream" })); f.data = null; b.disabled = true; b.textContent = "Saved ✓"; b.setAttribute("aria-label", f.name + " saved"); unsaved--;
+      a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    };
+    row.append(el("span", `${f.name} · ${size}`), b); out.push(row);
   }
   out.push(el("p", "The server's copy is deleted. When you close this page, anything you haven't saved is gone.", "m"));
   if (d.files.length) out.push(el("p", "Only open files you were expecting from this sender.", "m"));
