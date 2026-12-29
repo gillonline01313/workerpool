@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>One-time secure link</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#f1f4f5;--surface:#fff;--fg:#1a2629;--muted:#59686c;--line:#d2dbdd;--accent:#24514b;--accent-fg:#fff;--soft:#dbe9e5;--warn:#8f4a12;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#111718;--surface:#1b2426;--fg:#e3eaeb;--muted:#97a6a8;--line:#2c3a3d;--accent:#8cc4ba;--accent-fg:#0f2220;--soft:#203230;--warn:#e3b27c;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:600px;margin:0 auto;padding:max(28px,env(safe-area-inset-top,0px)) 16px 64px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px;display:grid;gap:16px;min-width:0}
+h1{font-size:1.45rem;line-height:1.2;margin:0}h2{font-size:1rem;margin:0}p{margin:0}
+.m{color:var(--muted);font-size:.9rem}.err{color:var(--warn)}.err:empty{display:none}
+label{display:grid;gap:6px;font-weight:600;font-size:.92rem}
+input{font:inherit;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);width:100%}
+button{font:inherit;font-weight:600;padding:12px 20px;border-radius:999px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);cursor:pointer}
+button{flex:none;white-space:nowrap}button.g{background:transparent;color:var(--fg);border-color:var(--line)}button:disabled{opacity:.55}
+.msg{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);border-radius:12px;padding:14px}
+.f{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);padding-top:12px}.f span{overflow-wrap:anywhere;min-width:0}
+</style>
+</head>
+<body>
+<main><div class="card" id="v" aria-live="polite"><p class="m">Loading…</p></div></main>
+<script type="module">
+/* Opens a secure drop: /drop/#ID.SECRET. Nothing is fetched or used up until "Open once" is pressed; the contents are decrypted
+   here. Text from the sender is only ever shown as text. API: functions/api/drop/[[path]].js */
+import { keysFor, unseal } from "/assets/drop-crypto.js?v=1";
+const v = document.getElementById("v");
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+const show = (...n) => v.replaceChildren(...n);
+const kb = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+const post = (p, b) => fetch("/api/drop/" + p, { method: "POST", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+const fail = (msg) => show(el("h1", "Link not available"), el("p", msg));
+const NET = "Couldn't reach the server. Check your connection and try again.";
+const embedded = /FBAN|FBAV|Instagram|Line\/|; wv\)/.test(navigator.userAgent);
+
+async function start() {
+  const [id, secret] = location.hash.slice(1).split(".");
+  if (!id || !/^[A-Za-z0-9_-]{43}$/.test(secret || "")) return fail("This link isn't complete. Check you copied all of it.");
+  if (!window.crypto || !crypto.subtle) return fail("This browser can't open encrypted links. Use an up-to-date Chrome, Safari, Edge or Firefox.");
+  let j; try { j = await (await post("peek", { id })).json(); } catch (e) { return fail(NET); }
+  if (!j.ok) return fail(j.error);
+  const form = el("form"), err = el("p", "", "err"), go = el("button", "Open once"); err.setAttribute("role", "alert");
+  form.style.cssText = "display:grid;gap:16px"; let pass = null;
+  if (j.pass) { const l = el("label", "Passcode"); pass = el("input"); pass.autocomplete = "off"; pass.autocapitalize = "off"; pass.spellcheck = false; pass.required = true; l.append(pass, el("span", `From the sender. ${j.left} ${j.left === 1 ? "try" : "tries"} left.`, "m")); form.append(l); }
+  form.append(err, go);
+  form.onsubmit = async (e) => {
+    e.preventDefault(); err.textContent = ""; go.disabled = true; go.textContent = "Opening…";
+    const again = (t) => { err.textContent = t; go.disabled = false; go.textContent = "Open once"; };
+    let k, r;
+    try { k = await keysFor(secret, pass ? pass.value : ""); } catch (x) { return again(x.message); }
+    try { r = await post("open", { id, auth: k.auth }); } catch (x) { return again(NET); }
+    if (!r.ok) { const q = await r.json().catch(() => ({})); return r.status === 410 ? fail(q.error) : again(q.error || "Something went wrong. Try again."); }
+    try { opened(await unseal(k.enc, await r.arrayBuffer())); }
+    catch (x) { fail("The download was interrupted or damaged, and the link can't be used again. Ask the sender for a new one."); }
+  };
+  show(el("h1", "You've been sent something private"),
+    el("p", `It opens once, then it's permanently deleted. If you don't open it by ${new Date(j.expires).toLocaleString("en-CA", { dateStyle: "long", timeStyle: "short" })}, it's deleted unopened.`),
+    ...(embedded ? [el("p", "You're inside another app's browser, which may not save files. Open this link in Chrome or Safari first.", "err")] : []),
+    el("p", "Only open it if you were expecting it, and when you have time to save what's inside.", "m"), form);
+}
+let unsaved = 0;
+function opened(d) {
+  history.replaceState(null, "", location.pathname);   // the used link doesn't stay in the address bar
+  const out = [el("h1", "Opened"), el("p", d.from ? "From: " + d.from : "The sender chose not to show a name.")];
+  if (d.message.trim()) {
+    const c = el("button", "Copy message", "g"); c.onclick = () => navigator.clipboard.writeText(d.message).then(() => { c.textContent = "Copied ✓"; }, () => { c.textContent = "Select the text to copy it"; });
+    out.push(el("div", d.message, "msg"), c);
+  }
+  unsaved = d.files.length;
+  if (d.files.length) out.push(el("h2", d.files.length === 1 ? "1 file" : d.files.length + " files"));
+  for (const f of d.files) {
+    const row = el("div", "", "f"), b = el("button", "Save"); let done = false;
+    b.setAttribute("aria-label", "Save " + f.name);
+    b.onclick = () => { const a = el("a"); a.href = URL.createObjectURL(new Blob([f.data], { type: "application/octet-stream" })); a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); if (!done) { done = true; unsaved--; } b.textContent = "Save again"; };
+    row.append(el("span", `${f.name} · ${kb(f.data.length)}`), b); out.push(row);
+  }
+  out.push(el("p", "The server's copy is deleted. When you close this page, anything you haven't saved is gone.", "m"));
+  if (d.files.length) out.push(el("p", "Only open files you were expecting from this sender.", "m"));
+  show(...out);
+}
+addEventListener("beforeunload", (e) => { if (unsaved > 0) e.preventDefault(); });
+addEventListener("hashchange", () => location.reload());
+start();
+</script>
+</body>
+</html>

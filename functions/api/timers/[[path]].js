@@ -10,6 +10,7 @@
 // Tables and the alert sending: functions/_timers.js.
 import { json, readJson, str } from "../../_lib.js";
 import { scopeOf } from "../../_scope.js";
+import { sweepDrops } from "../../_drop.js";
 import { timersTables as table, timersTick, UNITS, MAX_ALERTS, MAX_REPEATS, cleanRep } from "../../_timers.js";
 
 const iso = (v) => { const t = typeof v === "string" ? Date.parse(v) : NaN; return t > 0 && t < 4102444800000 ? new Date(t).toISOString() : ""; };   // up to 2100
@@ -19,7 +20,9 @@ const line = (v, n) => str(v, n).replace(/\s+/g, " ").trim();
 export async function onRequest({ request, env, params }) {
   const route = (params.path || []).join("/"), m = request.method, url = new URL(request.url);
   if (!env.DB) return json({ ok: false, error: "Database not connected." }, 503);
-  if (route === "tick" && m === "POST") { const n = await timersTick(env); return json({ ok: true, sent: n }); }
+  if (route === "tick" && m === "POST") {
+    try { await sweepDrops(env); } catch (e) { console.error("drop sweep", e && e.message); }   // unopened secure drops past their end date
+    const n = await timersTick(env); return json({ ok: true, sent: n }); }
   const sc = await scopeOf(request, env);
   if (!sc || !sc.admin) return json({ ok: false, error: "Wrong admin key." }, 401);
   await table(env);

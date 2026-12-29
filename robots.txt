@@ -5,6 +5,7 @@ Disallow: /leads/
 Disallow: /api/
 Disallow: /quick/
 Disallow: /q/
+Disallow: /drop/
 Disallow: /tools/src/
 
 Sitemap: https://workerpool.ca/sitemap.xml

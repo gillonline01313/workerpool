@@ -18,13 +18,15 @@ export async function onRequest(context) {
   const publicWorkerPool = /^(www\.)?workerpool\.ca$/.test(host);
   const path = new URL(context.request.url).pathname;
   // A slim "WorkerPool home · My services" bar at the top of every workerpool.ca page except the home page itself and admin
-  const homeBar = publicWorkerPool && (response.status < 400 || response.status === 404) && path !== "/" && path !== "/index.html" && !/^\/(admin|api|portals|account)(\/|$)/.test(path);
+  // A one-time secure link (/drop/) gets no added bar or script: the page is only what the visitor was sent.
+  const drop = /^\/drop(\/|$)/.test(path);
+  const homeBar = publicWorkerPool && !drop && (response.status < 400 || response.status === 404) && path !== "/" && path !== "/index.html" && !/^\/(admin|api|portals|account)(\/|$)/.test(path);
   return new HTMLRewriter()
     .on("#hn", { element(element) { element.remove(); } })
     .on('script[src*="/assets/ticker.js"]', { element(element) { element.remove(); } })
     .on("body", { element(element) {
       if (homeBar) element.prepend(HOME_BAR, { html: true });
-      if (publicWorkerPool) element.append('<script src="/assets/walkthrough.js?v=3" defer></script>', { html: true });
+      if (publicWorkerPool && !drop) element.append('<script src="/assets/walkthrough.js?v=3" defer></script>', { html: true });
     } })
     .transform(new Response(response.body, { status: response.status, statusText: response.statusText, headers }));
 }
