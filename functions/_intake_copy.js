@@ -23,7 +23,7 @@ const ABOUT = new Set(["for_whom", "filler_name", "filler_rel", "has_uci", "uci"
 // These applications don't give a new status, so "Your status in Canada now" is still what it was.
 const KEEPS_STATUS = new Set(["trv-in", "trv-out", "supervisa-out", "eta", "transit-out"]);
 // Documents that stay true: identity, civil status, education, history, tax slips.
-const LASTING = new Set(("passport old_passports national_id res_status name_docs marriage marriage_proof common_law divorce custody birth_cert family_docs kids_docs kids_birth children_school " +
+const LASTING = new Set(("passport old_passports national_id res_status name_docs marriage marriage_proof common_law divorce custody birth_cert family_docs kids_docs kids_permits kids_birth children_school " +
   "canada_visas other_visas visa uspr us_visa refusals refusal prev_permits first_stamp entry_stamp prev_c11 prev_c16 prev_trp_docs permits court court_docs sentence_proof fbi driving pardon rehab_file probation removal_docs service ircc_letters departure " +
   "language language2 fr_test language_fr education marks eca edu_canada transcripts transcript training trade_cert licence resume experience exp_letters pay_proof t4 noa noa_3 itr " +
   "property assets farm business own_biz pension translations ime medical_exam spouse_status partner_passport partner_permit spouse_passport spouse_edu spouse_lang spouse_work spouse_docs kids_passports " +

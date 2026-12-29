@@ -5,7 +5,7 @@
    Types:   t text · ta long text · d date · s select · yn Yes/No · e email · p phone · n number · c country · cb tick box
    Section: { id, title, intro, if, fields, rep: { min, max, add } }   (rep = the client can add rows, e.g. jobs)
    Document:{ k, l, r: 1 if required, if: condition, h: help text }   (every document takes one or more files)
-   Condition: "section.key=A|B" (equals one of), "section.key!=A|B", "section.key" (answered), "@key=A" (same row of a
+   Condition: "section.key=A|B" (equals one of), "section.key!=A|B", "section.key" (answered), "!section.key" (not answered yet), "@key=A" (same row of a
    repeatable section), "$minor" (applicant under 18 from date of birth). Join with "&" for AND and ";" for OR
    (";" binds tighter: "a=1;b=1&c=1" means (a or b) and c). A tick box (cb) reads as "true" when ticked.
 
@@ -3576,6 +3576,9 @@ const PA_IN = "about.where=Inside Canada";
 const PA_PERMIT = ["Work permit – employer-specific", "Open work permit", "Post-graduation work permit", "Study permit", "Visitor record", "Visitor visa or eTA (no permit)", "Temporary resident permit", "Maintained status (extension in process)", "Status has expired", "Canadian citizen or permanent resident", "Other"];
 const PA_SP_IN = `${PA_SPOUSE}&spouse.where=Inside Canada`;
 const PA_SP_TEMP = `${PA_SP_IN}&spouse.permit!=Canadian citizen or permanent resident`;
+// Language and status documents show from the start and go away only when an answer rules them out.
+const PA_DOC_IN = "!about.where;about.where=Inside Canada";
+const PA_SP_DOC_IN = `${PA_SPOUSE}&!spouse.where;spouse.where=Inside Canada&!spouse.permit;spouse.permit!=Canadian citizen or permanent resident`;
 const PA_JOB = [
   { k: "hours", l: "Hours per week", t: "n" },
   { k: "noc", l: "NOC 2021 code (if known)", t: "t" },
@@ -3712,11 +3715,12 @@ const PROFILE_BASIC = {
   ],
   docs: [
     { k: "passport", l: "Passport: bio page and every page with a stamp, visa or marking", r: 1, h: "Scan in colour or take clear photos. A single PDF is best." },
-    { k: "status_doc", l: "Current Canadian permit (work permit, study permit or visitor record)", r: 1, if: `${PA_IN}&status.doc_type=Work permit|Study permit|Visitor record|Temporary resident permit` },
-    { k: "prev_permits", l: "Earlier Canadian permits and visitor records", r: 1, if: `${PA_IN}&status.prev_yn=Yes` },
+    { k: "status_doc", l: "Current status document in Canada: work permit, study permit, visitor record or TRP", r: 1, h: "Both sides if it has two. Living outside Canada? Answer \"Where is the applicant living now?\" and this goes away.", if: `${PA_DOC_IN}&!status.doc_type;status.doc_type=Work permit|Study permit|Visitor record|Temporary resident permit` },
+    { k: "prev_permits", l: "Earlier Canadian permits and visitor records", r: 1, if: `${PA_DOC_IN}&!status.prev_yn;status.prev_yn=Yes` },
+    { k: "res_status", l: "Proof of current status in the country where you live (residence card, permit or visa)", r: 1, if: "about.where=Outside Canada&residence.status!=Citizen" },
     { k: "maint_proof", l: "Proof of an application still in process (IRCC submission confirmation or AOR)", r: 1, if: `${PA_IN}&status.maintained=Yes` },
     { k: "canada_visas", l: "Previous Canadian visas, permits or eTA", if: "about.where=Outside Canada&travel.canada_yn=Yes" },
-    { k: "language", l: "Language test report", r: 1, if: "language.test_yn=Yes", h: "The full report with all four scores." },
+    { k: "language", l: "Language test scores: IELTS, CELPIP, PTE Core, TEF or TCF report", r: 1, if: "!language.test_yn;language.test_yn=Yes", h: "The full report with all four scores. No test yet? Choose \"Not yet\" in the language section and this goes away." },
     { k: "language2", l: "Second language test report", if: "language.second_yn=Yes" },
     { k: "education", l: "Education documents from 12th grade onwards: certificates, diplomas, degrees, mark sheets and transcripts", r: 1 },
     { k: "eca", l: "Educational credential assessment (ECA) report", r: 1, if: "education.eca=Have one" },
@@ -3731,14 +3735,17 @@ const PROFILE_BASIC = {
     { k: "common_law", l: "Proof of common-law relationship (at least 12 months living together), if available", if: "marital.status=Common-law" },
     { k: "divorce", l: "Divorce or separation papers, or death certificate of a former spouse", if: "marital.status=Divorced|Legally separated|Annulled marriage|Widowed" },
     { k: "spouse_passport", l: "Spouse or partner: passport", r: 1, if: PA_SPOUSE },
-    { k: "partner_permit", l: "Spouse or partner: current and earlier Canadian permits", r: 1, if: PA_SP_TEMP },
+    { k: "partner_permit", l: "Spouse or partner: current status document in Canada (work permit, study permit or visitor record) and earlier permits", r: 1, if: PA_SP_DOC_IN },
     { k: "spouse_edu", l: "Spouse or partner: education documents, and ECA report if done", if: PA_SPOUSE },
-    { k: "spouse_lang", l: "Spouse or partner: language test report", r: 1, if: `${PA_SPOUSE}&spouse.test_yn=Yes` },
+    { k: "spouse_lang", l: "Spouse or partner: language test scores (IELTS, CELPIP, PTE Core, TEF or TCF report)", r: 1, if: `${PA_SPOUSE}&!spouse.test_yn;spouse.test_yn=Yes` },
     { k: "spouse_work", l: "Spouse or partner: resume and reference letters, if available", if: `${PA_SPOUSE}&spouse.work_yn=Yes` },
-    { k: "kids_passports", l: "Children: passport, and Canadian permit if they have one", r: 1, if: EP_KIDS },
+    { k: "kids_passports", l: "Children: passport for each one", r: 1, if: EP_KIDS },
+    { k: "kids_permits", l: "Children: current status document in Canada (study permit or visitor record), if they are in Canada", if: EP_KIDS },
     { k: "kids_birth", l: "Children: birth certificate for each one", r: 1, if: EP_KIDS },
-    { k: "others_passport", l: "Other applicants: passport, and Canadian permits if they have any", r: 1, if: PA_OTHERS },
-    { k: "others_edu", l: "Other applicants: education documents, language test report and resume, if available", if: PA_OTHERS },
+    { k: "others_passport", l: "Other applicants: passport for each one", r: 1, if: PA_OTHERS },
+    { k: "others_permits", l: "Other applicants: current status document in Canada, if they are in Canada", if: PA_OTHERS },
+    { k: "others_lang", l: "Other applicants: language test scores, if they have taken a test", if: PA_OTHERS },
+    { k: "others_edu", l: "Other applicants: education documents and resume, if available", if: PA_OTHERS },
     { k: "others_history", l: "Other applicants: refusal letters and court or police records, if any", if: PA_OTHERS },
     { k: "refusals", l: "Refusal letters for you, your spouse or children (any country)", r: 1, if: "background.refused=Yes;fam_bg.refused=Yes", h: "Include the GCMS notes or reasons if you have them." },
     { k: "court", l: "Court records, police reports or certificates for any criminal matter", r: 1, if: "background.crime=Yes;fam_bg.crime=Yes" },
@@ -3835,6 +3842,7 @@ export function when(cond, data, row) {
   return String(cond).split("&").every((part) => part.split(";").some((c) => {
     c = c.trim();
     if (c === "$minor") return ageOf((data.personal || {}).dob) < 18;
+    if (c[0] === "!") return !when(c.slice(1), data, row);
     const m = c.match(/^([@\w.]+?)(!=|=)(.*)$/);
     const ref = m ? m[1] : c;
     let v;
@@ -3888,7 +3896,7 @@ export function progress(form, data, docKeys) {
 export const RETURN_DOCS = "__docs";
 const condRefs = (cond) => String(cond || "").split(/[&;]/).map((p) => p.trim()).filter(Boolean).map((p) => {
   if (p === "$minor") return { s: "personal", k: "dob" };
-  const ref = p.split(/!=|=/)[0];
+  const ref = p.replace(/^!/, "").split(/!=|=/)[0];
   if (ref[0] === "@") return { s: null, k: ref.slice(1) };          // same row of a repeatable section
   const [sec, k] = ref.split("."); return { s: sec, k };
 });
