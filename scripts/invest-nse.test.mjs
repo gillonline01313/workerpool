@@ -33,3 +33,24 @@ test("bad symbols and a wrong key are refused; search keeps NSE listings only", 
   assert.equal((await call("nse", "?s=SBIN", OPEN, "no")).res.status, 401);
   assert.deepEqual((await call("nsesearch", "?q=irctc", OPEN)).body.list, [{ s: "IRCTC", name: "IRCTC Ltd" }]);
 });
+
+async function groww(qs, reply, status = 200, token = "eyJ.fake-token_for.tests-only") {
+  const seen = [], puts = [];
+  globalThis.caches = { default: { match: async () => undefined, put: async (k) => { puts.push(k); } } };
+  globalThis.fetch = async (url, o) => { seen.push([String(url), o]); return new Response(JSON.stringify(typeof reply === "function" ? reply(url) : reply), { status }); };
+  const res = await onRequest({ request: new Request("https://x/api/invest/growwltp" + qs, { headers: { "x-admin-key": "k", "x-groww-token": token } }), env: { ADMIN_KEY: "k" }, params: { path: ["growwltp"] } });
+  return { res, text: await res.text(), seen, puts };
+}
+test("Groww prices: 50 symbols a call, read-only, token never cached or returned", async () => {
+  const syms = Array.from({ length: 60 }, (_, i) => "S" + i);
+  const { res, text, seen, puts } = await groww("?s=M%26M," + syms.join(","), (url) => ({ status: "SUCCESS", payload: Object.fromEntries(new URL(url).searchParams.get("exchange_symbols").split(",").map((k) => [k, 10.5])) }));
+  assert.equal(res.status, 200); assert.equal(JSON.parse(text).p["M&M"], 10.5); assert.equal(Object.keys(JSON.parse(text).p).length, 61);
+  assert.equal(seen.length, 2); assert.ok(seen.every(([u, o]) => u.startsWith("https://api.groww.in/v1/live-data/ltp?") && !o.method && o.headers.authorization === "Bearer eyJ.fake-token_for.tests-only"));
+  assert.equal(puts.length, 0); assert.ok(!text.includes("fake-token"));
+});
+test("Groww prices: expired token and junk are explained", async () => {
+  const bad = await groww("?s=SBIN", { status: "FAILURE", error: { code: "GA005" } }, 401);
+  assert.equal(bad.res.status, 403); assert.equal(JSON.parse(bad.text).auth, true);
+  assert.equal((await groww("?s=SBIN", {}, 200, "short")).res.status, 400);
+  assert.equal((await groww("?s=../x", {})).res.status, 400);
+});
