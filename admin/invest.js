@@ -6,6 +6,7 @@
                      (daily pivots from yesterday's high, low and close).
    4. Closing in   — how much of the gap between each coin's last-hour average price and its next resistance
                      level has been covered (50 / 70 / 80% marks).
+      Closing in: India — the same check for NSE stocks (Nifty 50 / Next 50 / your own list), in rupees (Yahoo Finance).
    5. Mutual funds — Indian Direct Plan Growth funds ranked by steadiness over the last year, with a block-bootstrap
                      Monte Carlo of the next 12 months from 3 years of daily NAVs (MFAPI.in).
    Data comes from /api/invest (admin only). Every scan runs once when you press its button, never in the background.
@@ -310,23 +311,31 @@ function ciView() {
     <label>Coins to check<select id="iv-cn">${[15, 25, 40].map((v) => `<option value="${v}"${+s.n === v ? " selected" : ""}>Top ${v} by volume</option>`).join("")}</select></label></div>
   <p class="iv-msg" id="iv-cmsg">${X ? "" : "Press Check closing in. It checks each coin once, then stops."}</p><div class="iv-cards" id="iv-clist"></div>`;
 }
-function renderC() {
-  if (!X || !$("iv-clist")) return;
-  const s = BO(), th = +s.apct / 100, aw = +s.awin;
-  const L = X.list.map((x) => {
+// Where each price sits between its hour average and the next level above it; closest first.
+function closing(list, aw) {
+  return list.map((x) => {
     const e = x.last.c, lv = [["R1", x.R1], ["R2", x.R2], ["R3", x.R3]].find(([, v]) => v > x.base); if (!lv) return null;
     const gap = lv[1] - x.base, prog = (e - x.base) / gap, then = x.C[Math.max(0, x.C.length - 1 - aw)].c, climb = prog - (then - x.base) / gap;
     return { x, n: lv[0], L: lv[1], gap, prog, climb, left: lv[1] - e };
   }).filter((z) => z && z.prog > 0 && z.prog < 1).sort((a, b) => b.prog - a.prog);
+}
+function ciCard(z, th, aw, money, o = {}) {
+  const x = z.x, p = Math.min(1, z.prog), ok = p >= th, tag = p >= 0.8 ? "hot" : "solid", avg = o.avg || "hour";
+  return `<article class="iv-c${ok ? "" : " dim"}">
+      <div class="iv-ct"><h3>${esc(x.u.b)}</h3>${o.sub ? `<span class="iv-note">${esc(o.sub)}</span>` : ""}<span class="iv-pill ${ok ? tag : "p"}">${Math.floor(p * 100)}% of the way to ${esc(z.n)}</span></div>
+      <div class="iv-gap" role="img" aria-label="${Math.floor(p * 100)}% of the gap to ${esc(z.n)} covered"><i style="width:${p * 100}%"></i><u style="left:50%"><span>50</span></u><u style="left:70%"><span>70</span></u><u style="left:80%"><span>80</span></u><em class="l">${avg === "hour" ? "Hour avg" : "Avg today"} ${esc(money(x.base))}</em><em class="r">${esc(z.n)} ${esc(money(z.L))}</em></div>
+      <div class="iv-trio"><div>Price now<b>${esc(money(x.last.c))}</b>${o.now || ""}</div><div>Still to go<b>${esc(money(z.left))}</b>${esc(((z.L / x.last.c - 1) * 100).toFixed(2))}%</div><div>Last ${aw} min<b style="${z.climb < 0 ? "color:#b3412e" : ""}">${z.climb >= 0 ? "+" : "−"}${Math.abs(Math.round(z.climb * 100))}%</b>of the gap</div></div>
+      <span class="iv-note">${x.up ? "In an uptrend." : "Trend not confirmed."} The gap from ${avg === "hour" ? "the hour average" : "today's average"} to ${esc(z.n)} is ${esc(money(z.gap))}; the price has climbed ${esc(money(x.last.c - x.base))} of it.</span>
+      ${o.foot || ""}
+    </article>`;
+}
+function renderC() {
+  if (!X || !$("iv-clist")) return;
+  const s = BO(), th = +s.apct / 100, aw = +s.awin;
+  const L = closing(X.list, aw);
   const hit = L.filter((z) => z.prog >= th), show = L.slice(0, Math.max(8, hit.length));
   say("iv-cmsg", (!L.length ? "Every coin checked is either below its hourly average or already past its next resistance level, so none are closing in right now." : hit.length ? hit.length + " coin" + (hit.length > 1 ? "s have" : " has") + " climbed more than " + Math.round(th * 100) + "% of the way to resistance." + (show.length > hit.length ? " Faded cards are the next closest, for reference." : "") : "No coin has climbed " + Math.round(th * 100) + "% of the way yet. Faded cards are the closest ones, for reference.") + " Checked at " + clock(X.t) + ".");
-  $("iv-clist").innerHTML = show.length ? show.map((z) => { const x = z.x, p = Math.min(1, z.prog), ok = p >= th, tag = p >= 0.8 ? "hot" : "solid";
-    return `<article class="iv-c${ok ? "" : " dim"}">
-      <div class="iv-ct"><h3>${esc(x.u.b)}</h3><span class="iv-pill ${ok ? tag : "p"}">${Math.floor(p * 100)}% of the way to ${esc(z.n)}</span></div>
-      <div class="iv-gap" role="img" aria-label="${Math.floor(p * 100)}% of the gap to ${esc(z.n)} covered"><i style="width:${p * 100}%"></i><u style="left:50%"><span>50</span></u><u style="left:70%"><span>70</span></u><u style="left:80%"><span>80</span></u><em class="l">Hour avg ${esc(usd(x.base))}</em><em class="r">${esc(z.n)} ${esc(usd(z.L))}</em></div>
-      <div class="iv-trio"><div>Price now<b>${esc(usd(x.last.c))}</b></div><div>Still to go<b>${esc(usd(z.left))}</b>${esc(((z.L / x.last.c - 1) * 100).toFixed(2))}%</div><div>Last ${aw} min<b style="${z.climb < 0 ? "color:#b3412e" : ""}">${z.climb >= 0 ? "+" : "−"}${Math.abs(Math.round(z.climb * 100))}%</b>of the gap</div></div>
-      <span class="iv-note">${x.up ? "In an uptrend." : "Trend not confirmed."} The gap from the hour average to ${esc(z.n)} is ${esc(usd(z.gap))}; the price has climbed ${esc(usd(x.last.c - x.base))} of it.</span>
-    </article>`; }).join("") : `<div class="iv-empty">Nothing closing in right now.</div>`;
+  $("iv-clist").innerHTML = show.length ? show.map((z) => ciCard(z, th, aw, usd)).join("") : `<div class="iv-empty">Nothing closing in right now.</div>`;
 }
 function bindBC(which) {
   const ids = which === "bo" ? [["iv-win", "win"], ["iv-n", "n"], ["iv-bhor", "bhor"]] : [["iv-apct", "apct"], ["iv-awin", "awin"], ["iv-cn", "n"]];
@@ -338,6 +347,83 @@ function bindBC(which) {
     catch (e) { say(msg, e.message, 1); } finally { b.disabled = false; }
   };
   which === "bo" ? renderB() : renderC();
+}
+
+/* ---------- closing in: Indian stocks (NSE) ---------- */
+// Index members from 30 September 2026. NSE reviews them every March and September: update these two lines then.
+const NIFTY50 = "ADANIENT ADANIPORTS APOLLOHOSP ASIANPAINT AXISBANK BAJAJ-AUTO BAJFINANCE BAJAJFINSV BEL BHARTIARTL BSE CIPLA COALINDIA DRREDDY EICHERMOT ETERNAL GRASIM HCLTECH HDFCBANK HDFCLIFE HINDALCO HINDUNILVR ICICIBANK INDIGO INFY ITC JIOFIN JSWSTEEL KOTAKBANK LT M&M MARUTI MAXHEALTH NESTLEIND NTPC ONGC POWERGRID RELIANCE SBILIFE SHRIRAMFIN SBIN SUNPHARMA TCS TATACONSUM TMPV TATASTEEL TECHM TITAN TRENT ULTRACEMCO".split(" ");
+const NEXT50 = "ABB ADANIENSOL ADANIGREEN ADANIPOWER AMBUJACEM BAJAJHLDNG BANKBARODA BPCL BRITANNIA BOSCHLTD CANBK CGPOWER CHOLAFIN CUMMINSIND DIVISLAB DLF DMART GAIL GODREJCP HDFCAMC HAL HINDZINC HYUNDAI POWERINDIA IOC IRFC JINDALSTEL LTM MAZDOCK MUTHOOTFIN PIDILITIND POLYCAB PFC PNB MOTHERSON SIEMENS ENRIN SOLARINDS TATACAP TMCV TATAPOWER TORNTPHARM TVSMOTOR UNIONBANK VAML VBL VEDL IDEA WIPRO ZYDUSLIFE".split(" ");
+let NS = null; // { t, list, failed: [], early }
+const NSO = () => Object.assign({ set: "n50", apct: 50, awin: 15 }, LS.get("wp_iv_nse") || {});
+const myNse = () => LS.get("wp_iv_nse_my") || [];
+const nseSet = (v) => v === "my" ? myNse() : [...new Set([...(v === "nn50" ? [] : NIFTY50), ...(v === "n50" ? [] : NEXT50), ...(v === "all" ? myNse() : [])])];
+const rs = (x) => isFinite(x) ? "₹" + x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "–";
+const crore = (x) => "₹" + (x / 1e7).toLocaleString("en-IN", { maximumFractionDigits: x >= 1e8 ? 0 : 1 }) + " crore";
+const ist = (t, o) => new Date(t).toLocaleString("en-IN", Object.assign({ timeZone: "Asia/Kolkata" }, o));
+const istClock = (t) => ist(t, { hour: "numeric", minute: "2-digit", hour12: true }) + " India time";
+function nseStock(j) {
+  const now = Date.now(), M = toK(j.k), C = M.filter((k) => !j.open || k.t + 6e4 <= now + 3000); if (C.length < 10) return null;
+  const y = j.prev, P = (y.h + y.l + y.c) / 3, H = C.slice(-60), avg = (a) => a.reduce((s, k) => s + k.c, 0) / a.length;
+  const vw = H.reduce((s, k) => s + k.v, 0), base = vw > 0 ? H.reduce((s, k) => s + k.c * k.v, 0) / vw : avg(H), s20 = avg(C.slice(-20));
+  return { u: { b: j.s, i: j.s, name: j.name }, C, last: C[C.length - 1], R1: 2 * P - y.l, R2: P + (y.h - y.l), R3: y.h + 2 * (P - y.l), base, full: H.length >= 60,
+    up: C.length >= 30 && C[C.length - 1].c > s20 && s20 > avg(C.slice(-30, -10)), now, ch: j.ch, val: j.val, open: j.open, due: j.due };
+}
+function nseView() {
+  const s = NSO(), my = myNse();
+  return `<div class="iv-hd"><div><h2>Closing in on resistance: Indian stocks</h2><p class="iv-note">NSE stocks climbing toward their next resistance level (R1, R2 or R3, from the previous trading day's high, low and close). Each bar runs from the average price over the last hour (left) to that level (right); the black fill is how far the price has climbed. Search the symbol in Groww to trade it.</p></div><button class="iv-go" type="button" id="iv-nscan">Check Indian stocks</button></div>
+  <div class="iv-set"><label>Show stocks past<select id="iv-napct">${[50, 70, 80].map((v) => `<option value="${v}"${+s.apct === v ? " selected" : ""}>${v}% of the gap</option>`).join("")}</select></label>
+    <label>Recent climb measured over<select id="iv-nawin">${[3, 5, 15].map((v) => `<option value="${v}"${+s.awin === v ? " selected" : ""}>last ${v} minutes</option>`).join("")}</select></label>
+    <label>Stocks to check<select id="iv-nset">${[["n50", "Nifty 50"], ["nn50", "Nifty Next 50"], ["all", "Both, plus my stocks"], ["my", "My stocks (" + my.length + ")"]].map(([v, l]) => `<option value="${v}"${s.set === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label></div>
+  <div class="iv-set"><label style="flex:1 1 200px">Add a stock to My stocks<input id="iv-nadd" type="search" placeholder="Name or NSE symbol, e.g. IRCTC"></label><button class="iv-go" type="button" id="iv-naddb" style="align-self:flex-end;background:transparent;color:var(--fg);border-color:var(--line)">Add</button></div>
+  <div id="iv-npick" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+  ${my.length ? `<div class="iv-seg">${my.map((x) => `<button type="button" data-nrm="${esc(x)}" aria-label="Remove ${esc(x)}" style="padding:5px 12px;font-size:.85rem">${esc(x)} ✕</button>`).join("")}</div>` : ""}
+  <p class="iv-msg" id="iv-nmsg">${NS ? "" : "Press Check Indian stocks. It checks each stock once, then stops. NSE trades 9:15 AM to 3:30 PM India time, Monday to Friday."}</p><div class="iv-cards" id="iv-nlist"></div>`;
+}
+function renderN() {
+  if (!NS || !$("iv-nlist")) return;
+  const s = NSO(), th = +s.apct / 100, aw = +s.awin, all = NS.list, L = closing(all, aw), hit = L.filter((z) => z.prog >= th), show = L.slice(0, Math.max(8, hit.length));
+  const miss = NS.failed.length ? " Couldn't read: " + NS.failed.join(", ") + "." : "";
+  if (!all.length) { say("iv-nmsg", NS.early ? "NSE has only just opened. Check again about 10 minutes after the open, once there are enough prices to average." : "No prices came back. Try again in a minute." + miss, !NS.early); $("iv-nlist").innerHTML = ""; return; }
+  const latest = Math.max(...all.map((x) => x.last.t + 6e4)), open = all.some((x) => x.open), late = Math.round((NS.t - latest) / 6e4);
+  const when = open ? " Prices up to " + istClock(latest) + (late >= 3 ? ", which is " + late + " minutes behind. Check the live price in Groww." : ".")
+    : (all.some((x) => x.due) ? " No prices for today yet (NSE has just opened, or it's a holiday): this is" : " NSE is closed: this is") + " how the session on " + ist(latest, { weekday: "short", day: "numeric", month: "short" }) + " ended, not live prices. New levels apply once it opens again.";
+  say("iv-nmsg", (!L.length ? "Every stock checked is either below its hourly average or already past its next resistance level, so none are closing in." : hit.length ? hit.length + " of " + all.length + " stocks " + (hit.length > 1 ? "have" : "has") + " climbed more than " + Math.round(th * 100) + "% of the way to resistance." + (show.length > hit.length ? " Faded cards are the next closest, for reference." : "") : "No stock has climbed " + Math.round(th * 100) + "% of the way. Faded cards are the closest ones, for reference.") + when + miss);
+  $("iv-nlist").innerHTML = show.length ? show.map((z) => { const x = z.x;
+    return ciCard(z, th, aw, rs, { sub: x.u.name, avg: x.full ? "hour" : "day", now: esc(pct(x.ch, 2)) + " on the day",
+      foot: `<span class="iv-note">Traded this session: about ${esc(crore(x.val))}. <a href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent("NSE:" + x.u.b.replace(/[&-]/g, "_"))}" target="_blank" rel="noopener">Chart in TradingView ↗</a></span>` });
+  }).join("") : `<div class="iv-empty">Nothing closing in.</div>`;
+}
+async function nseCheck() {
+  const U = nseSet(NSO().set), out = [], failed = []; let done = 0, early = 0;
+  if (!U.length) throw new Error("My stocks is empty. Add a stock below, or pick Nifty 50.");
+  say("iv-nmsg", "Reading NSE prices…");
+  const one = (s) => api("nse?s=" + encodeURIComponent(s)).then((j) => { const x = nseStock(j); if (x) out.push(x); else early++; });
+  const run = async (list, onFail) => { for (let i = 0; i < list.length; i += 6) await Promise.all(list.slice(i, i + 6).map((s) => one(s).then(() => { done++; }, () => onFail(s)).finally(() => say("iv-nmsg", "Checked " + done + " of " + U.length + " stocks…")))); };
+  const again = []; await run(U, (s) => again.push(s)); await run(again, (s) => failed.push(s)); // one retry for any the source refused
+  NS = { t: Date.now(), list: out, failed, early };
+}
+function bindN() {
+  [["iv-napct", "apct"], ["iv-nawin", "awin"], ["iv-nset", "set"]].forEach(([id, k]) => $(id).addEventListener("change", () => { const o = NSO(); o[k] = k === "set" ? $(id).value : +$(id).value; LS.set("wp_iv_nse", o); if (k === "set") { NS = null; $("iv-nlist").innerHTML = ""; say("iv-nmsg", "Press Check Indian stocks to read this list."); } else renderN(); }));
+  $("iv-nscan").onclick = async () => {
+    const b = $("iv-nscan"), sel = $("iv-nset"); b.disabled = sel.disabled = true;
+    try { await nseCheck(); renderN(); } catch (e) { say("iv-nmsg", e.message, 1); } finally { b.disabled = sel.disabled = false; }
+  };
+  const put = (x) => { LS.set("wp_iv_nse_my", [...new Set([...myNse(), x.s])].slice(-60)); render(); say("iv-nmsg", "Added " + x.name + " (" + x.s + ") to My stocks. Pick “My stocks” or “Both, plus my stocks”, then press Check Indian stocks."); };
+  const add = async () => {
+    const q = $("iv-nadd").value.trim(); if (!q) return;
+    const b = $("iv-naddb"); b.disabled = true; say("iv-nmsg", "Looking up “" + q + "”…");
+    try {
+      const j = await api("nsesearch?q=" + encodeURIComponent(q)), hit = j.list.find((x) => x.s === q.toUpperCase()) || (j.list.length === 1 ? j.list[0] : null);
+      if (hit) return put(hit);
+      if (!j.list.length) return say("iv-nmsg", "No NSE stock matched “" + q + "”.", 1);
+      say("iv-nmsg", "Which one?");
+      $("iv-npick").innerHTML = j.list.slice(0, 8).map((x, i) => `<button type="button" class="iv-go" data-i="${i}" style="padding:7px 14px;background:transparent;color:var(--fg);border-color:var(--line)">${esc(x.name)} (${esc(x.s)})</button>`).join("");
+      $("iv-npick").querySelectorAll("button").forEach((e) => (e.onclick = () => put(j.list[+e.dataset.i])));
+    } catch (e) { say("iv-nmsg", e.message, 1); } finally { b.disabled = false; }
+  };
+  $("iv-naddb").onclick = add; $("iv-nadd").addEventListener("keydown", (e) => { if (e.key === "Enter") add(); });
+  ROOT.querySelectorAll("[data-nrm]").forEach((b) => (b.onclick = () => { LS.set("wp_iv_nse_my", myNse().filter((x) => x !== b.dataset.nrm)); render(); }));
+  renderN();
 }
 
 /* ---------- 5 · mutual funds ---------- */
@@ -523,14 +609,14 @@ function bindFU() {
 }
 
 /* ---------- shell ---------- */
-const VIEWS = [["calc", "Calculator"], ["gain", "Big gainers"], ["bo", "Broke resistance"], ["ci", "Closing in"], ["mf", "Mutual funds"], ["fu", "Coinbase futures"]];
+const VIEWS = [["calc", "Calculator"], ["gain", "Big gainers"], ["bo", "Broke resistance"], ["ci", "Closing in"], ["nse", "Closing in: India"], ["mf", "Mutual funds"], ["fu", "Coinbase futures"]];
 function render() {
   ROOT.innerHTML = `<style>${css}</style>
     <div class="iv-seg" role="group" aria-label="Investments">${VIEWS.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${view === v}">${l}</button>`).join("")}</div>
-    <div id="iv-body" style="display:flex;flex-direction:column;gap:14px">${view === "calc" ? calcView() : view === "gain" ? gainView() : view === "bo" ? boView() : view === "mf" ? mfView() : view === "fu" ? fuView() : ciView()}</div>
+    <div id="iv-body" style="display:flex;flex-direction:column;gap:14px">${view === "calc" ? calcView() : view === "gain" ? gainView() : view === "bo" ? boView() : view === "mf" ? mfView() : view === "fu" ? fuView() : view === "nse" ? nseView() : ciView()}</div>
     <p class="iv-note">Not financial advice. The scanners only describe recent prices; the odds come from replaying past moves and can't see news or pump-and-dumps. Only use money you're fine losing.</p>`;
-  ROOT.querySelectorAll(".iv-seg button").forEach((b) => (b.onclick = () => { view = b.dataset.v; LS.set("wp_iv_view", view); render(); }));
-  if (view === "calc") bindCalc(); else if (view === "gain") bindG(); else if (view === "mf") bindMF(); else if (view === "fu") bindFU(); else bindBC(view);
+  ROOT.querySelectorAll(".iv-seg button[data-v]").forEach((b) => (b.onclick = () => { view = b.dataset.v; LS.set("wp_iv_view", view); render(); }));
+  if (view === "calc") bindCalc(); else if (view === "gain") bindG(); else if (view === "mf") bindMF(); else if (view === "fu") bindFU(); else if (view === "nse") bindN(); else bindBC(view);
 }
 async function load(key, body) {
   KEY = key;
@@ -539,6 +625,6 @@ async function load(key, body) {
   ROOT = document.createElement("div"); ROOT.className = "iv";
   body.innerHTML = ""; body.appendChild(ROOT); render();
 }
-function leave() { ROOT = null; KEY = ""; G = null; X = null; MF = null; FU = null; }
+function leave() { ROOT = null; KEY = ""; G = null; X = null; MF = null; FU = null; NS = null; }
 window.WPInvest = { load, leave };
 })();
