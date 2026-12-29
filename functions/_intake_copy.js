@@ -18,7 +18,7 @@ const words = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[^
 // Facts about the person. Anything else (purpose, job offer, money, plans, declarations...) belongs to one application.
 const SECTIONS = new Set(["about", "personal", "residence", "prev_res", "marital", "language", "passport", "contact", "education", "schools", "jobs", "work", "now",
   "travel", "trips", "family", "background", "military", "govpos", "memberships", "entry", "exits", "status", "permits", "addresses", "exp", "famsize", "canada_family",
-  "relation", "partner", "sponsor", "spouse", "deps", "offences", "rehab_ev", "med", "immhist", "refs"]);
+  "relation", "partner", "sponsor", "spouse", "spouse_jobs", "deps", "offences", "rehab_ev", "med", "immhist", "refs"]);
 const ABOUT = new Set(["for_whom", "filler_name", "filler_rel", "has_uci", "uci", "service_lang", "bio_yn", "bio_date"]);
 // These applications don't give a new status, so "Your status in Canada now" is still what it was.
 const KEEPS_STATUS = new Set(["trv-in", "trv-out", "supervisa-out", "eta", "transit-out"]);
@@ -26,7 +26,7 @@ const KEEPS_STATUS = new Set(["trv-in", "trv-out", "supervisa-out", "eta", "tran
 const LASTING = new Set(("passport old_passports national_id res_status name_docs marriage marriage_proof common_law divorce custody birth_cert family_docs kids_docs kids_birth children_school " +
   "canada_visas other_visas visa uspr us_visa refusals refusal prev_permits first_stamp entry_stamp prev_c11 prev_c16 prev_trp_docs permits court court_docs sentence_proof fbi driving pardon rehab_file probation removal_docs service ircc_letters departure " +
   "language language2 fr_test language_fr education marks eca edu_canada transcripts transcript training trade_cert licence resume experience exp_letters pay_proof t4 noa noa_3 itr " +
-  "property assets farm business own_biz pension translations ime medical_exam spouse_status partner_passport partner_permit spouse_passport spouse_edu spouse_docs kids_passports " +
+  "property assets farm business own_biz pension translations ime medical_exam spouse_status partner_passport partner_permit spouse_passport spouse_edu spouse_lang spouse_work spouse_docs kids_passports " +
   "host_status sp_status sp_id relation_proof rel_birth rel_status rel_parent rel_grandparent adoption guardian pr_doc pr_card roe").split(" "));
 // Documents that go stale: copied by default only when uploaded within this many days.
 const FRESH = { photo: 150, police: 90, police_certs: 90, bank: 30, payslips: 45, paystubs3: 45, pay_stubs: 45, job_letter: 45, emp_letter: 45, host_job: 45, host_funds: 45, sponsor_funds: 30, funds: 30, support_funds: 30, funds_stmts: 30, enrolment: 60, ties: 90, ties_docs: 90, host_noa: 183 };

@@ -27,6 +27,11 @@ export const COUNTRIES = ["Afghanistan","Albania","Algeria","Andorra","Angola","
 
 /* ---------- catalog (admin → Intake forms) ---------- */
 export const CATALOG = [
+  { key: "assess", label: "Profile assessment", groups: [
+    { key: "start", label: "Start here: understand the client before choosing a program", forms: [
+      { key: "profile-basic", name: "Basic profile assessment (applicant, spouse and children)", ready: 1 },
+    ]},
+  ]},
   { key: "temporary", label: "Temporary residence applications", groups: [
     { key: "outside", label: "Outside Canada", forms: [
       { key: "trv-out", name: "Visitor visa (TRV)", ready: 1 },
@@ -3557,7 +3562,156 @@ const EE_PROFILE = {
   ],
 };
 
-export const FORMS = Object.fromEntries([TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, C11_OUT, C16_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, C11_IN, C16_IN, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR, BCPNP_SKILLS, AAIP_WORKER, EE_PROFILE, EE, PNP, RCIP, FCIP, AIP, SPOUSAL, PGP, DEPENDENT, HC].map(withWpTax).map((f) => [f.key, f]));
+/* ----- Basic profile assessment -----
+   One short form to understand a client before choosing a program: the applicant, spouse or partner and children, passports,
+   status and permits, entries, last 10 years of work, education, language scores, refusals and criminal record, plus basic
+   documents. Section and question keys match the full forms, so answers copy into the application chosen later
+   (functions/_intake_copy.js). Keep it short: details only one program needs belong in that program's form. */
+const PA_IN = "about.where=Inside Canada";
+const PA_PERMIT = ["Work permit – employer-specific", "Open work permit", "Post-graduation work permit", "Study permit", "Visitor record", "Visitor visa or eTA (no permit)", "Temporary resident permit", "Maintained status (extension in process)", "Status has expired", "Canadian citizen or permanent resident", "Other"];
+const PA_SP_IN = `${EP_SPOUSE}&spouse.where=Inside Canada`;
+const PA_SP_TEMP = `${PA_SP_IN}&spouse.permit!=Canadian citizen or permanent resident`;
+const PA_JOB = [
+  { k: "hours", l: "Hours per week", t: "n" },
+  { k: "noc", l: "NOC 2021 code (if known)", t: "t" },
+  { k: "status", l: "Status while doing this (if in Canada)", t: "s", if: "@country=Canada", o: PR_EXP().fields.find((f) => f.k === "status").o },
+];
+const PA_JOBS = (() => { const s = ref("jobs"), at = s.fields.findIndex((f) => f.k === "duties"); return [...s.fields.slice(0, at), ...PA_JOB, ...s.fields.slice(at)]; })();
+const PROFILE_BASIC = {
+  key: "profile-basic",
+  name: "Basic profile assessment",
+  intro: "This short form helps us understand your profile and your family's, so we can check which Canadian immigration programs may suit you. It isn't an application and nothing is sent to IRCC. Copy dates, numbers and scores from your documents, and tell us about every refusal or criminal matter, because these change which options are open to you. If you don't have something ready, submit what you have.",
+  sections: [
+    { id: "about", title: "About you and your goal", fields: [
+      { k: "for_whom", l: "Who are you filling this form for?", t: "s", r: 1, o: ["Myself", "My spouse or partner", "My child", "My parent", "Another family member", "Someone else"] },
+      { k: "filler_name", l: "Your full name (the person filling this form)", t: "t", r: 1, if: "about.for_whom!=Myself" },
+      { k: "filler_rel", l: "Your relationship to the applicant", t: "t", r: 1, if: "about.for_whom!=Myself" },
+      { k: "where", l: "Where is the applicant living now?", t: "s", r: 1, o: ["Inside Canada", "Outside Canada"] },
+      { k: "goal", l: "What is the main goal?", t: "s", r: 1, o: ["Permanent residence", "Work permit", "Study permit", "Visitor visa or stay as a visitor", "Bring or sponsor family", "Business or self-employment", "Not sure – advise me"] },
+      { k: "goal_details", l: "Tell us more: what you want to do, by when, and anything urgent (such as a permit expiring)", t: "ta", full: 1 },
+      { k: "has_uci", l: "Does the applicant have a UCI (client ID)?", t: "yn", r: 1, h: "The 8 or 10 digit number on Canadian permits, visas, visitor records or IRCC letters." },
+      { k: "uci", l: "UCI number", t: "t", r: 1, if: "about.has_uci=Yes" },
+      { k: "source", l: "How did you hear about us?", t: "t" },
+    ]},
+    pickF(ref("personal"), ["family_name", "given_names", "other_names_yn", "other_names", "sex", "dob", "birth_city", "birth_country", "citizenship", "dual_yn", "dual"]),
+    { id: "contact", title: "Contact details", fields: [
+      { k: "email", l: "Email address", t: "e", r: 1 },
+      { k: "phone", l: "Main phone number (with country code)", t: "p", r: 1 },
+      { k: "whatsapp", l: "WhatsApp number, if different", t: "p" },
+      { k: "mail_city", l: "City or town where the applicant lives", t: "t", r: 1 },
+      { k: "mail_province", l: "Province or state", t: "t", r: 1 },
+      { k: "mail_country", l: "Country", t: "c", r: 1 },
+    ]},
+    { ...pickF(ref("passport"), ["number", "country", "issue", "expiry"]), title: "Passport" },
+    { ...pickF(ref("residence"), ["country", "status", "status_other", "from", "to"]), if: "about.where=Outside Canada" },
+    { ...pickF(ENTRY_IN, ["first_h", "first_entry", "first_place", "first_purpose", "first_purpose_other", "exits_yn", "last_h", "last_entry", "last_place", "last_purpose", "last_purpose_other"]), if: PA_IN },
+    { ...pickF(STATUS_IN("Current status and permit in Canada"), ["current", "current_other", "doc_type", "doc_no", "doc_issue", "doc_expiry", "conditions", "maintained", "maint_app", "prev_yn"]), if: PA_IN },
+    { ...PERMITS, if: `status.prev_yn=Yes&${PA_IN}`, intro: "List every earlier work permit, study permit and visitor record, newest first." },
+    { ...pickF(ref("travel"), ["canada_yn", "canada"]), title: "Earlier time in Canada", if: "about.where=Outside Canada" },
+    pickF(ref("marital"), ["status", "date", "spouse_family", "spouse_given"]),
+    { id: "spouse", title: "Spouse or common-law partner", if: EP_SPOUSE, intro: "Their education, language scores and work can open more options for the family, so please fill in as much as you can.", fields: [
+      { k: "personal_h", l: "Personal and passport details", t: "h" },
+      { k: "dob", l: "Date of birth", t: "d", r: 1 },
+      { k: "sex", l: "Sex", t: "s", r: 1, o: ["Female", "Male", "Another gender (X)"] },
+      { k: "birth", l: "City and country of birth", t: "t", r: 1 },
+      { k: "citizenship", l: "Country of citizenship", t: "c", r: 1 },
+      { k: "coming", l: "Will they come to, or stay in, Canada with the applicant?", t: "s", r: 1, o: ["Yes", "No", "Not sure"] },
+      { k: "passport_no", l: "Passport number", t: "t", r: 1 },
+      { k: "passport_issue", l: "Passport issue date", t: "d" },
+      { k: "passport_exp", l: "Passport expiry date", t: "d", r: 1 },
+      { k: "uci", l: "UCI (client ID), if they have one", t: "t" },
+      { k: "status_h", l: "Where they live and their status", t: "h" },
+      { k: "where", l: "Where do they live now?", t: "s", r: 1, o: ["Inside Canada", "Outside Canada"] },
+      { k: "residence", l: "Country where they live now, and their status there", t: "t", r: 1, if: "spouse.where=Outside Canada" },
+      { k: "permit", l: "Current status or permit in Canada", t: "s", r: 1, if: PA_SP_IN, o: PA_PERMIT },
+      { k: "permit_no", l: "Permit number", t: "t", if: PA_SP_TEMP },
+      { k: "permit_exp", l: "Permit or status expiry date", t: "d", r: 1, if: PA_SP_TEMP },
+      { k: "first_entry", l: "Date they first entered Canada", t: "d", r: 1, if: PA_SP_TEMP },
+      { k: "last_entry", l: "Date of their most recent entry to Canada", t: "d", if: PA_SP_TEMP, h: "Leave blank if they never left after the first entry." },
+      { k: "prev_permits", l: "Earlier Canadian permits: type, valid from and to", t: "ta", if: "spouse.permit!=Canadian citizen or permanent resident;spouse.where=Outside Canada", full: 1, h: "Write None if they never had one." },
+      { k: "edu_h", l: "Education and language", t: "h" },
+      { k: "edu", l: "Highest level of education completed", t: "s", r: 1, o: EP_EDU },
+      { k: "edu_details", l: "Program, school, country and year completed", t: "t", full: 1 },
+      { k: "eca", l: "Educational credential assessment (WES or other)", t: "s", o: ["Have one", "Applied, waiting", "Don't have one", "Not needed (studied in Canada)"] },
+      { k: "test_yn", l: "Have they taken an approved language test?", t: "s", r: 1, o: ["Yes", "Booked", "Not yet"] },
+      { k: "test", l: "Test", t: "s", r: 1, if: "spouse.test_yn=Yes|Booked", o: PR_TESTS },
+      { k: "test_date", l: "Test date", t: "d", r: 1, if: "spouse.test_yn=Yes|Booked" },
+      { k: "scores", l: "Listening, reading, writing and speaking scores", t: "t", r: 1, if: "spouse.test_yn=Yes", full: 1 },
+      { k: "work_yn", l: "Have they worked at any time in the last 10 years?", t: "yn", r: 1, full: 1 },
+    ]},
+    { id: "spouse_jobs", title: "Spouse or partner: work experience (last 10 years)", if: `${EP_SPOUSE}&spouse.work_yn=Yes`, intro: "List each job or business, in Canada and abroad, newest first.", rep: { min: 1, max: 15, add: "Add a job" }, fields: PA_JOBS },
+    { ...EE_PROFILE.sections.find((s) => s.id === "famsize"), title: "Children and other dependants", intro: "Include every child, coming or not: yours, your spouse's or partner's, adopted and step-children.", fields: [
+      { k: "has", l: "Does the applicant, or the spouse or partner, have any children or other dependants?", t: "yn", r: 1, full: 1 },
+    ]},
+    (() => { const s = EE_PROFILE.sections.find((x) => x.id === "deps"); return { ...s, title: "Each child or dependant", intro: "Fill in one entry for each child or dependant.", fields: [
+      ...s.fields.map((f) => (f.k === "coming" ? { ...f, l: "Coming to, or staying in, Canada with the applicant?" } : f)),
+      { k: "permit", l: "Current status or permit in Canada", t: "s", r: 1, if: "@residence=Canada", o: PA_PERMIT },
+      { k: "permit_exp", l: "Permit or status expiry date", t: "d", if: "@residence=Canada&@permit!=Canadian citizen or permanent resident" },
+      { k: "first_entry", l: "Date they first entered Canada", t: "d", if: "@residence=Canada&@permit!=Canadian citizen or permanent resident" },
+    ] }; })(),
+    PR_LANG("Copy the scores exactly from the test report. No test yet? Choose \"Not yet\" and we'll tell you which one you may need."),
+    PR_EDU, ref("schools"),
+    { ...ref("jobs"), title: "Work experience and activities (last 10 years)", intro: "List everything from today back 10 years, newest first, with no gaps: jobs, business, studies, homemaking or unemployment.", fields: PA_JOBS },
+    { id: "fit", title: "Points that can open more options", fields: [
+      { k: "job_offer", l: "Does the applicant have a job offer from a Canadian employer, or an employer willing to support them?", t: "yn", r: 1, full: 1 },
+      { k: "job_details", l: "Employer, job title, city, wage, and whether there is an LMIA", t: "ta", r: 1, if: "fit.job_offer=Yes", full: 1 },
+      { k: "relative", l: "Does the applicant or the spouse have a relative in Canada who is a citizen or permanent resident?", t: "yn", r: 1, full: 1 },
+      { k: "relative_details", l: "Relative's name, relationship, status and city", t: "ta", r: 1, if: "fit.relative=Yes", full: 1 },
+      { k: "settle", l: "Province or territory where the applicant lives or would like to live", t: "t" },
+      { k: "move", l: "Would the applicant move to another province or a smaller community if it helps?", t: "s", o: ["Yes", "No", "Maybe"] },
+      { k: "funds", l: "Savings available for the move or application (CAD, approximate)", t: "n" },
+      { k: "pr_before", l: "Has the applicant applied for permanent residence or a provincial program before, or made an Express Entry profile?", t: "yn", r: 1, full: 1 },
+      { k: "pr_before_details", l: "Program, year, file or profile number, score and result", t: "ta", r: 1, if: "fit.pr_before=Yes", full: 1 },
+    ]},
+    { ...pickF(ref("background"), ["refused", "refused_details", "overstay", "overstay_details", "asylum", "asylum_details", "crime", "crime_details"]), title: "Refusals, criminal record and immigration history", intro: "Answer for the applicant. Answer Yes even if it happened long ago or the matter was closed. A Yes doesn't always close your options, but we need to know." },
+    { id: "fam_bg", title: "Family: refusals, criminal record and health", if: "marital.status=Married|Common-law;famsize.has=Yes", fields: [
+      { k: "refused", l: "Has the spouse, partner or any child ever been refused a visa or permit, denied entry, or ordered to leave any country?", t: "yn", r: 1, full: 1 },
+      { k: "refused_details", l: "Who, which country, type of application, month and year, and the reason given", t: "ta", r: 1, if: "fam_bg.refused=Yes", full: 1 },
+      { k: "crime", l: "Has the spouse, partner or any child ever been arrested for, charged with or convicted of any offence in any country?", t: "yn", r: 1, full: 1, h: "Include traffic offences like drunk driving." },
+      { k: "crime_details", l: "Who, offence, date, country and outcome", t: "ta", r: 1, if: "fam_bg.crime=Yes", full: 1 },
+    ]},
+    { id: "health", title: "Health", fields: [
+      { k: "condition", l: "Does the applicant or any family member have a serious medical condition that needs ongoing treatment?", t: "yn", r: 1, full: 1, h: "Some programs look at medical needs. We only use this to advise you." },
+      { k: "details", l: "Who, and what condition and treatment", t: "ta", r: 1, if: "health.condition=Yes", full: 1 },
+    ]},
+    ref("extra"),
+    { ...ref("declare"), fields: ref("declare").fields.map((f) => f.k === "true" ? { ...f, l: "I confirm the information in this form is true, complete and correct. I understand the assessment depends on it." }
+      : f.k === "consent" ? { ...f, l: "I agree that WorkerPool may store this information and these documents securely to assess my profile and prepare any application I choose, and share them only with the person or licensed representative handling my file. My spouse or partner agrees to me sharing their information." } : f) },
+  ],
+  docs: [
+    { k: "passport", l: "Passport: bio page and every page with a stamp, visa or marking", r: 1, h: "Scan in colour or take clear photos. A single PDF is best." },
+    { k: "status_doc", l: "Current Canadian permit (work permit, study permit or visitor record)", r: 1, if: `${PA_IN}&status.doc_type=Work permit|Study permit|Visitor record|Temporary resident permit` },
+    { k: "prev_permits", l: "Earlier Canadian permits and visitor records", r: 1, if: `${PA_IN}&status.prev_yn=Yes` },
+    { k: "maint_proof", l: "Proof of an application still in process (IRCC submission confirmation or AOR)", r: 1, if: `${PA_IN}&status.maintained=Yes` },
+    { k: "canada_visas", l: "Previous Canadian visas, permits or eTA", if: "about.where=Outside Canada&travel.canada_yn=Yes" },
+    { k: "language", l: "Language test report", r: 1, if: "language.test_yn=Yes", h: "The full report with all four scores." },
+    { k: "language2", l: "Second language test report", if: "language.second_yn=Yes" },
+    { k: "education", l: "Education documents from 12th grade onwards: certificates, diplomas, degrees, mark sheets and transcripts", r: 1 },
+    { k: "eca", l: "Educational credential assessment (ECA) report", r: 1, if: "education.eca=Have one" },
+    { k: "trade_cert", l: "Canadian certificate of qualification in a trade", if: "education.trade_cert=Yes" },
+    { k: "resume", l: "Resume (CV)", r: 1 },
+    { k: "ref_letters", l: "Reference or experience letters, if you have them", h: "Offer letters or contracts are fine for now." },
+    { k: "t4", l: "T4 slips for the last two years, if you worked in Canada", if: PA_IN },
+    { k: "noa", l: "Notices of Assessment (NOA) from CRA for the last two years", if: PA_IN },
+    { k: "paystubs3", l: "Latest 3 pay stubs from each employer", if: PA_IN },
+    { k: "offer_letter", l: "Canadian job offer or employment contract, and LMIA if there is one", if: "fit.job_offer=Yes" },
+    { k: "marriage", l: "Marriage certificate", r: 1, if: "marital.status=Married" },
+    { k: "common_law", l: "Proof of common-law relationship (at least 12 months living together), if available", if: "marital.status=Common-law" },
+    { k: "divorce", l: "Divorce or separation papers, or death certificate of a former spouse", if: "marital.status=Divorced|Legally separated|Annulled marriage|Widowed" },
+    { k: "spouse_passport", l: "Spouse or partner: passport", r: 1, if: EP_SPOUSE },
+    { k: "partner_permit", l: "Spouse or partner: current and earlier Canadian permits", r: 1, if: PA_SP_TEMP },
+    { k: "spouse_edu", l: "Spouse or partner: education documents, and ECA report if done", if: EP_SPOUSE },
+    { k: "spouse_lang", l: "Spouse or partner: language test report", r: 1, if: `${EP_SPOUSE}&spouse.test_yn=Yes` },
+    { k: "spouse_work", l: "Spouse or partner: resume and reference letters, if available", if: `${EP_SPOUSE}&spouse.work_yn=Yes` },
+    { k: "kids_passports", l: "Children: passport, and Canadian permit if they have one", r: 1, if: EP_KIDS },
+    { k: "kids_birth", l: "Children: birth certificate for each one", r: 1, if: EP_KIDS },
+    { k: "refusals", l: "Refusal letters for anyone in the family (any country)", r: 1, if: "background.refused=Yes;fam_bg.refused=Yes", h: "Include the GCMS notes or reasons if you have them." },
+    { k: "court", l: "Court records, police reports or certificates for any criminal matter", r: 1, if: "background.crime=Yes;fam_bg.crime=Yes" },
+    ...D_OTHER.map((d) => (d.k === "translations" ? { ...d, l: "Certified English or French translations, if you already have them", h: undefined } : d)),
+  ],
+};
+
+export const FORMS = Object.fromEntries([PROFILE_BASIC, TRV_OUT, SUPERVISA_OUT, ETA, TRANSIT_OUT, SP_OUT, WP_LMIA_OUT, WP_EXEMPT_OUT, C11_OUT, C16_OUT, SOWP_OUT, IEC_OUT, TRP_OUT, VR_IN, TRV_IN, SP_EXT, WP_EXT, WP_RENEW, C11_IN, C16_IN, PGWP, SOWP_IN, BOWP, VOWP, RESTORE, RESTORE_WP, TRP_IN, CIT_ADULT, CIT_MINOR, BCPNP_SKILLS, AAIP_WORKER, EE_PROFILE, EE, PNP, RCIP, FCIP, AIP, SPOUSAL, PGP, DEPENDENT, HC].map(withWpTax).map((f) => [f.key, f]));
 
 /* ---------- consent shown before every submission (stored word for word with the submission) ----------
    Bump CONSENT_V when the wording changes. KEEP_DAYS must match functions/_intake_file.js. */
