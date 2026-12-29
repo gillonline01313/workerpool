@@ -104,5 +104,5 @@ test("every pair of forms copies cleanly: only questions that exist, with valid 
     for (const b of Object.values(FORMS)) { const { data } = copyAnswers(a, src, b, {}, null); pairs++;
       for (const [id, v] of Object.entries(data)) { const s = b.sections.find((x) => x.id === id); assert.ok(s, id); for (const row of s.rep ? v : [v]) for (const [k, x] of Object.entries(row)) { const f = s.fields.find((y) => y.k === k); assert.ok(f, id + "." + k); if (f.t === "s") assert.ok(f.o.includes(x)); } }
       assert.ok(!data.declare); } }
-  assert.equal(pairs, 1600);
+  assert.equal(pairs, Object.keys(FORMS).length ** 2); assert.ok(pairs >= 1600);
 });

@@ -42,7 +42,10 @@ const rid = (id) => Buffer.from(id.replace(/ /g, "_")).toString("hex").padEnd(20
 let fails = 0;
 const check = (label, who, n) => {
   const bad = sent.filter((m) => nameOf(m) !== who);
-  const ok = sent.length === n && !bad.length;
+  // with an RCIC on the file, each email also goes to that RCIC (functions/_rcic.js); not the signing code or a forward to a rep
+  const main = sent.filter((m) => m.to[0] !== "g@falcon.test"), copies = sent.length - main.length;
+  const want = who === RC && !/^(eSign start|Final review forwarded)/.test(label) ? n : 0;
+  const ok = main.length === n && copies === want && !bad.length;
   if (!ok) fails++;
   console.log(ok ? "ok  " : "FAIL", label, sent.map((m) => `\n       ${m.to[0]} <- ${nameOf(m)} | reply ${m.reply_to} | ${m.subject}`).join(""));
   if (who !== "WorkerPool" && !who.startsWith("WorkerPool ")) for (const m of sent) assert.notEqual(m.reply_to, env.ADMIN_EMAIL, label + ": reply goes to the admin inbox");
@@ -98,7 +101,7 @@ for (const [k, own, who] of kinds) {
   r = await call(intake, "reopen", "POST", { id: "i" + n }, ck); assert.equal(r.status, 200, JSON.stringify(r.body));
   check(`Intake form reopened (${k})`, who, own.partner_id ? (sent.length === 2 ? 2 : 1) : 1);
   await sendBack(env, db.prepare("SELECT * FROM intakes WHERE id = ?").get("i" + n), { questions: [{ l: "Q?" }] });
-  if (k === "RCIC") assert.equal(sent[0].reply_to, "info@workerpool.ca");
+  if (k === "RCIC") assert.deepEqual(sent[0].reply_to, ["info@workerpool.ca", "g@falcon.test"]);   // replies reach WorkerPool and the RCIC
   check(`Intake sections sent back (${k})`, who, 1);
 }
 for (const [k, rc, who] of [["RCIC", "g", RC], ["no RCIC", null, "WorkerPool via WorkerPool eSign"]]) for (const what of ["start", "decline", "expired"]) {
