@@ -19,6 +19,9 @@
 // GET nse?s=SBIN           → { ok, s, name, k: [[t, h, l, c, v₹]…], prev: { t, h, l, c }, ch, val, open, mt }   One NSE stock (Yahoo Finance):
 //                            the latest session's last 75 one-minute candles, and the trading day before that session
 //                            (so weekends and NSE holidays are skipped). `val` ≈ rupees traded that session.
+// GET growwltp?s=SBIN,TCS   → { ok, t, p: { SBIN: 1101.8, … } }   Live NSE prices from the user's own Groww Trading API plan. Needs the
+//                            header x-groww-token (Groww's daily access token). The token is passed on to Groww and never stored,
+//                            cached or logged. Read-only: this file has no route that places orders.
 // GET nsesearch?q=irctc    → { ok, list: [{ s, name }] }   NSE-listed shares and ETFs matching a name or symbol.
 //
 // No API keys needed. CoinGecko's free tier allows a few calls a minute, so gainers are cached for 60 s.
@@ -151,6 +154,21 @@ async function nse(request, s) {
     open: istDay(now) === day && live, due: live && istDay(now) !== day, // due: trading hours, but no prices for today yet
     mt: (+m.meta.regularMarketTime || 0) * 1000 };
 }
+async function growwLtp(token, syms) {
+  const p = {};
+  for (let i = 0; i < syms.length; i += 50) { // Groww allows 50 symbols a call
+    const q = syms.slice(i, i + 50).map((s) => encodeURIComponent("NSE_" + s)).join(",");
+    let r; try { r = await fetch("https://api.groww.in/v1/live-data/ltp?segment=CASH&exchange_symbols=" + q, { headers: { accept: "application/json", authorization: "Bearer " + token, "x-api-version": "1.0" }, signal: AbortSignal.timeout(8000) }); }
+    catch (e) { return { status: 502, ok: false, error: "Groww didn't answer. Trying again shortly." }; }
+    let j = null; try { j = await r.json(); } catch (e) {}
+    const code = String((j && j.error && j.error.code) || "");
+    if (r.status === 401 || r.status === 403 || code === "GA005") return { status: 403, ok: false, auth: true, error: "Groww refused the token. Make a new access token in Groww (it stops working at 6:00 AM India time each day), and check that your Trading API plan is active." };
+    if (r.status === 429) return { status: 429, ok: false, error: "Groww asked us to slow down. Trying again shortly." };
+    if (!r.ok || !j || j.status !== "SUCCESS" || !j.payload) return { status: 502, ok: false, error: "Groww answered with an error (" + (code || r.status) + ")." };
+    for (const [k, v] of Object.entries(j.payload)) { const n = +(v && typeof v === "object" ? v.ltp : v); if (k.startsWith("NSE_") && n > 0) p[k.slice(4)] = n; }
+  }
+  return { status: 200, ok: true, t: Date.now(), p };
+}
 async function nseSearch(q) {
   const j = await yahoo(`v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=20&newsCount=0&listsCount=0`);
   const list = (j.quotes || []).filter((x) => /^[A-Z0-9&-]{1,20}\.NS$/.test(String(x.symbol)) && /^(EQUITY|ETF)$/i.test(String(x.quoteType))).map((x) => ({ s: x.symbol.slice(0, -3), name: String(x.longname || x.shortname || x.symbol) }));
@@ -179,6 +197,13 @@ export async function onRequest({ request, env, params }) {
       const s = (u.searchParams.get("s") || "").toUpperCase();
       if (!/^[A-Z0-9&-]{1,20}$/.test(s)) return json({ ok: false, error: "Bad NSE symbol." }, 400);
       return json(await cached(request, "n/" + encodeURIComponent(s), 15, () => nse(request, s)));
+    }
+    if (path === "growwltp") {
+      const token = (request.headers.get("x-groww-token") || "").trim(), syms = [...new Set((u.searchParams.get("s") || "").toUpperCase().split(",").filter(Boolean))];
+      if (!/^[\w.~+/=-]{20,6000}$/.test(token)) return json({ ok: false, auth: true, error: "That doesn't look like a Groww access token. Copy the whole token." }, 400);
+      if (!syms.length || syms.length > 200 || syms.some((s) => !/^[A-Z0-9&-]{1,20}$/.test(s))) return json({ ok: false, error: "Bad NSE symbols." }, 400);
+      const { status, ...body } = await growwLtp(token, syms);
+      return json(body, status);
     }
     if (path === "nsesearch") {
       const q = (u.searchParams.get("q") || "").trim().slice(0, 40);

@@ -88,10 +88,10 @@ const big = (x) => x >= 1e9 ? "$" + (x / 1e9).toFixed(1) + "B" : x >= 1e6 ? "$" 
 const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const $ = (id) => ROOT && ROOT.querySelector("#" + id);
 function say(id, t, err) { const e = $(id); if (e) { e.textContent = t; e.className = "iv-msg" + (err ? " err" : ""); } }
-async function api(path) {
-  const r = await fetch("/api/invest/" + path, { headers: { "x-admin-key": KEY } });
+async function api(path, extra) {
+  const r = await fetch("/api/invest/" + path, { headers: Object.assign({ "x-admin-key": KEY }, extra) });
   let j = null; try { j = await r.json(); } catch (e) {}
-  if (!r.ok || !j || !j.ok) throw new Error((j && j.error) || "The data source didn't answer (" + r.status + "). Try again in a minute.");
+  if (!r.ok || !j || !j.ok) throw Object.assign(new Error((j && j.error) || "The data source didn't answer (" + r.status + "). Try again in a minute."), { auth: !!(j && j.auth) });
   return j;
 }
 function line(vals, level) {
@@ -366,11 +366,64 @@ function nseStock(j) {
   const y = j.prev, P = (y.h + y.l + y.c) / 3, H = C.slice(-60), avg = (a) => a.reduce((s, k) => s + k.c, 0) / a.length;
   const vw = H.reduce((s, k) => s + k.v, 0), base = vw > 0 ? H.reduce((s, k) => s + k.c * k.v, 0) / vw : avg(H), s20 = avg(C.slice(-20));
   return { u: { b: j.s, i: j.s, name: j.name }, C, last: C[C.length - 1], R1: 2 * P - y.l, R2: P + (y.h - y.l), R3: y.h + 2 * (P - y.l), base, full: H.length >= 60,
-    up: C.length >= 30 && C[C.length - 1].c > s20 && s20 > avg(C.slice(-30, -10)), now, ch: j.ch, val: j.val, open: j.open, due: j.due };
+    up: C.length >= 30 && C[C.length - 1].c > s20 && s20 > avg(C.slice(-30, -10)), now, pc: j.prev.c, ch: j.ch, val: j.val, open: j.open, due: j.due };
+}
+/* Groww live prices. The access token stays in this browser and goes with each price request; the server passes it to Groww and keeps nothing.
+   Groww ends every token at 6:00 AM India time. */
+const GW_EVERY = 5000;
+let gwTimer = 0, gwBusy = 0, gwErr = "";
+const gwEnd = (t) => { const d = 864e5, s = 198e5 - 6 * 36e5; return (Math.floor((t + s) / d) + 1) * d - s; };
+const gwTok = () => { const g = LS.get("wp_iv_groww"); return g && g.k && Date.now() < g.end ? g.k : ""; };
+const gwLtp = (tok, syms) => api("growwltp?s=" + syms.map(encodeURIComponent).join(","), { "x-groww-token": tok });
+function gwBox() {
+  const on = gwTok(), old = !on && LS.get("wp_iv_groww");
+  return on ? `<div class="iv-card" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between"><div><b>Groww live prices: on</b><p class="iv-note">Works until ${esc(new Date(LS.get("wp_iv_groww").end).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }))} your time, then paste a new token.</p></div><button type="button" class="iv-go" id="iv-gwoff" style="background:transparent;color:var(--fg);border-color:var(--line)">Disconnect</button></div>`
+    : `<details class="iv-card"${old ? " open" : ""}><summary style="cursor:pointer;font-weight:700">${old ? "Groww live prices: paste today's token" : "Connect Groww live prices"}</summary>
+      <ol style="padding-left:20px;font-size:.9rem;margin:10px 0"><li>Open <a href="https://groww.in/user/profile/trading-apis" target="_blank" rel="noopener">Trading APIs in Groww ↗</a>. The first time, subscribe to the monthly plan there.</li><li>Press Generate API keys, then Access Token, and copy it.</li><li>Paste it here. Groww ends each token at 6:00 AM India time, so you do this once per trading day.</li></ol>
+      <div class="iv-set"><label style="flex:1 1 200px">Groww access token<input id="iv-gwk" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste token"></label><button class="iv-go" type="button" id="iv-gwon" style="align-self:flex-end">Connect</button></div>
+      <p class="iv-msg" id="iv-gwmsg"></p><p class="iv-note">Treat this token like a password: it can also place orders. It is kept only in this browser. This tool only reads prices with it.</p></details>`;
+}
+// Put live prices on the last check. The hour average and the levels stay as they were when you pressed Check.
+async function gwRefresh() {
+  const tok = gwTok(), N = NS; if (!tok || !N || !N.list.length || gwBusy) return;
+  gwBusy = 1;
+  try {
+    const before = new Set(closing(N.list, 1).map((z) => z.x.u.b)), j = await gwLtp(tok, N.list.map((x) => x.u.b));
+    if (N !== NS) return;
+    for (const x of N.list) { const v = j.p[x.u.b]; x.live = v > 0; if (x.live) { x.ch = (v / x.pc - 1) * 100; x.last = Object.assign({}, x.last, { c: v }); } }
+    for (const x of N.list) { if (!x.live || !before.has(x.u.b)) continue; const lv = [["R1", x.R1], ["R2", x.R2], ["R3", x.R3]].find(([, v]) => v > x.base); if (lv && x.last.c >= lv[1]) N.broke = [x.u.b + " passed " + lv[0] + " (" + rs(lv[1]) + ")", ...(N.broke || [])].slice(0, 6); }
+    N.liveT = j.t; gwErr = "";
+  } catch (e) {
+    if (N !== NS) return;
+    gwErr = e.message; N.liveT = 0; N.list.forEach((x) => (x.live = false));
+    if (e.auth) { LS.set("wp_iv_groww", { end: 0 }); if ($("iv-gw")) { $("iv-gw").innerHTML = gwBox(); bindGw(); } }
+  } finally { gwBusy = 0; }
+}
+function gwLoop() {
+  clearInterval(gwTimer);
+  gwTimer = setInterval(async () => {
+    if (!$("iv-nlist")) return clearInterval(gwTimer);
+    if (document.hidden || !NS || !NS.list.some((x) => x.open) || !gwTok()) return;
+    await gwRefresh(); renderN();
+  }, GW_EVERY);
+}
+function bindGw() {
+  const on = $("iv-gwon"), off = $("iv-gwoff");
+  if (off) off.onclick = () => { LS.set("wp_iv_groww", null); if (NS) { NS.liveT = 0; NS.list.forEach((x) => (x.live = false)); } gwErr = ""; $("iv-gw").innerHTML = gwBox(); bindGw(); renderN(); };
+  if (on) on.onclick = async () => {
+    const k = $("iv-gwk").value.trim().replace(/^Bearer\s+/i, ""); if (!k) return say("iv-gwmsg", "Paste the token first.", 1);
+    on.disabled = true; say("iv-gwmsg", "Checking with Groww…");
+    try {
+      const j = await gwLtp(k, ["SBIN"]); if (!(j.p.SBIN > 0)) throw new Error("Groww accepted the token but sent no price. Check that your plan includes live data.");
+      LS.set("wp_iv_groww", { k, end: gwEnd(Date.now()) }); gwErr = "";
+      $("iv-gw").innerHTML = gwBox(); bindGw(); say("iv-nmsg", "Groww connected. SBIN is " + rs(j.p.SBIN) + ". Press Check Indian stocks."); if (NS) { await gwRefresh(); renderN(); }
+    } catch (e) { say("iv-gwmsg", e.message, 1); on.disabled = false; }
+  };
 }
 function nseView() {
   const s = NSO(), my = myNse();
   return `<div class="iv-hd"><div><h2>Closing in on resistance: Indian stocks</h2><p class="iv-note">NSE stocks climbing toward their next resistance level (R1, R2 or R3, from the previous trading day's high, low and close). Each bar runs from the average price over the last hour (left) to that level (right); the black fill is how far the price has climbed. Search the symbol in Groww to trade it.</p></div><button class="iv-go" type="button" id="iv-nscan">Check Indian stocks</button></div>
+  <div id="iv-gw">${gwBox()}</div>
   <div class="iv-set"><label>Show stocks past<select id="iv-napct">${[50, 70, 80].map((v) => `<option value="${v}"${+s.apct === v ? " selected" : ""}>${v}% of the gap</option>`).join("")}</select></label>
     <label>Recent climb measured over<select id="iv-nawin">${[3, 5, 15].map((v) => `<option value="${v}"${+s.awin === v ? " selected" : ""}>last ${v} minutes</option>`).join("")}</select></label>
     <label>Stocks to check<select id="iv-nset">${[["n50", "Nifty 50"], ["nn50", "Nifty Next 50"], ["all", "Both, plus my stocks"], ["my", "My stocks (" + my.length + ")"]].map(([v, l]) => `<option value="${v}"${s.set === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label></div>
@@ -385,11 +438,13 @@ function renderN() {
   const miss = NS.failed.length ? " Couldn't read: " + NS.failed.join(", ") + "." : "";
   if (!all.length) { say("iv-nmsg", NS.early ? "NSE has only just opened. Check again about 10 minutes after the open, once there are enough prices to average." : "No prices came back. Try again in a minute." + miss, !NS.early); $("iv-nlist").innerHTML = ""; return; }
   const latest = Math.max(...all.map((x) => x.last.t + 6e4)), open = all.some((x) => x.open), late = Math.round((NS.t - latest) / 6e4);
-  const when = open ? " Prices up to " + istClock(latest) + (late >= 3 ? ", which is " + late + " minutes behind. Check the live price in Groww." : ".")
+  const old = Math.round((Date.now() - NS.t) / 6e4), some = all.filter((x) => !x.live).length;
+  const when = open && NS.liveT ? " Live Groww prices at " + ist(NS.liveT, { hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true }) + " India time, updating every " + GW_EVERY / 1000 + " seconds." + (some ? " " + some + " with no Groww price show Yahoo's." : "") + (old >= 5 ? " The hour averages are " + old + " minutes old: press Check again." : "") + (NS.broke ? " Just broke through: " + NS.broke.join(", ") + "." : "")
+    : open ? (gwErr ? " Groww live prices stopped: " + gwErr : "") + " Prices up to " + istClock(latest) + (late >= 3 ? ", which is " + late + " minutes behind. Check the live price in Groww." : ".")
     : (all.some((x) => x.due) ? " No prices for today yet (NSE has just opened, or it's a holiday): this is" : " NSE is closed: this is") + " how the session on " + ist(latest, { weekday: "short", day: "numeric", month: "short" }) + " ended, not live prices. New levels apply once it opens again.";
   say("iv-nmsg", (!L.length ? "Every stock checked is either below its hourly average or already past its next resistance level, so none are closing in." : hit.length ? hit.length + " of " + all.length + " stocks " + (hit.length > 1 ? "have" : "has") + " climbed more than " + Math.round(th * 100) + "% of the way to resistance." + (show.length > hit.length ? " Faded cards are the next closest, for reference." : "") : "No stock has climbed " + Math.round(th * 100) + "% of the way. Faded cards are the closest ones, for reference.") + when + miss);
   $("iv-nlist").innerHTML = show.length ? show.map((z) => { const x = z.x;
-    return ciCard(z, th, aw, rs, { sub: x.u.name, avg: x.full ? "hour" : "day", now: esc(pct(x.ch, 2)) + " on the day",
+    return ciCard(z, th, aw, rs, { sub: x.u.name, avg: x.full ? "hour" : "day", now: esc(pct(x.ch, 2)) + " on the day" + (NS.liveT && x.open ? (x.live ? "<br>● Groww live" : "<br>Yahoo") : ""),
       foot: `<span class="iv-note">Traded this session: about ${esc(crore(x.val))}. <a href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent("NSE:" + x.u.b.replace(/[&-]/g, "_"))}" target="_blank" rel="noopener">Chart in TradingView ↗</a></span>` });
   }).join("") : `<div class="iv-empty">Nothing closing in.</div>`;
 }
@@ -406,7 +461,7 @@ function bindN() {
   [["iv-napct", "apct"], ["iv-nawin", "awin"], ["iv-nset", "set"]].forEach(([id, k]) => $(id).addEventListener("change", () => { const o = NSO(); o[k] = k === "set" ? $(id).value : +$(id).value; LS.set("wp_iv_nse", o); if (k === "set") { NS = null; $("iv-nlist").innerHTML = ""; say("iv-nmsg", "Press Check Indian stocks to read this list."); } else renderN(); }));
   $("iv-nscan").onclick = async () => {
     const b = $("iv-nscan"), sel = $("iv-nset"); b.disabled = sel.disabled = true;
-    try { await nseCheck(); renderN(); } catch (e) { say("iv-nmsg", e.message, 1); } finally { b.disabled = sel.disabled = false; }
+    try { await nseCheck(); if (NS.list.some((x) => x.open)) await gwRefresh(); renderN(); } catch (e) { say("iv-nmsg", e.message, 1); } finally { b.disabled = sel.disabled = false; }
   };
   const put = (x) => { LS.set("wp_iv_nse_my", [...new Set([...myNse(), x.s])].slice(-60)); render(); say("iv-nmsg", "Added " + x.name + " (" + x.s + ") to My stocks. Pick “My stocks” or “Both, plus my stocks”, then press Check Indian stocks."); };
   const add = async () => {
@@ -422,6 +477,7 @@ function bindN() {
     } catch (e) { say("iv-nmsg", e.message, 1); } finally { b.disabled = false; }
   };
   $("iv-naddb").onclick = add; $("iv-nadd").addEventListener("keydown", (e) => { if (e.key === "Enter") add(); });
+  bindGw(); gwLoop();
   ROOT.querySelectorAll("[data-nrm]").forEach((b) => (b.onclick = () => { LS.set("wp_iv_nse_my", myNse().filter((x) => x !== b.dataset.nrm)); render(); }));
   renderN();
 }
@@ -625,6 +681,6 @@ async function load(key, body) {
   ROOT = document.createElement("div"); ROOT.className = "iv";
   body.innerHTML = ""; body.appendChild(ROOT); render();
 }
-function leave() { ROOT = null; KEY = ""; G = null; X = null; MF = null; FU = null; NS = null; }
+function leave() { clearInterval(gwTimer); ROOT = null; KEY = ""; G = null; X = null; MF = null; FU = null; NS = null; }
 window.WPInvest = { load, leave };
 })();
