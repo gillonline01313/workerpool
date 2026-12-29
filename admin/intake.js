@@ -109,7 +109,7 @@
   }
   const post = (path, b) => call(path, { method: "POST", body: JSON.stringify(b) });
   let SB = null;
-  async function cfg() { if (!C) C = await import("/assets/intake-config.js?v=18"); if (!SB) SB = await import("/assets/intake-sendback.js?v=7");
+  async function cfg() { if (!C) C = await import("/assets/intake-config.js?v=19"); if (!SB) SB = await import("/assets/intake-sendback.js?v=8");
     if (window.WPIntakeCopy) window.WPIntakeCopy.init({ C, post, copy, openItem, rcics: async () => RC || (RC = (await call("rcics")).rows) }); return C; }
   const site = () => location.origin;
   // &r=<RCIC id>: forms started from the link send the client's emails in that RCIC's name (functions/_rcic.js)
