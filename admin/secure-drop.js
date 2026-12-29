@@ -52,7 +52,7 @@
         </div>
         <p class="sd-e" id="sdErr" role="alert"></p>
         <div><button class="sd-b p" id="sdGo">Encrypt and make link</button></div>
-        <p class="sd-m">The web address shows workerpool.ca, and whatever you use to send the link can identify you. The recipient can keep a copy of what they open.</p>
+        <p class="sd-m">The link and the page it opens don't show WorkerPool, unless your message, files or the name you pick do. Whatever you use to send the link can still identify you. The recipient can keep a copy of what they open.</p>
       </form>
       <div class="sd-c"><h3>Your drops</h3><div id="sdList"><p class="sd-m">Loading…</p></div></div></div>`;
     $("#sdFile").onchange = (e) => { files.push(...e.target.files); e.target.value = ""; drawFiles(); };
@@ -77,11 +77,11 @@
     if (pass && pass.length < 6) { err.textContent = "Use at least 6 characters for the passcode, or leave it empty."; return; }
     busy = true; go.disabled = true; go.textContent = "Encrypting…";
     try {
-      const secret = C.newSecret(), k = await C.keysFor(secret, pass), box = await C.seal(k.enc, { from, message, files });
+      const code = C.newCode(), k = await C.keysFor(code, pass), box = await C.seal(k.enc, { from, message, files });
       go.textContent = "Uploading…";
-      const r = await api(`create?hours=${hours}&pass=${pass ? 1 : 0}`, { method: "POST", body: box, headers: { "content-type": "application/octet-stream", "x-drop-auth": await C.sha256hex(k.auth) } });
+      const r = await api(`create?hours=${hours}&pass=${pass ? 1 : 0}`, { method: "POST", body: box, headers: { "content-type": "application/octet-stream", "x-drop-id": await C.sha256hex(await C.idFor(code)), "x-drop-auth": await C.sha256hex(k.auth) } });
       if (label) { const l = labels(); l[r.row] = label; setLabels(l); }
-      made = { link: `${location.origin}/drop/#${r.id}.${secret}`, expires: r.expires, pass: !!pass, row: r.row };
+      made = { link: `${r.base}#${code}`, expires: r.expires, pass: !!pass, row: r.row };
       files = []; draw(); $("#sdMade").scrollIntoView({ behavior: "smooth", block: "center" }); list();
     } catch (e) { err.textContent = e instanceof TypeError ? "Couldn't reach the server. Check your connection and try again." : e.message; go.disabled = false; go.textContent = "Encrypt and make link"; }
     busy = false;
@@ -111,7 +111,7 @@
   window.WPSecureDrop = { async load(key, el) {
     KEY = key; root = el;
     if (!document.getElementById("sdCss")) { const s = document.createElement("style"); s.id = "sdCss"; s.textContent = css; document.head.appendChild(s); }
-    if (!C) C = await import("/assets/drop-crypto.js?v=1");
+    if (!C) C = await import("/assets/drop-crypto.js?v=2");
     if (!$("#sdWrap")) draw();   // the minute refresh only redraws the list, so a half-written drop is kept
     await list();
   } };

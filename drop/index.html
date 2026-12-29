@@ -27,9 +27,9 @@ button{flex:none;white-space:nowrap}button.g{background:transparent;color:var(--
 <body>
 <main><div class="card" id="v" aria-live="polite"><p class="m">Loading…</p></div></main>
 <script type="module">
-/* Opens a secure drop: /drop/#ID.SECRET. Nothing is fetched or used up until "Open once" is pressed; the contents are decrypted
-   here. Text from the sender is only ever shown as text. API: functions/api/drop/[[path]].js */
-import { keysFor, unseal } from "/assets/drop-crypto.js?v=1";
+/* Opens a one-time link (#CODE). Nothing is fetched or used up until "Open once" is pressed; the contents are decrypted
+   here. Text from the sender is only ever shown as text. */
+import { isCode, idFor, keysFor, unseal } from "/assets/drop-crypto.js?v=2";
 const v = document.getElementById("v");
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 const show = (...n) => v.replaceChildren(...n);
@@ -40,9 +40,10 @@ const NET = "Couldn't reach the server. Check your connection and try again.";
 const embedded = /FBAN|FBAV|Instagram|Line\/|; wv\)/.test(navigator.userAgent);
 
 async function start() {
-  const [id, secret] = location.hash.slice(1).split(".");
-  if (!id || !/^[A-Za-z0-9_-]{43}$/.test(secret || "")) return fail("This link isn't complete. Check you copied all of it.");
+  const code = location.hash.slice(1);
+  if (!isCode(code)) return fail("This link isn't complete. Check you copied all of it.");
   if (!window.crypto || !crypto.subtle) return fail("This browser can't open encrypted links. Use an up-to-date Chrome, Safari, Edge or Firefox.");
+  const id = await idFor(code);
   let j; try { j = await (await post("peek", { id })).json(); } catch (e) { return fail(NET); }
   if (!j.ok) return fail(j.error);
   const form = el("form"), err = el("p", "", "err"), go = el("button", "Open once"); err.setAttribute("role", "alert");
@@ -53,7 +54,7 @@ async function start() {
     e.preventDefault(); err.textContent = ""; go.disabled = true; go.textContent = "Opening…";
     const again = (t) => { err.textContent = t; go.disabled = false; go.textContent = "Open once"; };
     let k, r;
-    try { k = await keysFor(secret, pass ? pass.value : ""); } catch (x) { return again(x.message); }
+    try { k = await keysFor(code, pass ? pass.value : ""); } catch (x) { return again(x.message); }
     try { r = await post("open", { id, auth: k.auth }); } catch (x) { return again(NET); }
     if (!r.ok) { const q = await r.json().catch(() => ({})); return r.status === 410 ? fail(q.error) : again(q.error || "Something went wrong. Try again."); }
     try { opened(await unseal(k.enc, await r.arrayBuffer())); }

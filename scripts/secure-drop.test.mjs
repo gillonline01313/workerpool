@@ -1,5 +1,6 @@
 // Secure drop: opens once, never early, and is really deleted. Run: node --test scripts/secure-drop.test.mjs
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { onRequest } from "../functions/api/drop/[[path]].js";
@@ -13,9 +14,9 @@ const env = { ADMIN_KEY: "k", DB: { prepare, async batch(l) { const o = []; for 
 const call = (path, o = {}) => onRequest({ env, params: { path: path.split("?")[0].split("/") }, request: new Request("https://workerpool.ca/api/drop/" + path, o) });
 const post = (path, b) => call(path, { method: "POST", body: JSON.stringify(b) });
 async function make(pass = "", d = { message: "Hello é", files: [new File([new Uint8Array([1, 2, 3])], "a b.pdf")] }) {
-  const secret = C.newSecret(), k = await C.keysFor(secret, pass), box = await C.seal(k.enc, d);
-  const r = await call(`admin/create?hours=24&pass=${pass ? 1 : 0}`, { method: "POST", body: box, headers: { "x-admin-key": "k", "x-drop-auth": await C.sha256hex(k.auth) } });
-  return { ...(await r.json()), secret, k };
+  const secret = C.newCode(), id = await C.idFor(secret), k = await C.keysFor(secret, pass), box = await C.seal(k.enc, d);
+  const r = await call(`admin/create?hours=24&pass=${pass ? 1 : 0}`, { method: "POST", body: box, headers: { "x-admin-key": "k", "x-drop-id": await C.sha256hex(id), "x-drop-auth": await C.sha256hex(k.auth) } });
+  return { ...(await r.json()), id, secret, k };
 }
 test("only the admin can make or list drops", async () => {
   assert.equal((await call("admin/list")).status, 401);
@@ -53,4 +54,10 @@ test("nothing about people is stored, nor the link or its secret", async () => {
   const d = await make(), row = JSON.stringify(db.prepare("SELECT * FROM secure_drops").all());
   for (const s of [d.id, d.secret, d.k.auth, "a b.pdf"]) assert.ok(!row.includes(s));
   assert.deepEqual(Object.keys(db.prepare("SELECT * FROM secure_drops").get()), ["id", "auth", "pass", "size", "created", "expires", "state", "ended", "tries", "gone"]);
+});
+test("links are short, use the neutral address, and nothing the recipient loads names the company", async () => {
+  assert.match(C.newCode(), /^[A-Za-z0-9]{16}$/);
+  assert.equal((await make()).base, "https://workerpool.ca/drop/");
+  env.DROP_ORIGIN = "https://neutral.example/"; assert.equal((await make()).base, "https://neutral.example/"); delete env.DROP_ORIGIN;
+  for (const f of ["drop/index.html", "assets/drop-crypto.js"]) assert.doesNotMatch(readFileSync(new URL("../" + f, import.meta.url), "utf8"), /worker\s*pool|admin/i);
 });

@@ -2,9 +2,11 @@
 //   POST peek {id}         → { pass, expires, left }   doesn't open it, so link previews can't use it up
 //   POST open {id, auth}   → the encrypted contents, once, already deleted here when they are sent
 //   admin (x-admin-key only; partner firms can't use it):
-//   POST admin/create?hours=N&pass=0|1   headers x-drop-auth (SHA-256 of the proof key); body: encrypted contents → { id }
+//   POST admin/create?hours=N&pass=0|1   headers x-drop-id and x-drop-auth (SHA-256 of the id and of
+//        the proof key); body: encrypted contents → { row, expires, base }. base = where links open: the DROP_ORIGIN variable
+//        (a neutral address that shows no company name, see README), or /drop/ on this site when it isn't set
 //   GET  admin/list · POST admin/cancel {id: row id} · GET admin/rcics
-import { json, readJson, sha256hex, randomToken } from "../../_lib.js";
+import { json, readJson, sha256hex } from "../../_lib.js";
 import { scopeOf } from "../../_scope.js";
 import { rcicList } from "../../_rcic.js";
 import { dropTable, endDrop, eraseDrop, sweepDrops, objKey } from "../../_drop.js";
@@ -58,18 +60,18 @@ export async function onRequest({ request, env, params }) {
 
 async function admin(request, env, route, m, url) {
   if (route === "create" && m === "POST") {
-    const hours = +url.searchParams.get("hours"), auth = request.headers.get("x-drop-auth") || "";
-    if (!HOURS.includes(hours) || !/^[0-9a-f]{64}$/.test(auth)) return no("Invalid request.", 400);
+    const hours = +url.searchParams.get("hours"), auth = request.headers.get("x-drop-auth") || "", id = request.headers.get("x-drop-id") || "";
+    if (!HOURS.includes(hours) || !/^[0-9a-f]{64}$/.test(auth) || !/^[0-9a-f]{64}$/.test(id)) return no("Refresh the admin page, then try again.", 400);
     if (+(request.headers.get("content-length") || 0) > MAX) return no("That's over the 25 MB limit.", 413);
     const body = await request.arrayBuffer();
     if (body.byteLength < 33) return no("Nothing to send.", 400);
     if (body.byteLength > MAX) return no("That's over the 25 MB limit.", 413);
-    const token = randomToken(), id = await sha256hex(token), now = Date.now(), expires = new Date(now + hours * 3600000).toISOString();
+    const now = Date.now(), expires = new Date(now + hours * 3600000).toISOString();
     // The line goes in first: if saving the contents fails, the sweep still knows about it.
     await env.DB.prepare(`INSERT INTO secure_drops (id, auth, pass, size, created, expires) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`)
       .bind(id, auth, url.searchParams.get("pass") === "1" ? 1 : 0, body.byteLength, new Date(now).toISOString(), expires).run();
     try { await env.RESUMES.put(objKey(id), body); } catch (e) { await endDrop(env, id, "cancelled"); throw e; }
-    return out({ ok: true, id: token, row: id, expires });
+    return out({ ok: true, row: id, expires, base: (env.DROP_ORIGIN || url.origin + "/drop").replace(/\/+$/, "") + "/" });
   }
   if (route === "list" && m === "GET") {
     await sweepDrops(env);

@@ -1,28 +1,38 @@
-/* Secure drop: the encryption, shared by the admin tab (admin/secure-drop.js) and the page that opens a drop (drop/index.html).
-   Everything here runs in the browser. The link is /drop/#ID.SECRET: browsers never send the part after "#" to a server,
-   so WorkerPool and Cloudflare never receive SECRET (or the passcode) and can't read what was sent.
-   SECRET (32 random bytes), with the passcode mixed in when there is one, makes two separate keys:
-     enc   AES-256-GCM key for the contents
+/* One-time links: the encryption, shared by the page that makes a link and the page that opens one. Everything here runs in
+   the browser. The link ends in #CODE (16 random letters and digits, about 95 bits): browsers never send the part after "#"
+   to a server, so the server never receives CODE (or the passcode) and can't read what was sent. CODE makes three values:
+     id    finds the contents. The server keeps only its SHA-256.
+     enc   AES-256-GCM key for the contents (the passcode is mixed in when there is one)
      auth  proof that the visitor has the whole link and the right passcode. The server keeps only its SHA-256 and
            hands the contents over once, to the first visitor who sends it. */
 const te = new TextEncoder(), td = new TextDecoder();
 export const MAX_BYTES = 25 * 1024 * 1024;
-const LABEL = "workerpool-drop-1";
+const LABEL = "one-time-2";
 export const b64u = (buf) => { let s = ""; for (const b of new Uint8Array(buf)) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
-export const unb64u = (s) => Uint8Array.from(atob(String(s).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-export const newSecret = () => b64u(crypto.getRandomValues(new Uint8Array(32)));
+const ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+export const isCode = (s) => /^[A-Za-z0-9]{16}$/.test(s || "");
+export function newCode() {   // bytes of 248 and up are skipped, so every character is equally likely
+  let s = ""; while (s.length < 16) for (const b of crypto.getRandomValues(new Uint8Array(24))) if (b < 248 && s.length < 16) s += ABC[b % 62];
+  return s;
+}
 export async function sha256hex(s) { return [...new Uint8Array(await crypto.subtle.digest("SHA-256", te.encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join(""); }
 
-export async function keysFor(secret, passcode) {
-  let ikm = unb64u(secret);
-  if (ikm.length !== 32) throw new Error("This link isn't complete. Check you copied all of it.");
-  const salt = ikm;
+const h = (info) => ({ name: "HKDF", hash: "SHA-256", salt: te.encode(LABEL), info: te.encode(LABEL + "/" + info) });
+const hkdf = (ikm) => crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveKey", "deriveBits"]);
+const incomplete = () => new Error("This link isn't complete. Check you copied all of it.");
+export async function idFor(code) {
+  if (!isCode(code)) throw incomplete();
+  return b64u(await crypto.subtle.deriveBits(h("id"), await hkdf(te.encode(code)), 256));
+}
+export async function keysFor(code, passcode) {
+  if (!isCode(code)) throw incomplete();
+  let ikm = te.encode(code);
   if (passcode) {
     const p = await crypto.subtle.importKey("raw", te.encode(String(passcode).trim().normalize("NFKC")), "PBKDF2", false, ["deriveBits"]);
-    ikm = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 600000 }, p, 256));
+    const slow = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: ikm, iterations: 600000 }, p, 256));
+    const both = new Uint8Array(ikm.length + slow.length); both.set(ikm); both.set(slow, ikm.length); ikm = both;
   }
-  const k = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveKey", "deriveBits"]);
-  const h = (info) => ({ name: "HKDF", hash: "SHA-256", salt, info: te.encode(LABEL + "/" + info) });
+  const k = await hkdf(ikm);
   return {
     enc: await crypto.subtle.deriveKey(h("enc"), k, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]),
     auth: b64u(await crypto.subtle.deriveBits(h("auth"), k, 256)),
