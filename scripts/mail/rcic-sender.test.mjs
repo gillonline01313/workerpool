@@ -111,6 +111,7 @@ for (const [k, rc, who] of [["RCIC", "g", RC], ["no RCIC", null, "WorkerPool via
   const t = (await signLink(env, db.prepare("SELECT * FROM esign_recipients WHERE id = ?").get(rid(id)))).match(/[?&#]t=([^&]+)/)[1];
   const r = await call(esign, `s/${what === "expired" ? "start" : what}`, "POST", { t: decodeURIComponent(t), s: "s1", reason: "no thanks" });
   assert.equal(r.status, what === "expired" ? 410 : 200, JSON.stringify(r.body));
+  if (what === "decline" && rc) assert.deepEqual(sent.find((m) => m.to[0] === "admin@workerpool.ca").reply_to, ["client@test.ca", "info@workerpool.ca", "g@falcon.test"]);   // Reply reaches the client
   check(`eSign ${what} (${k})`, who, 1);
 }
 console.log(fails ? `${fails} FAILED` : "all passed"); process.exit(fails ? 1 : 0);

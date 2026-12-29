@@ -547,7 +547,7 @@ async function signerRoutes({ request, env }, route, m) {
     if (!(await quiet(env, e))) await esignDeclined(env, e, r.name, reason);
     const snD = await senderOf(env, e);   // same sender as the envelope (e.g. the RCIC), replies to info@workerpool.ca
     if (snD.rc) await rcicAlert(env, snD.rc, { client: r.email, subject: `Declined: ${e.title}`, text: `${r.name} (${r.email}) declined to sign "${e.title}".\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}` });
-    if (e.owner_email) await mail(env, { to: e.owner_email, subject: `Declined: ${e.title}`, fromName: snD.fromName, replyTo: snD.replyTo,
+    if (e.owner_email) await mail(env, { to: e.owner_email, subject: `Declined: ${e.title}`, fromName: snD.fromName, replyTo: snD.rc ? [...new Set([r.email, ...[].concat(snD.replyTo)])] : snD.replyTo,   // on an RCIC's file, Reply reaches the client too
       text: `${r.name} (${r.email}) declined to sign "${e.title}".\n\nReason: ${reason}\n\nEnvelope ID: ${e.id}\n${SITE(env)}${e.owner === "admin" ? "/admin/" : "/esign/"}`,
       html: emailHtml({ heading: `${r.name} declined to sign`, lines: [`<b>${esc(e.title)}</b>`, `Reason: ${esc(reason)}`], button: "OPEN ESIGN", link: `${SITE(env)}${e.owner === "admin" ? "/admin/" : "/esign/"}`, foot: [`Envelope ID: ${e.id}`] }) });
     return json({ ok: true });
