@@ -221,7 +221,7 @@
         ${L.map((r) => `<tr class="qk-tr${r.state === "submitted" && !r.admin_seen ? " new" : ""}" data-open="${r.id}" tabindex="0"><td>${st(r)}${r.state === "submitted" && r.missing_n ? ` <span class="qk-bd warn" title="${r.missing_n} items missing">Partial</span>` : ""}</td>
           <td>${esc(r.name)}${r.phone || r.email ? `<br><span class="qk-sum">${esc([r.phone, r.email].filter(Boolean).join(" · "))}</span>` : ""}${r.note ? `<br><span class="qk-sum">${esc(r.note)}</span>` : ""}</td>
           <td>${esc(r.title || "")}</td><td><span class="qk-meter"><i style="width:${r.progress || 0}%"></i></span>${r.progress || 0}%</td><td>${r.files}</td>
-          <td>${r.opens ? `${r.opens}× · ${when(r.last_open)}` : "Not yet"}</td>
+          <td>${r.opens ? `<b>${r.opens}×</b><br><span class="qk-sum" style="white-space:nowrap">First: ${when(r.first_open)}<br>Last: ${when(r.last_open)}</span>` : "Not opened yet"}</td>
           <td>${r.submitted ? when(r.resubmitted || r.submitted) : `<span class="qk-sum">Until ${dayOf(r.expires)}</span>`}</td></tr>`).join("")}
       </tbody></table></div>` : `<div class="wpa-empty" style="margin-top:10px">${S.filter === "new" ? "No new submissions. " : ""}${R.length ? "Nothing matches." : "No temporary forms yet. Make one above."}</div>`}</div>`;
   }

@@ -119,6 +119,11 @@
   const ago = (t) => { if (!t) return "hasn't opened it since this was added"; const s = Math.max(0, (Date.now() - Date.parse(t)) / 1000);
     return "last active " + (s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : when(t)); };
   const presBadge = (p, t) => p === "editing" ? `<span class="ik-badge live" title="${esc(ago(t))}">Editing</span>` : p === "away" ? `<span class="ik-badge away" title="${esc(ago(t))}">Away</span>` : p === "filling" ? `<span class="ik-badge" title="${esc(ago(t))}">Filling</span>` : "";
+  // How many times the client opened the form or its link, the first time and the latest (functions/_intake_live.js countOpen)
+  const opensTxt = (r) => r.opens ? `${r.opens_est ? "At least " : ""}${r.opens}×` : "Not opened yet";
+  const EST = "This form was started before openings were counted, so earlier ones may be missing. Every opening from now on is counted.";
+  const opensCell = (r) => r.opens ? `<b${r.opens_est ? ` title="${EST}"` : ""}>${opensTxt(r)}</b><br><span class="ik-note" style="white-space:nowrap">First: ${when(r.first_open)}<br>Last: ${when(r.last_open || r.first_open)}</span>` : `<span class="ik-note">Not opened yet</span>`;
+  const opensLine = (r) => r.opens ? `Opened by the client: ${opensTxt(r)} · first ${when(r.first_open)} · last ${when(r.last_open || r.first_open)}` : "Not opened by the client yet";
   const formName = (k) => (C.FORMS[k] && C.FORMS[k].name) || ((C.catalogEntry(k) || {}).form || {}).name || k;
 
   /* ---------- badge on the tab ---------- */
@@ -192,7 +197,7 @@
           <div class="ik-url"><input readonly id="ikMade" value="${esc(made.link)}"><button class="ik-btn" type="button" data-copy="ikMade">Copy link</button><a class="ik-btn g" href="${esc(wa(made.link))}" target="_blank" rel="noopener">WhatsApp</a></div></div>` : ""}
         ${invites.length ? `<div class="wpa-tbl" style="margin-top:12px"><table><thead><tr><th>Personal link</th><th>Created</th><th>Opened</th><th>Forms</th><th></th></tr></thead><tbody>
           ${invites.map((v) => `<tr><td><b>${esc(v.label || "(no name)")}</b>${v.email ? `<br><span class="ik-note">${esc(v.email)}</span>` : ""}${v.note ? `<br><span class="ik-note">${esc(v.note)}</span>` : ""}</td><td>${when(v.created)}</td>
-            <td>${v.opens ? `${v.opens}× · last ${when(v.last_open)}` : "Not yet"}</td><td>${v.started} started · ${v.done} submitted</td>
+            <td>${opensCell(v)}</td><td>${v.started} started · ${v.done} submitted</td>
             <td style="white-space:nowrap"><button class="dl" type="button" data-cp="${esc(site() + "/intake/?i=" + v.code)}">Copy</button> <button class="dl" type="button" data-arch="${esc(v.code)}" title="Stops the link working">Turn off</button></td></tr>`).join("")}
         </tbody></table></div>` : ""}
       </details></div>`;
@@ -200,7 +205,7 @@
   // Personal links already shared with a client but not started yet show in Client forms too, as "Link sent" / "Opened" rows.
   function sentRows() {
     return ((S.list && S.list.invites) || []).filter((v) => !v.started).map((v) => ({ sent: true, code: v.code, id: "", status: "sent", form_key: v.form_key,
-      name: v.label || "", email: v.email || "", note: v.note || "", opens: v.opens || 0, last_open: v.last_open, created: v.created, updated: v.created, progress: 0, files: 0 }));
+      name: v.label || "", email: v.email || "", note: v.note || "", opens: v.opens || 0, first_open: v.first_open, last_open: v.last_open, created: v.created, updated: v.created, progress: 0, files: 0 }));
   }
   function allRows() { return ((S.list && S.list.rows) || []).concat(sentRows()); }
   function rows() {
@@ -223,7 +228,7 @@
     return `<div class="wpa-card wide"><div class="ik-top"><h3>Client forms</h3>
       <div class="ik-acts"><div class="wpa-seg">${segs.map(([v, l]) => `<button type="button" data-f="${v}" aria-pressed="${S.filter === v}">${l}</button>`).join("")}</div>
       <input id="ikQ" class="ik-in" type="search" placeholder="Search name, email, phone, form…" value="${esc(S.q)}" style="width:240px"></div></div>
-      ${L.length ? `<div class="wpa-tbl"><table><thead><tr><th>Status</th><th>Applicant</th><th>Form</th><th>Account</th><th>Progress</th><th>Files</th><th>Submitted</th></tr></thead><tbody>
+      ${L.length ? `<div class="wpa-tbl"><table><thead><tr><th>Status</th><th>Applicant</th><th>Form</th><th>Account</th><th>Progress</th><th>Files</th><th>Opened by client</th><th>Submitted</th></tr></thead><tbody>
         ${L.map((r) => { if (r.sent) return sentRowHtml(r); const isNew = (r.status === "submitted" && !r.admin_seen) || !!r.req_new || !!r.replies;
           const fresh = r.status === "submitted" && !r.admin_seen;
           const badge = (r.req_new ? `<span class="ik-badge new">New documents</span> ` : "") + (fresh ? `<span class="ik-badge new">${r.resubmitted ? "Updated" : "New"}</span>` : r.status === "submitted" ? `<span class="ik-badge sub">${esc(stLabel(r.admin_status))}</span>` : r.ret_open ? `<span class="ik-badge edit" title="Sections sent back to the client">Sent back</span>` : r.status === "editing" ? `<span class="ik-badge edit">Making changes</span> ${presBadge(presenceOf(r), r.active_at)}` : presBadge(presenceOf(r), r.active_at))
@@ -231,14 +236,14 @@
             + (r.partial && r.status === "submitted" ? ` <span class="ik-badge edit" title="${r.missing_n || 0} required items missing">Partial</span>` : "");
           return `<tr class="ik-row${isNew ? " new" : ""}" data-open="${r.id}" tabindex="0"><td>${badge}</td><td>${esc(r.name || "(name not entered)")}${r.partner_id ? `<br><span class="ik-badge sub" title="Sent by a partner firm">Partner: ${esc(r.partner_firm || "firm")}</span>` : ""}${r.invite_label ? `<br><span class="ik-note">Link: ${esc(r.invite_label)}</span>` : ""}</td>
             <td>${esc(formName(r.form_key))}</td><td>${esc(r.acct_name)}<br><span class="ik-note">${esc(r.acct_email)} · ${esc(r.acct_phone)}</span></td>
-            <td><span class="ik-meter"><i style="width:${r.progress || 0}%"></i></span>${r.progress || 0}%</td><td>${r.files}${r.reqs_open ? `<br><span class="ik-badge edit" title="Document request waiting for the client">Requested</span>` : ""}</td><td>${r.submitted ? when(r.resubmitted || r.submitted) : `<span class="ik-note">Last saved ${when(r.updated)}</span>`}<br><button class="dl ik-rm" type="button" data-rm="${r.id}">Delete</button></td></tr>`; }).join("")}
+            <td><span class="ik-meter"><i style="width:${r.progress || 0}%"></i></span>${r.progress || 0}%</td><td>${r.files}${r.reqs_open ? `<br><span class="ik-badge edit" title="Document request waiting for the client">Requested</span>` : ""}</td><td>${opensCell(r)}</td><td>${r.submitted ? when(r.resubmitted || r.submitted) : `<span class="ik-note">Last saved ${when(r.updated)}</span>`}<br><button class="dl ik-rm" type="button" data-rm="${r.id}">Delete</button></td></tr>`; }).join("")}
       </tbody></table></div>` : `<div class="wpa-empty">${S.filter === "new" ? "No new submissions. Forms clients submit appear here, highlighted, until you open them." : "Nothing here yet."}</div>`}</div>`;
   }
   function sentRowHtml(r) {
     const badge = r.opens ? `<span class="ik-badge away" title="Opened ${r.opens}× · last ${esc(when(r.last_open))}">Opened · not started</span>` : `<span class="ik-badge" title="The client hasn't opened the link yet">Link sent</span>`;
     return `<tr class="ik-row" data-sent="${esc(r.code)}" tabindex="0"><td>${badge}</td><td>${esc(r.name || "(no name)")}${r.note ? `<br><span class="ik-note">${esc(r.note)}</span>` : ""}</td>
       <td>${esc(formName(r.form_key))}</td><td>${r.email ? `<span class="ik-note">${esc(r.email)}</span>` : `<span class="ik-note">No account yet</span>`}</td>
-      <td><span class="ik-meter"><i style="width:0%"></i></span>0%</td><td>0</td>
+      <td><span class="ik-meter"><i style="width:0%"></i></span>0%</td><td>0</td><td>${opensCell(r)}</td>
       <td><span class="ik-note">Sent ${when(r.created)}</span><br><button class="dl" type="button" data-cp="${esc(site() + "/intake/?i=" + r.code)}">Copy link</button> <button class="dl ik-rm" type="button" data-rmsent="${esc(r.code)}">Delete</button></td></tr>`;
   }
   function draw() {
@@ -329,7 +334,7 @@
       <div class="wpa-card wide" id="ikSent"><div><small class="ik-note">${esc(formName(v.form_key))}</small><h3 style="font-size:1.3rem">${esc(v.label || "(no name)")}</h3></div>
         <div class="ik-miss">${v.opens ? "The client opened the link but hasn't started the form." : "The client hasn't opened the link yet."} Their answers and documents show here once they start.</div>
         <dl class="ik-dl"><dt>Client's email</dt><dd>${v.email ? `<a href="mailto:${esc(v.email)}">${esc(v.email)}</a>` : "Not entered"}</dd><dt>Private note</dt><dd>${esc(v.note || "None")}</dd><dt>Link made</dt><dd>${when(v.created)}</dd>
-          <dt>Opened</dt><dd>${v.opens ? `${v.opens}× · last ${when(v.last_open)}` : "Not yet"}</dd></dl>
+          <dt>Opened</dt><dd>${v.opens ? `${v.opens}× · first ${when(v.first_open)} · last ${when(v.last_open)}` : "Not yet"}</dd></dl>
         <div class="ik-url"><input readonly id="ikSentL" value="${esc(link)}" aria-label="Client's personal link"><button class="ik-btn" type="button" data-copy="ikSentL">Copy link</button><a class="ik-btn g" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a></div>
         <div class="ik-acts">${f ? `<a class="ik-btn g" href="${esc(`${site()}/intake/?f=${encodeURIComponent(v.form_key)}`)}" target="_blank" rel="noopener">View the blank form ↗</a>` : ""}<button class="ik-btn g" type="button" id="ikCdocs">📁 Admin info &amp; docs</button></div></div>
       ${f ? `<div class="wpa-card wide"><h3>What this form asks</h3><div class="ik-mis"><section><h4>Sections (${f.sections.length})</h4><ul>${f.sections.map((x) => `<li>${esc(x.title)}</li>`).join("")}</ul></section>
@@ -540,6 +545,7 @@
       <div class="wpa-card wide" id="ikForm"><div class="ik-top"><div><small class="ik-note">${esc(form.name)}</small><h3 style="font-size:1.3rem">${esc(name)}</h3>
           ${S.item.copied ? `<div class="ik-note"><span class="ik-badge sub">Copied file</span> ${S.item.copied.answers} answers and ${S.item.copied.files} document${S.item.copied.files === 1 ? "" : "s"} came from their ${esc(S.item.copied.form)} form on ${when(S.item.copied.at)}. ${((L) => L.length ? `Client hasn't confirmed yet: ${esc(L.join(", "))}.` : "Client confirmed all of it.")(form.sections.filter((x) => S.item.copied.secs[x.id] && C.sectionOn(x, d) && !(d._checked || []).includes(x.id)).map((x) => x.title))}</div>` : ""}
           <div class="ik-note">${esc(stat)}${r.invite_label ? ` · personal link: ${esc(r.invite_label)}` : ""}</div>
+          <div class="ik-note"${r.opens_est ? ` title="${EST}"` : ""}>${opensLine(r)}</div>
           ${r.partner_id ? `<div style="margin-top:6px"><span class="ik-badge sub">Partner form</span> Sent by <b>${esc(r.partner_firm || "a partner firm")}</b>${r.partner_licence ? ` · ${esc(r.partner_licence)}` : ""}${r.partner_email ? ` · <a href="mailto:${esc(r.partner_email)}">${esc(r.partner_email)}</a>` : ""} · firm's status: ${esc(stLabel(r.partner_status || "new"))}${r.partner_downloads ? ` · firm downloaded the ZIP ${r.partner_downloads}×` : ""}</div>` : ""}
           <div style="margin-top:8px;font-size:.88rem">Account: <b>${esc(r.acct_name)}</b> · <a href="mailto:${esc(r.acct_email)}">${esc(r.acct_email)}</a> · ${phone ? `<a href="tel:${esc(phone)}">${esc(r.acct_phone)}</a> · <a href="https://wa.me/${esc(phone.replace(/^\+/, ""))}" target="_blank" rel="noopener">WhatsApp</a>` : esc(r.acct_phone)}
           ${c.email && c.email !== r.acct_email ? `<br>Applicant email: <a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ""}${c.phone && c.phone !== r.acct_phone ? ` · Applicant phone: ${esc(c.phone)}` : ""}</div></div>

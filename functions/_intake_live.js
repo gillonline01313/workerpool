@@ -22,7 +22,33 @@ export async function ensureLive(env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS intake_msgs (id TEXT PRIMARY KEY, intake_id TEXT NOT NULL, sender TEXT NOT NULL, body TEXT,
     via TEXT, created TEXT, emailed TEXT, read_at TEXT, admin_read TEXT)`).run();
   await env.DB.prepare(`CREATE INDEX IF NOT EXISTS intake_msgs_intake ON intake_msgs (intake_id, created)`).run();
+  await ensureOpens(env);
   ready = true;
+}
+
+/* ---------- how often the client opened the form ----------
+   opens NULL = a row from before counting (or not set up yet). Forms started before counting get what is known for sure:
+   the first opening (their link's first opening, or when they started), the latest sign of them on the form, and a count
+   marked opens_est (a minimum: earlier openings weren't recorded). Runs again harmlessly: only touches opens IS NULL. */
+const REOPEN_MS = 60 * 1000;   // a refresh within a minute is the same opening
+async function ensureOpens(env) {
+  for (const c of ["opens INTEGER", "opens_est INTEGER", "first_open TEXT", "last_open TEXT"]) try { await env.DB.prepare(`ALTER TABLE intakes ADD COLUMN ${c}`).run(); } catch (e) {}
+  try {
+    // made by the team from an earlier file, and never touched by the client
+    await env.DB.prepare(`UPDATE intakes SET opens = 0 WHERE opens IS NULL AND copied IS NOT NULL AND invite_code IS NULL AND active_at IS NULL AND submitted IS NULL AND json_extract(copied, '$.at') = created`).run();
+    const link = (c) => `(SELECT v.${c} FROM intake_invites v WHERE v.code = intakes.invite_code AND (SELECT COUNT(*) FROM intakes j WHERE j.invite_code = v.code) = 1)`;
+    await env.DB.prepare(`UPDATE intakes SET opens_est = 1, first_open = COALESCE(${link("first_open")}, created),
+      last_open = MAX(COALESCE(created, ''), COALESCE(active_at, ''), COALESCE(submitted, ''), COALESCE(resubmitted, ''), COALESCE(${link("last_open")}, '')),
+      opens = MAX(1, COALESCE(${link("opens")}, 1)) WHERE opens IS NULL`).run();
+  } catch (e) { console.error("intake opens", e && e.message); }
+}
+// The client opened their form (never the admin: only the signed-in owner reaches this). Must not stop the form loading.
+export async function countOpen(env, id, now = Date.now()) {
+  try {
+    const t = new Date(now).toISOString();
+    await env.DB.prepare(`UPDATE intakes SET opens = COALESCE(opens, 0) + CASE WHEN last_open > ?2 AND opens > 0 THEN 0 ELSE 1 END, first_open = COALESCE(first_open, ?1), last_open = ?1 WHERE id = ?3`)
+      .bind(t, new Date(now - REOPEN_MS).toISOString(), id).run();
+  } catch (e) { console.error("intake open count", e && e.message); }
 }
 
 // "editing" | "away" | "filling" (only for forms that are not submitted; a submitted form is "submitted")

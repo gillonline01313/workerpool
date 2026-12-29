@@ -215,7 +215,7 @@ export async function copyRoutes(env, route, b, h) {
     if (to) {
       const w = await env.DB.prepare(`UPDATE intakes SET data = ?1, progress = ?2, updated = ?3, copied = ?4, rcic_id = ?5 WHERE id = ?6 AND updated = ?7 AND status != 'submitted'`).bind(JSON.stringify(P.out.data), pct, now, copied, rcic, id, to.updated).run();
       if (!(w.meta && w.meta.changes)) { await undo(); return json({ ok: false, error: "The client changed this form just now. Open it again and retry." }, 409); }
-    } else await env.DB.prepare(`INSERT INTO intakes (id, user_id, form_key, status, data, progress, created, updated, form_v, copied, rcic_id) VALUES (?1, ?2, ?3, 'draft', ?4, ?5, ?6, ?6, ?7, ?8, ?9)`)
+    } else await env.DB.prepare(`INSERT INTO intakes (id, user_id, form_key, status, data, progress, created, updated, form_v, copied, rcic_id, opens) VALUES (?1, ?2, ?3, 'draft', ?4, ?5, ?6, ?6, ?7, ?8, ?9, 0)`)
       .bind(id, src.user_id, fk, JSON.stringify(P.out.data), pct, now, FORM_V, copied, rcic).run();
     if (done.length) await env.DB.batch(done.map((x) => env.DB.prepare(`INSERT INTO intake_docs (id, intake_id, doc_key, name, size, type, r2_key, uploaded, copied_from) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`)
       .bind(x.nid, id, x.d.k, x.d.name, x.d.size, x.d._.type, x.key, now, src.id)));

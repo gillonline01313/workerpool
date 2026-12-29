@@ -15,7 +15,7 @@ import { openReturn, listReturns, pubReturn, secTitles, sendBack, returnAction, 
 import { ensureIntake } from "../../_partners.js";
 import { copyRoutes, offerFor, findClients, filesFor, copiesOf } from "../../_intake_copy.js";
 import { noticeFrom, mailAsFirmOr } from "../../_ptools.js";
-import { ensureLive, clientPing, clientRead, clientReply, adminLive, adminSeen, adminNudge } from "../../_intake_live.js";
+import { ensureLive, countOpen, clientPing, clientRead, clientReply, adminLive, adminSeen, adminNudge } from "../../_intake_live.js";
 import { intakeStarted, intakeSubmitted, intakeUploaded, intakeReopened, checkLink } from "../../_telegram.js";
 
 const MAX_FILES = 150, MAX_PER_DOC = 20;
@@ -121,6 +121,9 @@ async function client({ request, env }, route, m) {
     await env.DB.prepare(`INSERT INTO intakes (id, user_id, form_key, invite_code, status, data, progress, created, updated, partner_id, form_v) VALUES (?1, ?2, ?3, ?4, 'draft', ?5, 0, ?6, ?6, ?7, ?8)`)
       .bind(id, u.id, fk, code, JSON.stringify(data), now, partnerId, FORM_V).run();
     if (rcicId) await env.DB.prepare(`UPDATE intakes SET rcic_id = ?1 WHERE id = ?2`).bind(rcicId, id).run();
+    // earlier visits to their personal link count too (all but this one, which is counted when the form loads)
+    const pre = code ? await env.DB.prepare(`SELECT opens, first_open FROM intake_invites WHERE code = ?1 AND (SELECT COUNT(*) FROM intakes WHERE invite_code = ?1) = 1`).bind(code).first() : null;
+    await env.DB.prepare(`UPDATE intakes SET opens = ?1, opens_est = NULL, first_open = ?2, last_open = NULL WHERE id = ?3`).bind(Math.max(0, ((pre && pre.opens) || 0) - 1), (pre && pre.first_open) || now, id).run();
     const firm = partnerId ? ((await env.DB.prepare(`SELECT firm FROM partners WHERE id = ?1`).bind(partnerId).first()) || {}).firm : "";
     if (!(await hiddenFirm(env, partnerId))) await intakeStarted(env, { intakeId: id, who: (applicantName(data) || u.name) + (b.other ? " (filling for someone else)" : ""), form: FORMS[fk].name, firm });
     return json({ ok: true, id });
@@ -128,6 +131,7 @@ async function client({ request, env }, route, m) {
   if (route === "item" && m === "GET") {
     const a = await mine(env, u, url.searchParams.get("id"));
     if (!a) return json({ ok: false, error: "Form not found." }, 404);
+    await countOpen(env, a.id);
     const docs = await env.DB.prepare(`SELECT id, doc_key, name, size, uploaded, copied_from IS NOT NULL AS copied FROM intake_docs WHERE intake_id = ?1 ORDER BY uploaded`).bind(a.id).all();
     const { reqs, extra, asked } = await intakeForm(env, a);
     const ret = a.status === "editing" ? await openReturn(env, a.id) : null;
@@ -432,7 +436,7 @@ async function admin({ request, env }, route, m, sc) {
   if (route.startsWith("link-") && m === "GET") return await linkRoutes(env, url, route);
   if (route === "list" && m === "GET") {
     await sweep(env);
-    const rows = await env.DB.prepare(`SELECT i.id, i.form_key, i.form_v, i.req_new, i.invite_code, i.status, i.data, i.progress, i.created, i.updated, i.submitted, i.resubmitted, i.admin_seen, i.admin_status, i.admin_note, i.keep_file, i.final_at, i.docs_destroyed_at, i.partial, i.missing_n, i.active_at,
+    const rows = await env.DB.prepare(`SELECT i.id, i.form_key, i.form_v, i.req_new, i.invite_code, i.status, i.data, i.progress, i.created, i.updated, i.submitted, i.resubmitted, i.admin_seen, i.admin_status, i.admin_note, i.keep_file, i.final_at, i.docs_destroyed_at, i.partial, i.missing_n, i.active_at, i.opens, i.opens_est, i.first_open, i.last_open,
         (SELECT COUNT(*) FROM intake_msgs g WHERE g.intake_id = i.id AND g.sender = 'client' AND g.admin_read IS NULL) AS replies,
         (SELECT COUNT(*) FROM intake_returns t WHERE t.intake_id = i.id AND t.status = 'open') AS ret_open,
         u.name AS acct_name, u.email AS acct_email, u.phone AS acct_phone, v.label AS invite_label, i.partner_id, p.firm AS partner_firm, i.partner_status,
