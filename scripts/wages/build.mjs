@@ -112,6 +112,7 @@ if (csvText) {
 }
 
 /* ---------- 2. Job Bank titles (with wage-page IDs) ---------- */
+const MIN_OK = 450; // occupations Job Bank must answer for before the title list is replaced
 let titles = [], jbOk = 0, jbFail = 0;
 const prevTitles = (() => { try { return JSON.parse(fs.readFileSync(path.join(OUT, "titles.json"), "utf8")); } catch { return null; } })();
 const lead = {}; // NOC → default Job Bank title id
@@ -141,6 +142,8 @@ if (!SKIP_TITLES) {
   const queue = Object.keys(nocs).sort();
   const workers = Array.from({ length: 4 }, async () => {
     while (queue.length) {
+      // too many failures to reach MIN_OK: the previous list will be kept anyway, so stop asking Job Bank
+      if (codes.length - jbFail < MIN_OK) { queue.length = 0; break; }
       const code = queue.shift();
       try { titles.push(...(await one(code))); jbOk++; } catch (e) { jbFail++; if (jbFail <= 5) console.log("Job Bank titles failed for", code, e.message); }
     }
@@ -148,7 +151,7 @@ if (!SKIP_TITLES) {
   await Promise.all(workers);
   console.log(`Job Bank titles: ${titles.length} titles for ${jbOk} occupations (${jbFail} failed)`);
 }
-const titlesOk = !SKIP_TITLES && jbOk >= 450 && titles.length > 5000;
+const titlesOk = !SKIP_TITLES && jbOk >= MIN_OK && titles.length > 5000;
 if (titlesOk) {
   titles.sort((a, b) => a[0].localeCompare(b[0]));
   fs.writeFileSync(path.join(OUT, "titles.json"), JSON.stringify(titles));
