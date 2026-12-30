@@ -75,7 +75,11 @@
 .crm .ev .t{font-size:.8rem;color:var(--muted)}
 .crm .ev .t b{color:var(--fg)}
 .crm .ev .d{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9rem;margin-top:2px}
-.crm .ev .who{font-size:.86rem;margin-top:2px}.crm [hidden]{display:none!important}
+.crm .ev .who{font-size:.86rem;margin-top:2px}.crm .ev .ea{display:flex;flex-direction:column;gap:12px;align-items:center}.crm .ev .ea .x{padding:4px 6px;font-size:.95rem}
+.crm .ev .dl{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.crm .ev .dl a{border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:.82rem;font-weight:600;text-decoration:none;color:var(--accent);background:var(--surface);overflow-wrap:anywhere}
+.crm .lks{display:flex;flex-direction:column;gap:6px}.crm .lks .lb{font-size:.78rem;font-weight:600;color:var(--muted)}.crm .lk{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px}
+.crm .lgl{max-height:340px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:0 10px}.crm .lgl label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:.86rem;font-weight:400;cursor:pointer}.crm .lgl label:last-child{border-bottom:0}
+.crm .ck{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:.86rem;font-weight:400}.crm .ck .chk{flex:none}.crm [hidden]{display:none!important}
 .crm .ev.note .d{background:#fbf6ee;border-radius:8px;padding:6px 9px}
 .crm .dayh{font-size:.72rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:14px 0 0;padding-top:8px;border-top:1px solid var(--line)}
 .crm .dayh:first-child{border-top:0;margin-top:0;padding-top:0}
@@ -169,6 +173,7 @@
           <label>Service type<input class="in" name="service" list="crmSvc" placeholder="e.g. Work permit – LMIA" value="${esc(d.service || "")}"></label>
           <label class="w2">Location (optional)<input class="in" name="location" placeholder="e.g. Surrey, BC" value="${esc(d.location || "")}"></label>
           <label class="full">Their query<textarea class="in" name="detail" rows="3" placeholder="What did they ask? Any dates, refusals, deadlines…">${esc(d.detail || "")}</textarea></label>
+          ${linkFields(d.links)}
           <div class="full" id="cqHit"></div>
           <div class="full row"><button class="btn" type="submit">Save query</button><span class="err" id="cqErr"></span></div>
         </form></div>
@@ -329,7 +334,8 @@
   let lookT = 0;
   function wireList() {
     const f = body.querySelector("#cqF"), hit = body.querySelector("#cqHit"), err = body.querySelector("#cqErr");
-    const keep = () => { S.draft = Object.fromEntries(new FormData(f)); };
+    const keep = () => { S.draft = Object.fromEntries(new FormData(f)); S.draft.links = readLinks(f); };
+    wireLinks(f);
     const look = () => { clearTimeout(lookT); lookT = setTimeout(async () => {
       const phone = f.phone.value, email = f.email.value, wa = f.whatsapp.value.trim(), tg = f.telegram.value.trim();
       if (digits(phone).length < 7 && !/@.+\./.test(email) && wa.length < 3 && tg.replace(/^@/, "").length < 3) { hit.innerHTML = ""; return; }
@@ -344,7 +350,7 @@
     if (S.draft && (S.draft.phone || S.draft.email || S.draft.whatsapp || S.draft.telegram)) look();
     f.onsubmit = async (e) => {
       e.preventDefault(); err.textContent = "";
-      const b = Object.fromEntries(new FormData(f)); b.at = toIso(b.at);
+      const b = Object.fromEntries(new FormData(f)); b.at = toIso(b.at); b.links = readLinks(f);
       const btn = f.querySelector("button[type=submit]"); btn.disabled = true;
       try { const j = await call("capture", b); S.draft = null; await refresh(); openItem(j.id, j.created ? "New person saved." : "Query added to their history."); }
       catch (x) { err.textContent = x.message; btn.disabled = false; }
@@ -370,7 +376,7 @@
 
   /* ---------- one person ---------- */
   async function openItem(id, flash) {
-    if (S.open !== id) { S.taskEdit = null; S.showDone = false; }
+    if (S.open !== id) { S.taskEdit = null; S.showDone = false; S.evEdit = null; S.log = false; }
     S.open = id; S.busy = true;
     if (!S.list) await refresh();
     try { S.item = await call("item?id=" + encodeURIComponent(id)); } catch (e) { S.busy = false; S.open = null; body.innerHTML = `<div class="wpa-empty">Couldn't open it: ${esc(e.message)}</div>`; return; }
@@ -387,10 +393,30 @@
   }
   // An update can say who it was discussed with and how it ended (both optional)
   const OUTCOME = ["Discussed", "Suggested", "Finalized"];
-  const updFields = () => { const c = S.item.contact, seen = [...S.item.events.map((e) => e.meta && e.meta.with), c.name, c.rcic_name].filter(Boolean);
+  // Documents are kept as links (Google Drive, OneDrive…), never uploaded here, so the CRM stays light
+  const linkName = (l) => { if (l.name) return l.name; let u; try { u = new URL(l.url); } catch (e) { return "Document"; }
+    return u.hostname === "docs.google.com" ? (/^\/spreadsheets/.test(u.pathname) ? "Google Sheet" : /^\/document/.test(u.pathname) ? "Google Doc" : "Google Drive document") : u.hostname === "drive.google.com" ? (/\/folders\//.test(u.pathname) ? "Google Drive folder" : "Google Drive document") : u.hostname.replace(/^www\./, ""); };
+  const linkRow = (l) => `<div class="lk"><input class="in" data-lu inputmode="url" autocapitalize="off" autocomplete="off" placeholder="Paste the Google Drive link" aria-label="Document link" value="${esc(l ? l.url : "")}"><input class="in" data-ln maxlength="120" autocomplete="off" placeholder="Document name (optional)" aria-label="Document name" value="${esc(l ? l.name : "")}"></div>`;
+  const linkFields = (links) => `<div class="full lks"><span class="lb">📎 Document links (optional)</span>${(links && links.length ? links : [null]).map(linkRow).join("")}<button class="btn g sm" type="button" data-ladd style="align-self:flex-start">+ Another document</button></div>`;
+  const readLinks = (f) => [...f.querySelectorAll(".lk")].map((r) => { let url = r.querySelector("[data-lu]").value.trim(); if (url && !/^[a-z][a-z0-9+.-]*:/i.test(url)) url = "https://" + url; return { url, name: r.querySelector("[data-ln]").value.trim() }; }).filter((l) => l.url);
+  const wireLinks = (f) => { const b = f.querySelector("[data-ladd]"); if (b) b.onclick = () => { b.insertAdjacentHTML("beforebegin", linkRow()); b.previousElementSibling.querySelector("input").focus(); }; };
+  // Entries typed by a person can be corrected; status, task and form entries are written by the system
+  const TYPED = ["query", "call", "email", "whatsapp", "telegram", "meeting", "update", "note"], EDITABLE = [...TYPED, "retained", "rcic"];
+  const localOf = (t) => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+  function editRow(e) {
+    const m = e.meta || {}, full = TYPED.includes(e.type), ch = e.channel && !S.list.channels.includes(e.channel) ? `<option selected>${esc(e.channel)}</option>` : "";
+    return `<div class="ev edit" data-ev="${e.id}"><form class="box g" id="eF" style="grid-column:1/-1">
+      ${full ? `<label>Type<select class="in" name="type">${TYPED.map((t) => `<option value="${t}"${t === e.type ? " selected" : ""}>${esc(TYPE_LABEL[t])}</option>`).join("")}</select></label>
+      <label data-chan>Channel<select class="in" name="channel"><option value="">–</option>${ch}${chanOpts(e.channel)}</select></label>
+      <label>Date & time<input class="in" name="at" type="datetime-local" value="${localOf(e.at)}" required></label><span></span>${updFields(m)}` : ""}
+      <label class="full">Text<textarea class="in" name="detail" rows="6" spellcheck="true" required>${esc(e.detail || "")}</textarea></label>
+      ${linkFields(m.links)}
+      <div class="full row"><button class="btn" type="submit">Save changes</button><button class="btn g" type="button" data-ecancel>Cancel</button><span class="err" id="eErr"></span></div></form></div>`;
+  }
+  const updFields = (m = {}) => { const c = S.item.contact, seen = [...S.item.events.map((e) => e.meta && e.meta.with), c.name, c.rcic_name].filter(Boolean);
     return `<datalist id="crmWith">${[...new Set(seen)].map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
-      <label data-upd>With whom? (optional)<input class="in" name="with" list="crmWith" maxlength="120" autocomplete="off" placeholder="Name of the person"></label>
-      <label data-upd>Outcome (optional)<select class="in" name="outcome"><option value="">–</option>${OUTCOME.map((o) => `<option>${o}</option>`).join("")}</select></label>`; };
+      <label data-upd>With whom? (optional)<input class="in" name="with" list="crmWith" maxlength="120" autocomplete="off" placeholder="Name of the person" value="${esc(m.with || "")}"></label>
+      <label data-upd>Outcome (optional)<select class="in" name="outcome"><option value="">–</option>${OUTCOME.map((o) => `<option${o === m.outcome ? " selected" : ""}>${o}</option>`).join("")}</select></label>`; };
   function actBox() {
     const a = S.act, c = S.item.contact;
     if (!a) return "";
@@ -398,13 +424,16 @@
     if (a === "discuss") return `<form class="box g" id="aF"><label>What is this?<select class="in" name="type"><option value="call">Call</option><option value="note">Discussion note</option><option value="meeting">Meeting</option><option value="update">Update</option></select></label>
       <label data-chan>Channel<select class="in" name="channel">${chanOpts("Phone call")}</select></label>${at}<span></span>${updFields()}
       <label class="full">What was said?<textarea class="in" name="detail" rows="4" placeholder="Who called, what you decided, and the next step."></textarea></label>
+      ${linkFields()}
       <div class="full row"><button class="btn" type="submit">Save to timeline</button><button class="btn g" type="button" data-cancel>Cancel</button><span class="err" id="aErr"></span></div></form>`;
     if (a === "upd") return `<form class="box g" id="aF"><input type="hidden" name="type" value="update"><label class="full">Update<textarea class="in" name="detail" rows="3" required placeholder="What is new on this file, or what was decided."></textarea></label>
+      ${linkFields()}
       ${updFields()}${at}<div class="full row"><button class="btn" type="submit">Save update</button><button class="btn g" type="button" data-cancel>Cancel</button><span class="err" id="aErr"></span></div></form>`;
     if (a === "log") return `<form class="box g" id="aF"><label>Type<select class="in" name="type"><option value="call">Call</option><option value="query">Query</option><option value="email">Email</option><option value="whatsapp">WhatsApp</option><option value="telegram">Telegram</option><option value="meeting">Meeting</option><option value="update">Update</option></select></label>
       <label data-chan>Channel<select class="in" name="channel">${chanOpts("Phone call")}</select></label>${at}<span></span>${updFields()}
-      <label class="full">What was it about?<textarea class="in" name="detail" rows="3"></textarea></label><div class="full row"><button class="btn" type="submit">Save</button><button class="btn g" type="button" data-cancel>Cancel</button><span class="err" id="aErr"></span></div></form>`;
+      <label class="full">What was it about?<textarea class="in" name="detail" rows="3"></textarea></label>${linkFields()}<div class="full row"><button class="btn" type="submit">Save</button><button class="btn g" type="button" data-cancel>Cancel</button><span class="err" id="aErr"></span></div></form>`;
     if (a === "note") return `<form class="box g" id="aF"><input type="hidden" name="type" value="note"><label class="full">Internal WorkerPool note (only the team sees this)<textarea class="in" name="detail" rows="3" placeholder="e.g. Prefers calls after 6 pm. Sister also interested in a super visa."></textarea></label>
+      ${linkFields()}
       ${at}<div class="full row"><button class="btn" type="submit">Save note</button><button class="btn g" type="button" data-cancel>Cancel</button><span class="err" id="aErr"></span></div></form>`;
     if (a === "retain") return `<form class="box g" id="aF"><label>Service type<input class="in" name="service" list="crmSvc" value="${esc(c.service || "")}" required></label>
       <label>Fee (optional)<input class="in" name="fee" placeholder="e.g. $1,200 + GST" value="${esc(c.fee || "")}"></label>${at}<span></span>
@@ -452,11 +481,15 @@
       ${open.length ? `<div>${open.map(row).join("")}</div>` : S.taskEdit === "new" ? "" : `<div class="note">No open tasks for ${esc(S.item.contact.name || "this person")}.</div>`}
       ${done.length ? `<button class="btn g sm" type="button" id="tShowDone" style="align-self:flex-start">${S.showDone ? "Hide" : "Show"} ${done.length} done</button>${S.showDone ? `<div>${done.map(row).join("")}</div>` : ""}` : ""}</div>`;
   }
+  const WITH = { Discussed: "Discussed with", Suggested: "Suggested in discussion with", Finalized: "Finalized with" };
+  const whoText = (e) => { const m = e.type === "update" && e.meta || {}; return m.with ? `${WITH[m.outcome] || WITH.Discussed} ${m.with}` : m.outcome || ""; };
   function eventRow(e) {
-    return `<div class="ev ${e.type}"><div class="ic">${ICON[e.type] || "•"}</div>
-      <div><div class="t"><b>${esc(TYPE_LABEL[e.type] || e.type)}</b>${e.channel ? ` · ${esc(e.channel)}` : ""} · ${when(e.at)}${e.meta && e.meta.by ? ` · by ${esc(e.meta.by)}` : ""}</div>${e.meta && e.type === "update" && (e.meta.with || e.meta.outcome) ? `<div class="who">${esc(e.meta.outcome || "Discussed")}${e.meta.with ? ` with <b>${esc(e.meta.with)}</b>` : ""}</div>` : ""}${e.detail ? `<div class="d">${esc(e.detail)}</div>` : ""}
+    if (e.id && e.id === S.evEdit) return editRow(e);
+    const links = (e.meta && e.meta.links) || [];
+    return `<div class="ev ${e.type}"${e.id ? ` data-ev="${e.id}"` : ""}><div class="ic">${ICON[e.type] || "•"}</div>
+      <div><div class="t"><b>${esc(TYPE_LABEL[e.type] || e.type)}</b>${e.channel ? ` · ${esc(e.channel)}` : ""} · ${when(e.at)}${e.meta && e.meta.by ? ` · by ${esc(e.meta.by)}` : ""}${e.meta && e.meta.edited ? ` · <span title="${esc(when(e.meta.edited))}">edited</span>` : ""}</div>${whoText(e) ? `<div class="who"><b>${esc(whoText(e))}</b></div>` : ""}${e.detail ? `<div class="d">${esc(e.detail)}</div>` : ""}${links.length ? `<div class="dl">${links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">📎 ${esc(linkName(l))}</a>`).join("")}</div>` : ""}
       ${e.meta && e.meta.link && e.type === "intake" ? `<div class="row" style="margin-top:4px"><button class="btn g sm" type="button" data-cp="${esc(e.meta.link)}">Copy form link</button></div>` : ""}</div>
-      ${e.ro || !e.id ? "<span></span>" : `<button class="x" type="button" data-del="${e.id}" title="Delete this entry">✕</button>`}</div>`;
+      ${e.ro || !e.id ? "<span></span>" : `<div class="ea">${EDITABLE.includes(e.type) ? `<button class="x" type="button" data-eedit="${e.id}" title="Edit this entry" aria-label="Edit this entry">✏️</button>` : ""}<button class="x" type="button" data-del="${e.id}" title="Delete this entry" aria-label="Delete this entry">✕</button></div>`}</div>`;
   }
   function timelineHtml(T) {
     if (!T.length) return `<div class="note">Nothing yet.</div>`;
@@ -510,9 +543,62 @@
         ${invites.filter((v) => !forms.some((f) => f.invite_code === v.code)).map((v) => `<div class="row sp" style="font-size:.88rem;border-top:1px solid var(--line);padding-top:8px"><span>📋 <b>${esc(C && C.FORMS[v.form_key] ? C.FORMS[v.form_key].name : v.form_key)}</b> · link sent ${day(v.created)} · ${v.opens ? `opened ${v.opens}×, last ${day(v.last_open)}` : "not opened yet"}${v.archived ? " · turned off" : ""}</span>
           <span class="row"><button class="btn g sm" type="button" data-cp="${esc(S.item.link + "/intake/?i=" + v.code)}">Copy link</button>${wn ? `<a class="btn g sm" target="_blank" rel="noopener" href="https://wa.me/${esc(encodeURIComponent(wn))}?text=${encodeURIComponent(`Please fill your form here: ${S.item.link}/intake/?i=${v.code}`)}">WhatsApp</a>` : ""}</span></div>`).join("")}</div>` : ""}
       ${chatCard()}
-      <div class="wpa-card wide"><h3>History (${T.length})</h3><div class="tl">${timelineHtml(T)}</div></div>
+      <div class="wpa-card wide"><div class="row sp"><h3>History (${T.length})</h3>${!SHARE && window.WPCrmPdf && T.length ? `<button class="btn g sm" type="button" id="hLog">📄 Share log (PDF)</button>` : ""}</div>${S.log && !SHARE && window.WPCrmPdf ? logBox(T) : ""}<div class="tl">${timelineHtml(T)}</div></div>
       ${SHARE ? "" : `<div class="wpa-card wide"><div class="row sp"><span class="note">Delete this person and their whole history (intake forms stay in Intake forms).</span><button class="btn red sm" type="button" id="cDel">Delete person</button></div></div>`}</div>`;
     wireItem();
+  }
+  const wireType = (f) => { const ty = f.querySelector("select[name=type]"); if (!ty) return;
+    (ty.onchange = () => { const u = ty.value === "update"; f.querySelectorAll("[data-upd]").forEach((l) => { l.hidden = !u; }); f.querySelectorAll("[data-chan]").forEach((l) => { l.hidden = u || ty.value === "note"; }); })(); };
+  const toEv = (id) => { const el = body.querySelector(`[data-ev="${id}"]`); if (el) el.scrollIntoView({ block: "center" }); };
+  function wireHistory(c) {
+    const $ = (s) => body.querySelector(s);
+    body.querySelectorAll("[data-eedit]").forEach((b) => b.onclick = () => { S.evEdit = b.dataset.eedit; drawItem(); toEv(S.evEdit); const t = $("#eF textarea"); if (t) t.focus({ preventScroll: true }); });
+    const f = $("#eF");
+    if (f) {
+      const id = S.evEdit, e0 = S.item.events.find((x) => x.id === id);
+      wireType(f); wireLinks(f);
+      f.querySelector("[data-ecancel]").onclick = () => { S.evEdit = null; drawItem(); toEv(id); };
+      f.onsubmit = async (e) => {
+        e.preventDefault(); const b = Object.fromEntries(new FormData(f)); b.id = c.id; b.eid = id; b.links = readLinks(f);
+        if (b.at && b.at !== localOf(e0.at)) b.at = toIso(b.at); else delete b.at;   // untouched: keep the exact time
+        const btn = f.querySelector("button[type=submit]"); btn.disabled = true;
+        try { await call("event-edit", b); S.evEdit = null; await refresh(); await openItem(c.id, "Entry updated."); toEv(id); } catch (x) { btn.disabled = false; $("#eErr").textContent = x.message; }
+      };
+    }
+    const lb = $("#hLog"); if (lb) lb.onclick = () => { S.log = !S.log; drawItem(); const el = $("#lgF"); if (el) el.scrollIntoView({ block: "start", behavior: "smooth" }); };
+    const L = $("#lgF"); if (!L) return;
+    const boxes = [...L.querySelectorAll("[data-lg]")], cnt = $("#lgN"), err = $("#lgErr"), T = timeline(); let made = null;
+    const upd = () => { made = null; cnt.textContent = `${boxes.filter((x) => x.checked).length} of ${boxes.length} selected`; };
+    L.oninput = upd; upd();
+    L.querySelectorAll("[data-lall]").forEach((b) => b.onclick = () => { boxes.forEach((x) => { x.checked = b.dataset.lall === "1"; }); upd(); });
+    $("#lgX").onclick = () => { S.log = false; drawItem(); };
+    const build = async () => {
+      if (made) return made;
+      const items = boxes.filter((x) => x.checked).map((x) => T[+x.dataset.lg]); if (!items.length) throw new Error("Tick at least one entry.");
+      const rc = L.head.value === "rcic", mail = L.contact.checked;
+      const blob = await window.WPCrmPdf({ client: c.name || "Client", service: c.service, contact: mail ? [c.phone, c.email].filter(Boolean).join(" · ") : "", preparedFor: L.pfor.value.trim(),
+        head: rc ? [c.rcic_name, c.rcic_firm].filter(Boolean).join(" | ") : "WorkerPool Canada", sub: rc ? "powered by WorkerPool Canada" : "workerpool.ca",
+        entries: items.map((e) => ({ at: e.at, type: TYPE_LABEL[e.type] || e.type, channel: e.channel, who: whoText(e), detail: e.detail, links: L.links.checked && e.meta && e.meta.links ? e.meta.links.map((l) => ({ url: l.url, name: linkName(l) })) : [] })) });
+      return made = new File([blob], `Discussion log - ${(c.name || "client").replace(/[^\p{L}\p{M}\p{N} ._-]+/gu, " ").trim() || "client"} - ${today()}.pdf`, { type: "application/pdf" });
+    };
+    const run = (b, fn) => async () => { err.textContent = ""; b.disabled = true; try { await fn(); } catch (x) { if (x.name !== "AbortError") err.textContent = x.name === "NotAllowedError" ? "The PDF is ready. Tap Share again." : x.message; } b.disabled = false; };
+    const dl = $("#lgD"), sh = $("#lgS");
+    dl.onclick = run(dl, async () => { const file = await build(), u = URL.createObjectURL(file), a = document.createElement("a"); a.href = u; a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); });
+    if (sh) sh.onclick = run(sh, async () => { const file = await build(); await navigator.share({ files: [file], title: file.name }); });
+  }
+  const canShareFile = () => { try { return !!navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] }); } catch (e) { return false; } };
+  // Pick what goes in the PDF. Conversations are ticked; internal notes, fees and system entries are left out unless ticked.
+  function logBox(T) {
+    const c = S.item.contact, rc = c.rcic_name || c.rcic_firm, on = (e) => ["query", "call", "email", "whatsapp", "telegram", "meeting", "update", "rcic"].includes(e.type);
+    return `<form class="box" id="lgF" onsubmit="return false"><b>Share the discussion log as a PDF</b>
+      <div class="note">Tick what the other person may see. Internal notes, retention and fees, tasks and status changes start unticked.</div>
+      <div class="row"><button class="btn g sm" type="button" data-lall="1">Tick all</button><button class="btn g sm" type="button" data-lall="0">Untick all</button><span class="note" id="lgN"></span></div>
+      <div class="lgl">${T.map((e, i) => `<label><input type="checkbox" class="chk" data-lg="${i}"${on(e) ? " checked" : ""}><span><b>${esc(TYPE_LABEL[e.type] || e.type)}</b> · ${day(e.at)}${whoText(e) ? ` · ${esc(whoText(e))}` : ""}<br><span class="note">${esc(String(e.detail || "").slice(0, 110))}${String(e.detail || "").length > 110 ? "…" : ""}</span></span></label>`).join("")}</div>
+      <div class="g"><label>Prepared for (optional)<input class="in" name="pfor" maxlength="120" placeholder="Name of the person receiving it"></label>
+        <label>Name at the top<select class="in" name="head">${rc ? `<option value="rcic">${esc([c.rcic_name, c.rcic_firm].filter(Boolean).join(" | "))}</option>` : ""}<option value="wp">WorkerPool Canada</option></select></label></div>
+      <label class="ck"><input type="checkbox" class="chk" name="links" checked> Include document links (the other person also needs access in Google Drive)</label>
+      <label class="ck"><input type="checkbox" class="chk" name="contact"> Include the client's phone and email</label>
+      <div class="row">${canShareFile() ? `<button class="btn" type="button" id="lgS">Share PDF…</button>` : ""}<button class="btn${canShareFile() ? " g" : ""}" type="button" id="lgD">Download PDF</button><button class="btn g" type="button" id="lgX">Close</button><span class="err" id="lgErr"></span></div></form>`;
   }
   function wireItem() {
     const c = S.item.contact, $ = (s) => body.querySelector(s), again = async (msg) => { S.act = null; await refresh(); openItem(c.id, msg); };
@@ -520,11 +606,10 @@
     body.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => { S.act = S.act === b.dataset.a ? null : b.dataset.a; drawItem(); const f = $("#aF"); if (f) { const t = f.querySelector("textarea,select,input:not([type=hidden])"); if (t) t.focus(); } });
     const f = $("#aF");
     if (f) {
-      const ty = f.querySelector("select[name=type]");
-      if (ty) (ty.onchange = () => { const u = ty.value === "update"; f.querySelectorAll("[data-upd]").forEach((l) => { l.hidden = !u; }); f.querySelectorAll("[data-chan]").forEach((l) => { l.hidden = u; }); })();
+      wireType(f); wireLinks(f);
       f.querySelector("[data-cancel]").onclick = () => { S.act = null; drawItem(); };
       f.onsubmit = async (e) => {
-        e.preventDefault(); const b = Object.fromEntries(new FormData(f)); b.id = c.id; if (b.at) b.at = toIso(b.at);
+        e.preventDefault(); const b = Object.fromEntries(new FormData(f)); b.id = c.id; if (b.at) b.at = toIso(b.at); if (f.querySelector(".lks")) b.links = readLinks(f);
         const btn = f.querySelector("button[type=submit]"); btn.disabled = true;
         try {
           if (S.act === "log" || S.act === "note" || S.act === "discuss" || S.act === "upd") { await call("event", b); return again(S.act === "note" || b.type === "note" ? "Note saved." : b.type === "update" ? "Update saved." : "Added to their history."); }
@@ -562,6 +647,7 @@
     body.querySelectorAll("[data-cp]").forEach((b) => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.cp); b.textContent = "Copied ✓"; } catch (x) { prompt("Copy this link:", b.dataset.cp); } });
     body.querySelectorAll("[data-form]").forEach((b) => b.onclick = () => { if (window.WPIntake && window.WPIntake.focus) window.WPIntake.focus(b.dataset.form); const t = document.querySelector('[data-t="intake"]'); if (t) t.click(); });
     if ($("#cDel")) $("#cDel").onclick = async () => { if (!confirm(`Delete ${c.name || "this person"} and their whole history? This can't be undone.`)) return; await call("delete", { id: c.id }); S.act = null; await refresh(); draw(); };
+    wireHistory(c);
     wireChat(c);
   }
   function paintMsgs(list) {

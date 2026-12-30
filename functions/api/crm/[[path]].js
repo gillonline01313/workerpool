@@ -9,6 +9,8 @@
 // POST update  { id, name, phone, email, location, status, service, pinned }
 // POST event   { id, type, channel, at, detail }      type: query | call | email | whatsapp | telegram | meeting | note | update
 //              update also takes with (who it was discussed with) and outcome (Discussed | Suggested | Finalized), both optional
+//              every entry can carry links: [{ url, name }] to documents kept elsewhere (Google Drive…)
+// POST event-edit { id, eid, type, channel, at, detail, with, outcome, links }   correct an entry (retained / rcic: text and links only)
 // POST event-delete { id, eid }
 // POST retain  { id, at, service, fee, detail }      POST unretain { id }
 // POST rcic    { id, at, name, firm, licence, detail }
@@ -50,6 +52,23 @@ export const SERVICES = ["Visitor visa (TRV)", "Super visa", "Study permit", "St
   "Citizenship", "PR card / PRTD", "LMIA (employer)", "Federal Court judicial review", "Job search / Employer Match", "Other"];
 const TYPES = ["query", "call", "email", "whatsapp", "telegram", "meeting", "note", "update"];
 const OUTCOMES = ["Discussed", "Suggested", "Finalized"];
+// Document links on an entry: web addresses only. Returns null when one isn't a proper link.
+function cleanLinks(v) {
+  const out = [];
+  for (const l of Array.isArray(v) ? v.slice(0, 10) : []) {
+    const s = str(l && l.url, 1500); if (!s) continue;
+    let u; try { u = new URL(s); } catch { return null; }
+    if (!/^https?:$/.test(u.protocol) || !u.hostname.includes(".")) return null;
+    out.push({ url: u.href, name: str(l.name, 120) || "" });
+  }
+  return out;
+}
+const BAD_LINK = "That document link doesn't look right. Paste the full link, for example https://drive.google.com/…";
+// with / outcome belong to updates only; links to any entry
+function entryMeta(type, b, links) {
+  const who = str(b.with, 120), outcome = OUTCOMES.includes(b.outcome) ? b.outcome : "";
+  return { ...(type === "update" && who ? { with: who } : {}), ...(type === "update" && outcome ? { outcome } : {}), ...(links.length ? { links } : {}) };
+}
 export const TASK_KINDS = ["File preparation", "File review", "Document collection", "Submit application", "Follow up", "Call back", "Payment follow-up", "Refund", "Send intake form", "Other"];
 
 let ready = false;
@@ -164,11 +183,28 @@ async function main(env, route, m, q, request) {
     if (!detail && type === "note") return json({ ok: false, error: "Write the note first." }, 400);
     if (!detail && type === "update") return json({ ok: false, error: "Write the update first." }, 400);
     const quiet = type === "note" || type === "update";   // not a contact with the person: no channel, no status change
-    const who = str(b.with, 120), outcome = OUTCOMES.includes(b.outcome) ? b.outcome : "";
-    const meta = type === "update" && (who || outcome) ? { ...(who ? { with: who } : {}), ...(outcome ? { outcome } : {}) } : undefined;
+    const links = cleanLinks(b.links); if (!links) return json({ ok: false, error: BAD_LINK }, 400);
+    const m1 = entryMeta(type, b, links), meta = Object.keys(m1).length ? m1 : undefined;
     const e = await addEvent(env, c.id, { type, channel: quiet ? null : str(b.channel, 40) || null, at: atOf(b.at), detail, meta });
     if (!quiet && ["lost", "cancelled", "refunded"].includes(c.status)) await env.DB.prepare(`UPDATE crm_contacts SET status = 'follow-up' WHERE id = ?1`).bind(c.id).run();
     return json({ ok: true, event: e });
+  }
+  if (route === "event-edit") {
+    const e = await env.DB.prepare(`SELECT * FROM crm_events WHERE id = ?1 AND contact_id = ?2`).bind(str(b.eid, 60), c.id).first();
+    if (!e) return json({ ok: false, error: "That entry isn't there any more." }, 404);
+    const typed = TYPES.includes(e.type);
+    if (!typed && e.type !== "retained" && e.type !== "rcic") return json({ ok: false, error: "This entry is written by the system and can't be edited." }, 400);
+    const detail = str(b.detail, 8000); if (!detail) return json({ ok: false, error: "The text can't be empty." }, 400);
+    const links = cleanLinks(b.links); if (!links) return json({ ok: false, error: BAD_LINK }, 400);
+    const type = typed && TYPES.includes(b.type) ? b.type : e.type;
+    const { with: _w, outcome: _o, links: _l, ...rest } = e.meta ? JSON.parse(e.meta) : {};
+    const meta = { ...rest, ...entryMeta(type, b, links), edited: nowIso(), ...(env._by ? { edited_by: env._by } : {}) };
+    const channel = !typed ? e.channel : type === "note" || type === "update" ? null : b.channel !== undefined ? str(b.channel, 40) || null : e.channel;
+    await env.DB.prepare(`UPDATE crm_events SET type = ?1, channel = ?2, at = ?3, detail = ?4, meta = ?5 WHERE id = ?6 AND contact_id = ?7`)
+      .bind(type, channel, typed && b.at ? atOf(b.at) : e.at, detail, JSON.stringify(meta), e.id, c.id).run();
+    const l = await env.DB.prepare(`SELECT MAX(at) AS at FROM crm_events WHERE contact_id = ?1 AND type IN ('query','call','email','whatsapp','telegram','meeting')`).bind(c.id).first();
+    await env.DB.prepare(`UPDATE crm_contacts SET last_at = ?1, updated = ?2 WHERE id = ?3`).bind(l && l.at, nowIso(), c.id).run();
+    return json({ ok: true });
   }
   if (route === "event-delete") {
     await env.DB.prepare(`DELETE FROM crm_events WHERE id = ?1 AND contact_id = ?2`).bind(str(b.eid, 60), c.id).run();
@@ -274,12 +310,12 @@ async function shared(env, u, route, m, q, request) {
     const notes = (await env.DB.prepare(`SELECT detail FROM crm_events WHERE contact_id = ?1 AND type = 'note'`).bind(id).all()).results;
     if (!notes.some((n) => hasTag(n.detail, tag))) { await deny(`Tried to remove "${tag}" from the pinned notes (refused)`, id); return keep; }
   }
-  if (route === "event-delete") {
+  if (route === "event-delete" || (route === "event-edit" && !((!b.type || b.type === "note") && hasTag(b.detail, tag)))) {
     const ev = await env.DB.prepare(`SELECT type, detail FROM crm_events WHERE id = ?1 AND contact_id = ?2`).bind(str(b.eid, 60), id).first();
     if (ev && ev.type === "note" && hasTag(ev.detail, tag)) {
       const c = await env.DB.prepare(`SELECT pinned FROM crm_contacts WHERE id = ?1`).bind(id).first();
       const others = (await env.DB.prepare(`SELECT detail FROM crm_events WHERE contact_id = ?1 AND type = 'note' AND id != ?2`).bind(id, str(b.eid, 60)).all()).results;
-      if (!hasTag(c && c.pinned, tag) && !others.some((n) => hasTag(n.detail, tag))) { await deny(`Tried to delete the last internal note carrying "${tag}" (refused)`, id); return keep; }
+      if (!hasTag(c && c.pinned, tag) && !others.some((n) => hasTag(n.detail, tag))) { await deny(`Tried to ${route === "event-edit" ? "edit the tag out of" : "delete"} the last internal note carrying "${tag}" (refused)`, id); return keep; }
     }
   }
   return null;
@@ -337,11 +373,12 @@ async function capture(env, b) {
   if (!phoneKey(phone) && !isEmail(emailKey(email)) && !waKey(whatsapp) && !tgKey(telegram)) return json({ ok: false, error: "Add at least one way to reach them: phone, WhatsApp, Telegram or email." }, 400);
   if (email && !isEmail(emailKey(email))) return json({ ok: false, error: "That email doesn't look right." }, 400);
   if (!detail) return json({ ok: false, error: "Write what they asked about." }, 400);
+  const links = cleanLinks(b.links); if (!links) return json({ ok: false, error: BAD_LINK }, 400);
   const service = str(b.service, 120) || null;
   const { contact, created } = await upsert(env, { phone, name, email, whatsapp, telegram, referred_by, location: str(b.location, 120), service, source: str(b.channel, 40) });
   if (!created && service && !contact.service) await env.DB.prepare(`UPDATE crm_contacts SET service = ?1 WHERE id = ?2`).bind(service, contact.id).run();
   if (!created && ["lost", "cancelled", "refunded"].includes(contact.status)) await env.DB.prepare(`UPDATE crm_contacts SET status = 'follow-up' WHERE id = ?1`).bind(contact.id).run();
-  await addEvent(env, contact.id, { type: "query", channel: str(b.channel, 40) || null, at: atOf(b.at), detail: service && !created && service !== contact.service ? `${detail}\n(Asked about: ${service})` : detail });
+  await addEvent(env, contact.id, { type: "query", channel: str(b.channel, 40) || null, at: atOf(b.at), detail: service && !created && service !== contact.service ? `${detail}\n(Asked about: ${service})` : detail, meta: links.length ? { links } : undefined });
   return json({ ok: true, id: contact.id, created });
 }
 
@@ -461,7 +498,7 @@ async function snapshot(env, route, m, request) {
   if (m !== "POST") return null;
   const b = await readJson(request.clone(), 40000) || {}, id = str(b.id, 60);
   const contact = id ? await env.DB.prepare(`SELECT * FROM crm_contacts WHERE id = ?1`).bind(id).first() : null;
-  const event = route === "event-delete" ? await env.DB.prepare(`SELECT type, channel, at, detail FROM crm_events WHERE id = ?1 AND contact_id = ?2`).bind(str(b.eid, 60), id).first() : null;
+  const event = route === "event-delete" || route === "event-edit" ? await env.DB.prepare(`SELECT type, channel, at, detail FROM crm_events WHERE id = ?1 AND contact_id = ?2`).bind(str(b.eid, 60), id).first() : null;
   const task = b.tid ? await env.DB.prepare(`SELECT * FROM crm_tasks WHERE id = ?1 AND contact_id = ?2`).bind(str(b.tid, 60), id).first() : null;
   return { b, contact, event, task };
 }
@@ -490,6 +527,7 @@ async function logActivity(env, u, route, m, q, request, before, res) {
       d = "Edited details\n" + lines.join("\n");
     }
     else if (route === "event") d = `Added ${EV_LABEL[b.type] || "entry"}${b.type === "update" ? (b.with || b.outcome ? ` (${cut(b.outcome || "Discussed", 20)}${b.with ? ` with ${cut(b.with, 120)}` : ""})` : "") : b.type !== "note" && b.channel ? ` (${b.channel})` : ""}: ${cut(b.detail, 600)}`;
+    else if (route === "event-edit") d = `Edited a history entry (${EV_LABEL[(e0 || {}).type] || (e0 || {}).type || "entry"}, ${String((e0 || {}).at || "").slice(0, 10)})\n${cut((e0 || {}).detail, 600)} → ${cut(b.detail, 600)}`;
     else if (route === "event-delete") d = e0 ? `Deleted a history entry (${EV_LABEL[e0.type] || e0.type}, ${String(e0.at || "").slice(0, 10)}): ${cut(e0.detail, 600)}` : "Deleted a history entry";
     else if (route === "retain") d = `Marked retained${b.service ? ` for ${b.service}` : ""}${b.fee ? ` · fee ${b.fee}` : ""}${b.detail ? `: ${cut(b.detail)}` : ""}`;
     else if (route === "unretain") d = "Removed the retention";
