@@ -83,12 +83,6 @@ textarea.fr-in{min-height:70px;resize:vertical}
 @media (prefers-color-scheme:dark){.fr-note.warn{background:#33281b;color:#f0d8b8}}
 .fr-drop{border:2px dashed var(--line);border-radius:12px;padding:14px;text-align:center;color:var(--muted);font-size:.86rem}
 .fr-drop.on{border-color:var(--accent);background:var(--accent-soft)}
-.fr-find{position:relative;display:block}
-.fr-hits{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:30;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.18);max-height:min(340px,45vh);overflow:auto;padding:6px;font-weight:400}
-.fr-hits p{margin:0;padding:8px 10px}
-.fr-hit{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;font:inherit;font-size:.88rem;border:0;background:transparent;color:var(--fg);padding:9px 10px;border-radius:8px;cursor:pointer}
-.fr-hit:hover,.fr-hit.on{background:var(--accent-soft)}
-.fr-hit span{min-width:0;overflow-wrap:anywhere}.fr-hit small{display:block;color:var(--muted);font-size:.78rem}.fr-hit>small{text-align:right;flex:none;max-width:45%}
 #frHost{position:fixed;left:-100000px;top:0;width:2000px}
 `;
   function addCss() { if (document.getElementById("frCss")) return; const s = document.createElement("style"); s.id = "frCss"; s.textContent = css; document.head.appendChild(s); }
@@ -184,50 +178,8 @@ textarea.fr-in{min-height:70px;resize:vertical}
         <select class="fr-in" name="code"><option value="0"${r.code ? "" : " selected"}>Not needed</option><option value="1"${r.code ? " selected" : ""}>Ask for a code${r.code ? ": " + esc(r.code) : ""}</option>${r.code ? `<option value="new">Make a new code</option>` : ""}</select></label>
       <label class="fr-l full">Internal note <small>(admin only)</small><input class="fr-in" name="note" value="${esc(r.note || "")}" maxlength="2000"></label></div>`;
   }
-  /* Client search in the name and email boxes: the console's global search as people (functions/api/notices → people).
-     Picking one fills the name, email and phone together, so details of two clients never mix. Admin only: a partner
-     firm's portal must never search WorkerPool's clients. */
-  const nkey = (n) => String(n || "").trim().toLowerCase().replace(/\s+/g, " ");
-  const firstEmail = (e) => (String(e || "").match(/[^\s,;<>]+@[^\s,;<>]+\.[^\s,;<>]+/) || [""])[0];
-  function choices(rows) { // one line per name: a family can share one email address
-    return rows.flatMap((p) => { const N = [...new Map((p.names || []).map((n) => [nkey(n), n])).values()];
-      return (N.length ? N : [""]).map((n) => ({ name: n, email: firstEmail(p.email), phone: (N.length > 1 ? (p.tel || {})[nkey(n)] : p.phone) || "", in: p.in || [], at: p.at || "" })); });
-  }
-  function clientFind(root, name) {
-    const i = root.querySelector(`[name="${name}"]`), box = document.createElement("span"), res = document.createElement("div");
-    box.className = "fr-find"; res.className = "fr-hits"; res.hidden = true; i.replaceWith(box); box.append(i, res);
-    i.setAttribute("aria-label", name === "client_name" ? "Client's full name" : "Client's email");
-    let t = 0, P = [], sel = -1;
-    const hide = () => { clearTimeout(t); res.hidden = true; P = []; sel = -1; };
-    const draw = (msg) => {
-      res.innerHTML = msg ? `<p>${msg}</p>` : P.map((p, n) => `<button type="button" tabindex="-1" class="fr-hit${n === sel ? " on" : ""}" data-i="${n}"><span>👤 ${esc(p.name || p.email)}<small>${esc(p.email || "no email saved")}${p.phone ? " · " + esc(p.phone) : ""}</small></span><small>${esc(p.in.join(" · "))}<br>${esc(p.at)}</small></button>`).join("");
-      res.querySelectorAll("[data-i]").forEach((b) => (b.onclick = (e) => { e.preventDefault(); pick(P[+b.dataset.i]); }));
-      const on = res.querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest" });
-      res.hidden = false;
-    };
-    const pick = (p) => { hide(); const set = (k, v) => (root.querySelector(`[name="${k}"]`).value = v);
-      set("client_name", p.name); set("client_email", p.email); set("client_phone", p.phone);
-      if (!p.email) root.querySelector('[name="client_email"]').focus(); };
-    res.onmousedown = (e) => e.preventDefault();   // keep the typing box focused while a client is clicked
-    i.oninput = () => { hide(); const s = i.value.trim(); if (s.length < 2) return;
-      t = setTimeout(async () => {
-        const now = () => i.isConnected && document.activeElement === i && i.value.trim() === s;
-        draw("Searching every tab…");
-        try { const r = await fetch("/api/notices/admin/people?q=" + encodeURIComponent(s), { headers: { "x-admin-key": KEY }, cache: "no-store" }), j = await r.json().catch(() => ({}));
-          if (!now()) return; if (!r.ok || !j.ok) throw new Error(j.error || "Search failed.");
-          P = choices(j.rows); sel = -1; draw(P.length ? "" : "No saved client found. Keep typing to add a new one."); }
-        catch (e) { if (now()) draw(esc(e.message)); }
-      }, 250); };
-    i.onblur = hide;
-    i.onkeydown = (e) => {
-      if (res.hidden) return;
-      if (e.key === "Escape") { hide(); e.stopPropagation(); }
-      else if (P.length && /^Arrow(Down|Up)$/.test(e.key)) { e.preventDefault(); sel = e.key === "ArrowDown" ? Math.min(P.length - 1, sel + 1) : Math.max(0, sel - 1); draw(); }
-      else if (e.key === "Enter" && P[sel]) { e.preventDefault(); pick(P[sel]); }
-    };
-  }
   function wireDetails(root) {
-    if (!window.WP_PORTAL) ["client_name", "client_email"].forEach((n) => clientFind(root, n));
+    if (window.WPClientFind) window.WPClientFind({ name: root.querySelector('[name="client_name"]'), email: root.querySelector('[name="client_email"]'), phone: root.querySelector('[name="client_phone"]') }, () => KEY);
     if (root.querySelector("#frRcAdd")) root.querySelector("#frRcAdd").onclick = () => { const b = root.querySelector("#frRcNew"); b.hidden = !b.hidden; };
     root.querySelector("#frRcSave").onclick = async () => {
       const v = {}; root.querySelectorAll("[data-rc]").forEach((i) => (v[i.dataset.rc] = i.value.trim()));

@@ -252,7 +252,7 @@ No webhook is needed: `functions/api/scanner/[[path]].js` confirms each payment 
 
 ## Search
 
-- **Console search** (Home, Ctrl/⌘+K, Telegram `/search`, the client picker in Client notices, the name and email boxes in Final review): `globalSearch` in `functions/api/admin/[[path]].js`. A new tool that keeps names needs a `run(...)` line there. D1 refuses a query given more values than it uses; failures are logged as `search: …` in the Pages logs. Test: `node --test scripts/jobs/admin-search.test.mjs`.
+- **Console search** (Home, Ctrl/⌘+K, Telegram `/search`, the client picker in Client notices, the name and email boxes in Final review and Card requests through `admin/client-find.js`): `globalSearch` in `functions/api/admin/[[path]].js`. A new tool that keeps names needs a `run(...)` line there. D1 refuses a query given more values than it uses; failures are logged as `search: …` in the Pages logs. Test: `node --test scripts/jobs/admin-search.test.mjs`.
 - **Every list's search box** uses `WPFind(q, …values)` from `assets/find.js`: all words, any order, phone numbers typed any way.
 - **Mail** searches every folder.
 

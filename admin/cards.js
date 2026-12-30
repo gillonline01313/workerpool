@@ -215,7 +215,7 @@
       ${VAULT ? `<div class="cr-card" id="crNew"><h3>Request card details from a client</h3>
         <span class="cr-mut">The client gets a link to enter the card (number, expiry, CVV), name on the card, email, phone and billing address, and authorizes the payment. No sign-up needed.</span>
         <div class="cr-grid">
-          <label class="cr-l">Client name *<input class="cr-in" id="cnName" maxlength="120"></label>
+          <label class="cr-l">Client name *<input class="cr-in" id="cnName"${window.WP_PORTAL ? "" : ` placeholder="Type to find a saved client"`} maxlength="120"></label>
           <label class="cr-l">Email<input class="cr-in" id="cnEmail" type="email" maxlength="160"></label>
           ${window.WP_PORTAL ? "" : `<label class="cr-l">Emails to the client come from (RCIC)<select class="cr-in" id="cnRcic"></select></label>`}
           <label class="cr-l">Phone / WhatsApp<input class="cr-in" id="cnPhone" maxlength="40"></label>
@@ -249,6 +249,7 @@
     $("#cnMake").onclick = () => mk(false); $("#cnSend").onclick = () => mk(true);
     { const c = WPC(); if (c) { for (const [id, v] of [["cnName", c.name], ["cnEmail", c.email], ["cnPhone", c.phone]]) { const i = $("#" + id); if (i && !i.value) i.value = v || ""; } } }
     if (window.WPConsole && window.WPConsole.rcicSelect) window.WPConsole.rcicSelect($("#cnRcic"));
+    if (window.WPClientFind) window.WPClientFind({ name: $("#cnName"), email: $("#cnEmail"), phone: $("#cnPhone") }, () => KEY);
     drawMade(); drawList();
   }
   // Card requests on top (under the vault), a new request one click away (admin/console.js).
