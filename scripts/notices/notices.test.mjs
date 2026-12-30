@@ -40,6 +40,12 @@ put("crm_contacts", { id: "c1", name: "Ann Test", email: "ann@test.ca", service:
 
 assert.equal((await req(notices, "admin/list")).status, 401);
 let r = await adm("people?q=ann"); assert.equal(r.rows.length, 1, JSON.stringify(r.rows)); assert.equal(r.rows[0].email, "ann@test.ca");   // grouped, and no partner firm's client
+// two people on one email keep their own phones (the client search in Final review lists them separately); client history is searched too
+put("fs_files", { id: "f3", token: "f3".padEnd(20, "x"), name: "Fam One", email: "fam@test.ca", phone: "111 222 3333", title: "TRV", status: "submitted", created: N });
+put("fs_files", { id: "f4", token: "f4".padEnd(20, "x"), name: "Fam Two", email: "fam@test.ca", phone: "444 555 6666", title: "TRV", status: "submitted", created: N });
+db.exec("CREATE TABLE IF NOT EXISTS fh_clients (id TEXT, name TEXT, email TEXT, phone TEXT, uci TEXT, created TEXT, updated TEXT)"); put("fh_clients", { id: "h1", name: "Hist Person", email: "hist@test.ca", phone: "7", created: N });
+r = await adm("people?q=fam@test"); assert.equal(r.rows.length, 1); assert.deepEqual(r.rows[0].tel, { "fam one": "111 222 3333", "fam two": "444 555 6666" });
+r = await adm("people?q=hist"); assert.deepEqual([r.rows[0].email, r.rows[0].in[0]], ["hist@test.ca", "Client history"]);
 r = await adm("services?email=ann@test.ca"); const st = Object.fromEntries(r.rows.map((x) => [x.kind, x])); 
 assert.equal(st["File status"].stage, "done"); assert.equal(st["Intake form"].stage, "starting"); assert.notEqual(st["Intake form"].service, "trv-out"); assert.equal(st.CRM.stage, "active"); assert.equal(st.CRM.rcic, "g");
 

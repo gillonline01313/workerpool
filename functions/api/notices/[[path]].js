@@ -377,9 +377,13 @@ const SRC = {
   esign: `SELECT e.id, r.name, r.email, NULL AS phone, e.title AS service, e.status, e.rcic_id AS rcic, COALESCE(e.updated, e.created) AS at FROM esign_recipients r JOIN esign_envelopes e ON e.id = r.env_id WHERE e.owner = 'admin' AND r.role <> 'cc' AND {W}`,
   cchat: `SELECT id, name, email, phone, NULL AS service, state AS status, rcic_id AS rcic, created AS at FROM cc_links WHERE ${NOFIRM("partner_id")} AND {W}`,
   cards: `SELECT id, name, email, phone, NULL AS service, state AS status, rcic_id AS rcic, created AS at FROM card_requests WHERE ${NOFIRM("partner_id")} AND {W}`,
+  invoice: `SELECT id, client_name AS name, client_email AS email, client_phone AS phone, NULL AS service, status, NULL AS rcic, COALESCE(updated_at, created_at) AS at FROM invoices WHERE {W}`,
+  "tool:history": `SELECT id, name, email, phone, NULL AS service, '' AS status, NULL AS rcic, COALESCE(updated, created) AS at FROM fh_clients WHERE {W}`,
+  "tool:students": `SELECT id, name, email, phone, NULL AS service, status, NULL AS rcic, COALESCE(updated, created) AS at FROM student_profiles WHERE {W}`,
 };
 const IDCOL = { intake: "i.id", "tool:intake": "code", esign: "e.id" }, MAILCOL = { intake: "u.email", review: "client_email", esign: "r.email" };
 const KIND = { crm: "CRM", intake: "Intake form", "tool:intake": "Intake form (link sent)", quick: "Temporary form", review: "Final review", fstatus: "File status", leads: "Lead", esign: "eSign" };
+const KIND2 = { cchat: "Chat", cards: "Card request", invoice: "Invoice", "tool:history": "Client history", "tool:students": "Student Pool" };   // found by the client search, but not a service
 async function rowsOf(env, kind, where, args) {
   try { return (await env.DB.prepare(SRC[kind].replace("{W}", where) + " ORDER BY at DESC LIMIT 60").bind(...args).all()).results.map((r) => ({ ...r, kind })); } catch { return []; }   // a tool never used has no table yet
 }
@@ -393,10 +397,11 @@ async function people(env, q) {
   const w = q.trim().toLowerCase().split(/\s+/), keep = recs.filter((r) => r.kind !== "esign" || w.every((x) => `${r.name} ${r.email}`.toLowerCase().includes(x)) || found.some((f) => f.type === "esign" && f.id === r.id && f.name === r.name));
   const P = new Map();
   for (const r of keep.sort((a, c) => String(c.at || "").localeCompare(String(a.at || "")))) {
-    const email = String(r.email || "").trim().toLowerCase(), k = email || `${r.kind}:${r.id}`, p = P.get(k) || { name: r.name || email, email, phone: r.phone || "", in: [], at: String(r.at || "").slice(0, 10), names: [] };
+    const email = String(r.email || "").trim().toLowerCase(), k = email || `${r.kind}:${r.id}`, p = P.get(k) || { name: r.name || email, email, phone: r.phone || "", in: [], at: String(r.at || "").slice(0, 10), names: [], tel: {} };
     if (!p.phone && r.phone) p.phone = r.phone;
     if (r.name && !p.names.includes(r.name)) p.names.push(r.name);
-    const l = KIND[r.kind] || (r.kind === "cchat" ? "Chat" : "Card request"); if (!p.in.includes(l)) p.in.push(l);
+    const n = String(r.name || "").trim().toLowerCase().replace(/\s+/g, " "); if (r.phone && !p.tel[n]) p.tel[n] = r.phone;   // a family can share one email: each name keeps its own phone
+    const l = KIND[r.kind] || KIND2[r.kind]; if (!p.in.includes(l)) p.in.push(l);
     P.set(k, p);
   }
   return [...P.values()].slice(0, 25);
