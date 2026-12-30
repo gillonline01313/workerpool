@@ -7,7 +7,8 @@
 // GET  item?id=                      one contact: details, history, intake forms
 // POST capture { phone, name, email, channel, at, detail, service }   punch a query (new person or existing)
 // POST update  { id, name, phone, email, location, status, service, pinned }
-// POST event   { id, type, channel, at, detail }      type: query | call | email | whatsapp | telegram | meeting | note
+// POST event   { id, type, channel, at, detail }      type: query | call | email | whatsapp | telegram | meeting | note | update
+//              update also takes with (who it was discussed with) and outcome (Discussed | Suggested | Finalized), both optional
 // POST event-delete { id, eid }
 // POST retain  { id, at, service, fee, detail }      POST unretain { id }
 // POST rcic    { id, at, name, firm, licence, detail }
@@ -47,7 +48,8 @@ export const SERVICES = ["Visitor visa (TRV)", "Super visa", "Study permit", "St
   "Work permit extension / new employer", "PGWP", "Spousal open work permit", "Bridging open work permit (BOWP)", "Vulnerable worker OWP", "Restoration of status", "Temporary resident permit (TRP)",
   "Visitor record", "PR – Express Entry", "PR – Provincial nominee (PNP)", "PR – RCIP / FCIP", "Spousal / common-law sponsorship", "Parents & grandparents sponsorship", "Humanitarian & compassionate (H&C)",
   "Citizenship", "PR card / PRTD", "LMIA (employer)", "Federal Court judicial review", "Job search / Employer Match", "Other"];
-const TYPES = ["query", "call", "email", "whatsapp", "telegram", "meeting", "note"];
+const TYPES = ["query", "call", "email", "whatsapp", "telegram", "meeting", "note", "update"];
+const OUTCOMES = ["Discussed", "Suggested", "Finalized"];
 export const TASK_KINDS = ["File preparation", "File review", "Document collection", "Submit application", "Follow up", "Call back", "Payment follow-up", "Refund", "Send intake form", "Other"];
 
 let ready = false;
@@ -160,8 +162,12 @@ async function main(env, route, m, q, request) {
   if (route === "event") {
     const type = TYPES.includes(b.type) ? b.type : "query", detail = str(b.detail, 8000);
     if (!detail && type === "note") return json({ ok: false, error: "Write the note first." }, 400);
-    const e = await addEvent(env, c.id, { type, channel: type === "note" ? null : str(b.channel, 40) || null, at: atOf(b.at), detail });
-    if (type !== "note" && ["lost", "cancelled", "refunded"].includes(c.status)) await env.DB.prepare(`UPDATE crm_contacts SET status = 'follow-up' WHERE id = ?1`).bind(c.id).run();
+    if (!detail && type === "update") return json({ ok: false, error: "Write the update first." }, 400);
+    const quiet = type === "note" || type === "update";   // not a contact with the person: no channel, no status change
+    const who = str(b.with, 120), outcome = OUTCOMES.includes(b.outcome) ? b.outcome : "";
+    const meta = type === "update" && (who || outcome) ? { ...(who ? { with: who } : {}), ...(outcome ? { outcome } : {}) } : undefined;
+    const e = await addEvent(env, c.id, { type, channel: quiet ? null : str(b.channel, 40) || null, at: atOf(b.at), detail, meta });
+    if (!quiet && ["lost", "cancelled", "refunded"].includes(c.status)) await env.DB.prepare(`UPDATE crm_contacts SET status = 'follow-up' WHERE id = ?1`).bind(c.id).run();
     return json({ ok: true, event: e });
   }
   if (route === "event-delete") {
@@ -449,7 +455,7 @@ async function sendIntake(env, c, b) {
 // ---------- shared-login activity (see functions/_crmshare.js) ----------
 const cut = (t, n = 300) => { t = String(t ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
 const FIELD_LABEL = { name: "Name", phone: "Phone", email: "Email", whatsapp: "WhatsApp", telegram: "Telegram", referred_by: "Referred by", location: "Location", status: "Status", service: "Service type", pinned: "Pinned notes" };
-const EV_LABEL = { query: "query", call: "call", email: "email", whatsapp: "WhatsApp", telegram: "Telegram", meeting: "meeting", note: "internal note" };
+const EV_LABEL = { query: "query", call: "call", email: "email", whatsapp: "WhatsApp", telegram: "Telegram", meeting: "meeting", note: "internal note", update: "update" };
 // What the record looked like before a shared login's change, so the log can show before → after.
 async function snapshot(env, route, m, request) {
   if (m !== "POST") return null;
@@ -483,7 +489,7 @@ async function logActivity(env, u, route, m, q, request, before, res) {
       if (!lines.length) return;   // saved without changing anything
       d = "Edited details\n" + lines.join("\n");
     }
-    else if (route === "event") d = `Added ${EV_LABEL[b.type] || "entry"}${b.type !== "note" && b.channel ? ` (${b.channel})` : ""}: ${cut(b.detail, 600)}`;
+    else if (route === "event") d = `Added ${EV_LABEL[b.type] || "entry"}${b.type === "update" ? (b.with || b.outcome ? ` (${cut(b.outcome || "Discussed", 20)}${b.with ? ` with ${cut(b.with, 120)}` : ""})` : "") : b.type !== "note" && b.channel ? ` (${b.channel})` : ""}: ${cut(b.detail, 600)}`;
     else if (route === "event-delete") d = e0 ? `Deleted a history entry (${EV_LABEL[e0.type] || e0.type}, ${String(e0.at || "").slice(0, 10)}): ${cut(e0.detail, 600)}` : "Deleted a history entry";
     else if (route === "retain") d = `Marked retained${b.service ? ` for ${b.service}` : ""}${b.fee ? ` · fee ${b.fee}` : ""}${b.detail ? `: ${cut(b.detail)}` : ""}`;
     else if (route === "unretain") d = "Removed the retention";

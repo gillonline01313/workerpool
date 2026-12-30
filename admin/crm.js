@@ -27,8 +27,8 @@
     return n < 0 ? `<span class="due over">${-n} day${n === -1 ? "" : "s"} overdue</span>` : n === 0 ? `<span class="due today">Due today</span>` : n === 1 ? `<span class="due soon">Tomorrow</span>` : n <= 7 ? `<span class="due soon">In ${n} days</span>` : `<span class="due">In ${n} days</span>`; };
   const TASK_ICON = { "File preparation": "🗂️", "File review": "🔍", "Document collection": "📎", "Submit application": "📤", "Follow up": "🔁", "Call back": "📞", "Payment follow-up": "💰", Refund: "↩️", "Send intake form": "📋", Other: "⏰" };
   const ST_CLS = { new: "new", "follow-up": "edit", retained: "ok", "in-progress": "ok", submitted: "ok", done: "", lost: "", cancelled: "gone", refunded: "gone" };
-  const ICON = { telegram: "✈️", task: "⏰", query: "❓", call: "📞", email: "✉️", whatsapp: "💬", meeting: "🤝", note: "📝", retained: "✅", rcic: "🧑‍⚖️", intake: "📋", status: "🔄", form: "📄" };
-  const TYPE_LABEL = { query: "Query", call: "Call", email: "Email", whatsapp: "WhatsApp", meeting: "Meeting", note: "Internal note", retained: "Retained", rcic: "RCIC retained", intake: "Intake form", status: "Update", form: "Intake form", task: "Task", telegram: "Telegram" };
+  const ICON = { telegram: "✈️", task: "⏰", query: "❓", call: "📞", email: "✉️", whatsapp: "💬", meeting: "🤝", note: "📝", update: "📌", retained: "✅", rcic: "🧑‍⚖️", intake: "📋", status: "🔄", form: "📄" };
+  const TYPE_LABEL = { query: "Query", call: "Call", email: "Email", whatsapp: "WhatsApp", meeting: "Meeting", note: "Internal note", update: "Update", retained: "Retained", rcic: "RCIC retained", intake: "Intake form", status: "Update", form: "Intake form", task: "Task", telegram: "Telegram" };
   let KEY = "", body = null, C = null, SHARE = null;   // SHARE: { tag, onAuth } when opened from a shared login (/team-crm/)
   const S = { list: null, q: "", st: "all", svc: "", open: null, item: null, act: null, busy: false, look: null, draft: null, tf: "due", taskEdit: null, showDone: false, dk: "", d1: "", d2: "" };
   // Contact-date filter: dk = "first" (date of first contact) · "latest" (date of latest contact) · "any" (contacted on that day / in that range)
@@ -75,6 +75,7 @@
 .crm .ev .t{font-size:.8rem;color:var(--muted)}
 .crm .ev .t b{color:var(--fg)}
 .crm .ev .d{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9rem;margin-top:2px}
+.crm .ev .who{font-size:.86rem;margin-top:2px}.crm [hidden]{display:none!important}
 .crm .ev.note .d{background:#fbf6ee;border-radius:8px;padding:6px 9px}
 .crm .dayh{font-size:.72rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:14px 0 0;padding-top:8px;border-top:1px solid var(--line)}
 .crm .dayh:first-child{border-top:0;margin-top:0;padding-top:0}
@@ -384,16 +385,24 @@
     }
     return ev.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   }
+  // An update can say who it was discussed with and how it ended (both optional)
+  const OUTCOME = ["Discussed", "Suggested", "Finalized"];
+  const updFields = () => { const c = S.item.contact, seen = [...S.item.events.map((e) => e.meta && e.meta.with), c.name, c.rcic_name].filter(Boolean);
+    return `<datalist id="crmWith">${[...new Set(seen)].map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
+      <label data-upd>With whom? (optional)<input class="in" name="with" list="crmWith" maxlength="120" autocomplete="off" placeholder="Name of the person"></label>
+      <label data-upd>Outcome (optional)<select class="in" name="outcome"><option value="">–</option>${OUTCOME.map((o) => `<option>${o}</option>`).join("")}</select></label>`; };
   function actBox() {
     const a = S.act, c = S.item.contact;
     if (!a) return "";
     const at = `<label>Date & time<input class="in" name="at" type="datetime-local" value="${localNow()}"></label>`;
-    if (a === "discuss") return `<form class="box g" id="aF"><label>What is this?<select class="in" name="type"><option value="call">Call</option><option value="note">Discussion note</option><option value="meeting">Meeting</option></select></label>
-      <label>Channel<select class="in" name="channel">${chanOpts("Phone call")}</select></label>${at}<span></span>
+    if (a === "discuss") return `<form class="box g" id="aF"><label>What is this?<select class="in" name="type"><option value="call">Call</option><option value="note">Discussion note</option><option value="meeting">Meeting</option><option value="update">Update</option></select></label>
+      <label data-chan>Channel<select class="in" name="channel">${chanOpts("Phone call")}</select></label>${at}<span></span>${updFields()}
       <label class="full">What was said?<textarea class="in" name="detail" rows="4" placeholder="Who called, what you decided, and the next step."></textarea></label>
       <div class="full row"><button class="btn" type="submit">Save to timeline</button><button class="btn g" type="button" data-cancel>Cancel</button><span class="err" id="aErr"></span></div></form>`;
-    if (a === "log") return `<form class="box g" id="aF"><label>Type<select class="in" name="type"><option value="call">Call</option><option value="query">Query</option><option value="email">Email</option><option value="whatsapp">WhatsApp</option><option value="telegram">Telegram</option><option value="meeting">Meeting</option></select></label>
-      <label>Channel<select class="in" name="channel">${chanOpts("Phone call")}</select></label>${at}<span></span>
+    if (a === "upd") return `<form class="box g" id="aF"><input type="hidden" name="type" value="update"><label class="full">Update<textarea class="in" name="detail" rows="3" required placeholder="What is new on this file, or what was decided."></textarea></label>
+      ${updFields()}${at}<div class="full row"><button class="btn" type="submit">Save update</button><button class="btn g" type="button" data-cancel>Cancel</button><span class="err" id="aErr"></span></div></form>`;
+    if (a === "log") return `<form class="box g" id="aF"><label>Type<select class="in" name="type"><option value="call">Call</option><option value="query">Query</option><option value="email">Email</option><option value="whatsapp">WhatsApp</option><option value="telegram">Telegram</option><option value="meeting">Meeting</option><option value="update">Update</option></select></label>
+      <label data-chan>Channel<select class="in" name="channel">${chanOpts("Phone call")}</select></label>${at}<span></span>${updFields()}
       <label class="full">What was it about?<textarea class="in" name="detail" rows="3"></textarea></label><div class="full row"><button class="btn" type="submit">Save</button><button class="btn g" type="button" data-cancel>Cancel</button><span class="err" id="aErr"></span></div></form>`;
     if (a === "note") return `<form class="box g" id="aF"><input type="hidden" name="type" value="note"><label class="full">Internal WorkerPool note (only the team sees this)<textarea class="in" name="detail" rows="3" placeholder="e.g. Prefers calls after 6 pm. Sister also interested in a super visa."></textarea></label>
       ${at}<div class="full row"><button class="btn" type="submit">Save note</button><button class="btn g" type="button" data-cancel>Cancel</button><span class="err" id="aErr"></span></div></form>`;
@@ -445,7 +454,7 @@
   }
   function eventRow(e) {
     return `<div class="ev ${e.type}"><div class="ic">${ICON[e.type] || "•"}</div>
-      <div><div class="t"><b>${esc(TYPE_LABEL[e.type] || e.type)}</b>${e.channel ? ` · ${esc(e.channel)}` : ""} · ${when(e.at)}${e.meta && e.meta.by ? ` · by ${esc(e.meta.by)}` : ""}</div>${e.detail ? `<div class="d">${esc(e.detail)}</div>` : ""}
+      <div><div class="t"><b>${esc(TYPE_LABEL[e.type] || e.type)}</b>${e.channel ? ` · ${esc(e.channel)}` : ""} · ${when(e.at)}${e.meta && e.meta.by ? ` · by ${esc(e.meta.by)}` : ""}</div>${e.meta && e.type === "update" && (e.meta.with || e.meta.outcome) ? `<div class="who">${esc(e.meta.outcome || "Discussed")}${e.meta.with ? ` with <b>${esc(e.meta.with)}</b>` : ""}</div>` : ""}${e.detail ? `<div class="d">${esc(e.detail)}</div>` : ""}
       ${e.meta && e.meta.link && e.type === "intake" ? `<div class="row" style="margin-top:4px"><button class="btn g sm" type="button" data-cp="${esc(e.meta.link)}">Copy form link</button></div>` : ""}</div>
       ${e.ro || !e.id ? "<span></span>" : `<button class="x" type="button" data-del="${e.id}" title="Delete this entry">✕</button>`}</div>`;
   }
@@ -487,7 +496,7 @@
           <div class="fact"><small>Retained WorkerPool</small>${c.retained_at ? `✅ ${day(c.retained_at)}${c.fee ? ` · ${esc(c.fee)}` : ""}` : "Not yet"}</div>
           <div class="fact"><small>RCIC retained</small>${c.rcic_name || c.rcic_firm ? `${esc([c.rcic_name, c.rcic_firm].filter(Boolean).join(" – "))}${c.rcic_licence ? ` · ${esc(c.rcic_licence)}` : ""}<br><span class="note">${day(c.rcic_at)}</span>` : "Not yet"}</div>
           <div class="fact"><small>Last contact</small>${day(c.last_at)}</div></div>
-        <div class="row"><button class="btn" type="button" data-a="discuss">Document call / discussion</button><button class="btn g" type="button" data-a="log">+ Log a call / query / email</button><button class="btn g" type="button" data-a="note">📝 Internal note</button>
+        <div class="row"><button class="btn" type="button" data-a="discuss">Document call / discussion</button><button class="btn g" type="button" data-a="log">+ Log a call / query / email</button><button class="btn g" type="button" data-a="upd">📌 Add update</button><button class="btn g" type="button" data-a="note">📝 Internal note</button>
           <button class="btn g" type="button" data-a="retain">${c.retained_at ? "✅ Update retention" : "✅ Mark retained"}</button><button class="btn g" type="button" data-a="rcic">🧑‍⚖️ RCIC retained</button><button class="btn g" type="button" data-a="intake">📋 Send intake form</button><button class="btn g" type="button" id="cTask">⏰ Add task</button></div>
         <div id="cAct">${actBox()}</div></div>
       ${tasksHtml()}
@@ -511,12 +520,14 @@
     body.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => { S.act = S.act === b.dataset.a ? null : b.dataset.a; drawItem(); const f = $("#aF"); if (f) { const t = f.querySelector("textarea,select,input:not([type=hidden])"); if (t) t.focus(); } });
     const f = $("#aF");
     if (f) {
+      const ty = f.querySelector("select[name=type]");
+      if (ty) (ty.onchange = () => { const u = ty.value === "update"; f.querySelectorAll("[data-upd]").forEach((l) => { l.hidden = !u; }); f.querySelectorAll("[data-chan]").forEach((l) => { l.hidden = u; }); })();
       f.querySelector("[data-cancel]").onclick = () => { S.act = null; drawItem(); };
       f.onsubmit = async (e) => {
         e.preventDefault(); const b = Object.fromEntries(new FormData(f)); b.id = c.id; if (b.at) b.at = toIso(b.at);
         const btn = f.querySelector("button[type=submit]"); btn.disabled = true;
         try {
-          if (S.act === "log" || S.act === "note" || S.act === "discuss") { await call("event", b); return again(S.act === "note" || b.type === "note" ? "Note saved." : "Added to their history."); }
+          if (S.act === "log" || S.act === "note" || S.act === "discuss" || S.act === "upd") { await call("event", b); return again(S.act === "note" || b.type === "note" ? "Note saved." : b.type === "update" ? "Update saved." : "Added to their history."); }
           if (S.act === "retain") { await call("retain", b); return again("Marked retained."); }
           if (S.act === "rcic") { await call("rcic", b); return again("RCIC retention saved."); }
           if (S.act === "edit") {
