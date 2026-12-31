@@ -34,6 +34,7 @@ const tap = (i) => { const a = sent.at(-1).interactive.action, l = a.buttons ? a
 const doc = (id = "m1") => hook({ type: "document", document: { id, filename: "scan.pdf", mime_type: "application/pdf" } });
 const formData = (id) => JSON.parse(db.prepare("SELECT data FROM quick_forms WHERE id = ?").get(id).data);
 const chat = (id) => db.prepare("SELECT * FROM wa_chats WHERE id = ?").get(id);
+const formDocs = (id) => JSON.parse(db.prepare("SELECT spec FROM quick_forms WHERE id = ?").get(id).spec).docs;
 let F, C, code;
 
 test("dates and answers", () => {
@@ -79,7 +80,7 @@ test("documents: saved to the right item, one note per document, unknown hosts r
 test("a file at another moment: asks which document", async () => {
   await doc("m3"); assert.match(last(), /Which document is it/); await text("9"); assert.match(last(), /number of the document/); await text("2");
   assert.equal(db.prepare("SELECT COUNT(*) n FROM quick_docs WHERE doc_key = 'photo'").get().n, 1); assert.match(last(), /everything I need to ask/);
-  await doc("m4"); await text("3"); assert.equal(db.prepare("SELECT COUNT(*) n FROM admin_client_docs").get().n, 1); assert.equal(chat(C).needs, 1);
+  await doc("m4"); await text("3"); assert.equal(db.prepare("SELECT COUNT(*) n FROM quick_docs WHERE doc_key = 'x_chat'").get().n, 1); assert.equal(formDocs(F).at(-1).l, "Other documents sent in chat"); assert.equal(chat(C).needs, 1);
 });
 test("nothing is submitted before the client confirms", async () => {
   await tap(1); assert.equal(db.prepare("SELECT state FROM quick_forms WHERE id = ?").get(F).state, "open"); await text("confirm");
@@ -132,9 +133,21 @@ test("Telegram: files, voice notes, sending, replying after a day", async () => 
   await press(0); assert.match(tl().text, /everything I need/); await press(0); assert.equal(db.prepare("SELECT state FROM quick_forms WHERE id = ?").get(TF).state, "submitted");
   db.prepare("UPDATE wa_chats SET last_in = ? WHERE id = ?").run(new Date(Date.now() - 9 * 864e5).toISOString(), TC);
   assert.equal((await api("reply", { id: TC, text: "All good <3 *thanks*" })).s, 200); assert.equal(tl().text, "All good <3 *thanks*"); assert.equal(tl().parse_mode, undefined);
+  // asked for after the form was sent in: saved on the form, under what was asked
+  const pdf = (n) => ({ document: { file_id: "ok", file_name: n, mime_type: "application/pdf", file_size: 18 } }), cnt = (k) => db.prepare("SELECT COUNT(*) n FROM quick_docs WHERE form_id = ? AND doc_key LIKE ?").get(TF, k).n;
+  db.prepare("UPDATE quick_forms SET admin_seen = 'x' WHERE id = ?").run(TF); await api("reply", { id: TC, text: "Can you send your passport" }); await say(pdf("pass2.pdf")); assert.equal(cnt("passport"), 2);
+  assert.equal(db.prepare("SELECT admin_seen FROM quick_forms WHERE id = ?").get(TF).admin_seen, null); assert.equal(db.prepare("SELECT state FROM quick_forms WHERE id = ?").get(TF).state, "submitted");
+  await api("reply", { id: TC, text: "Please send your job offer letter" }); const k = tgMsgs().length; await Promise.all([say(pdf("offer1.pdf")), say(pdf("offer2.pdf"))]); assert.equal(cnt("x_chat_%"), 2); assert.ok(tgMsgs().length - k <= 2); assert.match(tl().text, /Saved/);
+  assert.equal(formDocs(TF).length, 2); assert.equal(formDocs(TF)[1].l, "Asked in chat: Please send your job offer letter"); assert.ok((await api("chat?id=" + TC)).msgs.some((x) => x.status === "saved: Asked in chat: Please send your job offer letter"));
+  const it = await req(quick, "quick", "admin/item?id=" + TF); assert.equal(it.docs.length, 4); assert.equal(it.missing.length, 0); assert.ok(!db.prepare("SELECT name FROM sqlite_master WHERE name = 'admin_client_docs'").get() || !db.prepare("SELECT COUNT(*) n FROM admin_client_docs").get().n);
   await say("/stop"); assert.equal(chat(TC).state, "stopped"); assert.equal((await api("list")).rows.find((x) => x.id === TC).app, "Telegram");
 });
 test("Telegram: every question's button fits Telegram's 64 bytes, or falls back to numbers", async () => {
   const { tgPayload } = await import("../functions/_wabot.js"); const p = tgPayload("1", "Q", [["k".repeat(70), "A"], ["b", "B"]]); assert.ok(!p.reply_markup); assert.match(p.text, /1\. A/);
 });
 test("Telegram: disconnect", async () => { await api("telegram", { off: true }); assert.equal((await api("settings")).tg_bot, ""); assert.equal(await tg({ message: {} }, ""), 403); });
+
+test("which document the admin asked for", async () => {
+  const { askedDoc } = await import("../functions/_wabot.js"), D = [{ k: "passport", l: "Passport: bio page and every page" }, { k: "photo", l: "Digital photo" }, { k: "marriage", l: "Marriage certificate" }, { k: "bank", l: "Bank statements for the last 6 months" }], a = (t) => (askedDoc(D, t) || {}).k;
+  assert.equal(a("Can you send your passport"), "passport"); assert.equal(a("need latest bank statement pls"), "bank"); assert.equal(a("send a new photo"), "photo"); assert.equal(a("Please send the birth certificate"), undefined); assert.equal(a("send passport and photo"), undefined);
+});

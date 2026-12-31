@@ -8,13 +8,12 @@
 // Telegram works the same with its own bot (never the one that sends the admin's alerts): the client's t.me link carries
 // the same file code, and the first app they use it from is the one the chat stays on. A Telegram chat's wa is "tg:<id>".
 // Tables (created automatically): wa_settings, wa_chats, wa_msgs. Meta's Cloud API: one WhatsApp business number.
-import { sectionOn, fieldOn, missing, COUNTRIES } from "../assets/intake-config.js";
+import { sectionOn, fieldOn, missing, progress, COUNTRIES } from "../assets/intake-config.js";
 import { QUICK_CONSENT } from "../assets/quick-config.js";
 import { onRequest as quickApi } from "./api/quick/[[path]].js";
 import { rcicGet, rcicAlert } from "./_rcic.js";
 import { fileCheck, isEmail } from "./_lib.js";
 import { alert, tgApi } from "./_telegram.js";
-import { cdocsTables, clientFor, personOf } from "./_cdocs.js";
 
 export const GRAPH = "https://graph.facebook.com/v25.0";
 export const WINDOW = 24 * 3600e3;
@@ -242,17 +241,35 @@ async function toForm(env, ctx, docKey, media, s) {
   const j = await quick(env, ctx.form, "POST", "doc", f.buf, { "x-doc-key": docKey, "x-file-name": encodeURIComponent(f.name) });
   return j.ok ? { ok: true } : { error: j.error };
 }
-// Not on the form's list: kept in Admin info & docs, from where it can go to the client's Google Drive folder.
-async function toClientDocs(env, chat, media, s) {
-  if (!chat.form_id || !env.RESUMES) return { error: "no form" };
-  const f = await download(env, media, s); if (f.error) return f;
-  const p = await personOf(env, "quick", chat.form_id); if (!p) return { error: "no form" };
-  await cdocsTables(env);
-  const c = await clientFor(env, p), id = crypto.randomUUID(), key = `cdocs/${c.id}/${id}.${f.ext}`;
-  await env.RESUMES.put(key, f.buf, { httpMetadata: { contentType: f.type } });
-  await env.DB.prepare(`INSERT INTO admin_client_docs (id, client_id, kind, name, type, size, r2_key, created) VALUES (?1, ?2, 'received', ?3, ?4, ?5, ?6, ?7)`).bind(id, c.id, f.name, f.type, f.buf.byteLength, key, now()).run();
-  return { ok: true };
+// Which of the form's documents the admin's message asks for ("Can you send your passport" → Passport), or null when
+// none or more than one fits.
+const PLAIN = new Set("the and for all any our are was has have had can could you need needs want also new now not this that them they its his her one two both document documents copy copies letter letters certificate certificates proof last month months page every other with from your please send digital recent current valid number file files photo-id".split(" "));
+const stems = (t) => new Set(String(t).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !PLAIN.has(w)).map((w) => w.replace(/s$/, "")));
+export function askedDoc(docs, text) {
+  const said = stems(text), hit = docs.map((d) => [d, [...stems(d.l.split(/[:(,]/)[0])].filter((w) => said.has(w)).length]).filter((x) => x[1]).sort((x, y) => y[1] - x[1]);
+  return hit.length && (hit.length === 1 || hit[0][1] > hit[1][1]) ? hit[0][0] : null;
 }
+// A file sent in the chat that isn't an answer to the script (after the form was sent in, or "something else"): kept on
+// the same Temporary form. It goes under the document the admin just asked for; else under an item of its own, added to
+// the form's list, so it shows on the form, in its ZIP and in Google Drive like any other.
+async function toFormExtra(env, chat, ctx, media, s, match = true) {
+  const form = ctx.form; if (!env.RESUMES) return { error: "file storage isn't connected" };
+  const f = await download(env, media, s); if (f.error) return f;
+  const n = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM quick_docs WHERE form_id = ?1`).bind(form.id).first()).n; if (n >= 120) return { error: "the form has reached its file limit" };
+  const ask = match ? await env.DB.prepare(`SELECT id, text FROM wa_msgs WHERE chat_id = ?1 AND who = 'admin' AND at > ?2 ORDER BY at DESC LIMIT 1`).bind(chat.id, new Date(Date.now() - 7 * 864e5).toISOString()).first() : null;
+  const d = (ask && askedDoc(ctx.spec.docs, ask.text)) || { k: ask ? "x_chat_" + ask.id.slice(0, 8) : "x_chat", l: ask ? `Asked in chat: ${cut(ask.text.replace(/\s+/g, " "), 90)}` : "Other documents sent in chat", r: 0 };
+  await env.DB.prepare(`UPDATE quick_forms SET spec = json_insert(spec, '$.docs[#]', json(?1)) WHERE id = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(quick_forms.spec, '$.docs') e WHERE json_extract(e.value, '$.k') = ?3)`).bind(JSON.stringify(d), form.id, d.k).run();
+  const id = crypto.randomUUID(), key = `quick/${form.id}/${id}.${f.ext}`, at = now();
+  await env.RESUMES.put(key, f.buf, { httpMetadata: { contentType: f.type }, customMetadata: { name: f.name, quick: form.id, doc: d.k } });
+  await env.DB.prepare(`INSERT INTO quick_docs (id, form_id, doc_key, name, size, type, r2_key, uploaded) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`).bind(id, form.id, d.k, f.name, f.buf.byteLength, f.type, key, at).run();
+  const top = await env.DB.prepare(`SELECT id FROM quick_docs WHERE form_id = ?1 AND doc_key = ?2 ORDER BY rowid LIMIT 1`).bind(form.id, d.k).first();
+  const keys = (await env.DB.prepare(`SELECT doc_key FROM quick_docs WHERE form_id = ?1`).bind(form.id).all()).results.map((x) => x.doc_key), have = new Set(keys);
+  // a form already looked at counts as new again, so the late document isn't overlooked
+  await env.DB.prepare(`UPDATE quick_forms SET progress = ?1, missing_n = CASE WHEN state = 'submitted' THEN ?2 ELSE missing_n END, admin_seen = NULL, updated = ?3 WHERE id = ?4`).bind(progress(ctx.spec, ctx.data, have), missing(ctx.spec, ctx.data, have).length, at, form.id).run();
+  return { ok: true, label: d.l, first: top.id === id || !d.k.startsWith("x_chat") };
+}
+// In the admin's chat, under the file: where it was saved.
+const savedAs = (env, waId, label) => env.DB.prepare(`UPDATE wa_msgs SET status = ?1 WHERE wa_id = ?2`).bind("saved: " + cut(label, 120), waId).run();
 
 /* ---------- one incoming message ---------- */
 const textOf = (m) => m.type === "text" ? (m.text && m.text.body) || "" : m.type === "button" ? (m.button && m.button.text) || "" : m.type === "interactive" ? ((m.interactive.button_reply || m.interactive.list_reply || {}).title || "") : ((m[m.type] || {}).caption || "");
@@ -293,7 +310,14 @@ export async function onMessage(env, m, profile, s) {
   // a person is handling it (paused, finished, no file code, or the form is closed)
   if (chat.state !== "active" || !f || f.state !== "open" || over) {
     let note = shown;
-    if (media && f) { const r = await toClientDocs(env, chat, media, s); note = `${r.ok ? "Sent a file (saved in Admin info & docs)" : "Sent a file that couldn't be saved: " + r.error}${text ? "\n" + text : ""}`; }
+    if (media && f) {
+      const r = await toFormExtra(env, chat, ctx, media, s);
+      note = `${r.ok ? `Sent a file. It's saved on their temporary form under "${r.label}".` : "Sent a file that couldn't be saved: " + r.error}${text ? "\n" + text : ""}`;
+      if (r.ok) await savedAs(env, m.id, r.label);
+      await flag(env, chat, ctx, note);
+      if (!r.ok || r.first) await waSend(env, chat, r.ok ? `Saved ✓ Thank you. ${boss(ctx.rc).replace(/^o/, "O")} will review it. If there are more pages, send them here.` : `Sorry, I couldn't save that file. ${/^(I |That file)/.test(r.error) ? r.error : "Please try sending it again."}`, { s });
+      return saveChat(env, chat);
+    }
     else if (media) note = `Sent a file${text ? "\n" + text : ""}`;
     if (over || (f && f.state === "closed")) note += "\n(Their form link has expired or was turned off.)";
     await flag(env, chat, ctx, note);
@@ -308,6 +332,7 @@ export async function onMessage(env, m, profile, s) {
     if (step.t === "doc") {
       const had = ctx.docs.filter((d) => d.doc_key === step.d.k).length, r = await toForm(env, ctx, step.d.k, media, s);
       if (r.error) return waSend(env, chat, r.error, { s });
+      await savedAs(env, m.id, step.d.l);
       return had ? null : waSend(env, chat, "Saved ✓ Send any other pages, then reply DONE.", { choices: [[step.key + "=done", "DONE"]], s });   // one note per document, not per page
     }
     await env.DB.prepare(`UPDATE wa_msgs SET held = 1 WHERE wa_id = ?1`).bind(m.id).run();
@@ -333,8 +358,9 @@ export async function onMessage(env, m, profile, s) {
     const i = parseInt(text) - 1, held = await heldOf(env, chat), d = step.list[i];
     if (!/^\d{1,2}$/.test(text) || i < 0 || i > step.list.length) return bad("Please reply with the number of the document from the list above.");
     let err = "";
-    for (const h of held) { const md = P(h.media, {}), r = d ? await toForm(env, ctx, d.k, md, s) : await toClientDocs(env, chat, md, s); if (r.error) err = r.error; await env.DB.prepare(`UPDATE wa_msgs SET held = 0 WHERE id = ?1`).bind(h.id).run(); }
-    if (!d) await flag(env, chat, ctx, "Sent a file that isn't on the list. It's in Admin info & docs.");
+    for (const h of held) { const md = P(h.media, {}), r = d ? await toForm(env, ctx, d.k, md, s) : await toFormExtra(env, chat, ctx, md, s, false); if (r.error) err = r.error;
+      await env.DB.prepare(`UPDATE wa_msgs SET held = 0, status = ?1 WHERE id = ?2`).bind(r.error ? "not saved" : "saved: " + cut(d ? d.l : r.label, 120), h.id).run(); }
+    if (!d) await flag(env, chat, ctx, "Sent a file that isn't on the list. It's on their temporary form under \"Other documents sent in chat\".");
     st.bad = 0; return askNext(env, chat, err || "Saved ✓", s);
   }
   if (step.t === "doc") {
