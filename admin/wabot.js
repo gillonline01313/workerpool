@@ -1,4 +1,4 @@
-/* Admin → WhatsApp assistant. Pick a Temporary form, approve it for WhatsApp, send the client the start link: the
+/* Admin → WhatsApp & Telegram bot. Pick a Temporary form, approve it, send the client the start link(s): the
    assistant then asks for each answer and document in chat and saves them on that form. Anything the client asks waits
    here for a reply you write or approve. Loaded by admin/index.html; API: functions/api/wabot/[[path]].js. */
 (function () {
@@ -33,7 +33,7 @@
 
   async function badge(key) {
     if (key) KEY = key; const t = document.getElementById("wbTab"); if (!t || !KEY) return;
-    try { const { n } = await call("badge"); t.textContent = n ? `WhatsApp assistant (${n})` : "WhatsApp assistant"; t.style.fontWeight = n ? "700" : ""; } catch (e) {}
+    try { const { n } = await call("badge"); t.textContent = n ? `WhatsApp & Telegram bot (${n})` : "WhatsApp & Telegram bot"; t.style.fontWeight = n ? "700" : ""; } catch (e) {}
     if (!bIv) bIv = setInterval(() => { if (!document.hidden) badge(); }, 60000);
   }
   async function load(key, el) {
@@ -45,13 +45,13 @@
   async function drawList() {
     const [l, f, s] = await Promise.all([call("list"), call("forms"), call("settings")]); L = l.rows;
     body.innerHTML = `<div class="wb"><div class="wpa-card"><h3>Start with a client</h3>
-      ${s.ready ? (f.rows.length ? `<p class="m" style="margin:4px 0 10px">Pick an open temporary form. The assistant asks only for what you ticked on it.</p>
+      ${s.ready || s.tg_bot ? (f.rows.length ? `<p class="m" style="margin:4px 0 10px">Pick an open temporary form. The assistant asks only for what you ticked on it.</p>
         <label>Temporary form<select id="wbForm">${f.rows.map((r) => `<option value="${r.id}">${esc(r.name)}: ${esc(r.title)}</option>`).join("")}</select></label>
         <div class="wb-r" style="margin-top:10px"><button class="wb-b" id="wbMake" type="button">Approve and get link</button></div>`
-        : `<p class="m" style="margin-top:4px">Make a temporary form for the client first (Temporary forms → New form link), then come back here to start it on WhatsApp.</p>`)
-        : `<p class="m" style="margin:4px 0 10px">Connect your WhatsApp business number first.</p>`}
-      <div class="wb-r" style="margin-top:10px"><button class="wb-b g" id="wbSet" type="button">${s.ready ? `Connected: +${esc(s.number)}` : "Set up WhatsApp"}</button></div><div class="wb-e" id="wbErr" role="alert"></div></div>
-      <div class="wpa-card"><h3>Chats</h3>${L.length ? L.map((c) => `<button type="button" class="wb-it${c.needs ? " n" : ""}" data-o="${c.id}"><div class="wb-r"><b>${esc(c.name || c.wa)}</b><span class="wb-tag">${c.needs ? "Needs your reply" : esc(STATE[c.state] || c.state)}</span>${c.progress != null ? `<span class="m">${c.progress}% filled</span>` : ""}</div>
+        : `<p class="m" style="margin-top:4px">Make a temporary form for the client first (Temporary forms → New form link), then come back here to start the chat.</p>`)
+        : `<p class="m" style="margin:4px 0 10px">Connect WhatsApp or Telegram first. Telegram is free and takes a few minutes.</p>`}
+      <div class="wb-r" style="margin-top:10px"><button class="wb-b g" id="wbSet" type="button">Set up</button><span class="m">WhatsApp: ${s.ready ? "+" + esc(s.number) : "not connected"} · Telegram: ${s.tg_bot ? "@" + esc(s.tg_bot) : "not connected"}</span></div><div class="wb-e" id="wbErr" role="alert"></div></div>
+      <div class="wpa-card"><h3>Chats</h3>${L.length ? L.map((c) => `<button type="button" class="wb-it${c.needs ? " n" : ""}" data-o="${c.id}"><div class="wb-r"><b>${esc(c.name || c.wa)}</b>${c.app ? `<span class="m">${c.app}</span>` : ""}<span class="wb-tag">${c.needs ? "Needs your reply" : esc(STATE[c.state] || c.state)}</span>${c.progress != null ? `<span class="m">${c.progress}% filled</span>` : ""}</div>
         ${c.title ? `<div class="m">${esc(c.title)}</div>` : ""}${c.last ? `<div class="m">${esc(String(c.last).slice(0, 110))}</div>` : ""}</button>`).join("") : `<p class="m">No chats yet.</p>`}</div></div>`;
     $("#wbSet").onclick = () => { setup = true; load(KEY, body); };
     const mk = $("#wbMake"); if (mk) mk.onclick = run(mk, async () => { const j = await call("create", { form: $("#wbForm").value }); openId = j.id; await drawChat(); });
@@ -61,12 +61,12 @@
     const id = openId, { row: c, msgs } = await call("chat?id=" + encodeURIComponent(id)); if (id !== openId) return;
     const d = drafts[id] || (drafts[id] = { t: "", dir: "" });
     body.innerHTML = `<div class="wb"><div><button class="wb-b g" id="wbBack" type="button">← All chats</button></div>
-      <div class="wpa-card"><h3>${esc(c.name || c.wa)}</h3><p class="m">${esc([STATE[c.state], c.title, c.progress != null ? c.progress + "% filled" : "", c.rcic ? "RCIC: " + c.rcic : ""].filter(Boolean).join(" · "))}</p>
+      <div class="wpa-card"><h3>${esc(c.name || c.wa)}</h3><p class="m">${esc([STATE[c.state], c.app, c.title, c.progress != null ? c.progress + "% filled" : "", c.rcic ? "RCIC: " + c.rcic : ""].filter(Boolean).join(" · "))}</p>
         <div class="wb-r" style="margin-top:10px">${c.form_id ? `<a class="wb-b g" href="/admin/#quick=${esc(c.form_id)}" target="_blank" rel="noopener">Open answers and files</a>` : ""}
           ${c.state === "active" ? `<button class="wb-b g" data-to="paused" type="button">Pause assistant</button>` : ""}${c.state === "paused" ? `<button class="wb-b g" data-to="active" type="button">Resume assistant</button>` : ""}
           ${c.needs ? `<button class="wb-b g" id="wbSeen" type="button">No reply needed</button>` : ""}<button class="wb-b g" id="wbDel" type="button">Delete chat</button></div></div>
-      ${c.state === "ready" && c.start ? `<div class="wpa-card"><h3>Send this to ${esc(String(c.name).split(/\s+/)[0])}</h3><p class="m" style="margin:4px 0 10px">The assistant starts when the client taps the link and presses send.</p>
-        <textarea readonly rows="4" aria-label="Message for the client">${esc(c.start.message)}</textarea><div class="wb-r" style="margin-top:10px"><button class="wb-b" id="wbCopy" type="button">Copy message</button></div></div>` : ""}
+      ${c.state === "ready" && c.start ? `<div class="wpa-card"><h3>Send this to ${esc(String(c.name).split(/\s+/)[0])}</h3><p class="m" style="margin:4px 0 10px">The assistant starts when the client opens a link and presses ${c.start.wa ? c.start.tg ? "send (WhatsApp) or Start (Telegram)" : "send" : "Start"}.</p>
+        <textarea readonly rows="${c.start.wa && c.start.tg ? 9 : 4}" aria-label="Message for the client">${esc(c.start.message)}</textarea><div class="wb-r" style="margin-top:10px"><button class="wb-b" id="wbCopy" type="button">Copy message</button></div></div>` : ""}
       ${msgs.length ? `<div class="wb-chat" id="wbLog" tabindex="0" aria-label="Messages">${msgs.map((m) => `<div class="wb-m ${m.dir}">${m.file ? "📎 File" + (m.text ? "\n" : "") : ""}${esc(m.text)}<small>${m.dir === "out" ? (m.who === "admin" ? "You" : "Assistant") + " · " : ""}${when(m.at)}${/^failed/.test(m.status) ? " · Not delivered: " + esc(m.status.slice(8)) : ""}</small></div>`).join("")}</div>` : ""}
       ${c.wa && c.state !== "stopped" ? `<div class="wpa-card"><h3>Reply</h3>${c.open ? `<label style="margin-top:8px">Tell it what to say (optional)<input id="wbDir" value="${esc(d.dir)}" placeholder="e.g. We file by Friday once the bank statement arrives"></label>
         <div class="wb-r" style="margin:8px 0"><button class="wb-b g" id="wbSug" type="button">Draft a reply</button><span class="m">Drafts can be wrong. Check before sending.</span></div>
@@ -86,7 +86,14 @@
   }
   async function drawSetup() {
     const s = await call("settings");
-    body.innerHTML = `<div class="wb"><div><button class="wb-b g" id="wbBack" type="button">← All chats</button></div><div class="wpa-card"><h3>Set up WhatsApp</h3>
+    body.innerHTML = `<div class="wb"><div><button class="wb-b g" id="wbBack" type="button">← All chats</button></div>
+      <div class="wpa-card"><h3>Set up Telegram</h3><p class="m" style="margin:4px 0 12px">Free. Make a new bot for clients, not the one that sends your alerts.</p><ol>
+      <li>In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a> and send <code>/newbot</code>.</li>
+      <li>Give it a name clients will recognise, such as WorkerPool Canada, and a username ending in <code>bot</code>.</li>
+      <li>Copy the token BotFather sends you, paste it here and press Connect.
+        <div style="display:flex;flex-direction:column;gap:10px;margin-top:8px"><label>Bot token<input id="wbTg" type="password" autocomplete="off" placeholder="${s.tg_bot ? "Connected. Paste a new one to change it" : ""}"></label>
+        <div class="wb-r"><button class="wb-b" id="wbTgGo" type="button">Connect</button>${s.tg_bot ? `<button class="wb-b g" id="wbTgOff" type="button">Disconnect</button>` : ""}<span class="m" id="wbTgOk">${s.tg_bot ? "Connected: @" + esc(s.tg_bot) : ""}</span></div><div class="wb-e" id="wbTgErr" role="alert"></div></div></li></ol></div>
+      <div class="wpa-card"><h3>Set up WhatsApp</h3>
       <p class="m" style="margin:4px 0 12px">Use a phone number that isn't already on the ordinary WhatsApp app.</p><ol>
       <li>At <a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">developers.facebook.com/apps</a>, create a business app, add WhatsApp, and add your phone number.</li>
       <li>In Meta Business settings → System users, create a permanent token with the permissions <code>whatsapp_business_messaging</code> and <code>whatsapp_business_management</code>.</li>
@@ -97,6 +104,9 @@
       <li>In WhatsApp → Configuration → Webhook, enter this address and code, then subscribe to <b>messages</b>.<br><code>${esc(s.hook)}</code> <button class="wb-b g" id="wbC1" type="button">Copy address</button><br><code>${esc(s.verify)}</code> <button class="wb-b g" id="wbC2" type="button">Copy code</button></li></ol></div></div>`;
     $("#wbBack").onclick = () => { setup = false; load(KEY, body); };
     $("#wbC1").onclick = (e) => copy(s.hook, e.target); $("#wbC2").onclick = (e) => copy(s.verify, e.target);
+    const tg = (btn, fn) => { if (btn) btn.onclick = async () => { const e = $("#wbTgErr"); e.textContent = ""; btn.disabled = true; try { await fn(); } catch (x) { e.textContent = x.message; } btn.disabled = false; }; };
+    tg($("#wbTgGo"), async () => { const j = await call("telegram", { token: $("#wbTg").value.trim() }); $("#wbTg").value = ""; $("#wbTgOk").textContent = `Connected: @${j.bot}`; });
+    tg($("#wbTgOff"), async () => { if (!confirm("Disconnect the Telegram bot? Clients using it will get no more answers.")) return; await call("telegram", { off: true }); await drawSetup(); });
     const b = $("#wbSave"); b.onclick = run(b, async () => { const j = await call("settings", { token: $("#wbTok").value.trim(), phone_id: $("#wbPid").value.trim(), secret: $("#wbSec").value.trim() }); $("#wbTok").value = $("#wbSec").value = ""; $("#wbOk").textContent = `Connected: ${j.number}${j.name ? " (" + j.name + ")" : ""}`; });
   }
   window.WPWabot = { load, badge, leave: () => { openId = null; setup = false; L = null; drafts = {}; clearTimeout(poll); }, focus: (id) => { openId = id; setup = false; } };

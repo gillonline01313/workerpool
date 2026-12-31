@@ -9,7 +9,7 @@ import { sendPush, vapid, ensureAlertTables } from "./_flights.js";
 
 // Admin tab ids (data-t in admin/index.html) that can raise events, with their labels.
 export const PUSH_TABS = {
-  intake: "Intake forms", quick: "Temporary forms", wabot: "WhatsApp assistant (a client needs a reply)", cchat: "Chats", chat: "Live chat", inbox: "Mail (new emails)", leads: "Lead Desk",
+  intake: "Intake forms", quick: "Temporary forms", wabot: "WhatsApp & Telegram bot (a client needs a reply)", cchat: "Chats", chat: "Live chat", inbox: "Mail (new emails)", leads: "Lead Desk",
   invoices: "Invoices", review: "Final review", fstatus: "File status", notices: "Client notices (client confirmed reading)", cards: "Card requests", esign: "eSign", students: "Student Pool",
   timers: "Important Timelines (deadline alerts)", personal: "Personal Timelines (event alerts)", submissions: "Candidates", interest: "Employer interest", scanner: "Scanner passes", payatt: "Payment attempts",
   jobs: "Job Network", partners: "Partners", b2b: "B2B applications", assessments: "Shared assessments", forum: "Forum", draws: "Latest draws",

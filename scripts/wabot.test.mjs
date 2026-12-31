@@ -11,13 +11,16 @@ const prepare = (sql) => { let v = []; const nums = () => { const n = Math.max(0
   const st = { bind(...a) { v = a; return st; }, async all() { nums(); return { results: db.prepare(sql).all(...v) }; }, async first() { nums(); return db.prepare(sql).get(...v) || null; }, async run() { nums(); return { meta: { changes: Number(db.prepare(sql).run(...v).changes) } }; } }; return st; };
 const env = { ADMIN_KEY: KEY, RESEND_API_KEY: "x", DB: { prepare, async batch(l) { for (const s of l) await s.run(); } },
   RESUMES: { async put(k, b) { files.set(k, b); }, async get(k) { const b = files.get(k); return b ? { body: b, async arrayBuffer() { return b; } } : null; }, async delete(k) { files.delete(k); } } };
-const sent = [], mails = []; const PDF = new TextEncoder().encode("%PDF-1.4 test file");
+const sent = [], mails = [], tgOut = []; const PDF = new TextEncoder().encode("%PDF-1.4 test file");
 globalThis.fetch = async (u, o = {}) => { u = String(u); const J = (x, s = 200) => new Response(JSON.stringify(x), { status: s });
   if (u.endsWith("/messages")) { sent.push(JSON.parse(o.body)); return J({ messages: [{ id: "out" + sent.length }] }); }
   if (u.includes("display_phone_number")) return o.headers.Authorization === "Bearer good" ? J({ display_phone_number: "+1 780-555-0100", verified_name: "WP" }) : J({ error: { message: "bad token" } }, 401);
   if (u.includes("graph.facebook.com")) return J({ url: u.includes("evil") ? "https://evil.example/x" : "https://lookaside.fbsbx.com/x", mime_type: "application/pdf", file_size: PDF.length });
   if (u.includes("lookaside")) return new Response(PDF);
   if (u.includes("resend")) { mails.push(JSON.parse(o.body)); return J({ id: "1" }); }
+  if (u.includes("api.telegram.org/file/")) return new Response(PDF);
+  if (u.includes("api.telegram.org")) { const m = u.split("/").pop(), b = JSON.parse(o.body || "{}"); tgOut.push({ m, ...b, bot: u.match(/bot(\d+):/)[1] });
+    return J({ ok: true, result: m === "getMe" ? { username: "WorkerPoolCaBot", first_name: "WP" } : m === "getFile" ? { file_path: b.file_id === "bad" ? "../x" : "documents/f1.pdf" } : { message_id: tgOut.length } }); }
   return J({ ok: true, result: { message_id: 1 } }); };
 const req = async (fn, base, p, b, h = { "x-admin-key": KEY }) => { const r = await fn({ env, params: { path: p.split("?")[0].split("/") }, request: new Request(`https://workerpool.ca/api/${base}/${p}`, { method: b ? "POST" : "GET", headers: h, body: b ? JSON.stringify(b) : undefined }) }); return { s: r.status, ...(await r.json()) }; };
 const api = (p, b, h) => req(onRequest, "wabot", p, b, h);
@@ -97,3 +100,41 @@ test("repeating sections: rows are added until the client says no", async () => 
 });
 test("24 hours after the last message, replies are refused", async () => { const id = db.prepare("SELECT id FROM wa_chats WHERE wa = '919800000002'").get().id; db.prepare("UPDATE wa_chats SET last_in = ? WHERE id = ?").run(new Date(Date.now() - 25 * 3600e3).toISOString(), id); assert.equal((await api("reply", { id, text: "x" })).s, 409); });
 test("list, chat, delete", async () => { assert.equal((await api("list")).rows.length, 3); const r = await api("chat?id=" + C); assert.ok(r.msgs.length > 10); assert.equal(r.row.rcic, "Rita Sample"); await api("delete", { id: C }); assert.equal((await api("chat?id=" + C)).s, 404); });
+
+const TOK = "123456789:" + "A".repeat(35), tgMsgs = () => tgOut.filter((x) => x.m === "sendMessage" && x.bot === "123456789"), tl = () => tgMsgs().at(-1);
+const secret = () => db.prepare("SELECT v FROM wa_settings WHERE k = 'tg_hook'").get().v;
+const tg = async (u, sec) => (await onRequest({ env, params: { path: ["tg"] }, request: new Request("https://workerpool.ca/api/wabot/tg", { method: "POST", body: JSON.stringify(u), headers: { "x-telegram-bot-api-secret-token": sec ?? secret() } }) })).status;
+let mid = 0; const say = (x, o = {}) => tg({ message: { message_id: ++mid, chat: { id: 555, type: "private", first_name: "Meena", ...o }, from: { id: 555 }, ...(typeof x === "string" ? { text: x } : x) } });
+const press = (i) => { const k = tl(); return tg({ callback_query: { id: "c" + ++mid, data: k.reply_markup.inline_keyboard[i][0].callback_data, message: { message_id: 9, chat: { id: 555, type: "private", first_name: "Meena" }, reply_markup: k.reply_markup } } }); };
+let TF, TC;
+test("Telegram: connect a clients' bot, never the alerts bot", async () => {
+  assert.equal((await api("telegram", { token: "x" })).s, 400); db.prepare("INSERT OR REPLACE INTO tg_settings (k, v) VALUES ('token', ?)").run(TOK);
+  assert.match((await api("telegram", { token: TOK })).error, /admin alerts/); db.prepare("DELETE FROM tg_settings WHERE k = 'token'").run();
+  assert.equal((await api("telegram", { token: TOK }, {})).s, 401); assert.equal((await api("telegram", { token: TOK })).bot, "WorkerPoolCaBot");
+  const h = tgOut.find((x) => x.m === "setWebhook"); assert.equal(h.url, "https://workerpool.ca/api/wabot/tg"); assert.equal(h.secret_token, secret()); assert.ok(!JSON.stringify(await api("settings")).includes(TOK));
+  assert.equal(await tg({ message: {} }, "wrong"), 403);
+});
+test("Telegram: both links, start, buttons, questions", async () => {
+  TF = (await req(quick, "quick", "admin/create", { name: "Meena <Rao>", email: "meena@example.com", blocks: ["marital"], docs: ["passport"], rcic: "r1" })).id;
+  const r = await api("create", { form: TF }), code = r.start.tg.match(/start=(\w{8})$/)[1]; TC = r.id; assert.match(r.start.message, /WhatsApp: https:\/\/wa\.me[\s\S]*Telegram: https:\/\/t\.me\/WorkerPoolCaBot/);
+  const k = db.prepare("SELECT COUNT(*) n FROM wa_chats").get().n; await say("/start"); assert.match(tl().text, /personal link/); assert.equal(db.prepare("SELECT COUNT(*) n FROM wa_chats").get().n, k);
+  await say("/start " + code, { id: -7, type: "group" }); assert.equal(chat(TC).wa, null);
+  await say("/start " + code); assert.equal(chat(TC).wa, "tg:555"); assert.match(tl().text, /automated assistant for Rita Sample/); const wa = sent.length;
+  await press(0); assert.match(tl().text, /<b>Marital status<\/b>/); assert.equal(tgOut.filter((x) => x.m === "editMessageReplyMarkup").at(-1).reply_markup.inline_keyboard[0][0].text, "✓ I agree");
+  await press(0); assert.equal(formData(TF).marital.status, "Single"); await say("what is the fee?"); assert.equal(chat(TC).needs, 1); assert.match(tl().text, /passed your question/);
+  await say("no"); assert.match(tl().text, /Please send: <b>Passport/); await say("/start"); assert.match(tl().text, /Please send: <b>Passport/); assert.equal(sent.length, wa);
+});
+test("Telegram: files, voice notes, sending, replying after a day", async () => {
+  await say({ voice: { file_id: "v" } }); assert.match(tl().text, /can't open that kind/);
+  await say({ document: { file_id: "bad", file_name: "p.pdf", mime_type: "application/pdf" } }); assert.match(tl().text, /couldn't open/);
+  await say({ document: { file_id: "big", file_name: "p.pdf", mime_type: "application/pdf", file_size: 2e7 } }); assert.match(tl().text, /over 10 MB/);
+  await say({ document: { file_id: "ok", file_name: "p.pdf", mime_type: "application/pdf", file_size: 18 } }); assert.match(tl().text, /Saved/); assert.equal(db.prepare("SELECT COUNT(*) n FROM quick_docs WHERE form_id = ?").get(TF).n, 1);
+  await press(0); assert.match(tl().text, /everything I need/); await press(0); assert.equal(db.prepare("SELECT state FROM quick_forms WHERE id = ?").get(TF).state, "submitted");
+  db.prepare("UPDATE wa_chats SET last_in = ? WHERE id = ?").run(new Date(Date.now() - 9 * 864e5).toISOString(), TC);
+  assert.equal((await api("reply", { id: TC, text: "All good <3 *thanks*" })).s, 200); assert.equal(tl().text, "All good <3 *thanks*"); assert.equal(tl().parse_mode, undefined);
+  await say("/stop"); assert.equal(chat(TC).state, "stopped"); assert.equal((await api("list")).rows.find((x) => x.id === TC).app, "Telegram");
+});
+test("Telegram: every question's button fits Telegram's 64 bytes, or falls back to numbers", async () => {
+  const { tgPayload } = await import("../functions/_wabot.js"); const p = tgPayload("1", "Q", [["k".repeat(70), "A"], ["b", "B"]]); assert.ok(!p.reply_markup); assert.match(p.text, /1\. A/);
+});
+test("Telegram: disconnect", async () => { await api("telegram", { off: true }); assert.equal((await api("settings")).tg_bot, ""); assert.equal(await tg({ message: {} }, ""), 403); });
