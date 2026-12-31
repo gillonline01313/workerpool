@@ -375,7 +375,7 @@ if(window.__admStart.key) document.body.classList.add("signed");
         <div class="adm-i"><button type="button" data-t="crm" aria-pressed="false">CRM</button><span class="adm-pin" role="button" tabindex="0" data-pin="crm" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="crm" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="intake" aria-pressed="false" id="inTab">Intake forms</button><span class="adm-pin" role="button" tabindex="0" data-pin="intake" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="intake" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="quick" aria-pressed="false" id="qkTab">Temporary forms</button><span class="adm-pin" role="button" tabindex="0" data-pin="quick" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="quick" title="Open in a new window">⧉</span></div>
-        <div class="adm-i"><button type="button" data-t="wabot" aria-pressed="false" id="wbTab">WhatsApp assistant</button><span class="adm-pin" role="button" tabindex="0" data-pin="wabot" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="wabot" title="Open in a new window">⧉</span></div>
+        <div class="adm-i"><button type="button" data-t="wabot" aria-pressed="false" id="wbTab">WhatsApp &amp; Telegram bot</button><span class="adm-pin" role="button" tabindex="0" data-pin="wabot" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="wabot" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="review" aria-pressed="false" id="frTab">Final review</button><span class="adm-pin" role="button" tabindex="0" data-pin="review" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="review" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="fstatus" aria-pressed="false" id="fsTab">File status</button><span class="adm-pin" role="button" tabindex="0" data-pin="fstatus" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="fstatus" title="Open in a new window">⧉</span></div>
         <div class="adm-i"><button type="button" data-t="notices" aria-pressed="false" id="ntTab">Client notices</button><span class="adm-pin" role="button" tabindex="0" data-pin="notices" title="Pin to the top">☆</span><span class="adm-x" role="button" tabindex="0" data-win="notices" title="Open in a new window">⧉</span></div>
@@ -489,7 +489,7 @@ async function load(){
     if(tab==="crm"){ if(window.WPCrm) await window.WPCrm.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">CRM didn't load. Refresh the page.</div>`; return; }
     if(tab==="phones"){ if(window.WPPhones) await window.WPPhones.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Numbers didn't load. Refresh the page.</div>`; return; }
     if(tab==="quick"){ if(window.WPQuick) await window.WPQuick.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Temporary forms didn't load. Refresh the page.</div>`; return; }
-    if(tab==="wabot"){ if(window.WPWabot) await window.WPWabot.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">WhatsApp assistant didn't load. Refresh the page.</div>`; return; }
+    if(tab==="wabot"){ if(window.WPWabot) await window.WPWabot.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">WhatsApp &amp; Telegram bot didn't load. Refresh the page.</div>`; return; }
     if(tab==="cards"){ if(window.WPCards) await window.WPCards.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Card requests didn't load. Refresh the page.</div>`; return; }
     if(tab==="intake"){ if(window.WPIntake) await window.WPIntake.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Intake forms didn't load. Refresh the page.</div>`; return; }
     if(tab==="linksum"){ if(window.WPLinkSum) await window.WPLinkSum.load(KEY,$("#wpaBody")); else $("#wpaBody").innerHTML=`<div class="wpa-empty">Link summary didn't load. Refresh the page.</div>`; return; }
@@ -2020,7 +2020,7 @@ if(KEY) start();
 <script src="/admin/client-find.js?v=1"></script>
 <script src="/admin/review.js?v=11"></script>
 <script src="/admin/quick.js?v=15"></script>
-<script src="/admin/wabot.js?v=1"></script>
+<script src="/admin/wabot.js?v=2"></script>
 <script src="/admin/cards.js?v=6"></script>
 <script src="/admin/file-status.js?v=3"></script>
 <script src="/admin/notices.js?v=4"></script>
