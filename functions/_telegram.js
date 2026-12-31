@@ -21,6 +21,7 @@ export const EVENTS = {
   chat_live: "Website live chat messages (full text in Telegram; reply to answer)",
   chat_client: "Client chat link messages, files, voice notes and missed calls (full text in Telegram; reply to answer)",
   quick: "Temporary forms: link first opened, documents uploaded (grouped), submitted, reopened to change, resubmitted",
+  wabot: "WhatsApp assistant: a client asked something or needs a person (full text in Telegram; answer in admin)",
   leads: "Lead Desk: new lead, manager edits, comments, returned leads, files (CV), manager sign-ups (each with a lead card you can update)",
   invoice: "Invoices: email opened, invoice viewed, payment started, e-Transfer sent, payment received",
   mail: "New emails to the mailboxes listed below (sender, subject, short preview and a link to open the email)",
