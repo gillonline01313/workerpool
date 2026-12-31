@@ -15,6 +15,8 @@
 // POST retain  { id, at, service, fee, detail }      POST unretain { id }
 // POST rcic    { id, at, name, firm, licence, detail }
 // POST intake  { id, form, email, send }               send an intake form link (a personal link tied to this contact)
+// POST temp    { id, blocks, docs, questions, customDocs, email, rcic, message, days, send }   a Temporary form (only the
+//              parts picked, no sign-up) for this contact, made by the Temporary forms API and kept there (quick_forms.crm_id)
 // POST task   { id, tid?, kind, title, due, note }      add or edit a task (deadline = due date)
 // POST task-done { id, tid, done }   POST task-delete { id, tid }
 // POST delete  { id }
@@ -30,6 +32,7 @@ import { getShareUser, hasTag, likeOf, logShare } from "../../_crmshare.js";
 import { ensureIntake } from "../../_partners.js";
 import { FORMS, applicantName, upgradeIntake } from "../../../assets/intake-config.js";
 import { ensureCrmBridge, phoneKey, waKey, tgKey, findContact, upsertContact as upsert, addContactEvent as addEvent, ensureChatLink, chatLinkUrl } from "../../_crm_bridge.js";
+import { onRequest as quickApi } from "../quick/[[path]].js";
 import { deskThread, deskSend, deskCall, deskPing, deskIce } from "../cchat/[[path]].js";
 export { phoneKey, waKey, tgKey };
 
@@ -88,6 +91,7 @@ async function ensure(env) {
     `CREATE INDEX IF NOT EXISTS crm_tasks_open ON crm_tasks (status, due)`,
   ]) await env.DB.prepare(q).run();
   try { await env.DB.prepare(`ALTER TABLE intake_invites ADD COLUMN crm_id TEXT`).run(); } catch {}
+  await quickCols(env);
   // WhatsApp, Telegram and who referred them
   for (const col of ["whatsapp TEXT", "wa_key TEXT", "telegram TEXT", "tg_key TEXT", "referred_by TEXT"]) { try { await env.DB.prepare(`ALTER TABLE crm_contacts ADD COLUMN ${col}`).run(); } catch {} }
   await env.DB.prepare(`CREATE INDEX IF NOT EXISTS crm_contacts_wa ON crm_contacts (wa_key)`).run();
@@ -95,6 +99,8 @@ async function ensure(env) {
   await ensureCrmBridge(env);
   ready = true;
 }
+// Which contact a temporary form was made for, and which shared login made it (the table itself belongs to Temporary forms).
+async function quickCols(env) { for (const c of ["crm_id TEXT", "crm_by TEXT"]) { try { await env.DB.prepare(`ALTER TABLE quick_forms ADD COLUMN ${c}`).run(); } catch {} } }
 // A date/time typed in the admin (datetime-local, browser's local time) arrives as ISO already; anything else → now.
 const atOf = (v) => { const t = Date.parse(v || ""); return isNaN(t) ? nowIso() : new Date(Math.min(t, Date.now() + 864e5)).toISOString(); };
 
@@ -232,6 +238,7 @@ async function main(env, route, m, q, request) {
     return json({ ok: true });
   }
   if (route === "intake") return await sendIntake(env, c, b);
+  if (route === "temp") return await sendTemp(env, c, b);
   if (route === "task") {
     const kind = TASK_KINDS.includes(b.kind) ? b.kind : "Other", title = str(b.title, 300), note = str(b.note, 4000) || null;
     const due = /^\d{4}-\d{2}-\d{2}$/.test(b.due || "") ? b.due : null;   // a calendar date (deadline), no time
@@ -331,7 +338,7 @@ async function list(env, q, tag) {
   const synced = await syncWebsite(env);
   const r = await env.DB.prepare(`SELECT c.*, (SELECT COUNT(*) FROM crm_events e WHERE e.contact_id = c.id AND e.type IN ('query','call','email','whatsapp','telegram','meeting')) AS touches,
       (SELECT e.channel FROM crm_events e WHERE e.contact_id = c.id AND e.type IN ('query','call','email','whatsapp','telegram','meeting') ORDER BY e.at DESC LIMIT 1) AS last_channel,
-      (SELECT COUNT(*) FROM intake_invites v WHERE v.crm_id = c.id) AS intakes_sent,
+      (SELECT COUNT(*) FROM intake_invites v WHERE v.crm_id = c.id) + (SELECT COUNT(*) FROM crm_events e WHERE e.contact_id = c.id AND e.type = 'intake' AND e.meta LIKE '{"quick":%') AS intakes_sent,
       (SELECT COUNT(*) FROM crm_tasks t WHERE t.contact_id = c.id AND t.status = 'open') AS tasks_open,
       (SELECT MIN(t.due) FROM crm_tasks t WHERE t.contact_id = c.id AND t.status = 'open') AS next_due,
       ${CONTACT_DATES}
@@ -351,7 +358,7 @@ async function listShared(env, tag) {
   const ids = await scopeIds(env, tag);
   const rows = (await env.DB.prepare(`SELECT c.*, (SELECT COUNT(*) FROM crm_events e WHERE e.contact_id = c.id AND e.type IN ('query','call','email','whatsapp','telegram','meeting')) AS touches,
       (SELECT e.channel FROM crm_events e WHERE e.contact_id = c.id AND e.type IN ('query','call','email','whatsapp','telegram','meeting') ORDER BY e.at DESC LIMIT 1) AS last_channel,
-      (SELECT COUNT(*) FROM intake_invites v WHERE v.crm_id = c.id) AS intakes_sent,
+      (SELECT COUNT(*) FROM intake_invites v WHERE v.crm_id = c.id) + (SELECT COUNT(*) FROM crm_events e WHERE e.contact_id = c.id AND e.type = 'intake' AND e.meta LIKE '{"quick":%') AS intakes_sent,
       (SELECT COUNT(*) FROM crm_tasks t WHERE t.contact_id = c.id AND t.status = 'open') AS tasks_open,
       (SELECT MIN(t.due) FROM crm_tasks t WHERE t.contact_id = c.id AND t.status = 'open') AS next_due,
       ${CONTACT_DATES}
@@ -458,12 +465,20 @@ async function item(env, id) {
       FROM intakes i JOIN users u ON u.id = i.user_id WHERE (?1 != '' AND LOWER(u.email) = ?1)${codes.length ? ` OR i.invite_code IN (${ph})` : ""} ORDER BY i.created DESC LIMIT 50`)
     .bind(c.email || "", ...codes).all()).results.map((x) => { const d = parse(x.data); delete x.data; return { ...x, name: applicantName(d), form: (FORMS[x.form_key] || {}).name || x.form_key }; });
   const tasks = (await env.DB.prepare(`SELECT * FROM crm_tasks WHERE contact_id = ?1 ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, due, created`).bind(c.id).all()).results;
+  // Temporary forms: made here, or in Temporary forms with this contact's email. The link opens the answers without a
+  // sign-in, so a shared login only gets the links it made itself.
+  let temps = [];
+  try {
+    temps = (await env.DB.prepare(`SELECT id, token, state, progress, missing_n, created, expires, opens, last_open, submitted, resubmitted, crm_by, json_extract(spec, '$.title') AS title
+      FROM quick_forms WHERE COALESCE(partner_id,'') = '' AND (crm_id = ?1 OR (?2 != '' AND LOWER(email) = ?2)) ORDER BY created DESC LIMIT 50`).bind(c.id, c.email || "").all()).results
+      .map(({ token, crm_by, ...t }) => ({ ...t, state: t.state === "open" && t.expires && Date.parse(t.expires) < Date.now() ? "expired" : t.state, link: !env._by || crm_by === env._by ? `${site(env)}/q/${token}` : "" }));
+  } catch {}
   let chat = null;
   try {
     const link = await env.DB.prepare(`SELECT id, token, state FROM cc_links WHERE crm_id = ?1 AND COALESCE(partner_id,'') = '' ORDER BY updated DESC LIMIT 1`).bind(c.id).first();
     if (link) chat = { id: link.id, token: link.token, state: link.state, link: chatLinkUrl(env, link.token) };
   } catch {}
-  return json({ ok: true, contact: c, events: ev, invites, forms, tasks, task_kinds: TASK_KINDS, link: site(env), chat });
+  return json({ ok: true, contact: c, events: ev, invites, forms, temps, tasks, task_kinds: TASK_KINDS, link: site(env), chat });
 }
 
 async function sendIntake(env, c, b) {
@@ -487,6 +502,23 @@ async function sendIntake(env, c, b) {
   await addEvent(env, c.id, { type: "intake", at: now, detail: `Intake form sent: ${FORMS[fk].name}${emailed ? ` (emailed to ${email})` : " (link copied to send)"}`, meta: { code, form: fk, link } });
   if (["new", "follow-up"].includes(c.status) && b.mark !== false) await env.DB.prepare(`UPDATE crm_contacts SET status = CASE WHEN retained_at IS NOT NULL THEN 'in-progress' ELSE status END WHERE id = ?1`).bind(c.id).run();
   return json({ ok: true, link, emailed, code });
+}
+
+// A temporary form for this person: only the parts picked, no account needed. Built by the Temporary forms API, so it is
+// checked, frozen, emailed (from the RCIC when one is picked), listed and alerted exactly like one made in that tab.
+async function sendTemp(env, c, b) {
+  const email = emailKey(str(b.email, 160) || c.email || ""), wa = /[a-z]/i.test(c.whatsapp || "") ? "" : c.whatsapp;
+  if (!c.name) return json({ ok: false, error: "Add this person's name first (Edit details)." }, 400);
+  if (email && !isEmail(email)) return json({ ok: false, error: "That email doesn't look right." }, 400);
+  const r = await quickApi({ env, params: { path: ["admin", "create"] }, waitUntil() {}, request: new Request(`${site(env)}/api/quick/admin/create`, { method: "POST", headers: { "x-admin-key": env.ADMIN_KEY || "", "content-type": "application/json" },
+    body: JSON.stringify({ name: c.name, email, phone: wa || c.phone || "", note: "Sent from CRM", message: b.message, days: b.days, blocks: b.blocks, docs: b.docs, questions: b.questions, customDocs: b.customDocs, rcic: b.rcic, send: !!b.send && !!email }) }) });
+  const j = await r.json(); if (!j.ok) return json({ ok: false, error: j.error || "Couldn't make the form." }, r.status);
+  await quickCols(env);
+  await env.DB.prepare(`UPDATE quick_forms SET crm_id = ?1, crm_by = ?2 WHERE id = ?3`).bind(c.id, env._by || null, j.id).run();
+  if (email && !c.email) await env.DB.prepare(`UPDATE crm_contacts SET email = ?1 WHERE id = ?2`).bind(email, c.id).run();
+  await addEvent(env, c.id, { type: "intake", at: nowIso(), detail: `Temporary form sent: ${j.title}${j.emailed ? ` (emailed to ${email})` : " (link copied to send)"}`, meta: { quick: j.id } });
+  if (["new", "follow-up"].includes(c.status)) await env.DB.prepare(`UPDATE crm_contacts SET status = CASE WHEN retained_at IS NOT NULL THEN 'in-progress' ELSE status END WHERE id = ?1`).bind(c.id).run();
+  return json({ ok: true, id: j.id, link: j.link, title: j.title, expires: j.expires, emailed: j.emailed });
 }
 
 // ---------- shared-login activity (see functions/_crmshare.js) ----------
@@ -533,6 +565,7 @@ async function logActivity(env, u, route, m, q, request, before, res) {
     else if (route === "unretain") d = "Removed the retention";
     else if (route === "rcic") d = `Set RCIC: ${[b.name, b.firm].filter(Boolean).join(" – ")}${b.licence ? ` (licence ${b.licence})` : ""}${c0 && (c0.rcic_name || c0.rcic_firm) ? ` (was ${[c0.rcic_name, c0.rcic_firm].filter(Boolean).join(" – ")})` : ""}`;
     else if (route === "intake") d = `${b.send ? "Sent" : "Made"} an intake form link: ${(FORMS[b.form] || {}).name || b.form || "form"}${b.email ? ` to ${b.email}` : ""}`;
+    else if (route === "temp") d = `${b.send && b.email ? "Sent" : "Made"} a temporary form link: ${out.title || "form"}${b.email ? ` to ${b.email}` : ""}`;
     else if (route === "task") d = t0 ? `Edited task: ${t0.kind}${t0.title ? ` – ${t0.title}` : ""}${t0.due !== b.due ? ` · due ${t0.due} → ${b.due}` : ""}` : `Added task: ${b.kind || "Other"}${b.title ? ` – ${cut(b.title, 120)}` : ""} · due ${b.due}`;
     else if (route === "task-done") d = `${b.done === false ? "Reopened" : "Completed"} task: ${t0 ? `${t0.kind}${t0.title ? ` – ${t0.title}` : ""}` : ""}`;
     else if (route === "task-delete") d = `Removed task: ${t0 ? `${t0.kind}${t0.title ? ` – ${t0.title}` : ""} (due ${t0.due})` : ""}`;

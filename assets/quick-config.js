@@ -12,6 +12,14 @@ import { FORMS, ASK_TYPES } from "./intake-config.js";
 
 export const QUICK_GROUPS = ["Identity", "Family", "Education, work and language", "Travel and history", "Status in Canada", "Money", "Other"];
 
+// One-tap picks offered above the list: [label, blocks, documents] (CRM; Temporary forms and Telegram have the same ones).
+export const QUICK_PRESETS = [
+  ["Passport + personal", ["personal", "passport"], ["passport", "photo"]],
+  ["Family information", ["personal", "marital", "family"], ["marriage", "common_law", "divorce"]],
+  ["Education + work", ["education", "jobs", "language"], ["education", "eca", "edu_canada", "resume", "job_letter", "payslips", "language"]],
+  ["Inside Canada status", ["personal", "passport", "entry", "status"], ["passport", "status_doc", "first_stamp", "prev_permits"]],
+];
+
 export const BLOCKS = [
   { id: "personal", group: "Identity", label: "Personal details", h: "Name, other names, sex, date and place of birth, citizenship", secs: [["trv-out", "personal"]], docs: [["trv-out", "name_docs"]] },
   { id: "passport", group: "Identity", label: "Passport and ID details", h: "Passport number and dates, national ID, US green card", secs: [["trv-out", "passport"]], docs: [["trv-out", "passport"], ["trv-out", "old_passports"], ["trv-out", "national_id"]] },
