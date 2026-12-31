@@ -1,7 +1,20 @@
 {
- "updated": "2026-12-21T21:57:41.098Z",
- "checked": "2026-12-31T09:00:16.003Z",
+ "updated": "2026-12-31T20:48:26.842Z",
+ "checked": "2026-12-31T20:48:26.842Z",
  "draws": [
+  {
+   "id": "mb-287-0",
+   "jur": "MB",
+   "program": "MPNP",
+   "date": "2026-12-31",
+   "stream": "Skilled Worker Stream",
+   "invites": "76",
+   "score": null,
+   "scoreLabel": "",
+   "note": "Draw #287",
+   "source": "https://immigratemanitoba.com/2026/12/expression-of-interest-draw-287/",
+   "first": "2026-12-31T20:48:26.842Z"
+  },
   {
    "id": "nb-2026-12-18-eb39c38e4217",
    "jur": "NB",
@@ -131,6 +144,19 @@
    "note": "Draw #286",
    "source": "https://immigratemanitoba.com/2026/12/expression-of-interest-draw-286/",
    "first": "2026-12-17T23:23:17.965Z"
+  },
+  {
+   "id": "mb-286-1",
+   "jur": "MB",
+   "program": "MPNP",
+   "date": "2026-12-17",
+   "stream": "Skilled Worker Stream",
+   "invites": "424",
+   "score": null,
+   "scoreLabel": "",
+   "note": "Draw #286",
+   "source": "https://immigratemanitoba.com/2026/12/expression-of-interest-draw-286/",
+   "first": "2026-12-31T20:48:26.842Z"
   },
   {
    "id": "ab-2026-12-16-a84f23bf3e7d",
@@ -438,13 +464,26 @@
    "jur": "MB",
    "program": "MPNP",
    "date": "2026-12-03",
+   "stream": "Skilled Worker in Manitoba – Occupation-specific selections",
+   "invites": "1,182",
+   "score": null,
+   "scoreLabel": "",
+   "note": "Draw #285",
+   "source": "https://immigratemanitoba.com/2026/12/expression-of-interest-draw-285/",
+   "first": "2026-12-17T23:23:17.965Z"
+  },
+  {
+   "id": "mb-285-3",
+   "jur": "MB",
+   "program": "MPNP",
+   "date": "2026-12-03",
    "stream": "Skilled Worker in Manitoba – Skilled Worker Stream",
    "invites": "47",
    "score": null,
    "scoreLabel": "",
    "note": "Draw #285",
    "source": "https://immigratemanitoba.com/2026/12/expression-of-interest-draw-285/",
-   "first": "2026-12-17T23:23:17.965Z"
+   "first": "2026-12-31T20:48:26.842Z"
   },
   {
    "id": "ab-2026-12-01-6c580c2f88a6",
@@ -707,6 +746,19 @@
    "first": "2026-12-04T10:07:39.103Z"
   },
   {
+   "id": "mb-284-4",
+   "jur": "MB",
+   "program": "MPNP",
+   "date": "2026-11-19",
+   "stream": "Skilled Worker in Manitoba – Citizens of Ukraine Selection",
+   "invites": "1,050",
+   "score": null,
+   "scoreLabel": "",
+   "note": "Draw #284",
+   "source": "https://immigratemanitoba.com/2026/11/expression-of-interest-draw-284/",
+   "first": "2026-12-17T23:23:17.965Z"
+  },
+  {
    "id": "mb-284-1",
    "jur": "MB",
    "program": "MPNP",
@@ -720,7 +772,7 @@
    "first": "2026-11-20T02:46:28.445Z"
   },
   {
-   "id": "mb-284-4",
+   "id": "mb-284-5",
    "jur": "MB",
    "program": "MPNP",
    "date": "2026-11-19",
@@ -730,7 +782,7 @@
    "scoreLabel": "",
    "note": "Draw #284",
    "source": "https://immigratemanitoba.com/2026/11/expression-of-interest-draw-284/",
-   "first": "2026-12-17T23:23:17.965Z"
+   "first": "2026-12-31T20:48:26.842Z"
   },
   {
    "id": "nl-2026-11-19-nlpnp",
@@ -1047,6 +1099,19 @@
    "first": "2026-12-04T10:07:39.103Z"
   },
   {
+   "id": "mb-283-6",
+   "jur": "MB",
+   "program": "MPNP",
+   "date": "2026-11-05",
+   "stream": "Skilled Worker in Manitoba – Occupation-specific selections",
+   "invites": "448",
+   "score": null,
+   "scoreLabel": "",
+   "note": "Draw #283",
+   "source": "https://immigratemanitoba.com/2026/11/expression-of-interest-draw-283/",
+   "first": "2026-12-17T23:23:17.965Z"
+  },
+  {
    "id": "mb-283-1",
    "jur": "MB",
    "program": "MPNP",
@@ -1073,7 +1138,7 @@
    "first": "2026-11-20T02:46:28.445Z"
   },
   {
-   "id": "mb-283-6",
+   "id": "mb-283-7",
    "jur": "MB",
    "program": "MPNP",
    "date": "2026-11-05",
@@ -1083,7 +1148,7 @@
    "scoreLabel": "",
    "note": "Draw #283",
    "source": "https://immigratemanitoba.com/2026/11/expression-of-interest-draw-283/",
-   "first": "2026-12-17T23:23:17.965Z"
+   "first": "2026-12-31T20:48:26.842Z"
   },
   {
    "id": "nl-2026-11-04-aip",
@@ -1399,6 +1464,19 @@
    "first": "2026-12-04T10:07:39.103Z"
   },
   {
+   "id": "mb-282-8",
+   "jur": "MB",
+   "program": "MPNP",
+   "date": "2026-10-22",
+   "stream": "Skilled Worker in Manitoba – Completed post-secondary study in Manitoba",
+   "invites": "734",
+   "score": 816,
+   "scoreLabel": "",
+   "note": "Draw #282",
+   "source": "https://immigratemanitoba.com/2026/10/expression-of-interest-draw-282/",
+   "first": "2026-12-04T10:07:39.103Z"
+  },
+  {
    "id": "mb-282-1",
    "jur": "MB",
    "program": "MPNP",
@@ -1438,7 +1516,7 @@
    "first": "2026-11-20T02:46:28.445Z"
   },
   {
-   "id": "mb-282-8",
+   "id": "mb-282-9",
    "jur": "MB",
    "program": "MPNP",
    "date": "2026-10-22",
@@ -1448,10 +1526,10 @@
    "scoreLabel": "",
    "note": "Draw #282",
    "source": "https://immigratemanitoba.com/2026/10/expression-of-interest-draw-282/",
-   "first": "2026-12-04T10:07:39.103Z"
+   "first": "2026-12-17T23:23:17.965Z"
   },
   {
-   "id": "mb-282-9",
+   "id": "mb-282-10",
    "jur": "MB",
    "program": "MPNP",
    "date": "2026-10-22",
@@ -1461,7 +1539,7 @@
    "scoreLabel": "",
    "note": "Draw #282",
    "source": "https://immigratemanitoba.com/2026/10/expression-of-interest-draw-282/",
-   "first": "2026-12-17T23:23:17.965Z"
+   "first": "2026-12-31T20:48:26.842Z"
   },
   {
    "id": "ab-2026-10-20-da43b11a0702",
@@ -1833,7 +1911,7 @@
    "program": "MPNP",
    "date": "2026-10-08",
    "stream": "Skilled Worker in Manitoba – Occupation-specific selections",
-   "invites": "211",
+   "invites": "46",
    "score": null,
    "scoreLabel": "",
    "note": "Draw #281",
@@ -1845,13 +1923,26 @@
    "jur": "MB",
    "program": "MPNP",
    "date": "2026-10-08",
+   "stream": "Skilled Worker in Manitoba – Occupation-specific selections",
+   "invites": "211",
+   "score": null,
+   "scoreLabel": "",
+   "note": "Draw #281",
+   "source": "https://immigratemanitoba.com/2026/10/expression-of-interest-draw-281/",
+   "first": "2026-12-17T23:23:17.965Z"
+  },
+  {
+   "id": "mb-281-13",
+   "jur": "MB",
+   "program": "MPNP",
+   "date": "2026-10-08",
    "stream": "Skilled Worker in Manitoba – Skilled Worker Stream",
    "invites": "83",
    "score": null,
    "scoreLabel": "",
    "note": "Draw #281",
    "source": "https://immigratemanitoba.com/2026/10/expression-of-interest-draw-281/",
-   "first": "2026-12-17T23:23:17.965Z"
+   "first": "2026-12-31T20:48:26.842Z"
   },
   {
    "id": "ab-2026-10-07-c0b713c5cea8",
@@ -2052,13 +2143,26 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
-   "id": "mb-280-15",
+   "id": "mb-280-16",
    "jur": "MB",
    "program": "MPNP",
    "date": "2026-09-24",
    "stream": "Francophone selection",
    "invites": "16",
    "score": null,
+   "scoreLabel": "",
+   "note": "Draw #280",
+   "source": "https://immigratemanitoba.com/2026/09/expression-of-interest-draw-280/",
+   "first": "2026-12-17T23:23:17.965Z"
+  },
+  {
+   "id": "mb-280-15",
+   "jur": "MB",
+   "program": "MPNP",
+   "date": "2026-09-24",
+   "stream": "Skilled Worker in Manitoba – Occupation-specific selections",
+   "invites": "417",
+   "score": 760,
    "scoreLabel": "",
    "note": "Draw #280",
    "source": "https://immigratemanitoba.com/2026/09/expression-of-interest-draw-280/",
@@ -2070,8 +2174,8 @@
    "program": "MPNP",
    "date": "2026-09-24",
    "stream": "Skilled Worker in Manitoba – Occupation-specific selections",
-   "invites": "417",
-   "score": 760,
+   "invites": "1",
+   "score": null,
    "scoreLabel": "",
    "note": "Draw #280",
    "source": "https://immigratemanitoba.com/2026/09/expression-of-interest-draw-280/",
@@ -2182,7 +2286,7 @@
    "first": "2026-11-20T02:46:28.445Z"
   },
   {
-   "id": "mb-280-16",
+   "id": "mb-280-17",
    "jur": "MB",
    "program": "MPNP",
    "date": "2026-09-24",
@@ -2192,7 +2296,7 @@
    "scoreLabel": "",
    "note": "Draw #280",
    "source": "https://immigratemanitoba.com/2026/09/expression-of-interest-draw-280/",
-   "first": "2026-12-17T23:23:17.965Z"
+   "first": "2026-12-31T20:48:26.842Z"
   },
   {
    "id": "qc-2026-09-24-ca3f9dcace95",
@@ -2533,7 +2637,7 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
-   "id": "mb-279-19",
+   "id": "mb-279-20",
    "jur": "MB",
    "program": "MPNP",
    "date": "2026-09-10",
@@ -2543,10 +2647,10 @@
    "scoreLabel": "",
    "note": "Draw #279",
    "source": "https://immigratemanitoba.com/2026/09/expression-of-interest-draw-279/",
-   "first": "2026-12-04T10:07:39.103Z"
+   "first": "2026-12-17T23:23:17.965Z"
   },
   {
-   "id": "mb-279-18",
+   "id": "mb-279-19",
    "jur": "MB",
    "program": "MPNP",
    "date": "2026-09-10",
@@ -2596,6 +2700,19 @@
    "note": "Draw #279",
    "source": "https://immigratemanitoba.com/2026/09/expression-of-interest-draw-279/",
    "first": "2026-11-06T02:46:32.829Z"
+  },
+  {
+   "id": "mb-279-18",
+   "jur": "MB",
+   "program": "MPNP",
+   "date": "2026-09-10",
+   "stream": "Occupation-specific selections",
+   "invites": "233",
+   "score": null,
+   "scoreLabel": "",
+   "note": "Draw #279",
+   "source": "https://immigratemanitoba.com/2026/09/expression-of-interest-draw-279/",
+   "first": "2026-12-04T10:07:39.103Z"
   },
   {
    "id": "mb-279-17",
@@ -2663,7 +2780,7 @@
    "first": "2026-10-27T00:19:29.910Z"
   },
   {
-   "id": "mb-279-20",
+   "id": "mb-279-21",
    "jur": "MB",
    "program": "MPNP",
    "date": "2026-09-10",
@@ -2673,7 +2790,7 @@
    "scoreLabel": "",
    "note": "Draw #279",
    "source": "https://immigratemanitoba.com/2026/09/expression-of-interest-draw-279/",
-   "first": "2026-12-17T23:23:17.965Z"
+   "first": "2026-12-31T20:48:26.842Z"
   },
   {
    "id": "nb-2026-09-10-ac1ae659d842",
@@ -2861,13 +2978,26 @@
    "first": "2026-10-27T21:00:36.001Z"
   },
   {
-   "id": "mb-278-23",
+   "id": "mb-278-24",
    "jur": "MB",
    "program": "MPNP",
    "date": "2026-08-27",
    "stream": "Francophone selection",
    "invites": "21",
    "score": null,
+   "scoreLabel": "",
+   "note": "Draw #278",
+   "source": "https://immigratemanitoba.com/2026/08/expression-of-interest-draw-278/",
+   "first": "2026-12-17T23:23:17.965Z"
+  },
+  {
+   "id": "mb-278-23",
+   "jur": "MB",
+   "program": "MPNP",
+   "date": "2026-08-27",
+   "stream": "Occupation-specific selections",
+   "invites": "600",
+   "score": 731,
    "scoreLabel": "",
    "note": "Draw #278",
    "source": "https://immigratemanitoba.com/2026/08/expression-of-interest-draw-278/",
@@ -2879,8 +3009,8 @@
    "program": "MPNP",
    "date": "2026-08-27",
    "stream": "Occupation-specific selections",
-   "invites": "600",
-   "score": 731,
+   "invites": "62",
+   "score": null,
    "scoreLabel": "",
    "note": "Draw #278",
    "source": "https://immigratemanitoba.com/2026/08/expression-of-interest-draw-278/",
@@ -2991,7 +3121,7 @@
    "first": "2026-11-20T02:46:28.445Z"
   },
   {
-   "id": "mb-278-24",
+   "id": "mb-278-25",
    "jur": "MB",
    "program": "MPNP",
    "date": "2026-08-27",
@@ -3001,7 +3131,7 @@
    "scoreLabel": "",
    "note": "Draw #278",
    "source": "https://immigratemanitoba.com/2026/08/expression-of-interest-draw-278/",
-   "first": "2026-12-17T23:23:17.965Z"
+   "first": "2026-12-31T20:48:26.842Z"
   },
   {
    "id": "qc-2026-08-27-ca3f9dcace95",
@@ -9614,7 +9744,7 @@
    "program": "Express Entry",
    "name": "IRCC – Express Entry rounds of invitations",
    "url": "https://www.canada.ca/en/immigration-refugees-citizenship/services/immigrate-canada/express-entry/rounds-invitations.html",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 462,
    "manual": false,
@@ -9627,7 +9757,7 @@
    "program": "BC PNP",
    "name": "Welcome BC – BC PNP invitations to apply",
    "url": "https://www.welcomebc.ca/immigrate-to-b-c/about-the-bc-provincial-nominee-program/invitations-to-apply",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 87,
    "manual": false,
@@ -9640,7 +9770,7 @@
    "program": "AAIP",
    "name": "Alberta.ca – AAIP processing information (draw table)",
    "url": "https://www.alberta.ca/aaip-processing-information",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 104,
    "manual": false,
@@ -9653,12 +9783,12 @@
    "program": "MPNP",
    "name": "Immigrate Manitoba – Expression of Interest draws",
    "url": "https://immigratemanitoba.com/draws/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 26,
    "manual": false,
    "watch": false,
-   "latest": "2026-12-17"
+   "latest": "2026-12-31"
   },
   {
    "id": "on",
@@ -9666,7 +9796,7 @@
    "program": "OINP",
    "name": "Ontario.ca – OINP invitations to apply",
    "url": "https://www.ontario.ca/page/invitations-apply-oinp",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 262,
    "manual": false,
@@ -9679,7 +9809,7 @@
    "program": "NBPNP / AIP",
    "name": "GNB – New Brunswick invitation and selection rounds",
    "url": "https://www.gnb.ca/en/topic/family-home-community/immigration/invitation-selection-rounds.html",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 47,
    "manual": false,
@@ -9692,7 +9822,7 @@
    "program": "Québec PSTQ (Arrima)",
    "name": "Québec.ca – PSTQ invitations in Arrima",
    "url": "https://www.quebec.ca/en/immigration/permanent/skilled-workers/skilled-worker-selection-program/invitation/2026",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 32,
    "manual": false,
@@ -9705,7 +9835,7 @@
    "program": "SINP",
    "name": "Saskatchewan.ca – SINP International Skilled Worker EOI selection results (PDF)",
    "url": "https://www.saskatchewan.ca/residents/moving-to-saskatchewan/live-in-saskatchewan/by-immigrating/saskatchewan-immigrant-nominee-program/browse-sinp-programs/applicants-international-skilled-workers/international-skilled-worker-eoi-system",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 67,
    "manual": false,
@@ -9720,7 +9850,7 @@
    "program": "PEI PNP",
    "name": "PrinceEdwardIsland.ca – EOI draws",
    "url": "https://www.princeedwardisland.ca/en/information/office-of-immigration/expression-of-interest-draws",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": false,
    "found": 0,
    "manual": false,
@@ -9735,7 +9865,7 @@
    "program": "NLPNP",
    "name": "Gov.nl.ca – Invitations to apply updates",
    "url": "https://www.gov.nl.ca/immigration/invitations-to-apply-updates/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 79,
    "manual": false,
@@ -9749,7 +9879,7 @@
    "program": "Yukon Nominee Program",
    "name": "Yukon.ca – Yukon Nominee Program intakes (no invitation numbers published)",
    "url": "https://yukon.ca/en/yukon-nominee-program",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -9764,7 +9894,7 @@
    "program": "NSNP",
    "name": "Live in Nova Scotia – Nova Scotia Nominee Program",
    "url": "https://liveinnovascotia.com/nova-scotia-nominee-program",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -9778,7 +9908,7 @@
    "program": "RCIP – Pictou County",
    "name": "Pictou County Partnership – RCIP",
    "url": "https://pictoucountypartnership.com/program/rural-community-immigration-pilot-rcip/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -9796,7 +9926,7 @@
    "program": "FCIP – Acadian Peninsula",
    "name": "Inspire Péninsule acadienne – FCIP (French)",
    "url": "https://inspirepeninsuleacadienne.ca/programme-pilote-immigration-communautes-francophones/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -9814,7 +9944,7 @@
    "program": "RCIP – North Bay and Area",
    "name": "North Bay and Area RCIP",
    "url": "https://nbrcip.ca/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": false,
    "found": 0,
    "manual": false,
@@ -9834,7 +9964,7 @@
    "program": "RCIP / FCIP – Sudbury",
    "name": "Invest Sudbury – RCIP and FCIP draws",
    "url": "https://investsudbury.ca/why-sudbury/newcomers/rcip-and-fcip-candidates/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 30,
    "manual": false,
@@ -9849,7 +9979,7 @@
    "program": "RCIP / FCIP – Timmins",
    "name": "Timmins EDC – RCIP and FCIP draw statistics (published as an image PDF)",
    "url": "https://timminsedc.com/immigration/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -9867,7 +9997,7 @@
    "program": "RCIP – Sault Ste. Marie",
    "name": "Welcome to Sault Ste. Marie – RCIP",
    "url": "https://welcometossm.com/rcip/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -9885,7 +10015,7 @@
    "program": "RCIP – Thunder Bay",
    "name": "Thunder Bay CEDC – Immigration (RCIP)",
    "url": "https://gotothunderbay.ca/immigration/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -9903,7 +10033,7 @@
    "program": "FCIP – Superior East",
    "name": "Superior East CFDC – FCIP",
    "url": "https://superioreastcfdc.ca/superioreastcfdc.ca/index.php/en-ca/fcip",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -9921,7 +10051,7 @@
    "program": "RCIP – Steinbach",
    "name": "Southeast Economic Development (Steinbach) – RCIP",
    "url": "https://southeastmanitoba.com/rcip/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -9939,7 +10069,7 @@
    "program": "RCIP – Altona / Rhineland",
    "name": "Altona-Rhineland Economic Development – RCIP",
    "url": "https://ared-rpga.com/immigration/rcip/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -9957,7 +10087,7 @@
    "program": "RCIP – Brandon",
    "name": "Economic Development Brandon – RCIP",
    "url": "https://economicdevelopmentbrandon.com/rcip/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -9976,7 +10106,7 @@
    "program": "FCIP – St-Pierre-Jolys",
    "name": "Village of St-Pierre-Jolys – FCIP",
    "url": "https://villagestpierrejolys.ca/p/francophone-communities-immigration-pilot-program",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -9994,7 +10124,7 @@
    "program": "RCIP – Moose Jaw",
    "name": "Moose Jaw & District Chamber – RCIP",
    "url": "https://rcip.mjchamber.com/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -10012,7 +10142,7 @@
    "program": "RCIP – Claresholm",
    "name": "Town of Claresholm – RCIP",
    "url": "https://claresholm-rcip.ca/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": false,
    "found": 0,
    "manual": false,
@@ -10030,7 +10160,7 @@
    "program": "RCIP – West Kootenay",
    "name": "West Kootenay RCIP – updates",
    "url": "https://westkootenayimmigration.ca/updates/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 1,
    "manual": false,
@@ -10047,7 +10177,7 @@
    "program": "RCIP – North Okanagan Shuswap",
    "name": "Community Futures North Okanagan – RCIP intakes",
    "url": "https://rcipnorthokanaganshuswap.com/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 5,
    "manual": false,
@@ -10062,7 +10192,7 @@
    "program": "RCIP – Peace Liard (Northeast BC)",
    "name": "Northeast BC – RCIP",
    "url": "https://www.nebcimmigration.ca/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -10080,7 +10210,7 @@
    "program": "FCIP – Kelowna",
    "name": "SDÉCB – Francophone Community Immigration Pilot",
    "url": "https://www.sdecb.com/en/pilot-program/",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 0,
    "manual": false,
@@ -10098,7 +10228,7 @@
    "program": "NWT Nominee Program",
    "name": "ImmigrateNWT.ca – Employer-Driven Stream EOI draws (news releases)",
    "url": "https://www.immigratenwt.ca/newsroom",
-   "checked": "2026-12-31T09:00:16.003Z",
+   "checked": "2026-12-31T20:48:26.842Z",
    "ok": true,
    "found": 0,
    "manual": false,
