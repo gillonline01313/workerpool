@@ -1,4 +1,5 @@
 import { escapeHtml as esc } from "./job-check.js";
+// Same module URL as job-portal.js so the browser loads job-check.js once.
 
 export function listingCard(j) {
   const facts = [j.employment_type, j.permanence, j.hours_week && j.hours_week + " hours/week",

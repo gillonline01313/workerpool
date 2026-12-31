@@ -291,7 +291,10 @@ test("board homes link live jobs in HTML and exclude other boards and expired ad
     assert.ok(html.includes("Cook &lt;test&gt;"));
     assert.ok(html.includes("Clear filters"));
     assert.ok(html.includes(`src="/assets/boards/${slug}.webp"`));
-    assert.equal(html.split('src="/assets/boards/workerpool.webp"').length, 2);
+    assert.equal(html.includes('src="/assets/boards/workerpool.webp"'), false);
+    assert.match(html, /"@type":"Organization"/);
+    assert.match(html, /"@type":"WebSite"/);
+    assert.match(html, /og:title/);
   }
 });
 
@@ -604,21 +607,24 @@ test("browse pages list a board's current jobs by province, city, type and occup
   await add("job-aaaa-3", "Calgary", "AB", "65201", "Food counter attendant", "part-time", "draft"); // not live
   const page = async (path) => { const r = await onRequest({ env: e, request: new Request("https://youthjobspool.ca" + path), next: () => new Response("asset", { status: 404 }) }); return { status: r.status, robots: r.headers.get("x-robots-tag"), html: await r.text() }; };
   const ab = await page("/jobs-in/alberta/");
-  assert.equal(ab.status, 200); assert.equal(ab.robots, null);
+  assert.equal(ab.status, 200); assert.equal(ab.robots, "noindex");
   assert.match(ab.html, /<h1>Jobs in Alberta<\/h1>/);
   assert.match(ab.html, /\/jobs\/job-aaaa-1/); assert.doesNotMatch(ab.html, /job-aaaa-3|job-aaaa-2/);
   assert.match(ab.html, /BreadcrumbList/); assert.match(ab.html, /href="\/jobs-in\/alberta\/calgary\/"/);
+  assert.match(ab.html, /og:title/);
   assert.match((await page("/jobs-in/newfoundland-and-labrador/st-john-s/")).html, /job-aaaa-2/);
   assert.match((await page("/job-type/part-time/")).html, /job-aaaa-2/);
   const occ = await page("/occupation/63200/");
+  assert.equal(occ.robots, null);
   assert.match(occ.html, /<h1>Cook jobs<\/h1>/); assert.match(occ.html, /job-aaaa-1/);
   const empty = await page("/jobs-in/quebec/");
   assert.equal(empty.status, 200); assert.equal(empty.robots, "noindex"); assert.match(empty.html, /noindex/);
   const hub = await page("/browse/");
   assert.match(hub.html, /href="\/occupation\/63200\/"/); assert.doesNotMatch(hub.html, /65201/);
   const map = await (await onRequest({ env: e, request: new Request("https://youthjobspool.ca/sitemap.xml") })).text();
-  for (const u of ["/browse/", "/jobs-in/alberta/", "/jobs-in/alberta/calgary/", "/job-type/full-time/", "/occupation/63200/"]) assert.ok(map.includes("https://youthjobspool.ca" + u), u);
-  assert.ok(!map.includes("/jobs-in/quebec/"));
+  for (const u of ["/browse/", "/occupation/63200/"]) assert.ok(map.includes("https://youthjobspool.ca" + u), u);
+  for (const u of ["/jobs-in/alberta/", "/jobs-in/alberta/calgary/", "/job-type/full-time/", "/jobs-in/quebec/"]) assert.ok(!map.includes("https://youthjobspool.ca" + u), u);
+  assert.match(map, /\/employers\//);
   const job = await page("/jobs/job-aaaa-1");
   assert.match(job.html, /href="\/jobs-in\/alberta\/calgary\/"/);
 });

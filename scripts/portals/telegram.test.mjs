@@ -75,7 +75,8 @@ function mockTelegram() {
   return { messages, restore() { globalThis.fetch = prev; } };
 }
 function withCf(req, cf) {
-  return new Proxy(req, { get(t, p, r) { if (p === "cf") return cf; const v = Reflect.get(t, p, r); return typeof v === "function" ? v.bind(t) : v; } });
+  Object.defineProperty(req, "cf", { value: cf });
+  return req;
 }
 const rawMail = (addr, extra = "") => `From: Pat Example <pat@example.com>\r\nTo: ${addr}\r\nSubject: Hello ${addr}\r\nMessage-ID: <${addr.replace("@", "-")}@example.com>\r\nDate: Sat, 12 Dec 2026 12:00:00 +0000\r\n${extra}Content-Type: text/plain; charset=utf-8\r\n\r\nPlease help with ${addr}.\r\n`;
 

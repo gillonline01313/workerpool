@@ -4,7 +4,7 @@ import { extras, extraInputs, cleanExtras } from "./ad-extras.js";
 import {
   PORTALS, PORTAL_ORDER, PRICES, PROVINCES, CONSENT_TEXT, checkJob, parseJobBankText,
   money, subscriptionCovers, AD_LENGTHS, DEFAULT_AD_DAYS,
-} from "./job-check.js?v=3";
+} from "./job-check.js";
 
 const MODE = document.body.dataset.mode || "portal";
 const SLUG = document.body.dataset.portal || "";
