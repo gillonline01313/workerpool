@@ -29,7 +29,7 @@
   const ST_CLS = { new: "new", "follow-up": "edit", retained: "ok", "in-progress": "ok", submitted: "ok", done: "", lost: "", cancelled: "gone", refunded: "gone" };
   const ICON = { telegram: "✈️", task: "⏰", query: "❓", call: "📞", email: "✉️", whatsapp: "💬", meeting: "🤝", note: "📝", update: "📌", retained: "✅", rcic: "🧑‍⚖️", intake: "📋", status: "🔄", form: "📄" };
   const TYPE_LABEL = { query: "Query", call: "Call", email: "Email", whatsapp: "WhatsApp", meeting: "Meeting", note: "Internal note", update: "Update", retained: "Retained", rcic: "RCIC retained", intake: "Intake form", status: "Update", form: "Intake form", task: "Task", telegram: "Telegram" };
-  let KEY = "", body = null, C = null, SHARE = null;   // SHARE: { tag, onAuth } when opened from a shared login (/team-crm/)
+  let KEY = "", body = null, C = null, QF = null, SHARE = null;   // SHARE: { tag, onAuth } when opened from a shared login (/team-crm/)
   const S = { list: null, q: "", st: "all", svc: "", open: null, item: null, act: null, busy: false, look: null, draft: null, tf: "due", taskEdit: null, showDone: false, dk: "", d1: "", d2: "" };
   // Contact-date filter: dk = "first" (date of first contact) · "latest" (date of latest contact) · "any" (contacted on that day / in that range)
   const localDay = (t) => { if (!t) return ""; const d = new Date(t); if (isNaN(d)) return ""; d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
@@ -103,6 +103,9 @@
 .crm .tk:last-child{border-bottom:0}.crm .tk.done{opacity:.6}.crm .tk.done b{text-decoration:line-through}
 .crm .tk input[type=checkbox]{width:20px;height:20px;margin-top:2px;accent-color:var(--accent);cursor:pointer}
 .crm .tk .n{white-space:pre-wrap;font-size:.84rem;color:var(--muted);margin-top:2px}
+.crm .seg{display:flex;gap:6px;flex-wrap:wrap}.crm .seg [aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}
+.crm .tpg{border:1px solid var(--line);border-radius:10px;background:var(--surface)}.crm .tpg summary{cursor:pointer;font-weight:600;font-size:.92rem;padding:11px 12px}.crm .tpg summary span{color:var(--accent)}
+.crm .tpg>div{padding:0 12px 8px}.crm .tpg label{flex-direction:row;gap:10px;align-items:flex-start;color:var(--fg);font-size:.88rem;font-weight:400;padding:7px 0}.crm .tpg label.t{font-weight:600;border-top:1px solid var(--line)}.crm .tpg label.t:first-child{border-top:0}.crm .tpg label.d{padding-left:30px}.crm .tpg .chk{flex:none}.crm .tpg small{display:block;color:var(--muted);font-weight:400}
 .crm .chk{width:20px;height:20px;accent-color:var(--accent);cursor:pointer}
 .crm .meter{width:70px;height:7px;border-radius:4px;background:var(--line);overflow:hidden;display:inline-block;vertical-align:middle;margin-right:6px}.crm .meter i{display:block;height:100%;background:var(--accent)}
 `;
@@ -135,6 +138,7 @@
   async function load(key, el, opts) {
     KEY = key; body = el; addCss(); if (opts && opts.share) SHARE = opts.share;
     if (!C) { try { C = await import("/assets/intake-config.js?v=21"); } catch (e) {} }
+    if (!QF) { try { const q = await import("/assets/quick-config.js?v=3"); QF = { ...q, list: q.blockList() }; } catch (e) {} }
     if (S.busy) return;
     if (body.querySelector(".crm") && (S.open || document.activeElement && body.contains(document.activeElement))) return;   // don't redraw under the cursor on the minute refresh
     if (S.open) return openItem(S.open);
@@ -389,6 +393,10 @@
       if (f.submitted) ev.push({ type: "form", at: f.submitted, detail: `Submitted the ${f.form} form${f.partial ? " (partial)" : ""}.`, ro: 1 });
       if (f.resubmitted) ev.push({ type: "form", at: f.resubmitted, detail: `Resubmitted the ${f.form} form.`, ro: 1 });
     }
+    for (const t of it.temps || []) {
+      if (t.submitted) ev.push({ type: "form", at: t.submitted, detail: `Submitted the temporary form: ${t.title}.`, ro: 1 });
+      if (t.resubmitted) ev.push({ type: "form", at: t.resubmitted, detail: `Resubmitted the temporary form: ${t.title}.`, ro: 1 });
+    }
     return ev.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   }
   // An update can say who it was discussed with and how it ended (both optional)
@@ -446,12 +454,13 @@
     if (a === "intake") {
       const cats = C ? C.CATALOG : [];
       setTimeout(fillRcic, 0);
-      return `<form class="box g" id="aF"><label class="full">Intake form<select class="in" name="form" required><option value="">Choose a form…</option>${cats.map((cat) => cat.groups.filter((g) => g.forms.some((f) => C.FORMS[f.key])).map((g) => `<optgroup label="${esc(cat.label.replace(" applications", ""))} · ${esc(g.label)}">${g.forms.filter((f) => C.FORMS[f.key]).map((f) => `<option value="${f.key}">${esc(f.name)}</option>`).join("")}</optgroup>`).join("")).join("")}</select></label>
+      return `<form class="box g" id="aF">${kindSeg(a)}<label class="full">Intake form<select class="in" name="form" required><option value="">Choose a form…</option>${cats.map((cat) => cat.groups.filter((g) => g.forms.some((f) => C.FORMS[f.key])).map((g) => `<optgroup label="${esc(cat.label.replace(" applications", ""))} · ${esc(g.label)}">${g.forms.filter((f) => C.FORMS[f.key]).map((f) => `<option value="${f.key}">${esc(f.name)}</option>`).join("")}</optgroup>`).join("")).join("")}</select></label>
         <label class="w2">Their email<input class="in" name="email" type="email" value="${esc(c.email || "")}" placeholder="name@email.com"></label>
         <label class="w2">Emails to the client come from (RCIC)<select class="in" name="rcic" id="aRcic"><option value="">No RCIC: send as WorkerPool</option></select></label>
         <label class="w2" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="send" checked> Email them the link</label>
         <div class="full row"><button class="btn" type="submit">Create link & send</button><button class="btn g" type="button" data-cancel>Cancel</button><span class="err" id="aErr"></span></div></form>`;
     }
+    if (a === "temp") { setTimeout(fillRcic, 0); return tempBox(c); }
     if (a === "edit") return `<form class="box g" id="aF"><label>Name<input class="in" name="name" value="${esc(c.name || "")}"></label><label>Phone<input class="in" name="phone" type="tel" value="${esc(c.phone || "")}"></label>
       <label>WhatsApp<input class="in" name="whatsapp" value="${esc(c.whatsapp || "")}" placeholder="Number or username"></label><label>Telegram<input class="in" name="telegram" value="${esc(c.telegram || "")}" placeholder="@username"></label>
       <label>Email<input class="in" name="email" type="email" value="${esc(c.email || "")}"></label><label>Location<input class="in" name="location" value="${esc(c.location || "")}"></label>
@@ -460,6 +469,40 @@
       <label>Service type<input class="in" name="service" list="crmSvc" value="${esc(c.service || "")}"></label>
       <div class="full row"><button class="btn" type="submit">Save</button><button class="btn g" type="button" data-cancel>Cancel</button><span class="err" id="aErr"></span></div></form>`;
     return "";
+  }
+  // Send intake form: the whole form, or a temporary form with only the parts ticked here (no sign-up for the client)
+  const kindSeg = (a) => `<div class="full seg" role="group" aria-label="Which form">${[["intake", "Full intake form"], ["temp", "Temporary form (only some parts)"]].map(([k, l]) => `<button class="btn g sm" type="button" ${a === k ? "" : `data-a="${k}" `}aria-pressed="${a === k}">${l}</button>`).join("")}</div>`;
+  function tempBox(c) {
+    if (!QF) return `<div class="box" id="aFx">${kindSeg("temp")}<span class="err">The list of parts didn't load. Refresh the page.</span></div>`;
+    const grp = (g) => { const l = QF.list.filter((b) => b.group === g); return l.length ? `<details class="tpg"><summary>${esc(g)} <span data-tn></span></summary><div>${l.map((b) =>
+      (b.secs.length ? `<label class="t"><input type="checkbox" class="chk" data-tb="${b.id}"><span>${esc(b.label)}${b.h ? `<small>${esc(b.h)}</small>` : ""}</span></label>` : "") +
+      b.docList.map((d) => `<label class="${b.secs.length ? "d" : "t"}"><input type="checkbox" class="chk" data-td="${d.k}"${b.secs.length ? ` data-of="${b.id}"` : ""}><span>📎 ${esc(d.l)}</span></label>`).join("")).join("")}</div></details>` : ""; };
+    return `<form class="box g" id="aF">${kindSeg("temp")}
+      <div class="full note">Tick only what you need. They fill it without signing up.</div>
+      <div class="full row" style="gap:6px"><span class="note">Quick picks:</span>${QF.QUICK_PRESETS.map((p, i) => `<button class="btn g sm" type="button" data-tp="${i}">+ ${esc(p[0])}</button>`).join("")}<button class="btn g sm" type="button" data-tclr>Clear</button></div>
+      <div class="full" id="tpL" style="display:flex;flex-direction:column;gap:8px">${QF.QUICK_GROUPS.map(grp).join("")}</div>
+      <label class="full">Your own questions, one per line (optional)<textarea class="in" name="qs" rows="2" placeholder="e.g. When do you plan to travel?"></textarea></label>
+      <label class="full">Other documents, one per line (optional)<textarea class="in" name="ds" rows="2" placeholder="e.g. Job offer letter"></textarea></label>
+      <label class="full">Message to the client (optional)<input class="in" name="message" maxlength="2000" placeholder="e.g. Please send these by Friday"></label>
+      <label class="w2">Their email<input class="in" name="email" type="email" value="${esc(c.email || "")}" placeholder="name@email.com"></label>
+      <label class="w2">Emails to the client come from (RCIC)<select class="in" name="rcic" id="aRcic"><option value="">No RCIC: send as WorkerPool</option></select></label>
+      <label>Link works for<select class="in" name="days">${[3, 7, 14, 30, 60, 90].map((d) => `<option value="${d}"${d === 14 ? " selected" : ""}>${d} days</option>`).join("")}</select></label>
+      <label class="w2" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="send" checked> Email them the link</label>
+      <div class="full row"><button class="btn" type="submit">Create link & send</button><button class="btn g" type="button" data-cancel>Cancel</button><span class="note" id="tpN" aria-live="polite">Nothing ticked yet</span><span class="err" id="aErr" role="alert"></span></div></form>`;
+  }
+  const lines = (t) => String(t || "").split("\n").map((x) => x.trim()).filter(Boolean);
+  const tempPick = (f) => ({ blocks: [...f.querySelectorAll("[data-tb]:checked")].map((x) => x.dataset.tb), docs: [...new Set([...f.querySelectorAll("[data-td]:checked")].map((x) => x.dataset.td))], questions: lines(f.qs.value).map((l) => ({ l, t: "ta" })), customDocs: lines(f.ds.value).map((l) => ({ l })) });
+  function wireTemp(f) {
+    const box = f.querySelector("#tpL"), upd = () => { f.querySelector("#aErr").textContent = "";
+      box.querySelectorAll("details").forEach((d) => { const n = d.querySelectorAll("input:checked").length; d.querySelector("[data-tn]").textContent = n ? `· ${n} ticked` : ""; });
+      const p = tempPick(f), n = p.blocks.length + p.questions.length, m = p.docs.length + p.customDocs.length;
+      f.querySelector("#tpN").textContent = n + m ? [n ? `${n} section${n === 1 ? "" : "s"} or question${n === 1 ? "" : "s"}` : "", m ? `${m} document${m === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ") : "Nothing ticked yet"; };
+    box.onchange = (e) => {   // ticking a section also asks for its documents; each can be unticked on its own
+      const x = e.target; if (x.dataset.tb && (x.checked ? !box.querySelector(`[data-of="${x.dataset.tb}"]:checked`) : true)) box.querySelectorAll(`[data-of="${x.dataset.tb}"]`).forEach((d) => { d.checked = x.checked; });
+      upd(); };
+    f.qs.oninput = f.ds.oninput = upd;
+    f.querySelectorAll("[data-tp]").forEach((b) => b.onclick = () => { const p = QF.QUICK_PRESETS[+b.dataset.tp]; p[1].forEach((k) => { const x = box.querySelector(`[data-tb="${k}"]`); if (x) x.checked = true; }); p[2].forEach((k) => { const x = box.querySelector(`[data-td="${k}"]`); if (x) x.checked = true; }); upd(); });
+    f.querySelector("[data-tclr]").onclick = () => { box.querySelectorAll("input").forEach((x) => { x.checked = false; }); f.qs.value = f.ds.value = ""; upd(); };
   }
   function taskForm(t) {
     const kinds = S.item.task_kinds || [];
@@ -510,7 +553,7 @@
   }
   function drawItem() {
     stopChat();
-    const { contact: c, invites, forms } = S.item, wn = waNum(c), tg = tgUser(c);
+    const { contact: c, invites, forms, temps = [] } = S.item, wn = waNum(c), tg = tgUser(c);
     if (window.WPRecent) window.WPRecent.client("crm", c.id, c.name || "(no name)", c.service || "CRM contact");
     const T = timeline();
     body.innerHTML = `<div class="crm">${datalists()}
@@ -530,7 +573,7 @@
           <div class="fact"><small>RCIC retained</small>${c.rcic_name || c.rcic_firm ? `${esc([c.rcic_name, c.rcic_firm].filter(Boolean).join(" – "))}${c.rcic_licence ? ` · ${esc(c.rcic_licence)}` : ""}<br><span class="note">${day(c.rcic_at)}</span>` : "Not yet"}</div>
           <div class="fact"><small>Last contact</small>${day(c.last_at)}</div></div>
         <div class="row"><button class="btn" type="button" data-a="discuss">Document call / discussion</button><button class="btn g" type="button" data-a="log">+ Log a call / query / email</button><button class="btn g" type="button" data-a="upd">📌 Add update</button><button class="btn g" type="button" data-a="note">📝 Internal note</button>
-          <button class="btn g" type="button" data-a="retain">${c.retained_at ? "✅ Update retention" : "✅ Mark retained"}</button><button class="btn g" type="button" data-a="rcic">🧑‍⚖️ RCIC retained</button><button class="btn g" type="button" data-a="intake">📋 Send intake form</button><button class="btn g" type="button" id="cTask">⏰ Add task</button></div>
+          <button class="btn g" type="button" data-a="retain">${c.retained_at ? "✅ Update retention" : "✅ Mark retained"}</button><button class="btn g" type="button" data-a="rcic">🧑‍⚖️ RCIC retained</button><button class="btn g" type="button" data-a="intake">📋 Send intake / temporary form</button><button class="btn g" type="button" id="cTask">⏰ Add task</button></div>
         <div id="cAct">${actBox()}</div></div>
       ${tasksHtml()}
       <div class="wpa-card wide"><div class="row sp"><h3>Pinned internal notes</h3><span class="note">${SHARE ? `Keep <b>${esc(SHARE.tag)}</b> here or in an internal note, or this person leaves your view` : "Only the WorkerPool team sees these"}</span></div>
@@ -542,9 +585,11 @@
           <td>${SHARE ? "" : `<button class="btn g sm" type="button" data-form="${f.id}">Open</button>`}</td></tr>`).join("")}</tbody></table></div>` : ""}
         ${invites.filter((v) => !forms.some((f) => f.invite_code === v.code)).map((v) => `<div class="row sp" style="font-size:.88rem;border-top:1px solid var(--line);padding-top:8px"><span>📋 <b>${esc(C && C.FORMS[v.form_key] ? C.FORMS[v.form_key].name : v.form_key)}</b> · link sent ${day(v.created)} · ${v.opens ? `opened ${v.opens}×, last ${day(v.last_open)}` : "not opened yet"}${v.archived ? " · turned off" : ""}</span>
           <span class="row"><button class="btn g sm" type="button" data-cp="${esc(S.item.link + "/intake/?i=" + v.code)}">Copy link</button>${wn ? `<a class="btn g sm" target="_blank" rel="noopener" href="https://wa.me/${esc(encodeURIComponent(wn))}?text=${encodeURIComponent(`Please fill your form here: ${S.item.link}/intake/?i=${v.code}`)}">WhatsApp</a>` : ""}</span></div>`).join("")}</div>` : ""}
+      ${temps.length ? `<div class="wpa-card wide"><h3>Temporary forms</h3>${temps.map((t) => `<div class="row sp" style="font-size:.88rem;border-top:1px solid var(--line);padding-top:8px"><span style="min-width:0;overflow-wrap:anywhere">📋 <b>${esc(t.title)}</b> · sent ${day(t.created)}<br><span class="note"><span class="meter"><i style="width:${t.progress || 0}%"></i></span>${t.progress || 0}% · ${t.state === "submitted" ? `submitted ${day(t.resubmitted || t.submitted)}${t.missing_n ? `, ${t.missing_n} missing` : ""}` : t.state === "expired" ? "link expired" : t.state === "closed" ? "turned off" : t.opens ? `filling, last opened ${day(t.last_open)}` : "not opened yet"}</span></span>
+          <span class="row">${SHARE ? "" : `<button class="btn g sm" type="button" data-temp="${t.id}">Open</button>`}${t.link && (t.state === "open" || t.state === "submitted") ? `<button class="btn g sm" type="button" data-cp="${esc(t.link)}">Copy link</button>${wn && t.state === "open" ? `<a class="btn g sm" target="_blank" rel="noopener" href="https://wa.me/${esc(encodeURIComponent(wn))}?text=${encodeURIComponent(`Please fill in this short form and upload the documents (no sign-up needed): ${t.link}`)}">WhatsApp</a>` : ""}` : ""}</span></div>`).join("")}</div>` : ""}
       ${chatCard()}
       <div class="wpa-card wide"><div class="row sp"><h3>History (${T.length})</h3>${!SHARE && window.WPCrmPdf && T.length ? `<button class="btn g sm" type="button" id="hLog">📄 Share log (PDF)</button>` : ""}</div>${S.log && !SHARE && window.WPCrmPdf ? logBox(T) : ""}<div class="tl">${timelineHtml(T)}</div></div>
-      ${SHARE ? "" : `<div class="wpa-card wide"><div class="row sp"><span class="note">Delete this person and their whole history (intake forms stay in Intake forms).</span><button class="btn red sm" type="button" id="cDel">Delete person</button></div></div>`}</div>`;
+      ${SHARE ? "" : `<div class="wpa-card wide"><div class="row sp"><span class="note">Delete this person and their whole history (intake and temporary forms stay in their own tabs).</span><button class="btn red sm" type="button" id="cDel">Delete person</button></div></div>`}</div>`;
     wireItem();
   }
   const wireType = (f) => { const ty = f.querySelector("select[name=type]"); if (!ty) return;
@@ -606,7 +651,7 @@
     body.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => { S.act = S.act === b.dataset.a ? null : b.dataset.a; drawItem(); const f = $("#aF"); if (f) { const t = f.querySelector("textarea,select,input:not([type=hidden])"); if (t) t.focus(); } });
     const f = $("#aF");
     if (f) {
-      wireType(f); wireLinks(f);
+      wireType(f); wireLinks(f); if (S.act === "temp") wireTemp(f);
       f.querySelector("[data-cancel]").onclick = () => { S.act = null; drawItem(); };
       f.onsubmit = async (e) => {
         e.preventDefault(); const b = Object.fromEntries(new FormData(f)); b.id = c.id; if (b.at) b.at = toIso(b.at); if (f.querySelector(".lks")) b.links = readLinks(f);
@@ -622,6 +667,11 @@
                 confirm(`${stLabel(b.status)}: also mark their ${openT.length} open task${openT.length > 1 ? "s" : ""} as done?\n\n${openT.map((t) => "• " + t.kind + (t.title ? " – " + t.title : "")).join("\n")}`))
               for (const t of openT) await call("task-done", { id: c.id, tid: t.id, done: true });
             return again("Details saved.");
+          }
+          if (S.act === "temp") {
+            const p = tempPick(f); if (!p.blocks.length && !p.docs.length && !p.questions.length && !p.customDocs.length) throw new Error("Tick at least one section or document.");
+            const j = await call("temp", { id: c.id, email: b.email, rcic: b.rcic, message: b.message, days: b.days, send: !!f.send.checked, ...p }); try { await navigator.clipboard.writeText(j.link); } catch (x) {}
+            return again(j.emailed ? `Temporary form emailed to ${b.email} (and link copied).` : "Temporary form ready and link copied. Send it on WhatsApp or by email.");
           }
           if (S.act === "intake") { b.send = !!f.send.checked; const j = await call("intake", b); try { await navigator.clipboard.writeText(j.link); } catch (x) {}
             return again(j.emailed ? `Intake link emailed to ${b.email} (and copied).` : "Intake link created and copied. Send it on WhatsApp or by email."); }
@@ -646,6 +696,7 @@
     body.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => { if (!confirm("Delete this entry from their history?")) return; await call("event-delete", { id: c.id, eid: b.dataset.del }); again("Entry deleted."); });
     body.querySelectorAll("[data-cp]").forEach((b) => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.cp); b.textContent = "Copied ✓"; } catch (x) { prompt("Copy this link:", b.dataset.cp); } });
     body.querySelectorAll("[data-form]").forEach((b) => b.onclick = () => { if (window.WPIntake && window.WPIntake.focus) window.WPIntake.focus(b.dataset.form); const t = document.querySelector('[data-t="intake"]'); if (t) t.click(); });
+    body.querySelectorAll("[data-temp]").forEach((b) => b.onclick = () => { if (window.WPQuick && window.WPQuick.focus) window.WPQuick.focus(b.dataset.temp); const t = document.querySelector('[data-t="quick"]'); if (t) t.click(); });
     if ($("#cDel")) $("#cDel").onclick = async () => { if (!confirm(`Delete ${c.name || "this person"} and their whole history? This can't be undone.`)) return; await call("delete", { id: c.id }); S.act = null; await refresh(); draw(); };
     wireHistory(c);
     wireChat(c);
