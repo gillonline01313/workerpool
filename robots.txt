@@ -1,4 +1,5 @@
 User-agent: *
+# Private or non-ranking paths only. Public tools, draws, NOC pages, jobs and landing pages stay crawlable.
 Disallow: /admin/
 Disallow: /reset/
 Disallow: /leads/

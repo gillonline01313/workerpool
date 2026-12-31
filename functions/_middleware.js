@@ -4,6 +4,7 @@ import { boardHome } from "./_board-home.js";
 import { dispatchPortal } from "./_jobs.js";
 import { fastDb } from "./_dbfast.js";
 import { wantsLog, logPortal } from "./_firm_log.js";
+import { portalFromHost } from "../assets/job-check.js";
 
 export async function onRequest(context) {
   if (context.env && context.env.DB) context.env.DB = fastDb(context.env.DB);   // table and column checks answered from one query
@@ -34,7 +35,24 @@ export async function onRequest(context) {
 // Inline styles only: some pages (e.g. /card/) allow inline styles but no stylesheet files.
 const HOME_BAR = '<nav id="wp-homebar" aria-label="WorkerPool"><style>#wp-homebar{flex:none;display:flex;justify-content:space-between;align-items:center;gap:12px;max-width:1100px;margin:0 auto 10px;padding:8px 2px;font:600 13px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;border-bottom:1px solid rgba(63,122,114,.18)}#wp-homebar a{color:#3f7a72;text-decoration:none;display:inline-flex;align-items:center;gap:6px;padding:4px 2px}#wp-homebar a:hover{text-decoration:underline}@media (prefers-color-scheme:dark){#wp-homebar a{color:#7fbcb2}}@media print{#wp-homebar{display:none}}</style><a href="/"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>WorkerPool home</a><a href="/account/">My services</a></nav>';
 
+async function faviconResponse(context) {
+  const url = new URL(context.request.url);
+  if (url.pathname !== "/favicon.ico" && url.pathname !== "/favicon-ca.ico") return null;
+  if (context.request.method !== "GET" && context.request.method !== "HEAD") return null;
+  const portal = portalFromHost(url.hostname);
+  const asset = portal || url.pathname === "/favicon-ca.ico" ? "/assets/favicon-ca.ico" : "/favicon.ico";
+  if (!context.env?.ASSETS) return null;
+  const file = await context.env.ASSETS.fetch(new URL(asset, url.origin));
+  if (!file.ok) return null;
+  const headers = new Headers(file.headers);
+  headers.set("content-type", "image/x-icon");
+  headers.set("cache-control", "public, max-age=86400");
+  return new Response(context.request.method === "HEAD" ? null : file.body, { status: 200, headers });
+}
+
 async function route(context) {
+  const icon = await faviconResponse(context);
+  if (icon) return icon;
   if (context.request.method === "POST" && context.env?.JOB_ALERT_ADDRESS && context.waitUntil) {
     const url = new URL(context.request.url);
     if (url.hostname === "workerpool.ca" && ["/api/esign/tick","/api/flights/check"].includes(url.pathname)) {

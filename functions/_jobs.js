@@ -531,11 +531,12 @@ export function jobPageResponse(job, portal, pageUrl, homeUrl) {
       <p class="fine">Posted ${escapeHtml(whenMT(job.published_at))}. Scheduled to stay up until ${escapeHtml(whenMT(job.expires_at))}.</p>
     </article>
     <aside class="note">
-      <p><strong>${escapeHtml(portal.name)}</strong> is for ${escapeHtml(portal.audience)}. </p>
+      <p><strong>${escapeHtml(portal.name)}</strong> is for ${escapeHtml(portal.audience)}.</p>
+      <p>${escapeHtml(AUDIENCE_COPY[portal.slug] || "")}</p>
       <p>A posting here is a recruitment record. It is not an LMIA decision. Who operates this board is on the <a href="${escapeHtml(homeUrl)}#about">About</a> page.</p>
     </aside>
   </main>`;
-  const html = layout(portal, homeUrl, `${job.title}${board && loc ? " in " + loc : ""} at ${job.company_name}`, body, jsonLdScript(ld), false, desc, pageUrl);
+  const html = layout(portal, homeUrl, `${job.title}${loc ? " in " + loc : ""}`, body, jsonLdScript(ld), false, desc, pageUrl);
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=120" } });
 }
 
@@ -552,22 +553,38 @@ export function whenMT(iso) {
   catch { return iso; }
 }
 
-const boardColors = {'youth': '#4932a5', 'newcomer': '#00675e', 'aboriginal': '#8b391a', 'jobsforall': '#154c93'};
+const boardColors = { youth: "#D80621", newcomer: "#D80621", aboriginal: "#D80621", jobsforall: "#D80621" };
+const AUDIENCE_COPY = {
+  newcomer: "Newcomer Jobs Pool lists Canadian jobs for newcomers and immigrants. Check the duties, pay and work location on each ad, and confirm any licence or credential the employer asks for before you apply.",
+  youth: "Youth Jobs Pool lists Canadian jobs for people ages 15 to 30. Check hours, start date and how you will get to the work site, including evening or weekend shifts.",
+  aboriginal: "Aboriginal Jobs Pool lists Canadian jobs for First Nations, Inuit and Métis job seekers. Check the work location, travel and accommodation details on each ad before you apply.",
+  jobsforall: "Jobs For All Pool is a national Canadian job board. Compare pay, hours and location, and confirm the work site before you apply or plan a move.",
+};
+function clip(text, max) {
+  const s = String(text || "").replace(/\s+/g, " ").trim();
+  if (s.length <= max) return s;
+  return s.slice(0, max - 1).replace(/\s+\S*$/, "") + "…";
+}
 
 function layout(portal, homeUrl, title, main, ld, noindex, description, canonical) {
-  const desc = description || portal.audience + ". " + portal.name + ", operated by WorkerPool.";
+  const desc = clip(description || portal.audience + ". " + portal.name + ".", 160);
+  const pageTitle = clip(String(title || portal.name).includes(portal.name) ? title : `${title} · ${portal.name}`, 60);
+  const url = canonical || homeUrl;
+  const image = `https://${portal.host}/assets/boards/${portal.slug}.webp`;
   const tools = portalFromHost(new URL(homeUrl, "https://workerpool.ca").hostname) ? '<link rel="stylesheet" href="/assets/board-list.css?v=2"><link rel="stylesheet" href="/assets/board-tools.css?v=3"><script type="module" src="/assets/board-tools.js?v=4"></script>' : "";
+  const og = `<meta property="og:type" content="website"><meta property="og:site_name" content="${escapeHtml(portal.name)}"><meta property="og:locale" content="en_CA"><meta property="og:title" content="${escapeHtml(pageTitle)}"><meta property="og:description" content="${escapeHtml(desc)}"><meta property="og:url" content="${escapeHtml(url)}"><meta property="og:image" content="${escapeHtml(image)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${escapeHtml(pageTitle)}"><meta name="twitter:description" content="${escapeHtml(desc)}"><meta name="twitter:image" content="${escapeHtml(image)}"><link rel="icon" href="/favicon.ico"><link rel="apple-touch-icon" href="/assets/favicon-ca.ico">`;
   return `<!doctype html><html lang="en-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escapeHtml(title)} · ${escapeHtml(portal.name)}</title>
+<title>${escapeHtml(pageTitle)}</title>
 <meta name="description" content="${escapeHtml(desc)}">
 ${canonical ? `<link rel="canonical" href="${escapeHtml(canonical)}">` : ""}
 <meta name="theme-color" content="${boardColors[portal.slug]}">
-${noindex ? `<meta name="robots" content="noindex">` : ""}
-<link rel="stylesheet" href="/assets/job-portal.css?v=14">
+${noindex ? `<meta name="robots" content="noindex,follow">` : ""}
+${og}
+<link rel="stylesheet" href="/assets/job-portal.css?v=15">
 ${tools}${ld || ""}</head><body class="jp" data-mode="portal" data-portal="${escapeHtml(portal.slug)}" data-page="job">
-<header class="bar"><a class="brand" href="${escapeHtml(homeUrl)}"><img src="/assets/boards/workerpool.webp" width="44" height="44" alt=""><span>${escapeHtml(portal.name)}<small>by WorkerPool</small></span></a><a class="ghost" href="${escapeHtml(homeUrl)}#about">About</a><a class="ghost" href="${escapeHtml(homeUrl)}#contact">Contact</a></header>
+<header class="bar"><a class="brand" href="${escapeHtml(homeUrl)}">${escapeHtml(portal.name)}</a><a class="ghost" href="${escapeHtml(homeUrl)}#about">About</a><a class="ghost" href="${escapeHtml(homeUrl)}#contact">Contact</a></header>
 ${main}
-<footer class="foot"><div class="wrap"><p class="foot-brand"><a href="${escapeHtml(homeUrl)}#about"><img src="/assets/wp-mark.svg" width="22" height="22" alt="WorkerPool"></a> <a href="${escapeHtml(homeUrl)}#about">About</a></p><p>${escapeHtml(portal.name)} lists Canadian jobs. Resumes stay private. <a href="${escapeHtml(homeUrl)}#contact">Contact us</a> · <a href="mailto:${escapeHtml(portal.email)}">${escapeHtml(portal.email)}</a> · <a href="https://workerpool.ca/privacy/">Privacy</a> · <a href="https://workerpool.ca/terms/">Terms</a></p></div></footer>
+<footer class="foot"><div class="wrap"><p class="foot-brand"><a href="${escapeHtml(homeUrl)}#about"><img src="/assets/wp-mark.svg" width="22" height="22" alt=""> About</a></p><p>${escapeHtml(portal.name)} lists Canadian jobs. Resumes stay private. <a href="${escapeHtml(homeUrl)}#contact">Contact us</a> · <a href="mailto:${escapeHtml(portal.email)}">${escapeHtml(portal.email)}</a> · <a href="https://workerpool.ca/privacy/">Privacy</a> · <a href="https://workerpool.ca/terms/">Terms</a></p></div></footer>
 <script src="/assets/chat.js?v=10" defer></script>
 <script src="/assets/jn-analytics.js?v=1" defer></script>
 </body></html>`;
@@ -584,7 +601,11 @@ export async function sitemapResponse(env, request, slug, custom) {
     lastmod: String(r.updated || r.published_at || "").slice(0, 10),
   }))];
   // Browse pages with current ads (board domains only)
-  if (custom) for (const loc of await browseSitemapUrls(env, slug)) urls.push({ loc, lastmod: nowIso().slice(0, 10) });
+  if (custom) {
+    for (const loc of await browseSitemapUrls(env, slug)) urls.push({ loc, lastmod: nowIso().slice(0, 10) });
+    const employers = (await env.DB.prepare(`SELECT MIN(id) AS id, MAX(COALESCE(updated, published_at)) AS lastmod FROM jn_jobs WHERE portal_slug = ?1 AND status = 'active' AND expires_at > ?2 GROUP BY employer_id, company_name`).bind(slug, nowIso()).all()).results || [];
+    for (const row of employers) urls.push({ loc: `${origin}/employers/${row.id}`, lastmod: String(row.lastmod || "").slice(0, 10) });
+  }
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
     urls.map((u) => `  <url><loc>${escapeXml(u.loc)}</loc>${u.lastmod ? `<lastmod>${escapeXml(u.lastmod)}</lastmod>` : ""}</url>`).join("\n") + `\n</urlset>\n`;
   return new Response(xml, { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=300" } });

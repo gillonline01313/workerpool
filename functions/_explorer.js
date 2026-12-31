@@ -111,11 +111,18 @@ export function directory(data,params) {
     <h2><a href="${esc(r.url)}">${esc(r.title||r.program)} ↗</a></h2>
     <p>${details.filter(Boolean).map(esc).join(" · ")}</p></article>`;
   }).join("");
+  const desc = study ? "Browse Canadian programs by subject, institution and province. Compare credentials and follow school links." : "Find current Canadian job postings by city, job title or NOC across four WorkerPool boards. Compare wages and apply directly.";
   return `<!doctype html><html lang="en-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>${title} | WorkerPool Canada</title><link rel="canonical" href="${canonical}">
-  <meta name="description" content="${study?"Browse Canadian programs by subject, institution and province. Compare credentials and follow school links.":"Find current Canadian job postings by city, job title or NOC across four WorkerPool boards. Compare wages and apply directly."}">
+  <meta name="description" content="${desc}">
+  <meta property="og:type" content="website"><meta property="og:site_name" content="WorkerPool"><meta property="og:locale" content="en_CA">
+  <meta property="og:title" content="${title}"><meta property="og:description" content="${desc}"><meta property="og:url" content="${canonical}">
+  <meta property="og:image" content="https://workerpool.ca/assets/og.png"><meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="${title}"><meta name="twitter:description" content="${desc}"><meta name="twitter:image" content="https://workerpool.ca/assets/og.png">
+  <link rel="icon" href="/favicon.ico">
   ${query||params.get("province")||params.get("board")||params.has("page")||!cards?'<meta name="robots" content="noindex,follow">':""}
   ${collection(title,canonical,data.items.map(r=>({name:r.title||r.program,url:r.url})))}
+  <script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"WebPage","name":title,"url":canonical,"description":desc,"isPartOf":{"@type":"WebSite","name":"WorkerPool","url":"https://workerpool.ca/"}}).replace(/</g,"\\u003c")}</script>
   <style>body{font:16px/1.5 system-ui;background:#f3f7f6;color:#152b30;margin:auto;max-width:920px;padding:20px}a,small{color:#23665d;font-weight:650}
   nav,form{display:flex;gap:14px;flex-wrap:wrap;align-items:center}nav{margin-bottom:24px}nav a:first-child{margin-right:auto}h1{line-height:1.1;font-size:clamp(32px,6vw,52px)}
   form,article{padding:18px;background:white;border-radius:18px;border:1px solid #d4e3de;margin:14px 0}h2,p{margin:6px 0}h2{font-size:20px}
@@ -128,6 +135,6 @@ export function directory(data,params) {
   ${cards||'<p>No matches. Try a shorter keyword or <a href="'+canonical+'">clear filters</a>.</p>'}
   ${data.nextPage?`<a href="${esc(next.href)}">Next results →</a>`:""}
   <h2>Explore WorkerPool</h2><nav>${boards.map(b=>`<a href="https://${b.host}/">${b.name}</a>`).join("")}</nav>
-  <nav><a href="/tools/calculators/express-entry/">CRS calculator</a><a href="/draws/express-entry/">Express Entry draws</a><a href="/privacy/">Privacy</a></nav></main>
+  <nav><a href="/lmia-jobs/">LMIA jobs</a><a href="/alberta-jobs/">Alberta jobs</a><a href="/newcomer-jobs/">Newcomer jobs</a><a href="/tools/calculators/express-entry/">CRS calculator</a><a href="/draws/express-entry/">Express Entry draws</a><a href="/privacy/">Privacy</a></nav></main>
   <script>window.WPA_PAGE="explorer"</script><script src="/assets/wpa.js" defer></script></body></html>`;
 }

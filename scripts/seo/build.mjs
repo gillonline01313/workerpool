@@ -235,20 +235,21 @@ function noc26NewPage(c) {
 // Public pages for the sitemap: [path, lastmod, changefreq, priority]. Private pages (admin, intake, chat, review…) stay out.
 const TODAY = new Date().toISOString().slice(0, 10);
 const STATIC = [
-  ["/", "2026-12-11", "weekly", "1.0"], ["/apply/", "2026-10-25", "monthly", "0.8"], ["/tools/", "2026-12-11", "monthly", "0.9"],
-  ["/tools/calculators/", "2026-12-11", "monthly", "0.9"], ["/tools/calculators/express-entry/", "2026-12-11", "monthly", "0.9"],
+  ["/", "2026-12-31", "weekly", "1.0"], ["/apply/", "2026-10-25", "monthly", "0.8"], ["/tools/", "2026-12-31", "monthly", "0.9"],
+  ["/tools/calculators/", "2026-12-11", "monthly", "0.9"], ["/tools/calculators/express-entry/", "2026-12-31", "monthly", "0.9"],
   ...["bc", "alberta", "saskatchewan", "manitoba", "ontario", "nova-scotia", "new-brunswick", "pei", "newfoundland", "yukon", "northwest-territories", "rcip", "fcip"]
     .map((s) => [`/tools/calculators/${s}/`, "2026-12-11", "monthly", "0.8"]),
   ["/tools/bc/", "2026-12-11", "monthly", "0.7"], ["/tools/ab/", "2026-12-11", "monthly", "0.7"], ["/tools/mb/", "2026-12-11", "monthly", "0.7"],
   ["/tools/profile-scanner/", "2026-12-11", "monthly", "0.9"], ["/tools/noc-scanner/", "2026-12-11", "weekly", "0.8"],
-  ["/tools/noc/", "2026-12-11", "monthly", "0.8"], ["/tools/wages/", "2026-12-11", "monthly", "0.8"], ["/tools/flights/", "2026-12-11", "weekly", "0.7"],
-  ["/express-entry-2026/", "2026-10-25", "weekly", "0.9"], ["/student-pool/", "2026-11-02", "monthly", "0.8"],
-  ["/explore/", null, "daily", "0.9"], ["/explore/?kind=study", null, "weekly", "0.8"],
-  ["/forum/", null, "daily", "0.7"], ["/news/", null, "daily", "0.7"],
+  ["/tools/noc/", "2026-12-11", "monthly", "0.8"], ["/tools/wages/", "2026-12-31", "monthly", "0.9"], ["/tools/flights/", "2026-12-11", "weekly", "0.7"],
+  ["/express-entry-2026/", "2026-12-31", "weekly", "0.9"], ["/student-pool/", "2026-11-02", "monthly", "0.8"],
+  ["/explore/", "2026-12-31", "daily", "0.9"], ["/job-network/", "2026-12-31", "weekly", "0.8"],
+  ["/lmia-jobs/", "2026-12-31", "weekly", "0.8"], ["/alberta-jobs/", "2026-12-31", "weekly", "0.8"], ["/newcomer-jobs/", "2026-12-31", "weekly", "0.8"],
+  ["/forum/", "2026-12-31", "daily", "0.7"], ["/news/", "2026-12-31", "daily", "0.7"],
   ["/partners/", "2026-12-11", "monthly", "0.6"], ["/esign/", "2026-12-11", "monthly", "0.5"], ["/esign/verify/", "2026-12-11", "yearly", "0.3"],
   ["/b2b/", "2026-10-25", "monthly", "0.5"], ["/privacy/", "2026-10-25", "yearly", "0.3"], ["/terms/", "2026-10-25", "yearly", "0.3"],
   ["/about/", "2026-12-11", "yearly", "0.5"],
-  ["/pr-by-job/", "2026-12-11", "monthly", "0.8"], ["/noc-2026/", "2026-12-14", "weekly", "0.9"], ["/pnp-by-noc/", "2026-12-11", "monthly", "0.8"], ["/low-crs-options/", "2026-12-11", "monthly", "0.8"],
+  ["/pr-by-job/", "2026-12-31", "monthly", "0.8"], ["/noc-2026/", "2026-12-14", "weekly", "0.9"], ["/pnp-by-noc/", "2026-12-31", "monthly", "0.8"], ["/low-crs-options/", "2026-12-31", "monthly", "0.8"],
 ];
 
 function sitemap() {

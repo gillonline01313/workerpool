@@ -25,6 +25,13 @@ const TYPES = {
 const FOR = {
   youth: "for youth ages 15 to 30", newcomer: "for newcomers to Canada", aboriginal: "for First Nations, Inuit and Métis job seekers", jobsforall: "across Canada",
 };
+const AUDIENCE = {
+  newcomer: "If you trained outside Canada, search by the duties you performed. Canadian employers may use a different job title for the same work. Check whether a provincial licence is required before you apply.",
+  youth: "Read the hours, start date and experience requested on each ad. For a first job, school projects, volunteer work and team responsibilities can show the same skills.",
+  aboriginal: "Confirm the work site, travel and accommodation on each ad. Local First Nations, Inuit and Métis employment offices can also help with training and applications.",
+  jobsforall: "Compare hourly pay and guaranteed weekly hours, then check local transport and housing if the job is in another city.",
+};
+const clipDesc = (s) => { const t = String(s || "").replace(/\s+/g, " ").trim(); return t.length <= 160 ? t : t.slice(0, 159).replace(/\s+\S*$/, "") + "…"; };
 
 export function matchBrowse(pathname) {
   const p = String(pathname || "").replace(/\/+$/, "") + "/";
@@ -77,7 +84,7 @@ export async function browsePage(env, slug, route, layout) {
     path = "/browse/";
     title = `Browse jobs ${FOR[slug]}`;
     h1 = "Browse jobs";
-    intro = `${f.total} current job${f.total === 1 ? "" : "s"} on ${portal.name}, by province, city, job type and occupation.`;
+    intro = `${f.total} current job${f.total === 1 ? "" : "s"} on ${portal.name}, ${FOR[slug]}. Browse by province, city, job type and occupation.`;
     crumbs.push(["Browse jobs", origin + path]);
     const sections = [
       ["By province", linkList(f.provinces, (p) => provPath(p.code), (p) => p.name)],
@@ -106,10 +113,10 @@ export async function browsePage(env, slug, route, layout) {
       binds.push(...names);
       path = cityPath(route.prov, cityName);
       crumbs.push([cityName, origin + path]);
-      title = `Jobs in ${cityName}, ${pname} ${FOR[slug]}`;
+      title = `${cityName} jobs ${FOR[slug]}`;
       h1 = `Jobs in ${cityName}, ${pname}`;
     } else {
-      title = `Jobs in ${pname} ${FOR[slug]}`;
+      title = `${pname} jobs ${FOR[slug]}`;
       h1 = `Jobs in ${pname}`;
       related = linkList(f.cities.filter((c) => c.code === route.prov), (c) => cityPath(c.code, c.city), (c) => c.city);
       if (related) related = `<section><h2>Cities in ${esc(pname)}</h2>${related}</section>`;
@@ -128,7 +135,7 @@ export async function browsePage(env, slug, route, layout) {
     const o = f.nocs.find((x) => x.noc === route.noc);
     where = "noc = ?3"; binds = [route.noc]; path = `/occupation/${route.noc}/`;
     const name = o ? o.title : `NOC ${route.noc}`;
-    title = `${name} jobs (NOC ${route.noc}) ${FOR[slug]}`;
+    title = `${name} jobs ${FOR[slug]}`;
     h1 = `${name} jobs`;
     crumbs.push(["Browse jobs", origin + "/browse/"], [`${name} (NOC ${route.noc})`, origin + path]);
     const others = linkList(f.nocs.filter((x) => x.noc !== route.noc).slice(0, 30), (x) => `/occupation/${x.noc}/`, (x) => x.title);
@@ -136,15 +143,19 @@ export async function browsePage(env, slug, route, layout) {
   }
 
   const jobs = (await env.DB.prepare(`SELECT ${COLS} FROM jn_jobs WHERE ${base} AND ${where} ORDER BY published_at DESC, id LIMIT 100`).bind(...baseBinds, ...binds).all()).results || [];
-  intro = jobs.length
-    ? `${jobs.length} current job${jobs.length === 1 ? "" : "s"} on ${portal.name}, ${FOR[slug]}. Each ad shows the employer, pay, hours and how to apply.`
-    : `There are no current jobs here on ${portal.name}. New jobs are added every week: browse other places and job types below, or set up an email alert on the home page.`;
+  const n = jobs.length;
+  intro = n
+    ? `${n} current ${h1.toLowerCase()} on ${portal.name}, ${FOR[slug]}. Each ad lists the employer, pay, hours and how to apply.`
+    : `There are no current jobs here on ${portal.name}. Browse other places and job types below, or set up an email alert on the home page.`;
+  const about = AUDIENCE[slug] || "";
   const main = `<main class="wrap browse"><p class="crumb">${crumbs.map(([n, u], i) => i === crumbs.length - 1 ? esc(n) : `<a href="${esc(u)}">${esc(n)}</a>`).join(" › ")}</p>
     <h1>${esc(h1)}</h1><p class="lead">${esc(intro)}</p>
+    ${about ? `<p>${esc(about)}</p>` : ""}
     ${jobs.length ? `<div class="cards">${jobs.map(listingCard).join("")}</div>` : ""}
     ${related}
     <p><a href="/browse/">All browse pages</a> · <a class="btn" href="${esc(home)}#post">Hiring? Post a job</a></p></main>`;
-  return page(layout, portal, home, title, main, crumbs, jobs.map((j) => ({ name: [j.title, j.city, j.province].filter(Boolean).join(" · "), url: `${origin}/jobs/${encodeURIComponent(j.id)}` })), !jobs.length, intro, origin + path);
+  const desc = clipDesc(`${h1} ${FOR[slug]}. ${n} current opening${n === 1 ? "" : "s"} on ${portal.name}, with pay, hours and how to apply.`);
+  return page(layout, portal, home, title, main, crumbs, jobs.map((j) => ({ name: [j.title, j.city, j.province].filter(Boolean).join(" · "), url: `${origin}/jobs/${encodeURIComponent(j.id)}` })), n < 2, desc, origin + path);
 }
 
 function page(layout, portal, home, title, main, crumbs, items, noindex, description, canonical) {
@@ -162,8 +173,8 @@ export async function browseSitemapUrls(env, slug) {
   const f = await facets(env, slug);
   if (!f.total) return [];
   return [`${origin}/browse/`,
-    ...f.provinces.map((p) => origin + provPath(p.code)),
-    ...f.cities.map((c) => origin + cityPath(c.code, c.city)),
-    ...f.types.map((t) => `${origin}/job-type/${t.key}/`),
-    ...f.nocs.map((o) => `${origin}/occupation/${o.noc}/`)];
+    ...f.provinces.filter((p) => p.n >= 2).map((p) => origin + provPath(p.code)),
+    ...f.cities.filter((c) => c.n >= 2).map((c) => origin + cityPath(c.code, c.city)),
+    ...f.types.filter((t) => t.n >= 2).map((t) => `${origin}/job-type/${t.key}/`),
+    ...f.nocs.filter((o) => o.n >= 2).map((o) => `${origin}/occupation/${o.noc}/`)];
 }

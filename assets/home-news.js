@@ -48,6 +48,7 @@ function show(item, more) {
   flash.querySelector(".newsActions").replaceChildren(...links);
   flash.querySelector(".nwMore").replaceChildren(...more.map((it) => { const li = document.createElement("li"); const a = row(it); if (it === notice) a.href = "/news/"; li.append(a); return li; }));
   flash.hidden = false;
+  flash.classList.add("nwReady");
 }
 function row(item, cls) {
   const a = document.createElement("a");
@@ -67,6 +68,7 @@ async function headlines() {
   const all = (main ? [main] : []).concat(items).sort((a, b) => (Date.parse(b.created) || 0) - (Date.parse(a.created) || 0));
   if (!main && !mainSet && Date.parse(notice.created) > (Date.parse(all[0]?.created) || 0) && Date.now() - Date.parse(notice.created) < 7 * 864e5) all.unshift(notice);
   if (all[0]) show(all[0], all.slice(1, 4));
+  list.replaceChildren();
   for (const item of all.slice(0, 4)) list.append(item === notice ? (() => { const a = row(notice); a.href = "/news/"; return a; })() : row(item, item.id === "main" ? "newsMain" : ""));
 }
 headlines().catch(() => { show(notice, []); });

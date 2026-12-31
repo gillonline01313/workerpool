@@ -33,9 +33,9 @@ open(f"{CALC}/data/rcip-bc.js", "w").write(
 # ---------------------------------------------------------------- calculators
 # slug, group, short name, title, h1, intro, spec file, extra scripts before the spec, tag (points|eligibility)
 C = [
-    ("express-entry", "federal", "Express Entry (CRS)", "Express Entry CRS Calculator 2026",
+    ("express-entry", "federal", "Express Entry (CRS)", "Express Entry CRS Calculator",
      "Express Entry CRS calculator",
-     "Your full Comprehensive Ranking System score under the current rules and the November 3, 2026 rules (high-wage occupation and job offer points), plus the Federal Skilled Worker 67-point grid, program eligibility and proof of funds.",
+     "Free Express Entry calculator: CRS score under current and November 2026 rules, FSW 67 points, CEC/FSW/FST eligibility and proof of funds.",
      "express-entry", ["data/hw-noc.js"], "points", "Full CRS out of 1,200, FSW 67 points, CEC / FSW / FST eligibility and proof of funds"),
     ("bc", "provinces", "British Columbia: BC PNP (SIRS)", "BC PNP SIRS Calculator 2026",
      "BC PNP SIRS calculator", "Your Skills Immigration Registration System score out of 200: directly related experience, education, language, wage and area of employment.",
