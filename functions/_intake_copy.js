@@ -5,6 +5,7 @@
 // other. The new form keeps marks of what was copied (intakes.copied), so the client sees "Copied" on those and
 // "Still needed" on the rest, and is asked to check each copied section.
 // Partner firms' forms are left out: each of those is paid for and belongs to the firm.
+import { realEmail } from "./_noemail.js";
 import { FORMS, FORM_V, formOf, upgradeIntake, missing, progress, applicantName, sectionOn, fieldOn } from "../assets/intake-config.js";
 
 export const COPY_DAYS = 183;                    // only a file from the last 6 months can be copied
@@ -160,7 +161,7 @@ async function plan(env, src, to, fk, b) {
   const dPick = Array.isArray(b.docs) ? new Set(b.docs.map(String)) : new Set(docs.filter((d) => d.on).map((d) => d.id));
   const out = copyAnswers(sForm, sData, tForm, tData, sPick);
   // a new form knows the account's email and phone, like one the client starts
-  if (!to) { const u = await env.DB.prepare(`SELECT email, phone FROM users WHERE id = ?1`).bind(src.user_id).first() || {}; out.data.contact = { ...(out.data.contact || {}) }; for (const k of ["email", "phone"]) if (!full(out.data.contact[k]) && u[k]) out.data.contact[k] = u[k]; }
+  if (!to) { const u = await env.DB.prepare(`SELECT email, phone FROM users WHERE id = ?1`).bind(src.user_id).first() || {}; u.email = realEmail(u.email); out.data.contact = { ...(out.data.contact || {}) }; for (const k of ["email", "phone"]) if (!full(out.data.contact[k]) && u[k]) out.data.contact[k] = u[k]; }
   const take = docs.filter((d) => dPick.has(d.id)), keys = new Set([...have, ...take.map((d) => d.k)]), left = missing(tForm, out.data, keys);
   return { tForm, sForm, out, take, keys, left, view: { ok: true, from: brief(src), to: to ? to.id : null, form_key: tRow.form_key, form: tForm.name,
     same: to ? sameApplicant(sData, tData) : true, secs, docs: docs.map(({ _, ...d }) => d), not_on: [...new Set(notOn)],
@@ -225,7 +226,7 @@ export async function copyRoutes(env, route, b, h) {
   if (b.email) {
     const u = await env.DB.prepare(`SELECT name, email FROM users WHERE id = ?1`).bind(src.user_id).first(), who = applicantName(P.out.data);
     const info = left.filter((x) => !x.startsWith("Document: ")).length, dl = left.filter((x) => x.startsWith("Document: ")).map((x) => x.slice(10));
-    if (u && u.email) emailed = await h.send(rcic, u.email, `Your ${P.tForm.name} form: only a few things left`,
+    if (u && realEmail(u.email)) emailed = await h.send(rcic, u.email, `Your ${P.tForm.name} form: only a few things left`,
       `Hi ${String(u.name || "").split(" ")[0] || "there"},\n\nWe started your ${P.tForm.name} form${who && who !== u.name ? ` (applicant: ${who})` : ""} with the information${done.length ? " and documents" : ""} you gave us for ${P.sForm.name}, so you don't have to enter everything again.\n\nPlease sign in and:\n  1. Check the copied answers and change anything that is different now.\n  2. ${info ? `Answer the ${info} question${info === 1 ? "" : "s"} marked "Still needed".` : "Look over the form: every required question has an answer."}${dl.length ? `\n  3. Upload these documents:\n${dl.map((x) => "       - " + x).join("\n")}` : ""}\n\nOpen your form:\n${link}\n\nIf you don't want your earlier information or documents used for this application, reply to this email and we will remove them.\n\nWorkerPool`);
   }
   return json({ ok: true, id, link, answers: P.view.answers, files: done.length, failed, progress: pct, left: left.length, emailed });

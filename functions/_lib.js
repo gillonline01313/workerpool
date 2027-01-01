@@ -1,8 +1,9 @@
+import { noEmail, hideStandIn } from "./_noemail.js";
 import { rcicCopy, rcicAlert, rcicEmail, resendPost } from "./_rcic.js";
 export const json = (o, status = 200) =>
-  new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  new Response(hideStandIn(JSON.stringify(o) ?? ""), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 export const str = (v, n) => (typeof v === "string" ? v.trim().slice(0, n) : "");
-export const isEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+export const isEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && !noEmail(e);
 export async function readJson(request, max) {
   const raw = await request.text();
   if (raw.length > max) return null;
@@ -75,7 +76,7 @@ export const publicUser = (u) => ({ name: u.name, email: u.email, phone: u.phone
 export async function sendEmail(env, to, subject, text, replyTo, opts = {}) {
   // a notice about a client: the file's RCIC gets it too, whatever happens to WorkerPool's own (functions/_rcic.js)
   const alertRcic = async () => { if (opts.rcAlert) await rcicAlert(env, opts.rcAlert, { client: replyTo, subject, text }).catch(() => {}); };
-  if (!env.RESEND_API_KEY || !to) { await alertRcic(); return false; }
+  if (!env.RESEND_API_KEY || !to || noEmail(to)) { await alertRcic(); return false; }
   // opts.replyTo wins: replies to emails sent as an RCIC go to info@ and the RCIC (functions/_rcic.js)
   let reply = [opts.replyTo, replyTo, env.REPLY_TO, env.ADMIN_EMAIL].map((e) => [].concat(e || []).filter((x) => isEmail(x) && x !== to)).find((l) => l.length) || [env.REPLY_TO || env.ADMIN_EMAIL].filter(Boolean);
   // answering the client from a notice keeps the RCIC on it

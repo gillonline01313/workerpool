@@ -1,5 +1,6 @@
 // Builds a client's "complete file": one ZIP with an application summary PDF and every uploaded document,
 // in numbered folders that follow the form's checklist. No outside libraries.
+import { realEmail } from "./_noemail.js";
 import { formOf, sectionOn, fieldOn, applicantName, missing, catalogEntry, KEEP_DAYS } from "../assets/intake-config.js";
 
 export const FINAL_MAX = 95 * 1024 * 1024;   // keeps the build inside a Worker's memory
@@ -101,13 +102,14 @@ const safe = (s) => String(s || "file").replace(/[\\/:*?"<>|]+/g, "_").replace(/
 // What goes in a complete file: the summary PDF and each document's place in the checklist order.
 // Shared by the ZIP download and "Send to Google Drive".
 export function planCompleteFile(row, docs, acct, extra) {
+  acct = { ...acct, email: realEmail(acct.email) };
   const form = formOf(row, extra);
   if (!form) throw new Error("Unknown form.");
   const data = row.data || {}, name = applicantName(data) || acct.name || "Applicant";
   const when = (t) => (t ? new Date(t).toLocaleString("en-CA", { timeZone: "America/Edmonton", dateStyle: "medium", timeStyle: "short" }) : "-");
   const B = [
     { t: "title", a: name },
-    { t: "sub", a: `${form.name} - complete submitted file prepared by WorkerPool on ${when(new Date().toISOString())} (Edmonton time). Submitted ${when(row.resubmitted || row.submitted)}; Account: ${acct.name}, ${acct.email}, ${acct.phone}.` },
+    { t: "sub", a: `${form.name} - complete submitted file prepared by WorkerPool on ${when(new Date().toISOString())} (Edmonton time). Submitted ${when(row.resubmitted || row.submitted)}; Account: ${[acct.name, acct.email, acct.phone].filter(Boolean).join(", ")}.` },
     { t: "p", a: row.partner_firm ? `Prepared for ${row.partner_firm}. It contains every answer the client gave and every document they uploaded. Confidential client information.` : "Keep this file for your records. It contains the answers you gave and every document you uploaded. Uploaded documents are destroyed from WorkerPool once your file is complete." },
   ];
   for (const s of form.sections) {
@@ -148,6 +150,7 @@ export async function buildCompleteFile(env, row, docs, acct, extra) {
 // Machine-readable copy of the answers for "Send to Google Drive": every answer with its question label,
 // the document checklist with the files uploaded against each item, and what is still missing.
 export function answersJson(row, docs, acct, extra, plan) {
+  acct = { ...acct, email: realEmail(acct.email) };
   const form = plan.form, data = row.data || {};
   const cat = catalogEntry(row.form_key) || {};
   const sections = [];

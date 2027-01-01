@@ -12,6 +12,7 @@
 //              goes to the client, with WorkerPool copied; WorkerPool can answer from the tool instead.
 // sendEmail (functions/_lib.js) does both by itself: asRcic sets opts.rcCopy, noticeFrom (functions/_ptools.js) sets
 // opts.rcAlert. Code that calls Resend itself calls them directly.
+import { noEmail, hideStandIn } from "./_noemail.js";
 
 let ready = false;
 // rcic_profiles is the one list of RCICs (managed in Final review and Intake forms); rcic_id columns on the files that can have one.
@@ -73,6 +74,12 @@ export function withoutAdmin(text) {
 // Resend takes a few emails a second and an RCIC's copy goes right after the client's email: when it says "too many", wait and try again.
 export async function resendPost(init) {
   let r;
+  if (String(init.body || "").includes("no-email.invalid")) {   // a client with no email (functions/_noemail.js): nothing goes to or names the stand-in
+    const m = JSON.parse(init.body), list = (v) => [].concat(v || []).filter((x) => !noEmail(x));
+    if (!(m.to = list(m.to)).length) return new Response("{}", { status: 422 });
+    if (m.reply_to) { m.reply_to = list(m.reply_to); if (!m.reply_to.length) delete m.reply_to; }
+    init = { ...init, body: hideStandIn(JSON.stringify(m), "no email") };
+  }
   for (let i = 0; i < 4; i++) { if (i) await new Promise((ok) => setTimeout(ok, 1100)); r = await fetch("https://api.resend.com/emails", init); if (r.status !== 429) break; }
   return r;
 }
@@ -99,7 +106,7 @@ export async function rcicCopy(env, rc, { to, subject, text, attachments, sendAt
 // client: the client's address, so the RCIC can answer them by replying.
 export async function rcicAlert(env, rc, { client, subject, text }) {
   const me = rcicEmail(rc); if (!env.RESEND_API_KEY || !me) return { ok: false };
-  const c = [].concat(client || []).find((x) => rcicEmail({ email: x }) && !same(x, me));
+  const c = [].concat(client || []).find((x) => !noEmail(x) && rcicEmail({ email: x }) && !same(x, me));
   return post(env, rc, { subject, reply_to: c ? [c, HUB(env)] : HUB(env),
     text: `${hideLinks(env, withoutAdmin(text))}\n\n--------------------\n${c ? `To answer, reply to this email: it goes to ${c}, with WorkerPool copied. If you leave it, WorkerPool can answer from the file.` : "WorkerPool has this too. A reply to this email goes to WorkerPool."}` });
 }

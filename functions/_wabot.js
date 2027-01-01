@@ -20,6 +20,7 @@ import { ensureIntake } from "./_partners.js";
 import { ensureLive } from "./_intake_live.js";
 import { rcicGet, rcicAlert, rcicTables } from "./_rcic.js";
 import { fileCheck, isEmail, randomToken } from "./_lib.js";
+import { noEmail, giveEmail } from "./_noemail.js";
 import { alert, tgApi } from "./_telegram.js";
 
 export const GRAPH = "https://graph.facebook.com/v25.0";
@@ -177,7 +178,7 @@ function say(step, ctx) {
   if (step.t === "doc") return { text: `📎 Please send: *${step.d.l}*${step.d.h ? `\n${step.d.h}` : ""}\n\nPDF or clear photo, up to 10 MB each. When all pages are sent, reply DONE. If you don't have it, reply SKIP.` };
   if (step.t === "which") return { text: `Got your file. Which document is it?\n\n${step.list.map((d, i) => `${i + 1}. ${cut(d.l, step.list.length > 20 ? 60 : 90)}`).join("\n")}\n${step.list.length + 1}. Something else\n\nReply with the number.` };
   const miss = missing(spec, data, new Set(docs.map((d) => d.doc_key)));
-  if (form.intake) return { text: `That's everything I need to ask.${miss.length ? ` ${miss.length} item${miss.length === 1 ? " was" : "s were"} skipped; you can send ${miss.length === 1 ? "it" : "them"} later.` : ""}\n\nTo check or change anything, open your form: ${site(ctx.env)}/intake/?o=${form.id}\nSign in with ${form.email}. If you never set a password, tap Forgot password.\n\n${CONSENT_TEXT}\n\nKeep a copy of your complete file?\n• Keep a copy: ${KEEP_TEXT[1]}\n• Don't keep: ${KEEP_TEXT[0]}\n\nDo you agree, and shall I send it to ${boss(rc)} now?`, choices: ch(KEEP) };
+  if (form.intake) return { text: `That's everything I need to ask.${miss.length ? ` ${miss.length} item${miss.length === 1 ? " was" : "s were"} skipped; you can send ${miss.length === 1 ? "it" : "them"} later.` : ""}\n\n${noEmail(form.email) ? "To fix your last answer, reply BACK. To change anything else, choose Not yet and write it here." : `To check or change anything, open your form: ${site(ctx.env)}/intake/?o=${form.id}\nSign in with ${form.email}. If you never set a password, tap Forgot password.`}\n\n${CONSENT_TEXT}\n\nKeep a copy of your complete file?\n• Keep a copy: ${KEEP_TEXT[1]}\n• Don't keep: ${KEEP_TEXT[0]}\n\nDo you agree, and shall I send it to ${boss(rc)} now?`, choices: ch(KEEP) };
   return { text: `That's everything I need to ask.${miss.length ? ` ${miss.length} item${miss.length === 1 ? " was" : "s were"} skipped; you can send ${miss.length === 1 ? "it" : "them"} later.` : ""}\n\nTo check or change anything, open your form: ${site(ctx.env)}/q/${form.token}\n\n${QUICK_CONSENT}\n\nSend it to ${boss(rc)} now?`, choices: ch(["Confirm and send", "Not yet"]) };
 }
 
@@ -434,6 +435,10 @@ export async function onMessage(env, m, profile, s) {
   if (step.t === "confirm" && f.intake && low !== "back") {
     const i = tap ? +tap.slice(-1) : /^[123]$/.test(text) ? +text - 1 : /^(not yet|no)$/.test(low) ? 2 : KEEP.findIndex((x) => x.toLowerCase() === low);
     if (i < 0) return /^(confirm|send)/.test(low) || YES.test(text) ? askNext(env, chat, "Please choose whether we keep a copy:", s) : bad("Please reply 1 to send and keep a copy, 2 to send without keeping a copy, or 3 for not yet.");
+    if (i === 2 && noEmail(f.email)) {   // no email, so no web page to change it on: a person helps, then presses Resume
+      chat.state = "paused"; await flag(env, chat, ctx, "The client wants to check or change something before sending the form. When it's done, press Resume assistant.");
+      await saveChat(env, chat); return waSend(env, chat, `OK, nothing was sent. Write here what you'd like to change and ${boss(ctx.rc)} will help.`, { s });
+    }
     if (i === 2) return waSend(env, chat, "OK. Change anything with the link above, then reply CONFIRM when you're ready.", { s });
     const j = await sendIn(env, f, i === 0 ? "yes" : "no");
     if (!j.ok) return waSend(env, chat, j.error || "Something went wrong. Please try again.", { s });
@@ -472,6 +477,7 @@ export async function onMessage(env, m, profile, s) {
     target[fld.k] = f.intake && fld.t === "cb" ? a.v === "Yes" : a.v;   // a regular form's tick boxes are true or false
   }
   const j = await put(); if (!j.ok) return waSend(env, chat, j.error || "I couldn't save that. Please send it again.", { s });
+  if (f.intake && noEmail(f.email) && step.key === "contact||email" && target.email) await giveEmail(env, f.user.id, target.email);   // emails and the web page work from now on
   st.last = step.key; st.bad = 0;
   return askNext(env, chat, "", s);
 }
