@@ -11,7 +11,9 @@ const prepare = (sql) => { let v = []; const nums = () => { const n = Math.max(0
   const st = { bind(...a) { v = a; return st; }, async all() { nums(); return { results: db.prepare(sql).all(...v) }; }, async first() { nums(); return db.prepare(sql).get(...v) || null; }, async run() { nums(); return { meta: { changes: Number(db.prepare(sql).run(...v).changes) } }; } }; return st; };
 const env = { ADMIN_KEY: KEY, RESEND_API_KEY: "x", DB: { prepare, async batch(l) { for (const s of l) await s.run(); } },
   RESUMES: { async put(k, b) { files.set(k, b); }, async get(k) { const b = files.get(k); return b ? { body: b, async arrayBuffer() { return b; } } : null; }, async delete(k) { files.delete(k); } } };
+await (await import("../functions/_partners.js")).ensureIntake(env);   // the live database has the intake tables already
 const sent = [], mails = [], tgOut = []; const PDF = new TextEncoder().encode("%PDF-1.4 test file");
+db.exec("CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT, phone TEXT, pass_hash TEXT NOT NULL, created TEXT, step TEXT, profile TEXT, fail_count INTEGER DEFAULT 0, locked_until TEXT DEFAULT '')");
 globalThis.fetch = async (u, o = {}) => { u = String(u); const J = (x, s = 200) => new Response(JSON.stringify(x), { status: s });
   if (u.endsWith("/messages")) { sent.push(JSON.parse(o.body)); return J({ messages: [{ id: "out" + sent.length }] }); }
   if (u.includes("display_phone_number")) return o.headers.Authorization === "Bearer good" ? J({ display_phone_number: "+1 780-555-0100", verified_name: "WP" }) : J({ error: { message: "bad token" } }, 401);
@@ -144,6 +146,64 @@ test("Telegram: files, voice notes, sending, replying after a day", async () => 
 });
 test("Telegram: every question's button fits Telegram's 64 bytes, or falls back to numbers", async () => {
   const { tgPayload } = await import("../functions/_wabot.js"); const p = tgPayload("1", "Q", [["k".repeat(70), "A"], ["b", "B"]]); assert.ok(!p.reply_markup); assert.match(p.text, /1\. A/);
+});
+/* ---------- regular intake forms ---------- */
+const { onRequest: intakeApi } = await import("../functions/api/intake/[[path]].js");
+const { formOf, missing: missingOf } = await import("../assets/intake-config.js");
+const ik = (p, b) => req(intakeApi, "intake", p, b), irow = (id) => db.prepare("SELECT * FROM intakes WHERE id = ?").get(id), fid = (c) => chat(c).form_id;
+// answers every question by its type until the last one, over Telegram as chat user `u`
+async function fill(cid, u, { upto = 900, docs = 2 } = {}) {
+  let sentDocs = 0, hist = [];
+  for (let i = 0; i < upto && chat(cid).state === "active"; i++) {
+    const cur = JSON.parse(chat(cid).st).cur || ""; hist.push(cur);
+    assert.ok(hist.filter((x) => x === cur).length < 6, "asked again and again: " + cur + " / " + tl().text);
+    if (cur === "confirm") return hist;
+    const p = (k) => say(k, { id: u });
+    if (cur === "agree") { await p("yes"); continue; }
+    if (cur.startsWith("more|")) { await p("no"); continue; }
+    if (cur.startsWith("doc|")) { if (sentDocs++ < docs) { await p({ document: { file_id: "ok", file_name: "d.pdf", mime_type: "application/pdf", file_size: 18 } }); await p("done"); } else await p("skip"); continue; }
+    const a = irow(fid(cid)), [sid, , k] = cur.split("|"), fld = formOf(a).sections.find((s) => s.id === sid).fields.find((f) => f.k === k);
+    await p(fld.t === "s" ? fld.o[0] : { yn: "no", cb: "yes", d: "5 May 2024", e: "x@example.com", p: "+1 780 555 0199", n: "3", c: "India" }[fld.t] || "Kaur");
+  }
+  return hist;
+}
+test("regular forms: a new one for a client without an account, asked to the end and sent in", async () => {
+  assert.equal((await api("create", { new: { f: "eta", name: "Noor Gill", email: "bad" } })).s, 400); assert.equal((await api("create", { new: { f: "nope", name: "N", email: "n@example.com" } })).s, 400);
+  const r = await api("create", { new: { f: "eta", name: "Noor Gill", email: "Noor@example.com", phone: "+17805550111", rcic: "r1" } }); assert.equal(r.s, 200, r.error);
+  const a = irow(fid(r.id)); assert.equal(a.rcic_id, "r1"); assert.equal(a.status, "draft"); assert.equal(db.prepare("SELECT email FROM users WHERE id = ?").get(a.user_id).email, "noor@example.com");
+  await say("/start " + chat(r.id).code, { id: 701 }); assert.match(tl().text, /assistant for Rita Sample/); assert.match(tl().text, /long form/);
+  await fill(r.id, 701); assert.match(tl().text, /\/intake\/\?o=/); assert.match(tl().text, /permanently destroy/);
+  const b = irow(a.id), d = JSON.parse(b.data); assert.strictEqual(d.declare.consent, true); assert.ok(db.prepare("SELECT COUNT(*) n FROM intake_docs WHERE intake_id = ?").get(a.id).n >= 1); assert.equal(b.status, "draft");
+  await say("yes", { id: 701 }); assert.match(tl().text, /whether we keep a copy/); assert.equal(irow(a.id).status, "draft");
+  const m = mails.length; await say("2", { id: 701 }); const c = irow(a.id); assert.equal(c.status, "submitted"); assert.equal(c.keep_file, 0); assert.match(c.consent_text, /Keep a copy: No/); assert.equal(chat(r.id).state, "finished");
+  assert.ok(mails.slice(m).some((x) => String(x.to).includes("noor@example.com") && /Rita Sample/.test(x.from)));
+  // after it's sent in: files go on the form under what was asked, and the form counts as new again
+  await ik("admin/item?id=" + a.id); await api("reply", { id: r.id, text: "Please send your job offer letter" }); await say({ document: { file_id: "ok", file_name: "offer.pdf", mime_type: "application/pdf", file_size: 18 } }, { id: 701 });
+  const it = await ik("admin/item?id=" + a.id); assert.ok(it.row.req_new); assert.equal(it.extra.at(-1).l, "Asked in chat: Please send your job offer letter"); assert.equal(it.docs.at(-1).doc_key, it.extra.at(-1).k); assert.equal(it.asked.length, 0);
+  const ch = await api("chat?id=" + r.id); assert.equal(ch.row.kind, "intake"); assert.equal(ch.row.rcic, "Rita Sample"); assert.equal((await api("list")).rows.find((x) => x.id === r.id).title, formOf(a).name);
+});
+test("regular forms: a link not used yet, one the client started, and ones that can't be picked", async () => {
+  const v1 = (await ik("admin/invite", { f: "wp-ext", label: "Ekam Singh", rcic: "r1" })).code, v2 = (await ik("admin/invite", { f: "trv-out", label: "Used Link", email: "meena@example.com" })).code;
+  let f = await api("forms"); assert.deepEqual(f.invites.map((x) => x.code).sort(), [v1, v2].sort()); assert.ok(f.types.length > 3); assert.equal(f.rcics[0].name, "Rita Sample");
+  assert.match((await api("create", { invite: v1 })).error, /email/);
+  const r = await api("create", { invite: v1, email: "ekam@example.com" }); assert.equal(r.s, 200, r.error); assert.equal(irow(fid(r.id)).invite_code, v1); assert.equal(irow(fid(r.id)).rcic_id, "r1"); assert.equal((await api("create", { invite: v1, email: "ekam@example.com" })).s, 409);
+  const u = irow(fid(r.id)).user_id, mk = (id, st, p, d = "{}") => db.prepare("INSERT INTO intakes (id, user_id, form_key, status, data, created, updated, form_v, partner_id, opens) VALUES (?, ?, 'eta', ?, ?, '2027', '2027', 4, ?, 1)").run(id, u, st, d, p);
+  mk("open1", "draft", null, '{"personal":{"given_names":"Jas","family_name":"Kaur"}}'); mk("sent1", "submitted", null); mk("firm1", "draft", "p1"); mk("ret1", "editing", null); db.prepare("INSERT INTO intake_returns (id, intake_id, sections, status, created) VALUES ('t1', 'ret1', '[\"contact\"]', 'open', '2027')").run();
+  f = await api("forms"); assert.deepEqual(f.intakes.map((x) => x.id), ["open1"]); assert.equal(f.intakes[0].name, "Jas Kaur"); assert.deepEqual(f.invites.map((x) => x.code), [v2]);
+  for (const id of ["sent1", "firm1", "ret1"]) assert.equal((await api("create", { intake: id })).s, 400);
+  const o = await api("create", { intake: "open1" }); assert.equal(o.s, 200); assert.equal((await api("create", { intake: "open1" })).s, 409);
+  await say("/start " + chat(o.id).code, { id: 702 }); const h = await fill(o.id, 702, { upto: 12 }); assert.ok(!h.includes("personal||given_names"));   // already answered on the page
+  // sent back for review meanwhile: a person handles it, nothing is asked in a loop
+  db.prepare("UPDATE intakes SET status = 'editing' WHERE id = 'open1'").run(); db.prepare("INSERT INTO intake_returns (id, intake_id, sections, status, created) VALUES ('t2', 'open1', '[\"contact\"]', 'open', '2027')").run();
+  await say("hello", { id: 702 }); assert.match(tl().text, /passed this/);
+  db.prepare("DELETE FROM intakes WHERE id = 'open1'").run(); await say("still there", { id: 702 }); assert.equal((await api("list")).s, 200);
+});
+test("regular forms: every form type can be asked to the end", async () => {
+  const types = (await api("forms")).types.flatMap((g) => g.forms.map((x) => x[0])); let u = 800;
+  for (const f of types) { const r = await api("create", { new: { f, name: "Test Client", email: `c${++u}@example.com` } }); assert.equal(r.s, 200, r.error); db.prepare("DELETE FROM wa_msgs").run();
+    await say("/start " + chat(r.id).code, { id: u }); for (let i = 0; i < 4 && JSON.parse(chat(r.id).st).cur !== "confirm"; i++) { await fill(r.id, u, { upto: 400, docs: 1 }); db.prepare("DELETE FROM wa_msgs").run(); }
+    assert.equal(JSON.parse(chat(r.id).st).cur, "confirm", f); const a = irow(fid(r.id)), left = missingOf(formOf(a), JSON.parse(a.data), new Set(db.prepare("SELECT doc_key FROM intake_docs WHERE intake_id = ?").all(a.id).map((x) => x.doc_key)));
+    assert.deepEqual(left.filter((x) => !x.startsWith("Document: ")), [], f); }
 });
 test("Telegram: disconnect", async () => { await api("telegram", { off: true }); assert.equal((await api("settings")).tg_bot, ""); assert.equal(await tg({ message: {} }, ""), 403); });
 
