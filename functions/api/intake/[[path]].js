@@ -2,7 +2,7 @@
 // the admin (x-admin-key) creates links, sees every intake and opens the answers and files.
 // Tables are created automatically. Files live privately in the RESUMES R2 bucket under intake/.
 import { scopeOf, own, denySql, visibleTo, hiddenFirm } from "../../_scope.js";
-import { json, readJson, str, isEmail, getUser, sendEmail, randomToken, fileName, fileCheck, fileResponse, FILE_MAX } from "../../_lib.js";
+import { json, readJson, str, isEmail, getUser, sendEmail, randomToken, hashPassword, fileName, fileCheck, fileResponse, FILE_MAX } from "../../_lib.js";
 import { rcicTables, rcicList as rcicProfiles, asRcic } from "../../_rcic.js";
 // Client emails for a file with an RCIC go out in the RCIC's name (functions/_rcic.js).
 async function sendR(env, rcicId, to, subject, text, replyTo, opts) { const x = await asRcic(env, rcicId, text, opts); return sendEmail(env, to, subject, x.text, replyTo, x.opts); }
@@ -65,8 +65,35 @@ export async function onRequest(ctx) {
   }
 }
 
+/* ======================= WhatsApp & Telegram bot (functions/_wabot.js) =======================
+   intakeAs: a client route run for the form's own account, so an answer or file sent in chat goes through the same checks,
+   alerts and emails as one sent on the page. Called from the server only; no request can set the account. */
+export const intakeAs = (env, user, request, route) => client({ request, env, asUser: user }, route, request.method);
+// A form the admin opens for a chat, from a link the client hasn't used yet (code) or a form type picked there. It belongs
+// to the client's account; without one, an account is made that the client can open with "Forgot password".
+export async function intakeForChat(env, { fk, code, rcicId, name, email, phone }) {
+  if (!FORMS[fk]) return { error: "That form isn't available." };
+  email = str(email, 120).toLowerCase(); name = str(name, 120); phone = str(phone, 40);
+  if (!name) return { error: "Enter the client's name." };
+  if (!isEmail(email)) return { error: "Enter the client's email. Their form is kept under it." };
+  await rcicTables(env);
+  const now = new Date().toISOString(), find = () => env.DB.prepare(`SELECT id, email, phone FROM users WHERE email = ?1`).bind(email).first();
+  let u = await find();
+  if (!u) {
+    await env.DB.prepare(`INSERT OR IGNORE INTO users (id, email, name, phone, pass_hash, created, step, profile, fail_count, locked_until) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'basics', ?7, 0, '')`)
+      .bind(crypto.randomUUID(), email, name, phone, await hashPassword(randomToken()), now, JSON.stringify({ email, phone, jobs: [], source: "chat" })).run();
+    u = await find();
+  }
+  const n = await env.DB.prepare(`SELECT COUNT(*) AS n FROM intakes WHERE user_id = ?1`).bind(u.id).first();
+  if (n && n.n >= 20) return { error: "This client's account has reached the limit of 20 forms." };
+  const id = crypto.randomUUID(), tel = phone || u.phone || "";
+  await env.DB.prepare(`INSERT INTO intakes (id, user_id, form_key, invite_code, status, data, progress, created, updated, form_v, rcic_id, opens) VALUES (?1, ?2, ?3, ?4, 'draft', ?5, 0, ?6, ?6, ?7, ?8, 0)`)
+    .bind(id, u.id, fk, code || null, JSON.stringify({ contact: { email: u.email, ...(tel ? { phone: tel } : {}) } }), now, FORM_V, rcicId || null).run();
+  return { id };
+}
+
 /* ======================= client ======================= */
-async function client({ request, env }, route, m) {
+async function client({ request, env, asUser }, route, m) {
   const url = new URL(request.url);
   // Public: what a link opens (form name, and the first name it was prepared for). Counts the open.
   if (route === "link" && m === "GET") {
@@ -86,7 +113,7 @@ async function client({ request, env }, route, m) {
 
   if (route.startsWith("req")) { const out = await requestRoutes(env, request, url, route, m); if (out) return out; }
 
-  const u = await getUser(request, env);
+  const u = asUser || await getUser(request, env);
   if (!u) return json({ ok: false, error: "Sign in to continue." }, 401);
 
   if (route === "mine" && m === "GET") {

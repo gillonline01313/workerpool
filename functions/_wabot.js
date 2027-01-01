@@ -1,5 +1,5 @@
-// WhatsApp & Telegram bot (admin tab of that name). Collects the answers and documents of a Temporary form over
-// WhatsApp or Telegram, one question at a time. It follows a fixed script (no AI, so nothing to pay per answer) and never gives
+// WhatsApp & Telegram bot (admin tab of that name). Collects the answers and documents of a Temporary form or a regular
+// intake form over WhatsApp or Telegram, one question at a time. It follows a fixed script (no AI, so nothing to pay per answer) and never gives
 // immigration advice: anything the client asks goes to the admin, and only a reply the admin approves is sent.
 //
 // The admin builds a Temporary form, approves it for WhatsApp, and sends the client a wa.me link. The client writes
@@ -7,12 +7,19 @@
 // Temporary forms API itself (functions/api/quick), so checks, alerts, emails, RCIC notices and Google Drive all work.
 // Telegram works the same with its own bot (never the one that sends the admin's alerts): the client's t.me link carries
 // the same file code, and the first app they use it from is the one the chat stays on. A Telegram chat's wa is "tg:<id>".
+// A regular intake form works the same through its own API (functions/api/intake), as the client's account. wa_chats.form_id
+// is the id of either kind; formRow() finds which.
 // Tables (created automatically): wa_settings, wa_chats, wa_msgs. Meta's Cloud API: one WhatsApp business number.
-import { sectionOn, fieldOn, missing, progress, COUNTRIES } from "../assets/intake-config.js";
+import { sectionOn, fieldOn, missing, progress, upgradeIntake, applicantName, FORMS, COUNTRIES, CONSENT_TEXT, KEEP_TEXT } from "../assets/intake-config.js";
 import { QUICK_CONSENT } from "../assets/quick-config.js";
 import { onRequest as quickApi } from "./api/quick/[[path]].js";
-import { rcicGet, rcicAlert } from "./_rcic.js";
-import { fileCheck, isEmail } from "./_lib.js";
+import { intakeAs } from "./api/intake/[[path]].js";
+import { intakeForm } from "./_intake_req.js";
+import { openReturn } from "./_intake_return.js";
+import { ensureIntake } from "./_partners.js";
+import { ensureLive } from "./_intake_live.js";
+import { rcicGet, rcicAlert, rcicTables } from "./_rcic.js";
+import { fileCheck, isEmail, randomToken } from "./_lib.js";
 import { alert, tgApi } from "./_telegram.js";
 
 export const GRAPH = "https://graph.facebook.com/v25.0";
@@ -153,12 +160,13 @@ export function parseAnswer(f, text) {
 export const isQuestion = (t) => /\?\s*$/.test(t) || /^(how (long|much|many|do|can|to)|what (is|are|if|will|should|happens)|when (will|can|do)|why |can (i|you|we) |could (i|you) |should i |do i |will (i|my|it) |is it |am i |help\b|agent\b|human\b|call me)/i.test(String(t).trim());
 
 /* ---------- wording ---------- */
+const KEEP = ["Send, keep a copy", "Send, don't keep", "Not yet"];   // a regular form's last question: consent and the copy choice in one
 const whoFor = (rc) => (rc && rc.name ? `${rc.name}${rc.firm ? `, ${rc.firm}` : ""}` : "WorkerPool Canada");
 const boss = (rc) => (rc && rc.name) || "our team";
 function say(step, ctx) {
   const { form, rc, docs, spec, data } = ctx;
   const ch = (l) => l.map((x, i) => [`${step.key}=${i}`, x]);
-  if (step.t === "agree") return { text: `Hi ${first(form.name)}, I'm the automated assistant for ${whoFor(rc)}${rc && rc.name ? " (powered by WorkerPool Canada)" : ""}. I'll collect the information and documents for your file here, one at a time.\n\nI can't give immigration advice. If you have a question, ask it and I'll pass it to ${boss(rc)}.\n\nYour answers and files are used only to prepare your application. Reply SKIP if you don't have something, BACK to fix your last answer, or STOP to end.\n\nDo you agree to share your information this way?`, choices: ch(["I agree", "No"]) };
+  if (step.t === "agree") return { text: `Hi ${first(form.name)}, I'm the automated assistant for ${whoFor(rc)}${rc && rc.name ? " (powered by WorkerPool Canada)" : ""}. I'll collect the information and documents for your file here, one at a time.\n\nI can't give immigration advice. If you have a question, ask it and I'll pass it to ${boss(rc)}.\n\nYour answers and files are used only to prepare your application. Reply SKIP if you don't have something, BACK to fix your last answer, or STOP to end.${form.intake ? " It's a long form: answers save as you go, so you can stop and carry on any time." : ""}\n\nDo you agree to share your information this way?`, choices: ch(["I agree", "No"]) };
   if (step.t === "q") {
     const { s, f, i } = step, start = f === s.fields.find((x) => x.r) || (i != null && !ctx.sameRow);
     const head = start ? `*${s.title}${i != null ? ` #${i + 1}` : ""}*\n` : "";
@@ -167,8 +175,9 @@ function say(step, ctx) {
   }
   if (step.t === "more") return { text: step.n ? `*${step.s.title}*: ${step.n} added. Is there another one to add?` : `*${step.s.title}*\n${step.s.intro ? step.s.intro + "\n" : ""}Do you have any to add?`, choices: ch(["Yes", "No"]) };
   if (step.t === "doc") return { text: `📎 Please send: *${step.d.l}*${step.d.h ? `\n${step.d.h}` : ""}\n\nPDF or clear photo, up to 10 MB each. When all pages are sent, reply DONE. If you don't have it, reply SKIP.` };
-  if (step.t === "which") return { text: `Got your file. Which document is it?\n\n${step.list.map((d, i) => `${i + 1}. ${cut(d.l, 90)}`).join("\n")}\n${step.list.length + 1}. Something else\n\nReply with the number.` };
+  if (step.t === "which") return { text: `Got your file. Which document is it?\n\n${step.list.map((d, i) => `${i + 1}. ${cut(d.l, step.list.length > 20 ? 60 : 90)}`).join("\n")}\n${step.list.length + 1}. Something else\n\nReply with the number.` };
   const miss = missing(spec, data, new Set(docs.map((d) => d.doc_key)));
+  if (form.intake) return { text: `That's everything I need to ask.${miss.length ? ` ${miss.length} item${miss.length === 1 ? " was" : "s were"} skipped; you can send ${miss.length === 1 ? "it" : "them"} later.` : ""}\n\nTo check or change anything, open your form: ${site(ctx.env)}/intake/?o=${form.id}\nSign in with ${form.email}. If you never set a password, tap Forgot password.\n\n${CONSENT_TEXT}\n\nKeep a copy of your complete file?\n• Keep a copy: ${KEEP_TEXT[1]}\n• Don't keep: ${KEEP_TEXT[0]}\n\nDo you agree, and shall I send it to ${boss(rc)} now?`, choices: ch(KEEP) };
   return { text: `That's everything I need to ask.${miss.length ? ` ${miss.length} item${miss.length === 1 ? " was" : "s were"} skipped; you can send ${miss.length === 1 ? "it" : "them"} later.` : ""}\n\nTo check or change anything, open your form: ${site(ctx.env)}/q/${form.token}\n\n${QUICK_CONSENT}\n\nSend it to ${boss(rc)} now?`, choices: ch(["Confirm and send", "Not yet"]) };
 }
 
@@ -177,12 +186,46 @@ async function quick(env, form, method, route, body, headers) {
   const r = await quickApi({ env, params: { path: route.split("/") }, waitUntil() {}, request: new Request(`${site(env)}/api/quick/${route}`, { method, headers: { "x-quick-token": form.token, ...(headers || {}) }, body }) });
   return r.json();
 }
+// The regular form's tables, and the form itself as a chat needs it (never a partner firm's).
+export async function intakeReady(env) { await ensureIntake(env); await ensureLive(env); await rcicTables(env); }
+async function intakeRow(env, id) {
+  await intakeReady(env);
+  const a = await env.DB.prepare(`SELECT i.*, u.name AS acct_name, u.email AS acct_email, u.phone AS acct_phone FROM intakes i JOIN users u ON u.id = i.user_id WHERE i.id = ?1 AND i.partner_id IS NULL`).bind(id).first();
+  return a && { id: a.id, intake: a, user: { id: a.user_id, name: a.acct_name, email: a.acct_email, phone: a.acct_phone }, email: a.acct_email, rcic_id: a.rcic_id, progress: a.progress, title: (FORMS[a.form_key] || {}).name || a.form_key };
+}
+const quickRow = (env, id) => env.DB.prepare(`SELECT * FROM quick_forms WHERE id = ?1`).bind(id).first().catch(() => null);
+export async function formRow(env, id) {
+  if (!id) return null;
+  const q = await quickRow(env, id);
+  return q ? { ...q, title: P(q.spec, {}).title } : intakeRow(env, id);
+}
+const formWord = (f) => (f && f.intake ? "intake form" : "temporary form");
 async function context(env, chat) {
-  const form = chat.form_id ? await env.DB.prepare(`SELECT * FROM quick_forms WHERE id = ?1`).bind(chat.form_id).first() : null;
+  const form = await formRow(env, chat.form_id);
   if (!form) return { env, form: null, rc: null };
+  if (form.intake) {
+    const a = form.intake, { form: spec } = await intakeForm(env, a), data = upgradeIntake(P(a.data, {}));
+    // sections sent back for review are for the client's page, where only those can change: a person handles the chat then
+    form.state = a.status === "submitted" ? "submitted" : !spec || await openReturn(env, a.id) ? "returned" : "open";
+    form.name = chat.name || applicantName(data) || a.acct_name;
+    const docs = (await env.DB.prepare(`SELECT id, doc_key FROM intake_docs WHERE intake_id = ?1`).bind(a.id).all()).results;
+    return { env, form, rc: await rcicGet(env, a.rcic_id).catch(() => null), spec: spec ? { ...spec, title: spec.name } : { title: form.title, sections: [], docs: [] }, data, docs };
+  }
   const docs = (await env.DB.prepare(`SELECT id, doc_key FROM quick_docs WHERE form_id = ?1`).bind(form.id).all()).results;
   return { env, form, rc: await rcicGet(env, form.rcic_id).catch(() => null), spec: P(form.spec, { sections: [], docs: [] }), data: P(form.data, {}), docs };
 }
+// Saving to whichever kind of form it is: the answers, one file, or the whole form sent in.
+async function intake(env, form, method, route, body, headers) {
+  const r = await intakeAs(env, form.user, new Request(`${site(env)}/api/intake/${route}`, { method, headers: headers || {}, body }), route);
+  return r.json();
+}
+function putData(env, ctx) {
+  const f = ctx.form, h = { "content-type": "application/json" };
+  return f.intake ? intake(env, f, "PUT", "item", JSON.stringify({ id: f.id, data: ctx.data, cv: (P(f.intake.copied, null) || {}).at }), h) : quick(env, f, "PUT", "form", JSON.stringify({ data: ctx.data }), h);
+}
+const putDoc = (env, form, docKey, f) => { const h = { "x-doc-key": docKey, "x-file-name": encodeURIComponent(f.name) };
+  return form.intake ? intake(env, form, "POST", "doc", f.buf, { ...h, "x-intake-id": form.id }) : quick(env, form, "POST", "doc", f.buf, h); };
+const sendIn = (env, form, keep) => form.intake ? intake(env, form, "POST", "submit", JSON.stringify({ id: form.id, consent: true, partial: true, keep })) : quick(env, form, "POST", "submit", JSON.stringify({ consent: true, partial: true }));
 const heldOf = async (env, chat) => (await env.DB.prepare(`SELECT id, media FROM wa_msgs WHERE chat_id = ?1 AND held = 1 ORDER BY at`).bind(chat.id).all()).results;
 async function stepOf(env, chat, ctx) {
   if (chat.st.agreed && (await heldOf(env, chat)).length) return { t: "which", key: "which", list: ctx.spec.docs.filter((d) => sectionOn(d, ctx.data)) };
@@ -238,7 +281,7 @@ function checked(media, mime, buf) {
 }
 async function toForm(env, ctx, docKey, media, s) {
   const f = await download(env, media, s); if (f.error) return f;
-  const j = await quick(env, ctx.form, "POST", "doc", f.buf, { "x-doc-key": docKey, "x-file-name": encodeURIComponent(f.name) });
+  const j = await putDoc(env, ctx.form, docKey, f);
   return j.ok ? { ok: true } : { error: j.error };
 }
 // Which of the form's documents the admin's message asks for ("Can you send your passport" → Passport), or null when
@@ -255,9 +298,10 @@ export function askedDoc(docs, text) {
 async function toFormExtra(env, chat, ctx, media, s, match = true) {
   const form = ctx.form; if (!env.RESUMES) return { error: "file storage isn't connected" };
   const f = await download(env, media, s); if (f.error) return f;
-  const n = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM quick_docs WHERE form_id = ?1`).bind(form.id).first()).n; if (n >= 120) return { error: "the form has reached its file limit" };
+  const n = (await env.DB.prepare(form.intake ? `SELECT COUNT(*) AS n FROM intake_docs WHERE intake_id = ?1` : `SELECT COUNT(*) AS n FROM quick_docs WHERE form_id = ?1`).bind(form.id).first()).n; if (n >= (form.intake ? 150 : 120)) return { error: "the form has reached its file limit" };
   const ask = match ? await env.DB.prepare(`SELECT id, text FROM wa_msgs WHERE chat_id = ?1 AND who = 'admin' AND at > ?2 ORDER BY at DESC LIMIT 1`).bind(chat.id, new Date(Date.now() - 7 * 864e5).toISOString()).first() : null;
   const d = (ask && askedDoc(ctx.spec.docs, ask.text)) || { k: ask ? "x_chat_" + ask.id.slice(0, 8) : "x_chat", l: ask ? `Asked in chat: ${cut(ask.text.replace(/\s+/g, " "), 90)}` : "Other documents sent in chat", r: 0 };
+  if (form.intake) return intakeExtra(env, chat, ctx, f, d, ask);
   await env.DB.prepare(`UPDATE quick_forms SET spec = json_insert(spec, '$.docs[#]', json(?1)) WHERE id = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(quick_forms.spec, '$.docs') e WHERE json_extract(e.value, '$.k') = ?3)`).bind(JSON.stringify(d), form.id, d.k).run();
   const id = crypto.randomUUID(), key = `quick/${form.id}/${id}.${f.ext}`, at = now();
   await env.RESUMES.put(key, f.buf, { httpMetadata: { contentType: f.type }, customMetadata: { name: f.name, quick: form.id, doc: d.k } });
@@ -266,6 +310,25 @@ async function toFormExtra(env, chat, ctx, media, s, match = true) {
   const keys = (await env.DB.prepare(`SELECT doc_key FROM quick_docs WHERE form_id = ?1`).bind(form.id).all()).results.map((x) => x.doc_key), have = new Set(keys);
   // a form already looked at counts as new again, so the late document isn't overlooked
   await env.DB.prepare(`UPDATE quick_forms SET progress = ?1, missing_n = CASE WHEN state = 'submitted' THEN ?2 ELSE missing_n END, admin_seen = NULL, updated = ?3 WHERE id = ?4`).bind(progress(ctx.spec, ctx.data, have), missing(ctx.spec, ctx.data, have).length, at, form.id).run();
+  return { ok: true, label: d.l, first: top.id === id || !d.k.startsWith("x_chat") };
+}
+// The same on a regular form. What the admin asked for in chat is added as a document request already received, so it's a
+// document of its own on the form, in the complete file and in Google Drive; anything else goes under "other".
+async function intakeExtra(env, chat, ctx, f, d, ask) {
+  const a = ctx.form.intake, at = now(), docs = [...ctx.spec.docs];
+  if (d.k === "x_chat") d = docs.find((x) => x.k === "other") || d;
+  if (!docs.some((x) => x.k === d.k)) {
+    await env.DB.prepare(`INSERT OR IGNORE INTO intake_requests (id, intake_id, token, items, message, status, created, expires, done_at) VALUES (?1, ?2, ?3, ?4, ?5, 'done', ?6, ?6, ?6)`)
+      .bind(`chat_${ask ? ask.id : a.id}`, a.id, randomToken(), JSON.stringify([{ k: d.k, l: d.l }]), `Asked on ${appOf(chat)}`, at).run();
+    docs.push(d);
+  }
+  const id = crypto.randomUUID(), key = `intake/${a.user_id}/${a.id}/${id}.${f.ext}`;
+  await env.RESUMES.put(key, f.buf, { httpMetadata: { contentType: f.type }, customMetadata: { name: f.name, intake: a.id, doc: d.k } });
+  await env.DB.prepare(`INSERT INTO intake_docs (id, intake_id, doc_key, name, size, type, r2_key, uploaded) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`).bind(id, a.id, d.k, f.name, f.buf.byteLength, f.type, key, at).run();
+  const top = await env.DB.prepare(`SELECT id FROM intake_docs WHERE intake_id = ?1 AND doc_key = ?2 ORDER BY rowid LIMIT 1`).bind(a.id, d.k).first();
+  const have = new Set((await env.DB.prepare(`SELECT doc_key FROM intake_docs WHERE intake_id = ?1`).bind(a.id).all()).results.map((x) => x.doc_key)), spec = { ...ctx.spec, docs }, miss = missing(spec, ctx.data, have).length;
+  // req_new: the form counts as new again, like any late document
+  await env.DB.prepare(`UPDATE intakes SET progress = ?1, missing_n = CASE WHEN status = 'submitted' THEN ?2 ELSE missing_n END, partial = CASE WHEN status = 'submitted' THEN ?3 ELSE partial END, req_new = ?4, updated = ?4 WHERE id = ?5`).bind(progress(spec, ctx.data, have), miss, miss ? 1 : 0, at, a.id).run();
   return { ok: true, label: d.l, first: top.id === id || !d.k.startsWith("x_chat") };
 }
 // In the admin's chat, under the file: where it was saved.
@@ -295,7 +358,7 @@ export async function onMessage(env, m, profile, s) {
   chat.st = P(chat.st, {}); chat.wa = wa; chat.last_in = now();
   await env.DB.prepare(`UPDATE wa_chats SET wa = ?1, last_in = ?2 WHERE id = ?3`).bind(wa, chat.last_in, chat.id).run();
   const n = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM wa_msgs WHERE chat_id = ?1 AND dir = 'in' AND at > ?2`).bind(chat.id, new Date(Date.now() - 3600e3).toISOString()).first()).n;
-  if (n > 200) return;   // two bots talking to each other, or abuse
+  if (n > (chat.form_id ? 600 : 200)) return;   // two bots talking to each other, or abuse (a regular form alone can be 200 answers)
 
   const ctx = await context(env, chat), low = text.toLowerCase().replace(/[.!]+$/, "");
   const f = ctx.form, over = f && f.state === "open" && f.expires && Date.parse(f.expires) < Date.now();
@@ -312,7 +375,7 @@ export async function onMessage(env, m, profile, s) {
     let note = shown;
     if (media && f) {
       const r = await toFormExtra(env, chat, ctx, media, s);
-      note = `${r.ok ? `Sent a file. It's saved on their temporary form under "${r.label}".` : "Sent a file that couldn't be saved: " + r.error}${text ? "\n" + text : ""}`;
+      note = `${r.ok ? `Sent a file. It's saved on their ${formWord(f)} under "${r.label}".` : "Sent a file that couldn't be saved: " + r.error}${text ? "\n" + text : ""}`;
       if (r.ok) await savedAs(env, m.id, r.label);
       await flag(env, chat, ctx, note);
       if (!r.ok || r.first) await waSend(env, chat, r.ok ? `Saved ✓ Thank you. ${boss(ctx.rc).replace(/^o/, "O")} will review it. If there are more pages, send them here.` : `Sorry, I couldn't save that file. ${/^(I |That file)/.test(r.error) ? r.error : "Please try sending it again."}`, { s });
@@ -360,7 +423,7 @@ export async function onMessage(env, m, profile, s) {
     let err = "";
     for (const h of held) { const md = P(h.media, {}), r = d ? await toForm(env, ctx, d.k, md, s) : await toFormExtra(env, chat, ctx, md, s, false); if (r.error) err = r.error;
       await env.DB.prepare(`UPDATE wa_msgs SET held = 0, status = ?1 WHERE id = ?2`).bind(r.error ? "not saved" : "saved: " + cut(d ? d.l : r.label, 120), h.id).run(); }
-    if (!d) await flag(env, chat, ctx, "Sent a file that isn't on the list. It's on their temporary form under \"Other documents sent in chat\".");
+    if (!d) await flag(env, chat, ctx, `Sent a file that isn't on the list. It's on their ${formWord(f)} under "${f.intake ? "Other documents" : "Other documents sent in chat"}".`);
     st.bad = 0; return askNext(env, chat, err || "Saved ✓", s);
   }
   if (step.t === "doc") {
@@ -368,9 +431,18 @@ export async function onMessage(env, m, profile, s) {
     if (low === "skip" || (low === "done" && has)) { (st.done = st.done || {})[step.d.k] = 1; st.bad = 0; return askNext(env, chat, "", s); }
     return bad(has ? "Send any other pages, or reply DONE to go on." : "Please send the file here as a photo or PDF, or reply SKIP if you don't have it.");
   }
+  if (step.t === "confirm" && f.intake && low !== "back") {
+    const i = tap ? +tap.slice(-1) : /^[123]$/.test(text) ? +text - 1 : /^(not yet|no)$/.test(low) ? 2 : KEEP.findIndex((x) => x.toLowerCase() === low);
+    if (i < 0) return /^(confirm|send)/.test(low) || YES.test(text) ? askNext(env, chat, "Please choose whether we keep a copy:", s) : bad("Please reply 1 to send and keep a copy, 2 to send without keeping a copy, or 3 for not yet.");
+    if (i === 2) return waSend(env, chat, "OK. Change anything with the link above, then reply CONFIRM when you're ready.", { s });
+    const j = await sendIn(env, f, i === 0 ? "yes" : "no");
+    if (!j.ok) return waSend(env, chat, j.error || "Something went wrong. Please try again.", { s });
+    chat.state = "finished"; await saveChat(env, chat);
+    return waSend(env, chat, `Thank you, ${first(f.name)}. Everything was sent to ${boss(ctx.rc)} for review. We'll write here if anything else is needed.`, { s });
+  }
   if (step.t === "confirm") {
     if (tap ? tap.endsWith("=0") : YES.test(text) || /^confirm/i.test(text)) {
-      const j = await quick(env, f, "POST", "submit", JSON.stringify({ consent: true, partial: true }));
+      const j = await sendIn(env, f);
       if (!j.ok) return waSend(env, chat, j.error || "Something went wrong. Please try again.", { s });
       chat.state = "finished"; await saveChat(env, chat);
       return waSend(env, chat, `Thank you, ${first(f.name)}. Everything was sent to ${boss(ctx.rc)} for review. We'll write here if anything else is needed.`, { s });
@@ -378,7 +450,7 @@ export async function onMessage(env, m, profile, s) {
     if (low === "back") { /* handled below */ } else return waSend(env, chat, "OK. Change anything with the link above, then reply CONFIRM when you're ready.", { s });
   }
 
-  const data = ctx.data, put = () => quick(env, f, "PUT", "form", JSON.stringify({ data }), { "content-type": "application/json" });
+  const data = ctx.data, put = () => putData(env, ctx);
   if (low === "back") {
     const [sid, i, k] = String(st.last || "").split("|"); if (!st.last) return waSend(env, chat, "There's no earlier answer to change. Please answer the question above.", { s });
     const row = i === "" ? data[sid] : (data[sid] || [])[+i]; if (row) delete row[k];
@@ -397,7 +469,7 @@ export async function onMessage(env, m, profile, s) {
   if (low === "skip") (st.skip = st.skip || {})[step.key] = 1;
   else {
     const a = parseAnswer(fld, tap && fld.t === "s" ? (fld.o || [])[+tap.slice(tap.lastIndexOf("=") + 1)] : text); if (a.error) return bad(a.error);
-    target[fld.k] = a.v;
+    target[fld.k] = f.intake && fld.t === "cb" ? a.v === "Yes" : a.v;   // a regular form's tick boxes are true or false
   }
   const j = await put(); if (!j.ok) return waSend(env, chat, j.error || "I couldn't save that. Please send it again.", { s });
   st.last = step.key; st.bad = 0;

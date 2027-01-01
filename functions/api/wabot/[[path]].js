@@ -5,13 +5,16 @@
 //   POST telegram {token}   connects the clients' Telegram bot (not the admin alerts bot) and sets its webhook · {off: true} disconnects it
 //   GET  settings · POST settings {token, phone_id, secret}   secrets are saved, never sent back
 //   GET  list · forms · badge · chat?id=
-//   POST create {form}         approve a Temporary form for WhatsApp → the client's start link
+//   POST create {form}         approve a Temporary form → the client's start link. A regular intake form instead: {intake} one the
+//                              client started · {invite, email} a link they haven't used · {new: {f, name, email, phone, rcic}} a new one
 //   POST reply {id, text}      the admin's approved reply · POST suggest {id, direction}   a draft only
 //   POST state {id, to}        active | paused · POST seen {id} · POST delete {id}
 import { json, readJson, str } from "../../_lib.js";
 import { scopeOf } from "../../_scope.js";
-import { rcicGet, rcicAlert } from "../../_rcic.js";
-import { GRAPH, WINDOW, waTables, waSettings, waSet, waSend, askNext, onMessage, onTelegram, isTg, appOf, suggest } from "../../_wabot.js";
+import { rcicGet, rcicAlert, rcicList } from "../../_rcic.js";
+import { CATALOG, FORMS, applicantName } from "../../../assets/intake-config.js";
+import { intakeForChat } from "../intake/[[path]].js";
+import { GRAPH, WINDOW, waTables, waSettings, waSet, waSend, askNext, onMessage, onTelegram, isTg, appOf, suggest, formRow, intakeReady } from "../../_wabot.js";
 import { tgApi, tgSettings } from "../../_telegram.js";
 
 const site = (env) => env.SITE_URL || "https://workerpool.ca";
@@ -74,23 +77,63 @@ export async function onRequest(ctx) {
     if (route === "forms") {
       await env.DB.prepare(`SELECT 1 FROM quick_forms LIMIT 1`).first().catch(() => null);
       const r = await env.DB.prepare(`SELECT id, name, phone, json_extract(spec, '$.title') AS title, progress FROM quick_forms WHERE state = 'open' AND expires > ?1 AND COALESCE(partner_id, '') = '' AND id NOT IN (SELECT form_id FROM wa_chats WHERE form_id IS NOT NULL) ORDER BY created DESC LIMIT 100`).bind(new Date().toISOString()).all().catch(() => ({ results: [] }));
-      return json({ ok: true, rows: r.results });
+      // regular intake forms: started and not sent in yet, and personal links not used yet. Never a partner firm's, and not
+      // one with sections sent back (only those can change, on the client's page).
+      await intakeReady(env);
+      const I = (await env.DB.prepare(`SELECT i.id, i.form_key, i.progress, i.data, u.name AS acct_name, v.label FROM intakes i JOIN users u ON u.id = i.user_id LEFT JOIN intake_invites v ON v.code = i.invite_code
+        WHERE i.status IN ('draft', 'editing') AND i.partner_id IS NULL AND i.docs_destroyed_at IS NULL AND i.id NOT IN (SELECT form_id FROM wa_chats WHERE form_id IS NOT NULL)
+          AND NOT EXISTS (SELECT 1 FROM intake_returns t WHERE t.intake_id = i.id AND t.status = 'open') ORDER BY i.updated DESC LIMIT 200`).all()).results;
+      const V = (await env.DB.prepare(`SELECT v.code, v.form_key, v.label, v.email FROM intake_invites v WHERE v.archived = 0 AND v.partner_id IS NULL AND NOT EXISTS (SELECT 1 FROM intakes i WHERE i.invite_code = v.code) ORDER BY v.created DESC LIMIT 200`).all()).results;
+      const title = (k) => (FORMS[k] || {}).name || k, named = (x) => { let d = {}; try { d = JSON.parse(x.data || "{}"); } catch {} return applicantName(d) || x.label || x.acct_name || "Client"; };
+      return json({ ok: true, rows: r.results, intakes: I.map((x) => ({ id: x.id, name: named(x), title: title(x.form_key), progress: x.progress || 0 })),
+        invites: V.filter((x) => FORMS[x.form_key]).map((x) => ({ code: x.code, name: x.label || x.email || "No name", title: title(x.form_key), named: !!x.label, email: x.email || "" })),
+        types: CATALOG.flatMap((c) => c.groups.map((g) => ({ label: `${c.label}: ${g.label}`, forms: g.forms.filter((f) => f.ready && FORMS[f.key]).map((f) => [f.key, f.name]) }))).filter((g) => g.forms.length),
+        rcics: (await rcicList(env)).map((x) => ({ id: x.id, name: x.name, firm: x.firm || "" })) });
     }
     if (route === "list") {
-      const r = await env.DB.prepare(`SELECT c.id, c.form_id, c.name, c.wa, c.code, c.state, c.needs, c.last_in, c.created, c.updated, q.progress, json_extract(q.spec, '$.title') AS title,
-        (SELECT text FROM wa_msgs m WHERE m.chat_id = c.id ORDER BY m.at DESC LIMIT 1) AS last FROM wa_chats c LEFT JOIN quick_forms q ON q.id = c.form_id ORDER BY c.needs > 0 DESC, c.updated DESC LIMIT 300`).all();
-      return json({ ok: true, rows: r.results.map((c) => ({ ...c, start: startOf(s, c), open: open(c), app: c.wa ? appOf(c) : "" })) });
+      await intakeReady(env);
+      const r = await env.DB.prepare(`SELECT c.id, c.form_id, c.name, c.wa, c.code, c.state, c.needs, c.last_in, c.created, c.updated, COALESCE(q.progress, i.progress) AS progress, json_extract(q.spec, '$.title') AS title, i.form_key,
+        (SELECT text FROM wa_msgs m WHERE m.chat_id = c.id ORDER BY m.at DESC LIMIT 1) AS last FROM wa_chats c LEFT JOIN quick_forms q ON q.id = c.form_id LEFT JOIN intakes i ON i.id = c.form_id ORDER BY c.needs > 0 DESC, c.updated DESC LIMIT 300`).all();
+      return json({ ok: true, rows: r.results.map((c) => ({ ...c, title: c.title || (c.form_key ? (FORMS[c.form_key] || {}).name || c.form_key : null), start: startOf(s, c), open: open(c), app: c.wa ? appOf(c) : "" })) });
     }
     if (route === "chat") {
       const c = await one(url.searchParams.get("id")); if (!c) return json({ ok: false, error: "That chat was deleted." }, 404);
-      const q = c.form_id ? await env.DB.prepare(`SELECT progress, rcic_id, state, json_extract(spec, '$.title') AS title FROM quick_forms WHERE id = ?1`).bind(c.form_id).first() : null, rc = q ? await rcicGet(env, q.rcic_id) : null;
+      const q = await formRow(env, c.form_id), rc = q ? await rcicGet(env, q.rcic_id) : null;
       const L = (await env.DB.prepare(`SELECT id, dir, who, text, at, status, media IS NOT NULL AS file FROM wa_msgs WHERE chat_id = ?1 ORDER BY at DESC LIMIT 300`).bind(c.id).all()).results.reverse();
-      return json({ ok: true, row: { ...c, st: undefined, start: startOf(s, c), open: open(c), app: c.wa ? appOf(c) : "", title: q && q.title, progress: q && q.progress, rcic: rc && rc.name }, msgs: L });
+      return json({ ok: true, row: { ...c, st: undefined, start: startOf(s, c), open: open(c), app: c.wa ? appOf(c) : "", kind: q ? q.intake ? "intake" : "quick" : "", title: q && q.title, progress: q && q.progress, rcic: rc && rc.name }, msgs: L });
     }
     return json({ ok: false, error: "Not found." }, 404);
   }
   if (m !== "POST") return json({ ok: false, error: "Not found." }, 404);
   const b = (await readJson(request, 20000)) || {};
+  const addChat = async (formId, name) => {
+    const c = { id: crypto.randomUUID(), code: newCode(), name }, now = new Date().toISOString();
+    await env.DB.prepare(`INSERT INTO wa_chats (id, form_id, name, code, state, st, created, updated) VALUES (?1, ?2, ?3, ?4, 'ready', '{}', ?5, ?5)`).bind(c.id, formId, name, c.code, now).run();
+    return json({ ok: true, id: c.id, start: startOf(s, c) });
+  };
+  const createIntake = async (b) => {
+    await intakeReady(env);
+    if (b.intake) {
+      const a = await env.DB.prepare(`SELECT i.id, i.status, i.partner_id, i.data, u.name AS acct_name, v.label, (SELECT COUNT(*) FROM intake_returns t WHERE t.intake_id = i.id AND t.status = 'open') AS ret FROM intakes i JOIN users u ON u.id = i.user_id LEFT JOIN intake_invites v ON v.code = i.invite_code WHERE i.id = ?1`).bind(str(b.intake, 60)).first();
+      if (!a || a.partner_id || a.status === "submitted" || a.ret) return json({ ok: false, error: "That form isn't open for the client to fill in." }, 400);
+      if (await env.DB.prepare(`SELECT 1 FROM wa_chats WHERE form_id = ?1`).bind(a.id).first()) return json({ ok: false, error: "That form already has a chat." }, 409);
+      let d = {}; try { d = JSON.parse(a.data || "{}"); } catch {}
+      return await addChat(a.id, applicantName(d) || a.label || a.acct_name || "Client");
+    }
+    let x;
+    if (b.invite) {
+      const v = await env.DB.prepare(`SELECT code, form_key, label, email, rcic_id, (SELECT COUNT(*) FROM intakes i WHERE i.invite_code = v.code) AS started FROM intake_invites v WHERE code = ?1 AND archived = 0 AND partner_id IS NULL`).bind(str(b.invite, 40)).first();
+      if (!v) return json({ ok: false, error: "That link was deleted." }, 404);
+      if (v.started) return json({ ok: false, error: "The client has just started this form. Refresh the page and pick it under the started forms." }, 409);
+      x = { fk: v.form_key, code: v.code, rcicId: v.rcic_id, name: v.label || str(b.name, 120), email: v.email || b.email };
+    } else {
+      const n = b.new, rc = n.rcic ? await rcicGet(env, n.rcic) : null;
+      if (n.rcic && !rc) return json({ ok: false, error: "That RCIC was deleted. Pick another." }, 400);
+      x = { fk: str(n.f, 40), rcicId: rc && rc.id, name: str(n.name, 120), email: n.email, phone: n.phone };
+    }
+    const r = await intakeForChat(env, x); if (r.error) return json({ ok: false, error: r.error }, 400);
+    return await addChat(r.id, x.name);
+  };
   if (route === "settings") {
     const token = str(b.token, 600) || s.token, pid = str(b.phone_id, 30) || s.phone_id, secret = str(b.secret, 100) || s.secret;
     if (!token || !/^\d{6,25}$/.test(pid) || !/^[0-9a-f]{32}$/i.test(secret)) return json({ ok: false, error: "Fill in all three: the access token, the phone number ID (digits only) and the app secret (32 characters)." }, 400);
@@ -119,12 +162,11 @@ export async function onRequest(ctx) {
   }
   if (route === "create") {
     if (!s.number && !s.tg_bot) return json({ ok: false, error: "Connect WhatsApp or Telegram first (Set up)." }, 400);
+    if (b.intake || b.invite || b.new) return await createIntake(b);
     const q = await env.DB.prepare(`SELECT id, name, state, partner_id FROM quick_forms WHERE id = ?1`).bind(str(b.form, 60)).first();
     if (!q || q.partner_id || q.state !== "open") return json({ ok: false, error: "That form isn't open." }, 400);
     if (await env.DB.prepare(`SELECT 1 FROM wa_chats WHERE form_id = ?1`).bind(q.id).first()) return json({ ok: false, error: "That form already has a chat." }, 409);
-    const c = { id: crypto.randomUUID(), code: newCode(), name: q.name }, now = new Date().toISOString();
-    await env.DB.prepare(`INSERT INTO wa_chats (id, form_id, name, code, state, st, created, updated) VALUES (?1, ?2, ?3, ?4, 'ready', '{}', ?5, ?5)`).bind(c.id, q.id, q.name, c.code, now).run();
-    return json({ ok: true, id: c.id, start: startOf(s, c) });
+    return await addChat(q.id, q.name);
   }
   const c = await one(b.id); if (!c) return json({ ok: false, error: "That chat was deleted." }, 404);
   if (route === "suggest") { const r = await suggest(env, c, str(b.direction, 1000)); return r.error ? json({ ok: false, error: r.error }, 503) : json({ ok: true, text: r.text }); }
@@ -137,7 +179,7 @@ export async function onRequest(ctx) {
     if (!open(c)) return json({ ok: false, error: "WhatsApp only allows a reply within 24 hours of the client's last message. Email or call them, or ask them to message this number again." }, 409);
     const r = await waSend(env, c, text, { who: "admin", s }); if (!r.ok) return json({ ok: false, error: `${appOf(c)} didn't send it: ${r.error}` }, 502);
     await env.DB.prepare(`UPDATE wa_chats SET needs = 0, updated = ?1 WHERE id = ?2`).bind(new Date().toISOString(), c.id).run();
-    const q = c.form_id ? await env.DB.prepare(`SELECT email, rcic_id FROM quick_forms WHERE id = ?1`).bind(c.form_id).first() : null, rc = q ? await rcicGet(env, q.rcic_id) : null;
+    const q = await formRow(env, c.form_id), rc = q ? await rcicGet(env, q.rcic_id) : null;
     if (rc) await rcicAlert(env, rc, { client: q.email, subject: `Copy: ${appOf(c)} reply to ${c.name}`, text: `This reply was sent to ${c.name} on ${appOf(c)} for your file:\n\n${text}` }).catch(() => {});
     return json({ ok: true });
   }
