@@ -47,10 +47,10 @@
   function more(f) {
     const k = N.sel.split(":")[0], v = k === "v" ? f.invites.find((x) => x.code === N.sel.slice(2)) : null, el = $("#wbMore");
     const inp = (key, l, type) => `<label>${l}<input data-n="${key}" type="${type}" autocomplete="off" value="${esc(N[key] || "")}"></label>`;
-    const fields = k === "new" ? `<label>Form type<select data-n="f">${f.types.map((g) => opts(g.label, g.forms)).join("")}</select></label>${inp("name", "Client's full name", "text")}${inp("email", "Client's email", "email")}${inp("phone", "Phone (optional)", "tel")}
+    const fields = k === "new" ? `<label>Form type<select data-n="f">${f.types.map((g) => opts(g.label, g.forms)).join("")}</select></label>${inp("name", "Client's full name", "text")}${inp("email", "Client's email (leave empty if none)", "email")}${inp("phone", "Phone with country code (needed if no email)", "tel")}
         <label>RCIC<select data-n="rcic"><option value="">No RCIC (WorkerPool)</option>${f.rcics.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.firm ? ", " + esc(x.firm) : ""}</option>`).join("")}</select></label>`
-      : v ? (v.named ? "" : inp("name", "Client's full name", "text")) + (v.email ? "" : inp("email", "Client's email", "email")) : "";
-    const note = k === "q" ? "The assistant asks only for what you ticked on it." : `The assistant asks every required question and document that applies and isn't filled in yet. Regular forms are long, so the client can stop and carry on any time.${k === "new" || (v && !v.email) ? " The form is kept under the client's email, which they can use to open it on the website." : ""}`;
+      : v ? (v.named ? "" : inp("name", "Client's full name", "text")) + (v.email ? "" : inp("email", "Client's email (leave empty if none)", "email") + inp("phone", "Phone with country code (needed if no email)", "tel")) : "";
+    const note = k === "q" ? "The assistant asks only for what you ticked on it." : `The assistant asks every required question and document that applies and isn't filled in yet. Regular forms are long, so the client can stop and carry on any time.${k === "new" || (v && !v.email) ? " With an email, the client can also open the form on the website. With only a phone number, they fill it in by chat." : ""}`;
     el.innerHTML = `<p class="m" style="margin-top:8px">${note}</p>${fields ? `<div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">${fields}</div>` : ""}`;
     el.querySelectorAll("[data-n]").forEach((x) => { const key = x.dataset.n; if (x.tagName === "SELECT") { if (N[key] && [...x.options].some((o) => o.value === N[key])) x.value = N[key]; N[key] = x.value; } x.oninput = x.onchange = () => (N[key] = x.value); });
   }
@@ -72,7 +72,7 @@
         err(""); more(f); }; N.sel = F.value; more(f);
       mk.onclick = run(mk, async () => {
         const [k, id] = [N.sel.split(":")[0], N.sel.slice(2)];
-        const j = await call("create", k === "q" ? { form: id } : k === "i" ? { intake: id } : k === "v" ? { invite: id, name: N.name, email: N.email } : { new: { f: N.f, name: N.name, email: N.email, phone: N.phone, rcic: N.rcic } });
+        const j = await call("create", k === "q" ? { form: id } : k === "i" ? { intake: id } : k === "v" ? { invite: id, name: N.name, email: N.email, phone: N.phone } : { new: { f: N.f, name: N.name, email: N.email, phone: N.phone, rcic: N.rcic } });
         N = { sel: "" }; openId = j.id; await drawChat(); });
     }
     body.querySelectorAll("[data-o]").forEach((b) => (b.onclick = () => { openId = b.dataset.o; load(KEY, body); }));
@@ -84,7 +84,9 @@
       <div class="wpa-card"><h3>${esc(c.name || c.wa)}</h3><p class="m">${esc([STATE[c.state], c.app, c.title, c.progress != null ? c.progress + "% filled" : "", c.rcic ? "RCIC: " + c.rcic : ""].filter(Boolean).join(" · "))}</p>
         <div class="wb-r" style="margin-top:10px">${c.form_id ? `<a class="wb-b g" href="/admin/#${c.kind === "intake" ? "intake" : "quick"}=${esc(c.form_id)}" target="_blank" rel="noopener">Open answers and files</a>` : ""}
           ${c.state === "active" ? `<button class="wb-b g" data-to="paused" type="button">Pause assistant</button>` : ""}${c.state === "paused" ? `<button class="wb-b g" data-to="active" type="button">Resume assistant</button>` : ""}
-          ${c.needs ? `<button class="wb-b g" id="wbSeen" type="button">No reply needed</button>` : ""}<button class="wb-b g" id="wbDel" type="button">Delete chat</button></div></div>
+          ${c.needs ? `<button class="wb-b g" id="wbSeen" type="button">No reply needed</button>` : ""}<button class="wb-b g" id="wbDel" type="button">Delete chat</button></div>
+        ${c.phone_only ? `<p class="m" style="margin-top:12px">No email: this form is kept under ${esc(c.phone_only)}. Nothing can be emailed to this client, and they can't open the form on the website, until you add one.</p>
+        <label style="margin-top:8px">Add the client's email<input id="wbEm" type="email" autocomplete="off"></label><div class="wb-r" style="margin-top:8px"><button class="wb-b g" id="wbEmGo" type="button">Save email</button></div>` : ""}</div>
       ${c.state === "ready" && c.start ? `<div class="wpa-card"><h3>Send this to ${esc(String(c.name).split(/\s+/)[0])}</h3><p class="m" style="margin:4px 0 10px">The assistant starts when the client opens a link and presses ${c.start.wa ? c.start.tg ? "send (WhatsApp) or Start (Telegram)" : "send" : "Start"}.</p>
         <textarea readonly rows="${c.start.wa && c.start.tg ? 9 : 4}" aria-label="Message for the client">${esc(c.start.message)}</textarea><div class="wb-r" style="margin-top:10px"><button class="wb-b" id="wbCopy" type="button">Copy message</button></div></div>` : ""}
       ${msgs.length ? `<div class="wb-chat" id="wbLog" tabindex="0" aria-label="Messages">${msgs.map((m) => `<div class="wb-m ${m.dir}">${m.file ? "📎 File" + (m.text ? "\n" : "") : ""}${esc(m.text)}<small>${m.dir === "out" ? (m.who === "admin" ? "You" : "Assistant") + " · " : ""}${when(m.at)}${/^failed/.test(m.status) ? " · Not delivered: " + esc(m.status.slice(8)) : /^saved: /.test(m.status) ? " · Saved on the form: " + esc(m.status.slice(7)) : ""}</small></div>`).join("")}</div>` : ""}
@@ -96,6 +98,7 @@
     $("#wbBack").onclick = () => { openId = null; load(KEY, body); };
     body.querySelectorAll("[data-to]").forEach((b) => (b.onclick = run(b, async () => { await call("state", { id, to: b.dataset.to }); await drawChat(); })));
     const on = (s, fn) => { const b = $(s); if (b) b.onclick = run(b, () => fn(b)); };
+    on("#wbEmGo", async () => { await call("email", { id, email: $("#wbEm").value.trim() }); await drawChat(); });
     on("#wbSeen", async () => { await call("seen", { id }); await drawChat(); badge(); });
     on("#wbDel", async () => { if (!confirm("Delete this chat? The answers and files on the form stay.")) return; await call("delete", { id }); openId = null; await drawList(); badge(); });
     on("#wbCopy", (b) => copy(c.start.message, b));

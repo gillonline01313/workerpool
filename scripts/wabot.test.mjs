@@ -182,6 +182,27 @@ test("regular forms: a new one for a client without an account, asked to the end
   const it = await ik("admin/item?id=" + a.id); assert.ok(it.row.req_new); assert.equal(it.extra.at(-1).l, "Asked in chat: Please send your job offer letter"); assert.equal(it.docs.at(-1).doc_key, it.extra.at(-1).k); assert.equal(it.asked.length, 0);
   const ch = await api("chat?id=" + r.id); assert.equal(ch.row.kind, "intake"); assert.equal(ch.row.rcic, "Rita Sample"); assert.equal((await api("list")).rows.find((x) => x.id === r.id).title, formOf(a).name);
 });
+test("regular forms: no email, kept under the phone number until one is known", async () => {
+  assert.match((await api("create", { new: { f: "eta", name: "Kajal Rani" } })).error, /email or phone/); assert.match((await api("create", { new: { f: "eta", name: "Kajal Rani", phone: "123" } })).error, /country code/);
+  const mk = (o = {}) => api("create", { new: { f: "eta", name: "Kajal Rani", phone: "+91 98765 43210", rcic: "r1", ...o } }), usr = (c) => db.prepare("SELECT * FROM users WHERE id = ?").get(irow(fid(c)).user_id);
+  const r = await mk(), r2 = await mk({ name: "kajal rani " }), r3 = await mk({ name: "Brother Rani" }); assert.equal(r.s, 200, r.error); assert.equal(usr(r.id).id, usr(r2.id).id); assert.notEqual(usr(r.id).id, usr(r3.id).id);
+  assert.match(usr(r.id).email, /^phone-919876543210\./); assert.equal(JSON.parse(irow(fid(r.id)).data).contact.email, undefined);
+  const noLeak = async () => { for (const p of ["admin/list", "admin/item?id=" + fid(r3.id)]) assert.ok(!JSON.stringify(await ik(p)).includes("no-email"), p); };
+  await noLeak(); assert.equal((await api("chat?id=" + r.id)).row.phone_only, "+91 98765 43210");
+  // never gives an email: asked to the end, "not yet" goes to a person, sent in, and nothing is mailed to the stand-in
+  const m = mails.length; await say("/start " + chat(r3.id).code, { id: 711 });
+  for (let i = 0; i < 400 && !/everything I need/.test(tl().text); i++) { if (JSON.parse(chat(r3.id).st).cur === "contact||email") await say("skip", { id: 711 }); else await fill(r3.id, 711, { upto: 1 }); }
+  assert.match(tl().text, /reply BACK/); assert.ok(!/Sign in with|no-email/.test(tl().text));
+  await say("3", { id: 711 }); assert.equal(chat(r3.id).state, "paused"); assert.match(tl().text, /nothing was sent/); await api("state", { id: r3.id, to: "active" }); await say("1", { id: 711 }); assert.equal(irow(fid(r3.id)).status, "submitted");
+  const out = mails.slice(m); assert.ok(out.length); assert.ok(!JSON.stringify(out).includes("no-email")); assert.ok(out.some((x) => String(x.to).includes("rita@example.com"))); await noLeak();
+  // gives one in chat: the account moves to it
+  await say("/start " + chat(r.id).code, { id: 712 }); for (let i = 0; i < 400 && JSON.parse(chat(r.id).st).cur !== "contact||email"; i++) await fill(r.id, 712, { upto: 1 });
+  await say("Kajal@example.com", { id: 712 }); assert.equal(usr(r.id).email, "kajal@example.com"); assert.equal((await api("chat?id=" + r.id)).row.phone_only, "");
+  // the admin adds one; a taken address is refused
+  assert.match((await api("email", { id: r3.id, email: "kajal@example.com" })).error, /already uses/); assert.equal((await api("email", { id: r3.id, email: "bro@example.com" })).s, 200); assert.equal(usr(r3.id).email, "bro@example.com"); assert.match((await api("email", { id: r3.id, email: "x@example.com" })).error, /already has/);
+  const v = (await ik("admin/invite", { f: "wp-ext", label: "Link Only" })).code, r4 = await api("create", { invite: v, phone: "780 555 0142" }); assert.equal(r4.s, 200, r4.error); assert.match(usr(r4.id).email, /^phone-17805550142\./);
+  const { isEmail } = await import("../functions/_lib.js"); assert.ok(!isEmail(usr(r4.id).email));
+});
 test("regular forms: a link not used yet, one the client started, and ones that can't be picked", async () => {
   const v1 = (await ik("admin/invite", { f: "wp-ext", label: "Ekam Singh", rcic: "r1" })).code, v2 = (await ik("admin/invite", { f: "trv-out", label: "Used Link", email: "meena@example.com" })).code;
   let f = await api("forms"); assert.deepEqual(f.invites.map((x) => x.code).sort(), [v1, v2].sort()); assert.ok(f.types.length > 3); assert.equal(f.rcics[0].name, "Rita Sample");

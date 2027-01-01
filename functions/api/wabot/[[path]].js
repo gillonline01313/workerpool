@@ -6,11 +6,13 @@
 //   GET  settings · POST settings {token, phone_id, secret}   secrets are saved, never sent back
 //   GET  list · forms · badge · chat?id=
 //   POST create {form}         approve a Temporary form → the client's start link. A regular intake form instead: {intake} one the
-//                              client started · {invite, email} a link they haven't used · {new: {f, name, email, phone, rcic}} a new one
+//                              client started · {invite, email or phone} a link they haven't used · {new: {f, name, email, phone, rcic}} a new one
 //   POST reply {id, text}      the admin's approved reply · POST suggest {id, direction}   a draft only
+//   POST email {id, email}    adds the email of a client whose form is kept under their phone number
 //   POST state {id, to}        active | paused · POST seen {id} · POST delete {id}
 import { json, readJson, str } from "../../_lib.js";
 import { scopeOf } from "../../_scope.js";
+import { noEmail, giveEmail } from "../../_noemail.js";
 import { rcicGet, rcicAlert, rcicList } from "../../_rcic.js";
 import { CATALOG, FORMS, applicantName } from "../../../assets/intake-config.js";
 import { intakeForChat } from "../intake/[[path]].js";
@@ -100,7 +102,7 @@ export async function onRequest(ctx) {
       const c = await one(url.searchParams.get("id")); if (!c) return json({ ok: false, error: "That chat was deleted." }, 404);
       const q = await formRow(env, c.form_id), rc = q ? await rcicGet(env, q.rcic_id) : null;
       const L = (await env.DB.prepare(`SELECT id, dir, who, text, at, status, media IS NOT NULL AS file FROM wa_msgs WHERE chat_id = ?1 ORDER BY at DESC LIMIT 300`).bind(c.id).all()).results.reverse();
-      return json({ ok: true, row: { ...c, st: undefined, start: startOf(s, c), open: open(c), app: c.wa ? appOf(c) : "", kind: q ? q.intake ? "intake" : "quick" : "", title: q && q.title, progress: q && q.progress, rcic: rc && rc.name }, msgs: L });
+      return json({ ok: true, row: { ...c, st: undefined, start: startOf(s, c), open: open(c), app: c.wa ? appOf(c) : "", kind: q ? q.intake ? "intake" : "quick" : "", title: q && q.title, progress: q && q.progress, rcic: rc && rc.name, phone_only: q && q.intake && noEmail(q.email) ? q.user.phone || "phone" : "" }, msgs: L });
     }
     return json({ ok: false, error: "Not found." }, 404);
   }
@@ -125,7 +127,7 @@ export async function onRequest(ctx) {
       const v = await env.DB.prepare(`SELECT code, form_key, label, email, rcic_id, (SELECT COUNT(*) FROM intakes i WHERE i.invite_code = v.code) AS started FROM intake_invites v WHERE code = ?1 AND archived = 0 AND partner_id IS NULL`).bind(str(b.invite, 40)).first();
       if (!v) return json({ ok: false, error: "That link was deleted." }, 404);
       if (v.started) return json({ ok: false, error: "The client has just started this form. Refresh the page and pick it under the started forms." }, 409);
-      x = { fk: v.form_key, code: v.code, rcicId: v.rcic_id, name: v.label || str(b.name, 120), email: v.email || b.email };
+      x = { fk: v.form_key, code: v.code, rcicId: v.rcic_id, name: v.label || str(b.name, 120), email: v.email || b.email, phone: b.phone };
     } else {
       const n = b.new, rc = n.rcic ? await rcicGet(env, n.rcic) : null;
       if (n.rcic && !rc) return json({ ok: false, error: "That RCIC was deleted. Pick another." }, 400);
@@ -170,6 +172,12 @@ export async function onRequest(ctx) {
   }
   const c = await one(b.id); if (!c) return json({ ok: false, error: "That chat was deleted." }, 404);
   if (route === "suggest") { const r = await suggest(env, c, str(b.direction, 1000)); return r.error ? json({ ok: false, error: r.error }, 503) : json({ ok: true, text: r.text }); }
+  if (route === "email") {
+    const q = await formRow(env, c.form_id); if (!q || !q.intake) return json({ ok: false, error: "That form was deleted." }, 404);
+    const r = await giveEmail(env, q.user.id, b.email); if (r.error) return json({ ok: false, error: r.error }, 400);
+    await env.DB.prepare(`UPDATE intakes SET data = json_set(data, '$.contact.email', ?1) WHERE user_id = ?2 AND status != 'submitted' AND json_valid(data) AND COALESCE(json_extract(data, '$.contact.email'), '') = ''`).bind(r.email, q.user.id).run();
+    return json({ ok: true });
+  }
   if (route === "seen") { await env.DB.prepare(`UPDATE wa_chats SET needs = 0 WHERE id = ?1`).bind(c.id).run(); return json({ ok: true }); }
   if (route === "delete") { await env.DB.batch([env.DB.prepare(`DELETE FROM wa_msgs WHERE chat_id = ?1`).bind(c.id), env.DB.prepare(`DELETE FROM wa_chats WHERE id = ?1`).bind(c.id)]); return json({ ok: true }); }
   if (route === "reply") {
