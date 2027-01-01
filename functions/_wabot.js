@@ -95,10 +95,8 @@ export async function waSend(env, chat, text, { choices, who = "bot", s } = {}) 
 
 /* ---------- the script: what to ask next ----------
    st: { agreed, skip: {step key: 1}, closed: {section: 1}, done: {doc key: 1}, cur, last, bad } */
-// Questions the form doesn't require (given names, height, a job's end date) are asked too, and can be skipped. Left out:
-// what the client is unlikely to know or need, which stays on the web page.
-const NOT_ASKED = /^(source|best_time|alt_phone|whatsapp|\w+_district|province|noc|teer|naics|cip|website|exempt_code)$/;
-const asked = (f) => f.t !== "h" && (!!f.r || !NOT_ASKED.test(f.k));
+// Every question is asked. One the form doesn't require (given names, height, a job's end date) can be skipped.
+const asked = (f) => f.t !== "h";
 const empty = (v) => v !== true && String(v ?? "").trim() === "";
 export function nextStep(spec, data, docKeys, st) {
   const skip = st.skip || {}, closed = st.closed || {}, done = st.done || {};
@@ -124,6 +122,8 @@ export function nextStep(spec, data, docKeys, st) {
   }
   return { t: "confirm", key: "confirm" };
 }
+// A client coming back: never taken as an answer, they get the question they stopped at.
+const BACK_AGAIN = /^((hi+|hello+|hey+|namaste|sat sri akal|ssa|good (morning|afternoon|evening))( there)?[ ,.!]*)?(i'?m back|i am back|resume|continue|carry on|start again)?[.! ]*$/i;
 const YES = /^(y|yes|yeah|yep|ya|haan?|haanji|ji|si|oui|ok|okay|agree|i agree|1)[.!]*$/i, NO = /^(n|no|nope|nahi+n?|nah|non|2)[.!]*$/i;
 const ALIAS = { usa: "united states", us: "united states", america: "united states", uk: "united kingdom", england: "united kingdom", uae: "united arab emirates", dubai: "united arab emirates", bharat: "india" };
 const MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -171,7 +171,7 @@ const boss = (rc) => (rc && rc.name) || "our team";
 function say(step, ctx) {
   const { form, rc, docs, spec, data } = ctx;
   const ch = (l) => l.map((x, i) => [`${step.key}=${i}`, x]);
-  if (step.t === "agree") return { text: `Hi ${first(form.name)}, I'm the automated assistant for ${whoFor(rc)}${rc && rc.name ? " (powered by WorkerPool Canada)" : ""}. I'll collect the information and documents for your file here, one at a time.\n\nI can't give immigration advice. If you have a question, ask it and I'll pass it to ${boss(rc)}.\n\nYour answers and files are used only to prepare your application. Reply SKIP if you don't have something, BACK to fix your last answer, or STOP to end.${form.intake ? " It's a long form: answers save as you go, so you can stop and carry on any time." : ""}\n\nDo you agree to share your information this way?`, choices: ch(["I agree", "No"]) };
+  if (step.t === "agree") return { text: `Hi ${first(form.name)}, I'm the automated assistant for ${whoFor(rc)}${rc && rc.name ? " (powered by WorkerPool Canada)" : ""}. I'll collect the information and documents for your file here, one at a time.\n\n*You don't have to finish in one go.* Every answer is saved as you give it. Leave whenever you like, then come back to this chat any time and say hi: we'll carry on from where you stopped.\n\nI can't give immigration advice. If you have a question, ask it and I'll pass it to ${boss(rc)}.\n\nYour answers and files are used only to prepare your application. Reply SKIP if you don't have something, BACK to fix your last answer, or STOP to end.\n\nDo you agree to share your information this way?`, choices: ch(["I agree", "No"]) };
   if (step.t === "q") {
     const { s, f, i } = step, start = f === s.fields.find(asked) || (i != null && !ctx.sameRow);
     const head = start ? `*${s.title}${i != null ? ` #${i + 1}` : ""}*\n` : "";
@@ -367,8 +367,12 @@ export async function onMessage(env, m, profile, s) {
   if (n > (chat.form_id ? 600 : 200)) return;   // two bots talking to each other, or abuse (a regular form alone can be 200 answers)
 
   const ctx = await context(env, chat), low = text.toLowerCase().replace(/[.!]+$/, "");
-  const f = ctx.form, over = f && f.state === "open" && f.expires && Date.parse(f.expires) < Date.now();
+  const f = ctx.form; let over = f && f.state === "open" && f.expires && Date.parse(f.expires) < Date.now();
   if (f && f.state === "submitted" && (chat.state === "active" || chat.state === "ready")) chat.state = "finished";   // sent from the web page meanwhile
+  if (over && chat.state === "active") {   // they were told they can come back any time, so a started form doesn't run out (one the admin closed stays closed)
+    f.expires = new Date(Date.now() + 30 * 864e5).toISOString(); over = false;
+    await env.DB.prepare(`UPDATE quick_forms SET expires = ?1 WHERE id = ?2 AND state = 'open'`).bind(f.expires, f.id).run();
+  }
   if (/^(stop|unsubscribe)$/.test(low)) {
     if (chat.state !== "stopped") { chat.state = "stopped"; await flag(env, chat, ctx, "The client replied STOP. The assistant will not write to them again."); await waSend(env, chat, "OK, I've stopped. Reply START any time to continue.", { s }); }
     return saveChat(env, chat);
@@ -396,6 +400,7 @@ export async function onMessage(env, m, profile, s) {
 
   const step = await stepOf(env, chat, ctx), st = chat.st;
   if (!tap && (started || low === "start")) return askNext(env, chat, "", s);   // tapped the link again
+  if (!tap && !media && text && BACK_AGAIN.test(text)) return askNext(env, chat, st.agreed ? "Welcome back. Your answers are saved. Here's where we stopped:" : "", s);
   if (media) {
     if (!st.agreed) return askNext(env, chat, "Please answer this first, then send your files.", s);
     if (step.t === "doc") {
