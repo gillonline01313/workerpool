@@ -208,15 +208,26 @@ test("questions that aren't required are asked too: given names, and Skip leaves
   db.prepare("UPDATE quick_forms SET data = '{}', spec = replace(spec, '\"Pick one\",\"t\":\"yn\",\"r\":1', '\"Pick one\",\"t\":\"yn\",\"r\":0') WHERE id = ?").run(f);   // the admin's typed name fills the name in
   await say("/start " + chat(r.id).code, { id: 740 }); await P("yes"); assert.match(tl().text, /<b>Personal details<\/b>/);
   const cur = () => JSON.parse(chat(r.id).st).cur; while (cur() !== "personal||family_name") await P("skip");
-  await P("Gill"); assert.match(tl().text, /Given names[\s\S]*Reply SKIP/); await P("Gurjit Singh"); assert.equal(formData(f).personal.given_names, "Gurjit Singh"); assert.match(tl().text, /any other name/);
+  await P("Gill"); assert.match(tl().text, /Given names[\s\S]*\d+% complete: \d+ done, \d+ left/); assert.equal(tl().reply_markup.inline_keyboard.at(-1)[0].text, "Skip / NA"); await P("Gurjit Singh"); assert.equal(formData(f).personal.given_names, "Gurjit Singh"); assert.match(tl().text, /any other name/);
   await P("back"); assert.match(tl().text, /Given names/); await P("skip"); assert.match(tl().text, /any other name/); assert.equal(formData(f).personal.given_names, undefined);
-  for (let i = 0; i < 60 && cur() !== "x_custom||q1"; i++) await P("skip"); assert.deepEqual(tl().reply_markup.inline_keyboard.map((x) => x[0].text), ["Yes", "No", "Skip"]);
+  for (let i = 0; i < 60 && cur() !== "x_custom||q1"; i++) await P("skip"); assert.deepEqual(tl().reply_markup.inline_keyboard.map((x) => x[0].text), ["Yes", "No", "Skip / NA"]);
   await P("3"); assert.equal(cur(), "confirm"); assert.equal((formData(f).x_custom || {}).q1, undefined);
   // comes back after the link ran out: greeted, asked the same question, the greeting not saved as an answer
   await P("back"); const q0 = cur(); db.prepare("UPDATE quick_forms SET expires = '2026-01-01T00:00:00.000Z' WHERE id = ?").run(f); for (const g of ["Hi", "hello, I'm back", "continue"]) { await P(g); assert.match(tl().text, /Welcome back/, g); assert.equal(cur(), q0); }
   assert.ok(!JSON.stringify(formData(f)).match(/hello|continue/i)); assert.ok(db.prepare("SELECT expires FROM quick_forms WHERE id = ?").get(f).expires > new Date().toISOString()); await P("skip"); assert.equal(cur(), "confirm");
   // a client already past it is asked for it next
   const st = JSON.parse(chat(r.id).st); delete st.skip["personal||given_names"]; db.prepare("UPDATE wa_chats SET st = ? WHERE id = ?").run(JSON.stringify(st), r.id); await P("confirm"); assert.match(tl().text, /Given names/);
+});
+test("any question can be skipped, required too, by button or in words, and the count goes up", async () => {
+  const f = (await req(quick, "quick", "admin/create", { name: "Skip Test", blocks: ["entry"], docs: ["passport"] })).id, r = await api("create", { form: f }), P = (t) => say(t, { id: 741 });
+  const cur = () => JSON.parse(chat(r.id).st).cur, far = () => tl().text.match(/(\d+)% complete: (\d+) done, (\d+) left/).slice(1).map(Number);
+  await say("/start " + chat(r.id).code, { id: 741 }); assert.match(tl().text, /To skip any question/); await P("yes"); assert.equal(cur(), "entry||first_entry"); const a = far(); assert.equal(a[1], 0);
+  const k = tl(); await tg({ callback_query: { id: "sk1", data: k.reply_markup.inline_keyboard.at(-1)[0].callback_data, message: { message_id: 9, chat: { id: 741, type: "private", first_name: "S" }, reply_markup: k.reply_markup } } });
+  assert.equal(cur(), "entry||first_place"); assert.deepEqual(far().slice(1), [1, a[2] - 1]); await P("Skip this question."); assert.equal(cur(), "entry||first_purpose"); assert.equal(far()[1], 2);
+  assert.equal(tl().reply_markup.inline_keyboard.at(-1)[0].text, "Skip / NA"); await P("6"); assert.equal(cur(), "entry||first_via"); let last = far()[0];
+  for (let i = 0; i < 40 && !cur().startsWith("doc|"); i++) { await P(["skip", "NA", "n/a", "not applicable"][i % 4]); if (/complete/.test(tl().text)) { assert.ok(far()[0] >= last); last = far()[0]; } }
+  assert.equal(far()[2], 1); assert.equal(tl().reply_markup.inline_keyboard[0][0].text, "Skip / NA"); await P("N/A"); assert.equal(cur(), "confirm"); assert.match(tl().text, /everything I need to ask/);
+  assert.ok(!JSON.stringify(formData(f).entry || {}).match(/"(na|n\/a|not applicable)"/i));
 });
 test("regular forms: a link not used yet, one the client started, and ones that can't be picked", async () => {
   const v1 = (await ik("admin/invite", { f: "wp-ext", label: "Ekam Singh", rcic: "r1" })).code, v2 = (await ik("admin/invite", { f: "trv-out", label: "Used Link", email: "meena@example.com" })).code;

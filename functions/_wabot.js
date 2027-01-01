@@ -122,6 +122,20 @@ export function nextStep(spec, data, docKeys, st) {
   }
   return { t: "confirm", key: "confirm" };
 }
+// How far along the client is: questions and documents that apply now, answered or skipped, out of all of them. The total
+// moves when an answer opens or closes follow-up questions or a job, trip or child is added.
+export function howFar(spec, data, docKeys, st) {
+  const skip = st.skip || {}, gone = st.done || {}; let done = 0, all = 0;
+  const count = (s, row, i) => { for (const f of s.fields) if (asked(f) && fieldOn(f, data, i == null ? undefined : row)) { all++; if (!empty(row[f.k]) || skip[`${s.id}|${i ?? ""}|${f.k}`]) done++; } };
+  for (const s of spec.sections) {
+    if (!sectionOn(s, data)) continue;
+    if (!s.rep) { count(s, data[s.id] || {}, null); continue; }
+    const rows = Array.isArray(data[s.id]) ? data[s.id] : [];
+    for (let i = 0; i < Math.max(rows.length, s.rep.min || 0); i++) count(s, rows[i] || {}, i);
+  }
+  for (const d of spec.docs) if (d.r && sectionOn(d, data)) { all++; if (gone[d.k] || (docKeys.has(d.k) && st.cur !== "doc|" + d.k)) done++; }
+  return { done, all, left: all - done, pct: done >= all ? 100 : Math.min(99, Math.floor((done / all) * 100)) };
+}
 // A client coming back: never taken as an answer, they get the question they stopped at.
 const BACK_AGAIN = /^((hi+|hello+|hey+|namaste|sat sri akal|ssa|good (morning|afternoon|evening))( there)?[ ,.!]*)?(i'?m back|i am back|resume|continue|carry on|start again)?[.! ]*$/i;
 const YES = /^(y|yes|yeah|yep|ya|haan?|haanji|ji|si|oui|ok|okay|agree|i agree|1)[.!]*$/i, NO = /^(n|no|nope|nahi+n?|nah|non|2)[.!]*$/i;
@@ -165,22 +179,22 @@ export function parseAnswer(f, text) {
 export const isQuestion = (t) => /\?\s*$/.test(t) || /^(how (long|much|many|do|can|to)|what (is|are|if|will|should|happens)|when (will|can|do)|why |can (i|you|we) |could (i|you) |should i |do i |will (i|my|it) |is it |am i |help\b|agent\b|human\b|call me)/i.test(String(t).trim());
 
 /* ---------- wording ---------- */
+const SKIP = "Skip / NA";
 const KEEP = ["Send, keep a copy", "Send, don't keep", "Not yet"];   // a regular form's last question: consent and the copy choice in one
 const whoFor = (rc) => (rc && rc.name ? `${rc.name}${rc.firm ? `, ${rc.firm}` : ""}` : "WorkerPool Canada");
 const boss = (rc) => (rc && rc.name) || "our team";
 function say(step, ctx) {
   const { form, rc, docs, spec, data } = ctx;
   const ch = (l) => l.map((x, i) => [`${step.key}=${i}`, x]);
-  if (step.t === "agree") return { text: `Hi ${first(form.name)}, I'm the automated assistant for ${whoFor(rc)}${rc && rc.name ? " (powered by WorkerPool Canada)" : ""}. I'll collect the information and documents for your file here, one at a time.\n\n*You don't have to finish in one go.* Every answer is saved as you give it. Leave whenever you like, then come back to this chat any time and say hi: we'll carry on from where you stopped.\n\nI can't give immigration advice. If you have a question, ask it and I'll pass it to ${boss(rc)}.\n\nYour answers and files are used only to prepare your application. Reply SKIP if you don't have something, BACK to fix your last answer, or STOP to end.\n\nDo you agree to share your information this way?`, choices: ch(["I agree", "No"]) };
+  if (step.t === "agree") return { text: `Hi ${first(form.name)}, I'm the automated assistant for ${whoFor(rc)}${rc && rc.name ? " (powered by WorkerPool Canada)" : ""}. I'll collect the information and documents for your file here, one at a time.\n\n*You don't have to finish in one go.* Every answer is saved as you give it. Leave whenever you like, then come back to this chat any time and say hi: we'll carry on from where you stopped.\n\nI can't give immigration advice. If you have a question, ask it and I'll pass it to ${boss(rc)}.\n\nYour answers and files are used only to prepare your application. *To skip any question*, tap the Skip button or write SKIP or NA, and the next one comes. Reply BACK to fix your last answer, or STOP to end. You'll see how much is done and left with each question.\n\nDo you agree to share your information this way?`, choices: ch(["I agree", "No"]) };
   if (step.t === "q") {
     const { s, f, i } = step, start = f === s.fields.find(asked) || (i != null && !ctx.sameRow);
     const head = start ? `*${s.title}${i != null ? ` #${i + 1}` : ""}*\n` : "";
-    const hint = f.h ? `\n_${f.h}_` : f.t === "d" ? "\n_For example 15 March 1990_" : "", opt = f.r ? [] : ["Skip"];
-    const c = f.t === "yn" || f.t === "cb" ? ["Yes", "No", ...opt] : f.t === "s" ? [...(f.o || []), ...opt] : null;
-    return { text: head + f.l + hint + (f.r || c ? "" : "\n_Reply SKIP to leave it blank_"), choices: c ? ch(c) : undefined };
+    const hint = f.h ? `\n_${f.h}_` : f.t === "d" ? "\n_For example 15 March 1990_" : "";
+    return { text: head + f.l + hint + ctx.far, choices: ch([...(f.t === "yn" || f.t === "cb" ? ["Yes", "No"] : f.t === "s" ? f.o || [] : []), SKIP]) };
   }
-  if (step.t === "more") return { text: step.n ? `*${step.s.title}*: ${step.n} added. Is there another one to add?` : `*${step.s.title}*\n${step.s.intro ? step.s.intro + "\n" : ""}Do you have any to add?`, choices: ch(["Yes", "No"]) };
-  if (step.t === "doc") return { text: `📎 Please send: *${step.d.l}*${step.d.h ? `\n${step.d.h}` : ""}\n\nPDF or clear photo, up to 10 MB each. When all pages are sent, reply DONE. If you don't have it, reply SKIP.` };
+  if (step.t === "more") return { text: step.n ? `*${step.s.title}*: ${step.n} added. Is there another one to add?${ctx.far}` : `*${step.s.title}*\n${step.s.intro ? step.s.intro + "\n" : ""}Do you have any to add?${ctx.far}`, choices: ch(["Yes", "No"]) };
+  if (step.t === "doc") return { text: `📎 Please send: *${step.d.l}*${step.d.h ? `\n${step.d.h}` : ""}\n\nPDF or clear photo, up to 10 MB each. When all pages are sent, reply DONE. If you don't have it, reply SKIP or NA.${ctx.far}`, choices: ch([SKIP]) };
   if (step.t === "which") return { text: `Got your file. Which document is it?\n\n${step.list.map((d, i) => `${i + 1}. ${cut(d.l, step.list.length > 20 ? 60 : 90)}`).join("\n")}\n${step.list.length + 1}. Something else\n\nReply with the number.` };
   const miss = missing(spec, data, new Set(docs.map((d) => d.doc_key)));
   if (form.intake) return { text: `That's everything I need to ask.${miss.length ? ` ${miss.length} item${miss.length === 1 ? " was" : "s were"} skipped; you can send ${miss.length === 1 ? "it" : "them"} later.` : ""}\n\n${noEmail(form.email) ? "To fix your last answer, reply BACK. To change anything else, choose Not yet and write it here." : `To check or change anything, open your form: ${site(ctx.env)}/intake/?o=${form.id}\nSign in with ${form.email}. If you never set a password, tap Forgot password.`}\n\n${CONSENT_TEXT}\n\nKeep a copy of your complete file?\n• Keep a copy: ${KEEP_TEXT[1]}\n• Don't keep: ${KEEP_TEXT[0]}\n\nDo you agree, and shall I send it to ${boss(rc)} now?`, choices: ch(KEEP) };
@@ -242,6 +256,8 @@ const saveChat = (env, c) => env.DB.prepare(`UPDATE wa_chats SET state = ?1, st 
 export async function askNext(env, chat, lead = "", s) {
   const ctx = await context(env, chat); if (!ctx.form) return { ok: false, error: "The form was deleted." };
   const prev = String(chat.st.cur || "").split("|"), step = await stepOf(env, chat, ctx);
+  const h = howFar(ctx.spec, ctx.data, new Set(ctx.docs.map((d) => d.doc_key)), { ...chat.st, cur: step.key });
+  ctx.far = `\n\n📊 ${h.pct}% complete: ${h.done} done, ${h.left} left`;
   ctx.sameRow = step.t === "q" && prev[0] === step.s.id && prev[1] === String(step.i ?? "");
   chat.st.cur = step.key; await saveChat(env, chat);
   const m = say(step, ctx);
@@ -366,7 +382,7 @@ export async function onMessage(env, m, profile, s) {
   const n = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM wa_msgs WHERE chat_id = ?1 AND dir = 'in' AND at > ?2`).bind(chat.id, new Date(Date.now() - 3600e3).toISOString()).first()).n;
   if (n > (chat.form_id ? 600 : 200)) return;   // two bots talking to each other, or abuse (a regular form alone can be 200 answers)
 
-  const ctx = await context(env, chat), low = text.toLowerCase().replace(/[.!]+$/, "");
+  const ctx = await context(env, chat), low = text.toLowerCase().replace(/[.!]+$/, "").trim().replace(/^(please )?skip( (it|this|that|one|this one|question|this question|the question|please))?$|^(skip ?\/ ?na|n ?\/ ?a|n\.a|na|not applicable|doesn'?t apply)$/, "skip");
   const f = ctx.form; let over = f && f.state === "open" && f.expires && Date.parse(f.expires) < Date.now();
   if (f && f.state === "submitted" && (chat.state === "active" || chat.state === "ready")) chat.state = "finished";   // sent from the web page meanwhile
   if (over && chat.state === "active") {   // they were told they can come back any time, so a started form doesn't run out (one the admin closed stays closed)
@@ -481,7 +497,7 @@ export async function onMessage(env, m, profile, s) {
   const { s: sec, f: fld, i } = step; let target;
   if (i == null) target = data[sec.id] = data[sec.id] && typeof data[sec.id] === "object" ? data[sec.id] : {};
   else { const R = data[sec.id] = Array.isArray(data[sec.id]) ? data[sec.id] : []; target = R[i] = R[i] || {}; }
-  const skipNo = fld.r ? 0 : fld.t === "s" ? (fld.o || []).length + 1 : fld.t === "yn" || fld.t === "cb" ? 3 : 0;   // "Skip" on a numbered list
+  const skipNo = fld.t === "s" && (fld.o || []).includes(text) ? 0 : fld.t === "s" ? (fld.o || []).length + 1 : fld.t === "yn" || fld.t === "cb" ? 3 : 0;   // "Skip" on a numbered list
   if (low === "skip" || (!tap && skipNo && text === String(skipNo))) (st.skip = st.skip || {})[step.key] = 1;
   else {
     const a = parseAnswer(fld, tap && fld.t === "s" ? (fld.o || [])[+tap.slice(tap.lastIndexOf("=") + 1)] : text); if (a.error) return bad(a.error);
