@@ -57,7 +57,7 @@ test("start link, consent, questions", async () => {
   F = (await req(quick, "quick", "admin/create", { name: "Asha Verma", email: "asha@example.com", blocks: ["marital"], docs: ["passport", "photo"], questions: [{ l: "When do you want to travel?", t: "d" }], rcic: rc })).id;
   assert.equal((await api("forms")).rows.length, 1); const r = await api("create", { form: F }); C = r.id; code = r.start.link.match(/WP-(\w{8})/)[1]; assert.match(r.start.link, /wa\.me\/17805550100/);
   assert.equal((await api("create", { form: F })).s, 409); assert.equal((await api("forms")).rows.length, 0);
-  await text(`Hi, I'm ready to start. My file code is WP-${code}`); assert.match(last(), /automated assistant for Rita Sample, Sample Immigration/); assert.match(last(), /can't give immigration advice/);
+  await text(`Hi, I'm ready to start. My file code is WP-${code}`); assert.match(last(), /automated assistant for Rita Sample, Sample Immigration/); assert.match(last(), /can't give immigration advice/); assert.match(last(), /finish in one go/); assert.equal(sent.at(-1).type, "interactive"); assert.ok(last().length < 950);
   await tap(0); assert.match(last(), /Current marital status/); assert.equal(sent.at(-1).interactive.type, "list");
   await tap(0); assert.deepEqual(formData(F).marital.status, "Single"); assert.match(last(), /ever been married/);
 });
@@ -171,7 +171,7 @@ test("regular forms: a new one for a client without an account, asked to the end
   assert.equal((await api("create", { new: { f: "eta", name: "Noor Gill", email: "bad" } })).s, 400); assert.equal((await api("create", { new: { f: "nope", name: "N", email: "n@example.com" } })).s, 400);
   const r = await api("create", { new: { f: "eta", name: "Noor Gill", email: "Noor@example.com", phone: "+17805550111", rcic: "r1" } }); assert.equal(r.s, 200, r.error);
   const a = irow(fid(r.id)); assert.equal(a.rcic_id, "r1"); assert.equal(a.status, "draft"); assert.equal(db.prepare("SELECT email FROM users WHERE id = ?").get(a.user_id).email, "noor@example.com");
-  await say("/start " + chat(r.id).code, { id: 701 }); assert.match(tl().text, /assistant for Rita Sample/); assert.match(tl().text, /long form/);
+  await say("/start " + chat(r.id).code, { id: 701 }); assert.match(tl().text, /assistant for Rita Sample/); assert.match(tl().text, /come back to this chat any time/);
   await fill(r.id, 701); assert.match(tl().text, /\/intake\/\?o=/); assert.match(tl().text, /permanently destroy/);
   const b = irow(a.id), d = JSON.parse(b.data); assert.strictEqual(d.declare.consent, true); assert.ok(db.prepare("SELECT COUNT(*) n FROM intake_docs WHERE intake_id = ?").get(a.id).n >= 1); assert.equal(b.status, "draft");
   await say("yes", { id: 701 }); assert.match(tl().text, /whether we keep a copy/); assert.equal(irow(a.id).status, "draft");
@@ -202,6 +202,21 @@ test("regular forms: no email, kept under the phone number until one is known", 
   assert.match((await api("email", { id: r3.id, email: "kajal@example.com" })).error, /already uses/); assert.equal((await api("email", { id: r3.id, email: "bro@example.com" })).s, 200); assert.equal(usr(r3.id).email, "bro@example.com"); assert.match((await api("email", { id: r3.id, email: "x@example.com" })).error, /already has/);
   const v = (await ik("admin/invite", { f: "wp-ext", label: "Link Only" })).code, r4 = await api("create", { invite: v, phone: "780 555 0142" }); assert.equal(r4.s, 200, r4.error); assert.match(usr(r4.id).email, /^phone-17805550142\./);
   const { isEmail } = await import("../functions/_lib.js"); assert.ok(!isEmail(usr(r4.id).email));
+});
+test("questions that aren't required are asked too: given names, and Skip leaves them blank", async () => {
+  const f = (await req(quick, "quick", "admin/create", { name: "Gill Test", blocks: ["personal"], docs: [], questions: [{ l: "Pick one", t: "yn" }] })).id, r = await api("create", { form: f }), P = (t) => say(t, { id: 740 });
+  db.prepare("UPDATE quick_forms SET data = '{}', spec = replace(spec, '\"Pick one\",\"t\":\"yn\",\"r\":1', '\"Pick one\",\"t\":\"yn\",\"r\":0') WHERE id = ?").run(f);   // the admin's typed name fills the name in
+  await say("/start " + chat(r.id).code, { id: 740 }); await P("yes"); assert.match(tl().text, /<b>Personal details<\/b>/);
+  const cur = () => JSON.parse(chat(r.id).st).cur; while (cur() !== "personal||family_name") await P("skip");
+  await P("Gill"); assert.match(tl().text, /Given names[\s\S]*Reply SKIP/); await P("Gurjit Singh"); assert.equal(formData(f).personal.given_names, "Gurjit Singh"); assert.match(tl().text, /any other name/);
+  await P("back"); assert.match(tl().text, /Given names/); await P("skip"); assert.match(tl().text, /any other name/); assert.equal(formData(f).personal.given_names, undefined);
+  for (let i = 0; i < 60 && cur() !== "x_custom||q1"; i++) await P("skip"); assert.deepEqual(tl().reply_markup.inline_keyboard.map((x) => x[0].text), ["Yes", "No", "Skip"]);
+  await P("3"); assert.equal(cur(), "confirm"); assert.equal((formData(f).x_custom || {}).q1, undefined);
+  // comes back after the link ran out: greeted, asked the same question, the greeting not saved as an answer
+  await P("back"); const q0 = cur(); db.prepare("UPDATE quick_forms SET expires = '2026-01-01T00:00:00.000Z' WHERE id = ?").run(f); for (const g of ["Hi", "hello, I'm back", "continue"]) { await P(g); assert.match(tl().text, /Welcome back/, g); assert.equal(cur(), q0); }
+  assert.ok(!JSON.stringify(formData(f)).match(/hello|continue/i)); assert.ok(db.prepare("SELECT expires FROM quick_forms WHERE id = ?").get(f).expires > new Date().toISOString()); await P("skip"); assert.equal(cur(), "confirm");
+  // a client already past it is asked for it next
+  const st = JSON.parse(chat(r.id).st); delete st.skip["personal||given_names"]; db.prepare("UPDATE wa_chats SET st = ? WHERE id = ?").run(JSON.stringify(st), r.id); await P("confirm"); assert.match(tl().text, /Given names/);
 });
 test("regular forms: a link not used yet, one the client started, and ones that can't be picked", async () => {
   const v1 = (await ik("admin/invite", { f: "wp-ext", label: "Ekam Singh", rcic: "r1" })).code, v2 = (await ik("admin/invite", { f: "trv-out", label: "Used Link", email: "meena@example.com" })).code;
