@@ -203,6 +203,18 @@ test("regular forms: no email, kept under the phone number until one is known", 
   const v = (await ik("admin/invite", { f: "wp-ext", label: "Link Only" })).code, r4 = await api("create", { invite: v, phone: "780 555 0142" }); assert.equal(r4.s, 200, r4.error); assert.match(usr(r4.id).email, /^phone-17805550142\./);
   const { isEmail } = await import("../functions/_lib.js"); assert.ok(!isEmail(usr(r4.id).email));
 });
+test("questions that aren't required are asked too: given names, and Skip leaves them blank", async () => {
+  const f = (await req(quick, "quick", "admin/create", { name: "Gill Test", blocks: ["personal"], docs: [], questions: [{ l: "Pick one", t: "yn" }] })).id, r = await api("create", { form: f }), P = (t) => say(t, { id: 740 });
+  db.prepare("UPDATE quick_forms SET data = '{}', spec = replace(spec, '\"Pick one\",\"t\":\"yn\",\"r\":1', '\"Pick one\",\"t\":\"yn\",\"r\":0') WHERE id = ?").run(f);   // the admin's typed name fills the name in
+  await say("/start " + chat(r.id).code, { id: 740 }); await P("yes"); assert.match(tl().text, /<b>Personal details<\/b>/);
+  const cur = () => JSON.parse(chat(r.id).st).cur; while (cur() !== "personal||family_name") await P("skip");
+  await P("Gill"); assert.match(tl().text, /Given names[\s\S]*Reply SKIP/); await P("Gurjit Singh"); assert.equal(formData(f).personal.given_names, "Gurjit Singh"); assert.match(tl().text, /any other name/);
+  await P("back"); assert.match(tl().text, /Given names/); await P("skip"); assert.match(tl().text, /any other name/); assert.equal(formData(f).personal.given_names, undefined);
+  for (let i = 0; i < 60 && cur() !== "x_custom||q1"; i++) await P("skip"); assert.deepEqual(tl().reply_markup.inline_keyboard.map((x) => x[0].text), ["Yes", "No", "Skip"]);
+  await P("3"); assert.equal(cur(), "confirm"); assert.equal((formData(f).x_custom || {}).q1, undefined);
+  // a client already past it is asked for it next
+  const st = JSON.parse(chat(r.id).st); delete st.skip["personal||given_names"]; db.prepare("UPDATE wa_chats SET st = ? WHERE id = ?").run(JSON.stringify(st), r.id); await P("hello"); assert.match(tl().text, /Given names/);
+});
 test("regular forms: a link not used yet, one the client started, and ones that can't be picked", async () => {
   const v1 = (await ik("admin/invite", { f: "wp-ext", label: "Ekam Singh", rcic: "r1" })).code, v2 = (await ik("admin/invite", { f: "trv-out", label: "Used Link", email: "meena@example.com" })).code;
   let f = await api("forms"); assert.deepEqual(f.invites.map((x) => x.code).sort(), [v1, v2].sort()); assert.ok(f.types.length > 3); assert.equal(f.rcics[0].name, "Rita Sample");

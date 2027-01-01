@@ -95,6 +95,10 @@ export async function waSend(env, chat, text, { choices, who = "bot", s } = {}) 
 
 /* ---------- the script: what to ask next ----------
    st: { agreed, skip: {step key: 1}, closed: {section: 1}, done: {doc key: 1}, cur, last, bad } */
+// Questions the form doesn't require (given names, height, a job's end date) are asked too, and can be skipped. Left out:
+// what the client is unlikely to know or need, which stays on the web page.
+const NOT_ASKED = /^(source|best_time|alt_phone|whatsapp|\w+_district|province|noc|teer|naics|cip|website|exempt_code)$/;
+const asked = (f) => f.t !== "h" && (!!f.r || !NOT_ASKED.test(f.k));
 const empty = (v) => v !== true && String(v ?? "").trim() === "";
 export function nextStep(spec, data, docKeys, st) {
   const skip = st.skip || {}, closed = st.closed || {}, done = st.done || {};
@@ -104,7 +108,7 @@ export function nextStep(spec, data, docKeys, st) {
     const ask = (row, i) => {
       for (const f of s.fields) {
         const key = `${s.id}|${i ?? ""}|${f.k}`;
-        if (f.r && fieldOn(f, data, i == null ? undefined : row) && empty(row[f.k]) && !skip[key]) return { t: "q", key, s, i, f };
+        if (asked(f) && fieldOn(f, data, i == null ? undefined : row) && empty(row[f.k]) && !skip[key]) return { t: "q", key, s, i, f };
       }
       return null;
     };
@@ -169,10 +173,11 @@ function say(step, ctx) {
   const ch = (l) => l.map((x, i) => [`${step.key}=${i}`, x]);
   if (step.t === "agree") return { text: `Hi ${first(form.name)}, I'm the automated assistant for ${whoFor(rc)}${rc && rc.name ? " (powered by WorkerPool Canada)" : ""}. I'll collect the information and documents for your file here, one at a time.\n\nI can't give immigration advice. If you have a question, ask it and I'll pass it to ${boss(rc)}.\n\nYour answers and files are used only to prepare your application. Reply SKIP if you don't have something, BACK to fix your last answer, or STOP to end.${form.intake ? " It's a long form: answers save as you go, so you can stop and carry on any time." : ""}\n\nDo you agree to share your information this way?`, choices: ch(["I agree", "No"]) };
   if (step.t === "q") {
-    const { s, f, i } = step, start = f === s.fields.find((x) => x.r) || (i != null && !ctx.sameRow);
+    const { s, f, i } = step, start = f === s.fields.find(asked) || (i != null && !ctx.sameRow);
     const head = start ? `*${s.title}${i != null ? ` #${i + 1}` : ""}*\n` : "";
-    const hint = f.h ? `\n_${f.h}_` : f.t === "d" ? "\n_For example 15 March 1990_" : "";
-    return { text: head + f.l + hint, choices: f.t === "yn" || f.t === "cb" ? ch(["Yes", "No"]) : f.t === "s" ? ch(f.o || []) : undefined };
+    const hint = f.h ? `\n_${f.h}_` : f.t === "d" ? "\n_For example 15 March 1990_" : "", opt = f.r ? [] : ["Skip"];
+    const c = f.t === "yn" || f.t === "cb" ? ["Yes", "No", ...opt] : f.t === "s" ? [...(f.o || []), ...opt] : null;
+    return { text: head + f.l + hint + (f.r || c ? "" : "\n_Reply SKIP to leave it blank_"), choices: c ? ch(c) : undefined };
   }
   if (step.t === "more") return { text: step.n ? `*${step.s.title}*: ${step.n} added. Is there another one to add?` : `*${step.s.title}*\n${step.s.intro ? step.s.intro + "\n" : ""}Do you have any to add?`, choices: ch(["Yes", "No"]) };
   if (step.t === "doc") return { text: `📎 Please send: *${step.d.l}*${step.d.h ? `\n${step.d.h}` : ""}\n\nPDF or clear photo, up to 10 MB each. When all pages are sent, reply DONE. If you don't have it, reply SKIP.` };
@@ -471,7 +476,8 @@ export async function onMessage(env, m, profile, s) {
   const { s: sec, f: fld, i } = step; let target;
   if (i == null) target = data[sec.id] = data[sec.id] && typeof data[sec.id] === "object" ? data[sec.id] : {};
   else { const R = data[sec.id] = Array.isArray(data[sec.id]) ? data[sec.id] : []; target = R[i] = R[i] || {}; }
-  if (low === "skip") (st.skip = st.skip || {})[step.key] = 1;
+  const skipNo = fld.r ? 0 : fld.t === "s" ? (fld.o || []).length + 1 : fld.t === "yn" || fld.t === "cb" ? 3 : 0;   // "Skip" on a numbered list
+  if (low === "skip" || (!tap && skipNo && text === String(skipNo))) (st.skip = st.skip || {})[step.key] = 1;
   else {
     const a = parseAnswer(fld, tap && fld.t === "s" ? (fld.o || [])[+tap.slice(tap.lastIndexOf("=") + 1)] : text); if (a.error) return bad(a.error);
     target[fld.k] = f.intake && fld.t === "cb" ? a.v === "Yes" : a.v;   // a regular form's tick boxes are true or false
