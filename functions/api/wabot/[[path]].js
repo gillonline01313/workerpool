@@ -15,6 +15,7 @@ import { scopeOf } from "../../_scope.js";
 import { noEmail, giveEmail } from "../../_noemail.js";
 import { rcicGet, rcicAlert, rcicList } from "../../_rcic.js";
 import { CATALOG, FORMS, applicantName } from "../../../assets/intake-config.js";
+import { QUICK_GROUPS, QUICK_PRESETS, blockList } from "../../../assets/quick-config.js";
 import { intakeForChat } from "../intake/[[path]].js";
 import { GRAPH, WINDOW, waTables, waSettings, waSet, waSend, askNext, onMessage, onTelegram, isTg, appOf, suggest, formRow, intakeReady } from "../../_wabot.js";
 import { tgApi, tgSettings } from "../../_telegram.js";
@@ -90,6 +91,7 @@ export async function onRequest(ctx) {
       return json({ ok: true, rows: r.results, intakes: I.map((x) => ({ id: x.id, name: named(x), title: title(x.form_key), progress: x.progress || 0 })),
         invites: V.filter((x) => FORMS[x.form_key]).map((x) => ({ code: x.code, name: x.label || x.email || "No name", title: title(x.form_key), named: !!x.label, email: x.email || "" })),
         types: CATALOG.flatMap((c) => c.groups.map((g) => ({ label: `${c.label}: ${g.label}`, forms: g.forms.filter((f) => f.ready && FORMS[f.key]).map((f) => [f.key, f.name]) }))).filter((g) => g.forms.length),
+        parts: { groups: QUICK_GROUPS, presets: QUICK_PRESETS, blocks: blockList().map((x) => ({ id: x.id, group: x.group, label: x.label, h: x.h || "", asks: !!x.secs.length, docs: x.docList.map((d) => [d.k, d.l]) })) },   // what a new temporary form can ask for
         rcics: (await rcicList(env)).map((x) => ({ id: x.id, name: x.name, firm: x.firm || "" })) });
     }
     if (route === "list") {

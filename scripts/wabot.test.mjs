@@ -229,6 +229,11 @@ test("any question can be skipped, required too, by button or in words, and the 
   assert.equal(far()[2], 1); assert.equal(tl().reply_markup.inline_keyboard[0][0].text, "Skip / NA"); await P("N/A"); assert.equal(cur(), "confirm"); assert.match(tl().text, /everything I need to ask/);
   assert.ok(!JSON.stringify(formData(f).entry || {}).match(/"(na|n\/a|not applicable)"/i));
 });
+test("the tab gets every part a new temporary form can ask for, and each one builds a form", async () => {
+  const { parts: p } = await api("forms"); assert.ok(p.blocks.length > 10 && p.presets.length); const ids = new Set(p.blocks.map((b) => b.id)), docs = new Set(p.blocks.flatMap((b) => b.docs.map((d) => d[0])));
+  for (const b of p.blocks) assert.ok(p.groups.includes(b.group) && (b.asks || b.docs.length), b.id); for (const x of p.presets) { assert.ok(x[1].every((i) => ids.has(i))); assert.ok(x[2].every((i) => docs.has(i))); }
+  const q = await req(quick, "quick", "admin/create", { name: "From Bot", days: 30, blocks: p.blocks.filter((b) => b.asks).map((b) => b.id), docs: [...docs], questions: [], customDocs: [{ l: "Offer letter" }] }); assert.ok(q.id, q.error); assert.equal((await api("create", { form: q.id })).s, 200);
+});
 test("regular forms: a link not used yet, one the client started, and ones that can't be picked", async () => {
   const v1 = (await ik("admin/invite", { f: "wp-ext", label: "Ekam Singh", rcic: "r1" })).code, v2 = (await ik("admin/invite", { f: "trv-out", label: "Used Link", email: "meena@example.com" })).code;
   let f = await api("forms"); assert.deepEqual(f.invites.map((x) => x.code).sort(), [v1, v2].sort()); assert.ok(f.types.length > 3); assert.equal(f.rcics[0].name, "Rita Sample");
